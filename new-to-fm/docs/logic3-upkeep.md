@@ -1,7 +1,12 @@
 # Logic 3: SP, AP to DEX, healing, quick slot (segment 2e, 2026-11-27 14:11:54-14:35:23, levels 1-9)
 
+> Written for `new-acc-to-fm/`, the first version, which was folded into `new-to-fm/` on 2026-12-03 (owner: "we have new acc
+> to fm and new to fm folder. we should just have one with all the most correct logic"). Its code is `new-to-fm/`'s
+> now, under the same names. Its sketches over this recording (`fight_loop.py`, `upkeep.py`, `fight_review.py`) live in
+> `new-to-fm/maple_island.py` and `input_review.py`; the old files are in git history (`git show d456c53:new-acc-to-fm/<file>`).
+
 Source: ~/MapleMarket/captures/level15/seg2e-20261127-141154/ (packets-decoded.jsonl, input.jsonl, screen.mkv).
-Code: ~/MapleMarket/stat_packets.py (parsers, `python new-acc-to-fm/stat_packets.py` self-check; all 338 S 0x7e of 2e parse with no
+Code: ~/MapleMarket/stat_packets.py (parsers, `python new-to-fm/stat_packets.py` self-check; all 338 S 0x7e of 2e parse with no
 byte left), ~/MapleMarket/new-acc-to-fm/upkeep.py --show (rules over the recording, presses nothing). Uncommitted.
 
 ## Messages (opcodes as proxy-decode names them; the wire opcode differs per connection)

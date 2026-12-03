@@ -1,7 +1,12 @@
 # Logic 2: attacking mobs close by, picking up after (owner's Maple Island run, seg2e 14:11:54-14:35:23)
 
+> Written for `new-acc-to-fm/`, the first version, which was folded into `new-to-fm/` on 2026-12-03 (owner: "we have new acc
+> to fm and new to fm folder. we should just have one with all the most correct logic"). Its code is `new-to-fm/`'s
+> now, under the same names. Its sketches over this recording (`fight_loop.py`, `upkeep.py`, `fight_review.py`) live in
+> `new-to-fm/maple_island.py` and `input_review.py`; the old files are in git history (`git show d456c53:new-acc-to-fm/<file>`).
+
 Source: ~/MapleMarket/captures/level15/seg2e-20261127-141154/ (packets-decoded.jsonl, input.jsonl). Keys per the 2a
-set-up: C = attack, Shift = jump, Z = pick up. Code: ~/MapleMarket/mob_packets.py (parsers, `python new-acc-to-fm/mob_packets.py`
+set-up: C = attack, Shift = jump, Z = pick up. Code: ~/MapleMarket/mob_packets.py (parsers, `python new-to-fm/mob_packets.py`
 selfcheck on real bodies: ok), ~/MapleMarket/new-acc-to-fm/fight_loop.py --show (rules over the recording; presses nothing).
 Bodies below are whole messages, the 2-byte opcode first (client: wire opcode). Build 2026-11-24 numbers.
 

@@ -1,5 +1,5 @@
 """Create a character the way the owner did on 2026-11-27 (owner: "see if you can reproduce it"; segment 1b of
-new-acc-to-fm/LEVEL15_RECORDING.md): at character select, Create a character; each stat's ◄ until the ability
+new-to-fm/docs/LEVEL15_RECORDING.md): at character select, Create a character; each stat's ◄ until the ability
 points stop rising (the stat is at 4); STR ► 8 times, DEX ► once (12/5/4/4: owner, 2026-11-27 19:5x, "a new account does
 12 str and 5 dex instead of 12 dex and 5 str"; it was 5/12/4/4); the name; OK; OK in the "are you sure" box.
 The runner's own person-paced glides, presses and typing (shop_reader, store.type_text).

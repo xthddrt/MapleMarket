@@ -1,5 +1,5 @@
 """A new character's first login, set up as the owner did on 2026-11-27 (owner: "first part is done. which is getting the
-set up to exactly what it needs to be. record it and code it"; segment 2a of new-acc-to-fm/LEVEL15_RECORDING.md):
+set up to exactly what it needs to be. record it and code it"; segment 2a of new-to-fm/docs/LEVEL15_RECORDING.md):
 
   1. at character select, the character (its slot), then "Select a character";
   2. the first-login key layout box ("... WASD for movement ..."): Classic Style as it comes, CONFIRM;

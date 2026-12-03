@@ -1,5 +1,10 @@
 # Level 1 to 15 by hand, recorded (owner, 2026-11-27)
 
+> Written for `new-acc-to-fm/`, the first version, which was folded into `new-to-fm/` on 2026-12-03 (owner: "we have new acc
+> to fm and new to fm folder. we should just have one with all the most correct logic"). Its code is `new-to-fm/`'s
+> now, under the same names. Its sketches over this recording (`fight_loop.py`, `upkeep.py`, `fight_review.py`) live in
+> `new-to-fm/maple_island.py` and `input_review.py`; the old files are in git history (`git show d456c53:new-acc-to-fm/<file>`).
+
 > "record me along side all the packet data of taking an account from level 1 to level 15. as that is something very
 > important. so please watch and see if you can replicate. we'll do it in segments."
 
@@ -12,7 +17,7 @@ owner says "start" / "done" in chat.
 |---|---|
 | Display | **:9** (owner, 2026-11-27: "lets do it through wayland :9, i don't want to mix it up. :8 is for the buyer"). Checkout `~/MapleMarket-5` (branch `display-9`), prefix `~/.wine-nexon-5` (a copy of `-4` without the launcher's sign-in, caches and the game's `maple_*` marks), sign-in Chrome `~/.config/google-chrome-maple-9`, identity `~/.config/maple-sandbox-9`, its own VPN since 2026-11-28 (`"vpn_netns"` unset; owner: "Yes, use VPN": the new accounts were played from the buyer's home IP, and three now scrape on other PCs; was this PC's own internet, `"vpn_netns": false`, owner's choice of 2026-11-27). No VPN namespace mm9-mm13 yet: those displays don't start until one is set up (`sudo linux/vpn_netns.sh up N`, `auth N`, `connect N`). |
 | Start the game | `cd ~/MapleMarket-5 && MM_DISPLAY=:9 systemd-run --user --scope --quiet --unit=mm-launcher-9 linux/own_display.sh linux/nexon-launcher` ; the owner signs in and clicks PLAY in the "Xwayland on :9" window and plays there. |
-| Start a segment | `cd ~/MapleMarket && systemd-run --user --scope --quiet --unit=mm-record-seg<N> -p MemoryMax=1G .venv/bin/python new-acc-to-fm/record_play.py <N>` (display :9) |
+| Start a segment | `cd ~/MapleMarket && systemd-run --user --scope --quiet --unit=mm-record-seg<N> -p MemoryMax=1G .venv/bin/python new-to-fm/record_play.py <N>` (display :9) |
 | Stop a segment | `touch ~/MapleMarket/logs/record_play_stop` (the video file is closed cleanly, a stop marker written) |
 | Add a note mid-segment | append a line to the segment's `markers.jsonl` (e.g. "quest X accepted") |
 
@@ -82,7 +87,7 @@ say so first**; the segment is stopped and started again around it.
   and 0 points; click the name box, type a name of 12 letters or fewer, OK (S 0x13 `00` = free, else another name);
   OK in the box (S 0x14 `00` = created, its record holds the stats). Segment 1 (13:34:45) took the same path:
   C 0xa8 at 13:34:47.4, C 0x81 at 13:35:13.7, C 0x8a at 13:35:16.1.
-- **Reproduced by automation, 13:47:50-13:48:08** (owner: "Yes, try it"): `new-acc-to-fm/create_character.py <name>` on :9,
+- **Reproduced by automation, 13:47:50-13:48:08** (owner: "Yes, try it"): `new-to-fm/create_character.py <name>` on :9,
   recorded as `captures/level15/seg1c-20261127-134743/`. The runner's person-paced clicks and typing; each screen
   checked against the owner's video first; the stats counted on the points counter (a press that changes it moved a
   point; 9 freed, DEX +8, STR +1). Same messages as the owner's: C 0xa8/S 0x5f5, C 0x81/S 0x13 `00`, C 0x8a with
@@ -113,7 +118,7 @@ say so first**; the segment is stopped and started again around it.
 
 - **2a, the set-up, 13:50:36-13:51:22** (owner: "first part is done. which is getting the set up to exactly what it
   needs to be. record it and code it"): `captures/level15/seg2a-setup-20261127-135032/`; the quests from 13:52:00 are
-  `seg2b-*`. Coded as `new-acc-to-fm/setup_character.py [--slot N]` (each click waits for the owner's screen around its point;
+  `seg2b-*`. Coded as `new-to-fm/setup_character.py [--slot N]` (each click waits for the owner's screen around its point;
   `--selfcheck` passes on the recording; not run live yet: it needs a character's first login, e.g. a throwaway's).
 
   | Owner | Packets |
@@ -137,7 +142,7 @@ say so first**; the segment is stopped and started again around it.
   (from logging back in). Maps by `set_field`: 0 -> 10 -> 20 -> 30 -> 40, each left by its portal (Up, C 0xd3).
   Keys held (Right, Left, Up, Shift = jump): map 0: 7, map 10: 3, map 20: 5, map 30: 21 (two ropes/ladders, foothold
   65532-65534, and jumps between ledges up to y -925), then map 40. 61 s from the first key. Coded as
-  `new-acc-to-fm/replay_route.py` (`--show` prints the route): each map's keys at the owner's times after our own set field
+  `new-to-fm/replay_route.py` (`--show` prints the route): each map's keys at the owner's times after our own set field
   for it, our move messages checked against the owner's (stop at 40 px). Not run live yet.
 - **2c tested live, 14:06-14:11** (owner: "Yes, test now"; `seg2c-auto-20261127-140627/`): throwaway slot 2 logged in
   on map 0, **ARRIVED on map 40 in 65.8 s**, at the owner's spot. What it took: (1) the login's spot varies (-189,
@@ -155,30 +160,30 @@ say so first**; the segment is stopped and started again around it.
   are close and picking up the drops; (3) SP, AP to DEX, healing when HP is low, potions in the quick slot.
   Segment 4 (to level 10) recording from 14:35:24 (`seg4-*`).
 
-  The three logics, in full in `new-acc-to-fm/data/` (logic1-quests.md, logic2-fight.md, logic3-upkeep.md):
+  The three logics, in full in `new-to-fm/docs/` (logic1-quests.md, logic2-fight.md, logic3-upkeep.md):
   1. **Quests:** 1006 (NPC 9, map 40) -> maps 41, 42 -> A Split Road (50): 1007 from Maria, 1006 in, 1009 from Mai ->
      Amherst (1010): 1007 in to Lucas, 1008 -> back to Maria: 1008 in -> Amherst: Rain's quiz 1013-1019, Pio's 1012 ->
      Mai: 1009 in, 1010, trained, 1010 in at level 8 -> Southperry (60): Biggs's 1011 -> Shanks: 150 mesos, the ship
      -> Lith Harbor (10000000) at level 9. C 0x153 quest_action = action (1 accept, 2 complete, 7 follow-up), quest,
      NPC, our x,y; S 0x2dc answers. Shanks: C 0xf4 talk, S 0x55b text, C 0xf5 answers. The owner double-clicks the
-     NPC, then Accept/Complete. The plan as data: `new-acc-to-fm/data/maple_island_quests.json` (37 steps, 20 map visits).
+     NPC, then Accept/Complete. The plan as data: `new-to-fm/docs/maple_island_quests.json` (37 steps, 20 map visits).
      The short set fields (22-34 bytes) are not map changes; the login's long one reads as map 0 by
      packet_shop.map_id where the minimap says 40 (replay_route.py's "map 0" is that login map).
   2. **Fighting and pick-up:** C 0xe1 attack (hits, facing, our x,y, mob id, damage, mob x,y); mobs S 0x3c4/0x3d0 in,
      C 0x2fc their moves, S 0x3ee HP %, S 0x3cf gone (1 killed); drops S 0x46c / S 0x46f (2 = ours), C 0x329 pick-up
      after Z. The owner walks to a mob, attacks it at the same height from 36-85 px (median 65) holding C (~0.75 s a
-     hit, ~3 hits a kill), then picks up the drop ~2 s later within 105 px (Z ~2.7 times). `new-acc-to-fm/mob_packets.py` (parsers,
+     hit, ~3 hits a kill), then picks up the drop ~2 s later within 105 px (Z ~2.7 times). `new-to-fm/mob_packets.py` (parsers,
      selfcheck), `new-acc-to-fm/fight_loop.py --show` (the rules: 71% the owner's choice at each moment).
   3. **SP, AP, healing:** each level-up: `s`, DEX's up arrow, 5, OK (C 0x13b: DEX +5); then `k`, one SP (C 0x13d):
      Nimble Feet 1002 at levels 2-4, Recovery 1001 at 5-7, Three Snails 1000 at 8-9. Healing: the Egg (2010002, +60
      HP) on key `1`, at about 30% HP (C 0x110 item use). Quick slots are key bindings (C 0x199): Nimble Feet on Ctrl,
-     the Egg on 1, Recovery on `. `new-acc-to-fm/stat_packets.py` (S 0x7e decoded for every kind seen; selfcheck),
+     the Egg on 1, Recovery on `. `new-to-fm/stat_packets.py` (S 0x7e decoded for every kind seen; selfcheck),
      `new-acc-to-fm/upkeep.py --show` (matches all 8 level-ups).
   Not done: a live loop for fighting/looting, live pressing for upkeep, mob names (the mob's type isn't in plain).
 
 ## Building the Maple Island run (from 14:48, on throwaway slot 2, map 40)
 
-`new-acc-to-fm/maple_island.py fight` (live), `new-acc-to-fm/terrain.py` (map file: platforms, ladders, quickest path), `new-acc-to-fm/fight_review.py`
+`new-to-fm/maple_island.py fight` (live), `new-to-fm/terrain.py` (map file: platforms, ladders, quickest path), `new-acc-to-fm/fight_review.py`
 (the owner's numbers next to ours for any stretch). What each round found, by the packets and the video:
 - packets alone are ~1 s stale for mobs (a mob's move every ~1.1 s) -> the screen near us: our name tag, snail pictures
   (learnt from our own hits) and the teal shell by colour (found half hidden behind our legs); a dropped shell looks like
@@ -240,9 +245,9 @@ replay_route.py-style legs, or the terrain planner to each map's portal (packets
 dialog by its messages, the FM door by C 0x14c's portal "market008". The death is **on purpose** (owner, 19:28: "On purpose"):
 dying on 10001020 and REVIVE IN TOWN is the route's shortcut to the town (10001000), so the automation does it too.
 
-### End to end: `new-acc-to-fm/new_to_fm.py` (owner, 2026-11-27 21:1x: "consolidate the entire flow. from character creation to in fm")
+### End to end: `new-to-fm/new_to_fm.py` (owner, 2026-11-27 21:1x: "consolidate the entire flow. from character creation to in fm")
 
-    DISPLAY=:9 MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-acc-to-fm/new_to_fm.py NAME [--slot 1] [--from fm]
+    DISPLAY=:9 MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-to-fm/new_to_fm.py NAME [--slot 1] [--from fm]
 
 Stages, each its own tool; any stop stops it all, `--from` starts again there: **create** (create_character.py: 12/5/4/4,
 the name) -> **setup** (setup_character.py --slot N: log in, first-login set-up) -> **route** (replay_route.py: maps 0 -> 40)
@@ -250,7 +255,7 @@ the name) -> **setup** (setup_character.py --slot N: log in, first-login set-up)
 the death on 10001020, the town, the FM's door; exit 0 only in the FM). Throwaway 3 reached the FM at 21:04 this way
 (from map 40, over several restarts while fixing).
 
-What the 20:30-21:20 runs taught (all in maple_island.py / new-acc-to-fm/terrain.py):
+What the 20:30-21:20 runs taught (all in maple_island.py / new-to-fm/terrain.py):
 - **Portals:** Up is *tapped* (~every 0.1 s) from 60 px out while still walking in; a held Up is one press here (XTest
   sends no repeats), so a held Up from 60 px out walked over 10000012's portal.
 - **One walk per map:** the owner's ledges are via points of ONE planned walk to the portal (no stop at each ledge);

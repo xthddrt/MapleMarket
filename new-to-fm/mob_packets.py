@@ -1,5 +1,5 @@
 """Mobs, our attacks, drops and pick-ups from the game's messages (the owner's Maple Island run, 2026-11-27, segment
-2e of new-acc-to-fm/LEVEL15_RECORDING.md: captures/level15/seg2e-20261127-141154/packets-decoded.jsonl; findings
+2e of new-to-fm/docs/LEVEL15_RECORDING.md: captures/level15/seg2e-20261127-141154/packets-decoded.jsonl; findings
 in the side-session note logic2-fight.md). Numbers are build 2026-11-24's (packet_numbers.py: client-server decodes
 the client's wire opcodes to these). Every body here is the whole message: its 2-byte opcode first (the client's: its
 wire opcode), as the recordings hold it. Mob ids are object ids (per map visit), not template ids: the spawn's mob kind

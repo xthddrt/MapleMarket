@@ -1,7 +1,7 @@
 """Play a new character through Maple Island the way the owner did (owner, 2026-11-27: "build and test this on
 throaway to see if you can get it from that map to level 9 with all quests done and NO DEATHS and in lith harbor.
-read packet and screen and iterate as you improve this part of the code"; new-acc-to-fm/LEVEL15_RECORDING.md
-segment 2e and new-acc-to-fm/data/logic{1,2,3}-*.md).
+read packet and screen and iterate as you improve this part of the code"; new-to-fm/docs/LEVEL15_RECORDING.md
+segment 2e and new-to-fm/docs/logic{1,2,3}-*.md).
 
 The game's state from its messages, live: the display's sandbox records them, decoded, to this checkout's
 captures/packets/proxy-<time>.jsonl as they come (packet_proxy.py; the island's numbers are in packet_numbers.py's
@@ -1372,7 +1372,7 @@ class Player:
             self.log(f"picked up {'mesos' if v['mesos'] else 'item'} {v['what']}")
 
     # ---- the way to the Free Market (owner, 2026-11-27: "the target is just get to fm"; recorded 19:21-19:27,
-    #      new-acc-to-fm/LEVEL15_RECORDING.md "The pivot") ----
+    #      new-to-fm/docs/LEVEL15_RECORDING.md "The pivot") ----
     def walk_to(self, pid, tx, near=12, limit_s=120, via=(), up_px=0):
         """By the terrain to (platform, x): the fight loop's own steps (running jumps, ladders, falls). True there.
         via: (platform, x) points on the way (the owner's ledges), planned through as ONE way, no stop at each (a stop

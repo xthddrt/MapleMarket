@@ -6,7 +6,7 @@ the 150. check how the inputs we gave were from all mouse and keyboard inputs. b
          going up (a turn-around), the same one again within 0.2 s (a stutter);
   moves: from the display's packet recording (captures/packets/proxy-<time>.jsonl): our moves as the server saw them
          (C 0xdb paths): walks, their lengths, stops, and changes of way a minute. The owner on Maple Island: changes of
-         way 0.4 a minute, C held a median 1.6 s (new-acc-to-fm/data/logic2-fight.md). mini-4 :8's snails before this
+         way 0.4 a minute, C held a median 1.6 s (new-to-fm/docs/logic2-fight.md). mini-4 :8's snails before this
          (2026-12-03 07:42:54-07:52:14): 336 walks in 9.3 min, a quarter under 0.25 s, 19.3 changes of way a minute.
 
     python new-to-fm/input_review.py keys logs/island-keys-20261203-074253.jsonl [HH:MM:SS HH:MM:SS]

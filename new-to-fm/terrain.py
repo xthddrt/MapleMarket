@@ -1,6 +1,6 @@
 """A map's ground from the game's own map file, and the quickest way across it for a walking, jumping and climbing
 character (owner, 2026-11-27: "to optimally find mobs to attack you should read packet to see where its at and see the
-terrain leading to it and then making an optimal path towards it"; new-acc-to-fm/maple_island.py).
+terrain leading to it and then making an optimal path towards it"; the first maple_island.py).
 
 The map file (Data/Map/Map/Map<first digit>/Map<d>_000.wz, image <map id, 9 digits>.img): footholds (segments joined by
 prev/next; a vertical one is a wall), ladders and ropes (x, top y1, bottom y2), portals, the map's limits. Our move

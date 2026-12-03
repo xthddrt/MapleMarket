@@ -1,7 +1,12 @@
 # Logic 1: the quest path and its levels (segment 2e, 2026-11-27 14:11:54-14:35:23)
 
+> Written for `new-acc-to-fm/`, the first version, which was folded into `new-to-fm/` on 2026-12-03 (owner: "we have new acc
+> to fm and new to fm folder. we should just have one with all the most correct logic"). Its code is `new-to-fm/`'s
+> now, under the same names. Its sketches over this recording (`fight_loop.py`, `upkeep.py`, `fight_review.py`) live in
+> `new-to-fm/maple_island.py` and `input_review.py`; the old files are in git history (`git show d456c53:new-acc-to-fm/<file>`).
+
 Source: ~/MapleMarket/captures/level15/seg2e-20261127-141154/ (packets-decoded.jsonl cut to the segment).
-Plan as data: ~/MapleMarket/new-acc-to-fm/data/maple_island_quests.json (20 map visits with arrival/leave times,
+Plan as data: ~/MapleMarket/new-to-fm/docs/maple_island_quests.json (20 map visits with arrival/leave times,
 37 steps: quest accept/complete with NPC, the owner's x,y, level then; level-ups; the Shanks talk).
 
 ## Messages (decoded here, not in client-server's docs yet)
@@ -52,6 +57,6 @@ display), the quest window opened, Accept/Complete clicked (~840-930, 500-560); 
   at x 1449, 2095, 2010 on map 50: either Mai moves or the owner talked from different spots).
 - Map 1003 (1 s, black) and what the short 0x1a5 bodies are.
 - Where Pio's boxes stand in Amherst (37 s; logic 2's pick-up covers the drops).
-- The routes between NPCs include fighting (attack key C) and pick-ups (Z): new-acc-to-fm/replay_route.py replays only
+- The routes between NPCs include fighting (attack key C) and pick-ups (Z): new-to-fm/replay_route.py replays only
   arrows and Shift, so these legs can't be replayed as they are; pure walking legs (e.g. 40 -> 41 -> 42 -> 50,
   50 -> 1000 -> 1010) can, cut from the JSON's map times.

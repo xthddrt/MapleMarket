@@ -1,7 +1,7 @@
 {
  "source": "captures/level15/seg2e-20261127-141154",
  "recording_start": "14:11:54.335",
- "times": "t_s: seconds from the recording's start (markers.jsonl); route keys per map: new-acc-to-fm/replay_route.py read_route on this folder",
+ "times": "t_s: seconds from the recording's start (markers.jsonl); route keys per map: new-to-fm/replay_route.py read_route on this folder",
  "how_a_quest_goes": "walk to owner_at on the map, double-click the NPC, the quest window opens, Accept/Complete (C 0x153 action 1/2: u8 action, u16 quest, u16 0, u32 npc, i16 x, i16 y, u32 0 or -1; the server answers S 0x2dc, and on completion S 0x7e EXP and S 0x2d7 0f); action 7 follows each (u8 7, u16 quest)",
  "maps": [
   {

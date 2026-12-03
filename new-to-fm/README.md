@@ -2,8 +2,20 @@
 
 A brand-new character from character select to the Free Market (map 80002000) by itself: create it, set up its first
 login, walk the tutorial, snails until 150 mesos, the ship to Victoria Island and on to the FM door. Built from the
-owner's own play on 2026-11-27 (the full story: `../new-acc-to-fm/LEVEL15_RECORDING.md`); this folder is only what
+owner's own play on 2026-11-27 (the full story: `docs/LEVEL15_RECORDING.md`); this folder is only what
 running it needs. Nothing outside git: the recordings it was built from are cut down to `data/`.
+
+## What is here
+
+One folder for a new account to the FM (2026-12-03: `new-acc-to-fm/`, the first version built from the owner's recording,
+was folded in; its code was older copies of the files here):
+- `new_to_fm.py`: the whole run, in four stages: `create_character.py`, `setup_character.py`, `replay_route.py`, and
+  `maple_island.py` (quests, fighting and looting, AP/SP and healing: logics 1-3). Also `terrain.py` (the map file's
+  platforms and paths), `mob_packets.py` and `stat_packets.py` (the island's messages), `input_review.py` (how human
+  the keys were), `data/` (the reference screens, route, ledges and templates).
+- `record_play.py`: records a person's play with every key and the packets (how the recording was made).
+- `docs/`: the 11-27 recording and what it taught: `LEVEL15_RECORDING.md`, `logic1-quests.md`, `logic2-fight.md`,
+  `logic3-upkeep.md`, `maple_island_quests.json`.
 
 ## Before (once)
 
