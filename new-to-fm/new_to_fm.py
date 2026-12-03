@@ -22,7 +22,9 @@ the stage, and the log says how to go on. (CobbleCinder on linux-B :6, 2026-11-2
 208.85.x.x at ~22:58 mid-fm; the server silent, its level-2 AP never answered; restarted by hand at 23:02.)
 """
 import argparse
+import fcntl
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -66,7 +68,7 @@ def let_go():
     """Keys a stopped stage may have left held (replay_route and the fight hold arrows, Shift, C)."""
     try:
         import game_io
-        for k in ("left", "right", "up", "down", "shift", "c"):
+        for k in ("left", "right", "up", "down", "shift", "c", "z"):
             game_io.key_up(k)
     except Exception:   # noqa: BLE001
         pass
@@ -87,9 +89,28 @@ def restart(why, force):
     return True
 
 
+STAGE = [None]   # the stage running now, stopped with this run (stop() below)
+
+
+def stop(signum, frame):
+    """This run stopped (its PID killed, Ctrl-C): its stage too, and the keys let go. Was: the stage played on alone,
+    and the next run's stage beside it, two fights pressing keys over each other (work-1 :5, 2026-12-03 15:44-15:48:
+    every line twice, pick-ups back and forth, an Enter into the chat)."""
+    p = STAGE[0]
+    if p is not None and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    let_go()
+    sys.exit(f"stopped (signal {signum})")
+
+
 def run_stage(cmd):
     """The stage's exit code, or "drift" (why, force) when the exit moved while it ran (the stage stopped then)."""
     p = subprocess.Popen(cmd, cwd=ROOT)
+    STAGE[0] = p
     while True:
         try:
             return p.wait(timeout=LOOK_S)
@@ -119,6 +140,15 @@ def main():
             "route": [py, "-W", "ignore", os.path.join(tools, "replay_route.py")],
             "fm": [py, "-W", "ignore", os.path.join(tools, "maple_island.py"), "to-fm"]}
     display_env()
+    # (one run a display: a second one's fight beside the first's pressed keys over it, work-1 :5 2026-12-03)
+    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                             f"maple-new-to-fm-{os.environ.get('DISPLAY', '').lstrip(':')}.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("another new_to_fm runs on this display: one at a time")
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     drift()   # (starts the exit watch now, so it has looked by the time the stages run)
     t_all, restarts = time.time(), 0
     for stage in STAGES[STAGES.index(a.start):]:

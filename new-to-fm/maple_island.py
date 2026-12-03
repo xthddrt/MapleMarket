@@ -113,10 +113,9 @@ C_REPEAT_S = (0.11, 0.2)      # attack: C pressed again after this (a press duri
 C_HOLD_S = (0.04, 0.09)
 UP_GAP_S = (0.12, 0.22)       # Up at a portal: again after this (was every look: ~25 a second walking in)
 LOOK_S = (0.12, 0.25)         # a pause to look before the next nudge (pick-ups)
-LOOT_PASSES = 4               # pick-up: over the drop with Z held at most this many times, each way in turn
-PICK_LEAD_PX = (28, 45)       # ... Z down this far before it
-PICK_PAST_PX = (22, 38)       # ... and the walk on this far past it
-Z_HOLD_S = (0.15, 0.3)        # ... Z kept down this long standing on it, and over it at the end
+LOOT_PASSES = 5               # pick-up: a timed walk onto the drop, or Z on it, at most this many times
+PICK_NEAR_PX = 22             # ... Z from this near (all 60 of the client's pick-ups on work-1 :5, 2026-12-03, from 25 px at most)
+Z_HOLD_S = (0.12, 0.22)       # ... each Z held this long (a 0.07 s tap went unseen when the game lagged)
 FFA_S = 15                    # anyone's drop: free to pick up this long after it fell
 KEY = {1: "right", -1: "left"}
 
@@ -514,7 +513,7 @@ class Player:
         self.key_up(key)
         self.up_since[key] = self.clock()
 
-    def step(self, d, s, least=STEP_MIN_S):
+    def step(self, d, s, least=STEP_MIN_S, exact=False):
         """A short walk Left (-1) or Right (1) of about s seconds (a turn, a nudge to a drop), a person's: not sooner than
         REVERSE_GAP_S after the other arrow went up (REPRESS_GAP_S after this one), `least` at least."""
         key = KEY[d]
@@ -524,7 +523,7 @@ class Player:
             self.wait(ready - self.clock())
         self.key_down(key)
         self.hold_since[key], self.facing = self.clock(), d
-        self.wait(max(least, s * random.uniform(0.9, 1.15)))
+        self.wait(max(least, s if exact else s * random.uniform(0.9, 1.15)))   # (exact: where it stops matters)
         self.key_up(key)
         self.up_since[key], self.gap = self.clock(), human(REVERSE_GAP_S)
 
@@ -559,6 +558,15 @@ class Player:
         bar = cv2.imread(os.path.join(TEMPLATES, "ui-stat.png"), cv2.IMREAD_GRAYSCALE)
         _, v, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, bar, cv2.TM_CCOEFF_NORMED))
         return (rect[0] + x, rect[1] + y) if v >= STAT_FOUND else None
+
+    def ap_box(self):
+        """Whether the "How many AP would you like to use for ...?" box is open (its question read mid-screen)."""
+        hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
+        img = self.gio.capture(hwnd, self.sr.client_rect(hwnd))
+        h, w = img.shape[:2]
+        res, _ = self.sr.ocr(img[h // 4:3 * h // 4, w // 4:3 * w // 4])
+        text = "".join(c for c in " ".join(t for _, t, _ in res or []).lower() if c.isalnum())
+        return "howmany" in text or "wouldyouliketouse" in text
 
     def npc_button(self, which):
         """The display point of an NPC dialog's button (NPC_BUTTONS: "yes", "no", "ok", "next") found from its END CHAT
@@ -600,9 +608,23 @@ class Player:
             if at is None:
                 self.log(f"level {level}: the Stat window didn't show (S pressed)")
                 continue
+            t_click = time.time() - 0.1
             self.click((at[0] + HP_FROM_BAR[0], at[1] + HP_FROM_BAR[1]))
-            self.wait(0.7)
-            self.tap("enter")   # (the box's OK: its number is all the AP already)
+            # (Enter is the AP box's OK only once the box is up, or not at all when the click spent the AP itself: an
+            #  Enter with no box opens the chat, and every key after it is typed there, work-1 :5 2026-12-03 15:46)
+            box = False
+            for _ in range(8):
+                self.wait(0.25)
+                if self.sent(0x13B, t_click):
+                    break
+                if self.ap_box():
+                    box = True
+                    break
+            if box:
+                self.tap("enter")   # (the box's OK: its number is all the AP already)
+            elif not self.sent(0x13B, t_click):
+                self.log(f"level {level}: the AP box didn't show after the HP button: no Enter")
+                continue
             end = time.time() + 5   # (the server's answer through the tunnel)
             while time.time() < end and st.stats.get("ap"):
                 self.wait(0.1)
@@ -1022,13 +1044,21 @@ class Player:
                     self.only("left", "right")
                     self.steer(away, urgent=edge)
                     continue
-                # --- our drop on our platform, nothing close ---
-                if mine is not None and not (level and abs(level[0][0]) < 120):
-                    drops = sorted((abs(v["x"] - x), d) for d, v in self.our_drops()
-                                   if ter.platform_at(v["x"], v["y"] - 2) == mine)
-                    if drops and drops[0][0] <= 300 and not self.mob_near(LOOT_SAFE_PX + 10):
+                # --- a drop, nothing close: picked up before anything else, on any platform (owner, 2026-12-03: "go
+                #     exactly where it is ... pick it up and then do something else. only time you don't pick it up is
+                #     if there is a snail close to you you kill it first then go pick it up"; was: our platform only,
+                #     300 px at most) ---
+                if mine is not None and not (level and abs(level[0][0]) < 120) and not self.mob_near(LOOT_SAFE_PX + 10):
+                    drops = sorted((abs(v["x"] - x) + abs(v["y"] - st.pos[1]), d, v) for d, v in self.our_drops())
+                    if drops:
+                        _, d, v = drops[0]
+                        there = ter.platform_at(v["x"], v["y"] - 2)
                         self.only()
-                        self.loot(drops[0][1], eyes)
+                        if there == mine or there is None or self.walk_to(there, v["x"], near=PICK_NEAR_PX, limit_s=20):
+                            self.loot(d, eyes)
+                        else:
+                            st.drops.pop(d, None)   # (out of reach by the terrain: not tried again)
+                            self.log(f"drop {d} at ({v['x']}, {v['y']}): couldn't get to its platform {there}")
                         self.doing = 'loot'
                         plan = []
                         continue
@@ -1326,40 +1356,35 @@ class Player:
         return (best[1], best[2]) if best else ([], None)
 
     def loot(self, drop, eyes=None):
-        """Walk over the drop with Z held, a person's way: Z down PICK_LEAD_PX before it, up PICK_PAST_PX past it, so
-        the game picks it up the moment we overlap it, wherever our position reads. Still there: back over it the other
-        way, LOOT_PASSES at most, a look between. Was a stop near it and Z taps of 0.07-0.1 s, from 20 px then 8: under
-        lag our position read up to ~0.5 s late, the stops overshot back and forth and the taps missed it (work-1 :5,
-        2026-12-03: 3 of 32 left by "tries"; owner: "sometimes the coins aren't picked up. maybe due to lag"). Given up
-        when a mob comes within 30 px or hits us before we're on it: kept, tried again when it's safe."""
+        """Stop on the drop and Z, the owner's way: each walk to it a timed hold for its distance (WALK_PX_S), so it
+        stops on it whatever our position reads; where we stopped from the move message the game sends as we stop;
+        within PICK_NEAR_PX, Z held Z_HOLD_S (3 at most), else a timed nudge again, LOOT_PASSES at most. Was (5b78be4) a
+        walk over it with Z held: the game picks up only standing (4 crossings, "pick-ups sent 0"), and stopping by our
+        position, read ~0.5 s late, overshot it 50 px each way (owner, 2026-12-03: "i see you walking way past the item
+        then walking back way past the item"; AcornHazel on work-1 :5 left 14 of 17). Given up when a mob comes within
+        30 px or hits us before we're on it: kept, tried again when it's safe."""
         st = self.st
         v = st.drops[drop]
         hurt0, path, why = len(st.hurt), [], "tries"
         for _ in range(LOOT_PASSES):
             if drop not in st.drops:
                 break
-            x = self.me_x()
-            path.append(round(x))
-            if abs(v["x"] - x) > PICK_PAST_PX[1] and (len(st.hurt) > hurt0 or self.mob_near(30)):
+            x = st.pos[0]
+            path.append(x)
+            dx = v["x"] - x
+            if abs(dx) > PICK_NEAR_PX and (len(st.hurt) > hurt0 or self.mob_near(30)):
                 why = "a mob came"
                 break
+            if abs(dx) <= PICK_NEAR_PX:
+                for _ in range(3):
+                    self.tap("z", human(Z_HOLD_S))
+                    self.wait(human(LOOK_S))
+                    if drop not in st.drops:
+                        break
+                if drop not in st.drops or abs(dx) <= 4:
+                    continue
             moved = st.pos[3]
-            d = 1 if v["x"] > x else -1
-            lead, past = human(PICK_LEAD_PX), human(PICK_PAST_PX)
-            if abs(v["x"] - x) < lead:   # (on it or close: Z first, as a person standing on it would)
-                self.hold("z", True)
-                self.wait(human(Z_HOLD_S))
-            self.hold(KEY[d], True)
-            t0 = time.time()
-            while time.time() - t0 < 3.0 and drop in st.drops:
-                ahead = (v["x"] - self.me_x()) * d   # (> 0: still before it)
-                if "z" not in self.keys and ahead <= lead:
-                    self.hold("z", True)
-                if ahead < -past:
-                    break
-                self.wait(0.02)
-            self.wait(human(Z_HOLD_S) if drop in st.drops and "z" in self.keys else 0)   # (Z kept down a moment over it)
-            self.release_all()
+            self.step(1 if dx > 0 else -1, abs(dx) / WALK_PX_S, exact=True)   # (timed: stops on it, not by a late position)
             end = time.time() + 1.5   # (the move message as we stop: where we really are)
             while time.time() < end and st.pos[3] == moved:
                 self.wait(0.03)
