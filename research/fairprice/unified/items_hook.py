@@ -27,7 +27,7 @@ sys.path.insert(0, LEAN)
 import fairmodel as M  # noqa: E402
 import fair as F  # noqa: E402
 
-PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2", "U3n", "U3", "B3n", "B3", "B5n", "B5", "live")
+PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2", "U3n", "U3", "B3n", "B3", "B5n", "B5", "c1", "c2", "A20", "live")
 PURE = (0.5, 1.0, 2.0)   # (a simpler S: every sale weighing half as much every PURE days of age, nothing else; its last 3,000)
 TAUS = (2.0, 4.0, 1.0)   # (the stalled-fair test, 2026-12-01: Sa's sales also fading by age, half every TAU days; Sr7: only the last 7 days' sales when 3+)
 STORE = {}
@@ -50,7 +50,9 @@ def far(x, S):
     l3, l5 = np.log10(3.0), np.log10(5.0)
     u3 = int(np.searchsorted(x, S + l3, side="right")); a3 = int(np.searchsorted(x, S - l3, side="left"))
     a5, u5 = int(np.searchsorted(x, S - l5, side="left")), int(np.searchsorted(x, S + l5, side="right"))
-    return u3, pct10(x[:u3]), u3 - a3, pct10(x[a3:u3]), u5 - a5, pct10(x[a5:u5])
+    return u3, pct10(x[:u3]), u3 - a3, pct10(x[a3:u3]), u5 - a5, pct10(x[a5:u5]), \
+        (x[0] if len(x) else np.nan), (x[1] if len(x) > 1 else np.nan), \
+        (np.nan if not len(x) else x[int(0.2 * (len(x) - 1))] + (x[min(int(0.2 * (len(x) - 1)) + 1, len(x) - 1)] - x[int(0.2 * (len(x) - 1))]) * (0.2 * (len(x) - 1) - int(0.2 * (len(x) - 1))))   # (and the 20th-percentile ask)
 
 
 def parts(ts, lp, qt, qlp, qvu, qid, ticks):

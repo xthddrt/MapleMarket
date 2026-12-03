@@ -35,7 +35,8 @@ for K_ in (2.5, 3.0, 5.0, 10.0):
     CANDS[f"10th-pct ask ignored outside x{K_:g}"] = (lambda L: lambda P: blend(P["Sa"], P["A"], P["n"] * (np.abs(np.nan_to_num(P["A"]) - P["Sa"]) <= L)))(np.log10(K_))
 for K_ in (3.0, 5.0):   # (today's hold, and a scam-far ask ignored instead of held: only the far cases change)
     CANDS[f"held x1.5, ignored outside x{K_:g}"] = (lambda L: lambda P: blend(P["Sa"], np.clip(P["A"], P["Sa"] - B, P["Sa"] + B), P["n"] * (np.abs(np.nan_to_num(P["A"]) - P["Sa"]) <= L)))(np.log10(K_))
-CANDS["ignored over x3, cheap side held"] =lambda P: blend(P["Sa"], np.maximum(P["A"], P["Sa"] - B), P["n"] * (np.nan_to_num(P["A"]) - P["Sa"] <= np.log10(3)))
+CANDS["ignored over x5 only, cheap side in full"] = lambda P: blend(P["Sa"], P["A"], P["n"] * (np.nan_to_num(P["A"]) - P["Sa"] <= np.log10(5)))
+CANDS["ignored over x3, cheap side held"] = lambda P: blend(P["Sa"], np.maximum(P["A"], P["Sa"] - B), P["n"] * (np.nan_to_num(P["A"]) - P["Sa"] <= np.log10(3)))
 
 if __name__ == "__main__":
     out, repo = sys.argv[1:3]
