@@ -35,6 +35,7 @@
   tr.down td { opacity: .7; }
   .err { color: var(--bad); }
   /* the uptime grid: a dot per 2 hours, GitHub's greens (owner, 2026-12-02) */
+  .held { border-color: var(--warn); } .held p { margin: 4px 0; }
   .up { overflow-x: auto; }
   .up table { width: auto; font-size: 12px; }
   .up td, .up th { border: 0; padding: 2px 8px 2px 0; }
@@ -52,6 +53,7 @@
   <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button class="on">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
 </header>
 <main>
+  <div class="card held" id="held" hidden></div>
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="card up" id="up"></div>
   <div class="tbl"><table>
@@ -73,6 +75,7 @@ const hrs = v => v == null ? "—" : `${v.toFixed(1)} h`;
 function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length;
+  renderHeld();
   document.getElementById("sum").innerHTML =
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("live")}</b> live</span><span><b style="color:var(--warn)">${n("quiet")}</b> quiet</span>` +
@@ -88,6 +91,20 @@ function render() {
   document.getElementById("note").textContent = `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page), shown however recent its log is, until it's back in the game. Live: a log line in the last ${data.live_s / 60} min (up to ` +
     `${data.waiting_s / 60} min while its last line says it waits for buy orders in its store, or a sale from it); quiet: in the last ` +
     `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again (gone, stuck, a GPU hang), in all = every start (deploys too); shops read count the scraping only.`;
+}
+function renderHeld() {   // the price refresh never builds from the start on its own: what waits for the owner's call
+  const h = data.held, box = document.getElementById("held");
+  box.hidden = !h || !((h.late || []).length || h.waiting);
+  if (box.hidden) return;
+  const t = ms => ms == null ? "the start" : new Date(ms).toLocaleString([], {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  const late = h.late || [], last = late[late.length - 1];
+  box.innerHTML = (h.waiting ? `<p><b style="color:var(--warn)">Price refresh on hold</b> since ${t(h.waiting.since)}: ${esc(h.waiting.why)}. ` +
+      `The price tabs and the buyers' feed stay as they were until you approve a rebuild from the start.</p>` : "") +
+    (last ? `<p><b style="color:var(--warn)">Late data left out of the prices</b> (${late.length} time${late.length === 1 ? "" : "s"}; ` +
+      `not rebuilt without you). Latest, noticed ${t(last.noticed)}: ${last.rows != null ? `${last.rows.toLocaleString()} changed rows` : "changed rows"} ` +
+      `dated ${t(last.from)} – ${t(last.to)}${last.scans ? `, ${last.scans} late shop reads` : ""}${last.tables ? ", item list or corrections changed" : ""}` +
+      `${(last.items || []).length ? ` (${esc(last.items.slice(0, 8).join(", "))}${last.items.length > 8 ? ", …" : ""})` : ""}.</p>` : "") +
+    `<p class="muted">Tell Claude "rebuild the prices" to build them again with it (about 5 min from the home PC), or "drop the late data" to keep them as they are.</p>`;
 }
 function upLevel(f) { return f <= 0 ? "" : f >= 0.9 ? "g4" : f >= 0.6 ? "g3" : f >= 0.3 ? "g2" : "g1"; }
 function renderUptime() {   // today and the 2 days before, in this browser's time: a dot per 2 hours, its green the share live

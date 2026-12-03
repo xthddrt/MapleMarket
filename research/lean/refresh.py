@@ -25,14 +25,23 @@ import fair  # noqa: E402
 import feed  # noqa: E402
 
 
-def refresh(db_path, state, out, log=print, whole=False, pred_seed=None, with_feed=False):
+def refresh(db_path, state, out, log=print, whole=False, pred_seed=None, with_feed=False, drop_late=False):
     t0 = time.time()
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, isolation_level=None)
     st = fair.open_state(state)
+    fair_out = os.path.join(out, "fair_web")
     try:
+        if drop_late:   # (the owner's call: the rows left out stay out)
+            fair.write_held(st, fair_out, {**fair.held(st), "late": []})
         db.execute("BEGIN")
         eq = equip.Equip(db, st, log, os.path.join(out, "equip_deviation_web"))
-        r = fair.run_on(db, st, os.path.join(out, "fair_web"), eq, log, whole, pred_seed)
+        try:
+            r = fair.run_on(db, st, fair_out, eq, log, whole, pred_seed)
+        except fair.Held as e:   # (the tabs as they were, until the owner says --whole)
+            h = fair.held(st)
+            fair.write_held(st, fair_out, {**h, "waiting": h["waiting"] or {"why": str(e), "since": int(time.time() * 1000)}})
+            log(f"HELD, not built from the start without the owner: {e}. The tabs stay as they were; --whole when the owner says so")
+            return None
         m = eq.meta
         log(f"equipment deviation: {m['n']:,} offers ({m['since']} - {m['until']})")
         t1 = time.time()
@@ -54,8 +63,10 @@ if __name__ == "__main__":
     ap.add_argument("--db", required=True)
     ap.add_argument("--state", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--whole", action="store_true", help="from the start, whatever is kept")
+    ap.add_argument("--whole", action="store_true", help="from the start, whatever is kept: only when the owner says so "
+                    "(nothing else builds from the start; <out>/fair_web/held.json says what waits for them)")
+    ap.add_argument("--drop-late", action="store_true", help="the owner's call: the rows left out (held.json's late) stay out")
     ap.add_argument("--feed", action="store_true", help="also the PCs' pricing feed, <out>/feed_web (a fresh one lets them buy)")
     a = ap.parse_args()
     stamp = lambda m: print(time.strftime("%Y-%m-%d %H:%M:%S"), m, flush=True)   # noqa: E731
-    refresh(a.db, a.state, a.out, stamp, a.whole, with_feed=a.feed)
+    refresh(a.db, a.state, a.out, stamp, a.whole, with_feed=a.feed, drop_late=a.drop_late)

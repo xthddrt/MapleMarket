@@ -357,7 +357,10 @@ def _update(self, t_end_ms, whole=False, days=1.5):
     st, db, gi = self.st, self.db, self.gi
     e_old = self._meta("e_cut")
     e_new = t_end_ms - REPRICE_H * H
-    whole = whole or e_old is None or self._meta("e_version") != 1 or e_old > e_new
+    if not whole and e_old is not None and (self._meta("e_version") != 1 or e_old > e_new):
+        from fair import Held   # (never from the start unasked; owner, 2026-12-02)
+        raise Held("the equipment model's kept rows are of another version or end after the database")
+    whole = whole or e_old is None
     st.execute("BEGIN")
     if not whole and self._meta("e_no_placeholder") is None:   # (rows kept before the placeholder was no serial)
         st.execute("UPDATE e_sale SET serial = NULL WHERE serial = ?", (NO_SERIAL,))

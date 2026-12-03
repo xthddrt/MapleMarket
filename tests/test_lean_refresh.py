@@ -305,13 +305,30 @@ def main():
                            json.load(open(os.path.join(tmp, "o1", "fair_web", "items.json")))["meta"]["snapshot_ms"]))
             n_items = len(json.load(open(os.path.join(tmp, "o1", "fair_web", "items.json")))["items"])
             checks.append(("the made-up market has every item", n_items, len(ITEMS)))
-            # a row before the cut changed: built from the start
+            # a row before the cut changed: never built from the start unasked (owner, 2026-12-02: "there should never be
+            # any full rebuilds without my approval"); left out and listed for the owner, built again only when asked
+            held_file = os.path.join(tmp, "o1", "fair_web", fair.HELD_FILE)
+            held = lambda: json.load(open(held_file)) if os.path.exists(held_file) else None   # noqa: E731
             db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
             db.execute("UPDATE scans SET excluded = 'test' WHERE id = (SELECT MIN(id) FROM scans)")
             db.commit()
             db.close()
             r3 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
-            checks.append((tag + "a scan before the cut left out: built from the start", bool(r3["whole"]), True))
+            checks.append((tag + "a scan before the cut left out: not built from the start, listed for the owner",
+                           (r3["whole"], len((held() or {}).get("late", [])), (held() or {}).get("waiting")), (None, 1, None)))
+            if with_log:
+                checks.append((tag + "... the log's changed rows counted", held()["late"][0]["rows"] > 0, True))
+            items_at = os.path.getmtime(os.path.join(tmp, "o1", "fair_web", "items.json"))
+            st_ = sqlite3.connect(os.path.join(tmp, "s1", "state.db"))
+            st_.execute("UPDATE meta SET v = '\"old\"' WHERE k = 'version'")   # (another version kept: a build waits)
+            st_.commit()
+            st_.close()
+            r8 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
+            checks.append((tag + "another version kept: held, the tabs as they were, waiting for the owner",
+                           (r8, os.path.getmtime(os.path.join(tmp, "o1", "fair_web", "items.json")) == items_at,
+                            (held()["waiting"] or {}).get("why")), (None, True, "kept by another version")))
+            r9 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet, whole=True)
+            checks.append((tag + "the owner's --whole: built from the start, nothing held any more", (r9["whole"], held()), ("asked for", None)))
             st_ = sqlite3.connect(os.path.join(tmp, "s1", "state.db"))
             kept = dict(st_.execute("SELECT k, v FROM meta WHERE k IN ('fp', 'fp_log')"))
             st_.close()
@@ -331,7 +348,9 @@ def main():
                 db.commit()
                 db.close()
                 r7 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
-                checks.append((tag + "... shown wrong (0): built from the start", bool(r7["whole"]), True))
+                checks.append((tag + "... shown wrong (0): left out, listed, not built", (r7["whole"], len(held()["late"])), (None, 1)))
+                refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet, drop_late=True)
+                checks.append((tag + "... the owner's --drop-late: nothing listed any more", held(), None))
                 # a listing sent again with another name: the shared names counted again whole (the log of listings)
                 db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
                 n_sid = db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'sid_changes'").fetchone()
@@ -347,7 +366,8 @@ def main():
                 m.db.commit()
                 m.db.close()
                 r4 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
-                checks.append((tag + "the log trimmed before a run read it: built from the start", bool(r4["whole"]), True))
+                checks.append((tag + "the log trimmed before a run read it: the tables read whole, not built from the start",
+                               (r4["whole"], held()["late"][-1]["rows"]), (None, None)))
                 m.db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
                 m.step(3)
                 m.db.close()

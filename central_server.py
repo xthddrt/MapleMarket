@@ -1877,6 +1877,16 @@ def pc_uptime(db, now):
         return {m: uptime_spans(d, int(now.timestamp())) for m, d in mins.items()}
 
 
+def refresh_held():
+    """What the price refresh holds for the owner (research/lean/fair.py's held.json: late rows left out, or a build from
+    the start waiting for their OK; owner, 2026-12-02: "there should never be any full rebuilds without my approval")."""
+    try:
+        with open(os.path.join(review_server.FAIR, "held.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 def _pcs_make():
     """The PCs view: each PC's last log line (pc_share.py streams every PC's log, the buyer's too) and when, its last
     room visit and the share of the last 12 / 24 h it was visiting rooms (crawls), the shops it read in the last hour
@@ -1962,7 +1972,7 @@ def _pcs_make():
         p["status"] = pc_status(p["log_at"], p["line"], now.strftime(_TS), p.get("signin_at"))
     order = {"signin": 0, "live": 1, "quiet": 2, "down": 3}   # (one waiting for the owner first: it needs them)
     view = {"now": now.strftime(_TS), "stale": stale, "live_s": PCS_LIVE_S, "quiet_s": PCS_QUIET_S, "waiting_s": PCS_WAITING_S,
-            "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
+            "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower())), "held": refresh_held()}
     _PCS[:] = [time.time(), view]
     return view
 

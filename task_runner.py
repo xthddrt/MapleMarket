@@ -776,8 +776,8 @@ try:
     if sync_client.configured():
         p = (globals().get("SYNC_PROC") or [None])[0]
         if p is not None and p.poll() is None:   # (the background uploader stopped first: it holds the upload lock;
-            p.terminate()                         #  a round it was in is redone, nothing is marked done unsent)
-            p.wait(timeout=30)
+            p.terminate()                         #  a round it was in is redone, nothing is marked done unsent; it
+            p.wait(timeout=120)                   #  makes one last round when stopped, a slow server's included)
         sync_client.run(once=True)   # what the last minutes added, before the task ends
 except Exception:
     traceback.print_exc()

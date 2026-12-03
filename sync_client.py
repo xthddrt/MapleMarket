@@ -872,6 +872,22 @@ def _lock(parent=None):
             time.sleep(5)
 
 
+class _Stopped(BaseException):
+    """SIGTERM to the background uploader: its scraper's scope stopped (systemctl stop signals every process in it at
+    once, the scraper too). 2026-12-02: two runners stopped that way left their last ~20 s unsent for 4.5 and 6 h, and
+    the server's refresh rebuilt everything from the start when they came."""
+
+
+def _last_round(cfg, accept_deletions, why):
+    # (one last round first: the readings of its last minute would otherwise wait for its next run, and every other
+    # scraper's shared skip (/api/known_shops) would open those shops again; 2026-11-15 23:04: 38 rows)
+    try:
+        sync_once(cfg, accept_deletions)
+        say(f"sync: {why}: its last readings uploaded; so does its upload")
+    except Exception as e:   # noqa: BLE001  (server down: they wait in market.db for the next run, as before)
+        say(f"sync: {why}: its last readings not uploaded ({type(e).__name__}: {e})")
+
+
 def run(once=False, accept_deletions=False, parent=None):
     """Upload every interval_s seconds (or once). Errors (server down, no network) are logged and
     tried again next round: the data waits safely in market.db. A refused round (check_ids) is logged
@@ -880,6 +896,20 @@ def run(once=False, accept_deletions=False, parent=None):
     lock = _lock(parent)
     if lock is None:
         return
+    if parent is not None and sys.platform != "win32":   # (stopped: a last round, a round cut short is redone whole)
+        import signal
+
+        def _term(*_):
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)   # (one is enough; systemd's SIGKILL still ends it)
+            raise _Stopped()
+        signal.signal(signal.SIGTERM, _term)
+    try:
+        return _loop(cfg, once, accept_deletions, parent)
+    except _Stopped:
+        _last_round(cfg, accept_deletions, "stopped")
+
+
+def _loop(cfg, once, accept_deletions, parent):
     pruned = 0
     while True:
         if time.time() - pruned > PRUNE_EVERY_S or shutil.disk_usage(ROOT).free < MIN_FREE_GB * 2 ** 30:
@@ -893,13 +923,7 @@ def run(once=False, accept_deletions=False, parent=None):
             finally:
                 st.close()
         if parent is not None and not _alive(parent):
-            # (one last round first: the readings of its last minute would otherwise wait for its next run, and every
-            # other scraper's shared skip (/api/known_shops) would open those shops again; 2026-11-15 23:04: 38 rows)
-            try:
-                sync_once(cfg, accept_deletions)
-                say("sync: the scraper has stopped: its last readings uploaded; so does its upload")
-            except Exception as e:   # noqa: BLE001  (server down: they wait in market.db for the next run, as before)
-                say(f"sync: the scraper has stopped: its last readings not uploaded ({type(e).__name__}: {e})")
+            _last_round(cfg, accept_deletions, "the scraper has stopped")
             return
         try:
             sync_once(cfg, accept_deletions)

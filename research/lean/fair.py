@@ -1002,6 +1002,45 @@ def run(db_path, state, out, eq=None, log=print, whole=False, pred_seed=None):
 
 
 FAIR_META = "k NOT LIKE 'e!_%' ESCAPE '!'"   # (the equipment model keeps its own under e_)
+PAST_CHANGED = "the rows before the last cut changed (a late upload or a correction)"
+HELD_FILE = "held.json"   # (in the Fair tab's folder; the PCs tab shows it)
+
+
+class Held(Exception):
+    """A build from the start nobody asked for (owner, 2026-12-02: "there should never be any full rebuilds without my
+    approval"): the run stops before doing anything and the tabs stay as they were, until a run with whole=True."""
+
+
+def held(st):
+    """What waits for the owner: {"late": [rows changed before the cut, left out], "waiting": {why, since} or None}."""
+    return meta(st, "held", {"late": [], "waiting": None})
+
+
+def write_held(st, out, h):
+    set_meta(st, "held", h)
+    path = os.path.join(out, HELD_FILE)
+    if h["late"] or h["waiting"]:
+        os.makedirs(out, exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(h, f)
+        os.replace(path + ".tmp", path)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def _late(db, cut, log_from, log_to, last_scan):
+    """The rows changed up to `cut` since the last run (from the server's log; None when it couldn't say), their time
+    span (ms; from None: every row, e.g. all sales worked out again), and the scans that came in late with their items."""
+    rows = lo = hi = None
+    if log_from is not None and log_to is not None:
+        rows, lo, hi = db.execute("SELECT COUNT(*), MIN(jd), MAX(jd) FROM fp_changes WHERE id > ? AND id <= ? AND jd <= ?",
+                                  (log_from, log_to, cut)).fetchone()
+    late = "FROM scans s WHERE s.id > ? AND julianday(s.scanned_at) <= ?"
+    scans = db.execute(f"SELECT COUNT(*) {late}", (last_scan or 0, cut)).fetchone()[0]
+    items = [n for (n,) in db.execute(f"SELECT DISTINCT l.item_name FROM listings l WHERE l.scan_id IN (SELECT s.id {late}) "
+                                      "AND l.item_name IS NOT NULL LIMIT 20", (last_scan or 0, cut))]
+    return {"noticed": int(time.time() * 1000), "rows": rows, "from": ms(lo) if lo is not None and lo > 0 else None,
+            "to": ms(hi) if hi is not None and hi > 0 else None, "scans": scans, "items": items}
 
 
 def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
@@ -1040,7 +1079,7 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     elif meta(st, "eq_ready") != eq.ready:
         why = "the equipment model came or went"
     elif past_changed:
-        why = "the rows before the last cut changed (a late upload or a correction)"
+        why = PAST_CHANGED
     else:
         # an item seen permanent for the first time: only if its kept rows have time-limited copies (they were its
         # line until now, and are another product from now on) is anything kept wrong; found by the game's name of it
@@ -1051,6 +1090,18 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
                                    "AND id <= ? LIMIT 1", (name[0], item, meta(st, "last_listing", 0))).fetchone():
                 why = f"item {item}, with time-limited copies kept, is now also seen permanent"
                 break
+    # (only a run asked for, or one with nothing kept, builds from the start; owner, 2026-12-02: "there should never be
+    #  any full rebuilds without my approval". Rows changed before the cut stay left out, listed for the owner)
+    if why is not None and why not in ("asked for", "nothing kept yet"):
+        if why != PAST_CHANGED:
+            raise Held(why)
+        from_log = fp_new is None   # (the log said what changed; else the tables' sums did, which can't count rows)
+        h, late = held(st), _late(db, cut_old, log_from if from_log else None, log_at[0] if from_log else None, meta(st, "last_scan"))
+        late["tables"] = small != meta(st, "fp_small")   # (game_items, corrections, deletions or exclusions changed)
+        h["late"] = (h["late"] + [late])[-50:]
+        write_held(st, out, h)
+        log(f"fair: {why}: left out, not built from the start without the owner ({h['late'][-1]})")
+        why = None
     redraw = set(meta(st, "redraw", []))
     tail_new = None
     tick = Clock(log)
@@ -1114,6 +1165,8 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
                  ("redraw", [])):
         set_meta(st, k, v)
     st.execute("COMMIT")
+    if why is not None:   # (built from the start: nothing left out or waiting any more)
+        write_held(st, out, {"late": [], "waiting": None})
     log(f"fair: {n:,} items to {ms(t_end)} (cut {ms(cut_new)}) in {time.time() - t0:.1f} s")
     return {"t_end": t_end, "cut": cut_new, "items": n, "whole": why}
 
