@@ -214,7 +214,11 @@ Every runner starts through a keeper, in a systemd scope of its own. An out-of-m
 systemd-run --user --scope -q --unit=mm5-keeper-$(date +%H%M%S) bash -c 'cd ~/MapleMarket && MM_DISPLAY=:5 setsid nohup linux/keep_runner.sh 24 >/dev/null 2>&1 </dev/null & disown'
 ```
 
-**Buyer:** the same command with `MM_RUNNER_ARGS=--orders-only` added before `linux/keep_runner.sh`. The buyer also needs item data before its first run. Copy the `game_items` and `item_kinds` tables from a scraper's `market.db`, or run:
+**Buyer:** the same command with `MM_RUNNER_ARGS=--orders-only` added before `linux/keep_runner.sh`.
+
+**Item data:** a new display's `market.db` starts empty. Its runner builds the `game_items` table by itself at its first
+pass, from the display's own game (once MapleStory is installed; `shop_reader.require_game_data`, about 5 s; since
+2026-12-03, when mini-4 :8 stopped every pass at "No game item data" until it was built by hand). By hand, the same:
 
 ```
 .venv/bin/python build_game_items.py

@@ -1805,12 +1805,30 @@ def reload_game_items():
         table.update(load())
 
 
-def require_game_data():
+def require_game_data(log=lambda s: print(s, flush=True)):
     """Refuse to read shops without the game's item list: every name check (verified names, cut-off
-    names completed, item ids, NX vs equipment) silently turns off without it, and nothing said so."""
+    names completed, item ids, NX vs equipment) silently turns off without it, and nothing said so.
+    A table missing or empty (a new display's market.db starts empty) is built first from this display's own game data
+    and read in everywhere (build_game_items.refresh, as packet_shop after a game update), so the runner's first pass
+    goes on (owner, 2026-12-03: "Yes, add it"; mini-4 :8 stopped every pass here until the table was built by hand and
+    the runner started again, as it loaded the table once, and the keeper waits 10 min between restarts)."""
+    if GAME_ITEMS:
+        return
+    import build_game_items
+    if build_game_items.data_stamp() is not None:
+        log(f"  no game item data in {DB_PATH}: building it from the game's data ({build_game_items.DATA})")
+        t0 = time.time()
+        try:
+            n = build_game_items.refresh(DB_PATH)
+        except Exception as e:   # noqa: BLE001  (said, then refused below)
+            log(f"  ... the build failed: {type(e).__name__}: {e}")
+        else:
+            reload_game_items()
+            log(f"  game_items: {n} items ({time.time() - t0:.1f}s)")
     if not GAME_ITEMS:
-        raise RuntimeError(f"No game item data (the game_items table in {DB_PATH} is missing or empty; "
-                           "build it with build_game_items.py): names can't be checked, so no shop is read")
+        raise RuntimeError(f"No game item data (the game_items table in {DB_PATH} is missing or empty, and no game data "
+                           f"to build it from in {build_game_items.DATA}: install the game, or run "
+                           "build_game_items.py): names can't be checked, so no shop is read")
 
 
 STAT_COLUMNS = {"Weapon Attack": "weapon_attack", "Magic Attack": "magic_attack", "Weapon Def.": "weapon_def",

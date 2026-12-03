@@ -441,9 +441,8 @@ deleted, so nothing of another account comes along. `"vpn_netns": false`: no VPN
 rest of the sandbox as on the other displays; `linux/sandbox.sh`'s header). The buyer's keys: `"scrape_only": false`,
 `"money_account": true`, `"buy_live": true`, `"accept_test_orders": true` (test orders: a machine name ending `-test`,
 under 51 mesos). It runs `task_runner.py --orders-only`, the only mode that may buy (`buyer.ORDERS_RUNNER`), and buys
-only its orders' offers. A new checkout's `market.db` starts empty: copy `game_items` and `item_kinds` from another
-checkout's (or run `build_game_items.py`), or every trip stops at "No game item data", and restart the runner (it
-loads them once). Keeper: `MM_DISPLAY=:8 MM_RUNNER_ARGS=--orders-only linux/keep_runner.sh 24`.
+only its orders' offers. A new checkout's `market.db` starts empty: the runner builds `game_items` from the display's
+own game at its first trip (`shop_reader.require_game_data`; by hand: `build_game_items.py`). Keeper: `MM_DISPLAY=:8 MM_RUNNER_ARGS=--orders-only linux/keep_runner.sh 24`.
 
 ## Keeping a runner alive: `linux/keep_runner.sh`
 
