@@ -39,6 +39,15 @@ not from a copy (owner: "if that still keeps a link of sorts, then most likely i
     python3 linux/display_walls.py checkout N       display :N's checkout: the one whose config names its prefix (exit 1: none
                                                     here); not found by number (HOME-2's ~/MapleMarket-5 is :9's)
     python3 linux/display_walls.py whose DIR        the display whose checkout DIR is (exit 1: none)
+    python3 linux/display_walls.py users PATH...    this user's processes working in, or holding a file open in, PATH (exit 1:
+                                                    some), one a line: pid, command, path (linux/move_display.sh)
+    python3 linux/display_walls.py units N OLD NEW [--main]
+                                                    display :N's systemd user services (and their timers) running from OLD:
+                                                    unit, timer, state, transient or file, the systemd-run line that makes it
+                                                    again in NEW (exit 1: some)
+    python3 linux/display_walls.py repoint OLD NEW [OLD NEW...] [--dry-run]
+                                                    every checkout's config path into OLD made to name NEW (a buyer's
+                                                    "crawl_db"), each change one line
 
 The report also checks the checkouts' configs (config_walls): a config that is a link to another checkout's, and a machine name,
 Google account or Wine prefix named by two checkouts, are shared; every display's are its own.
@@ -399,8 +408,8 @@ def report():
             for m, e in ds.items():
                 ey = _json(os.path.join(e["state"], "exit-region.json")) or {}
                 if m > n and ey.get("ip") == ex["ip"] and not ey.get("no_vpn"):
-                    bad += 1
-                    lines.append(f"SHARED  :{n} and :{m} were last on the same VPN exit")
+                    # (allowed: owner, 2026-12-03, "vpn shared is fine i dont care about that"; shown, not counted)
+                    lines.append(f"note    :{n} and :{m} were last on the same VPN exit (allowed)")
     walls, notes = config_walls()
     bad += len(walls)
     lines += walls + notes
@@ -455,7 +464,187 @@ def config_walls():
     if os.path.exists(LEGACY_INSTALLER):
         notes.append(f"unused  {LEGACY_INSTALLER}: one installer for every display, from before 2026-12-03 (each display "
                      f"downloads its own now): rm {LEGACY_INSTALLER}")
+    # (a path in one display's config into another display's checkout: SHARED. But a buyer's "crawl_db", a scraper's database
+    #  on the same PC read directly (read-only), for its fallback room list, space chances and where shops stand: allowed,
+    #  shown (HOME-1 :8 reading :6's; owner, 2026-12-03: "so it sounds like a non issue"). The PC's own checkout counts only
+    #  for its data, its code is everyone's)
+    for co, c in cs.items():
+        if c["link"]:
+            continue
+        for key, raw, p in config_paths(c["config"]):
+            for other in cs:
+                inside = p == other or p.startswith(other + os.sep)
+                if other == co or not inside or (other == _real(MAIN) and not _is_data(os.path.relpath(p, other))):
+                    continue
+                if key == "crawl_db" and p.endswith(".db"):
+                    notes.append(f"note    {co}'s crawl_db reads {raw}: another display's database, read-only (allowed)")
+                else:
+                    shared.append(f"SHARED  {co}'s {key} reads {raw}: in {other}, another display's checkout")
+            if p.startswith(os.path.join(HOME, "MapleMarket")) and not os.path.exists(p):
+                notes.append(f"note    {co}'s {key} names {raw}, which isn't there")
     return shared, notes
+
+
+DATA = ("logs", "captures", "exports", "web_lists", "sync_state.json", "room_views.json", "task_args.txt", "tests/regress_state.json",
+        "stop_now.txt", "stop_after_pass.txt", "calm_off.txt")   # (what a display writes in its checkout, besides its databases;
+# .gitignore's "data and per-machine state"; linux/move_display.sh moves them)
+
+
+def _is_data(rel):
+    """A path, relative to a checkout, that is a display's data there (DATA, or a top-level database)."""
+    top = rel.split(os.sep)[0]
+    return (any(rel == d or rel.startswith(d + os.sep) for d in DATA)
+            or (os.sep not in rel and re.search(r"\.db(-wal|-shm|-journal)?$|^market\.db\.before-", top) is not None))
+
+
+def config_paths(c):
+    """[(key, value as written, its real path)] of a config's values that are paths in the home folder (a string or a list)."""
+    out = []
+    for k, v in c.items():
+        for x in (v if isinstance(v, list) else [v]):
+            if isinstance(x, str) and (x.startswith("~/") or x.startswith(HOME + os.sep)):
+                out.append((k, x, _real(x)))
+    return out
+
+
+def users(paths):
+    """[(pid, command, path)] of this user's processes (but this one and its callers) working in, or holding a file open in, one
+    of paths: what a move of them would pull from under a program. Xwayland's own log is left out (it follows the rename)."""
+    roots = [_real(p) for p in paths]
+    under = lambda x: any(x == r or x.startswith(r + os.sep) for r in roots)   # noqa: E731
+    mine, p = set(), os.getpid()
+    while p > 1 and p not in mine:   # (this process and its callers: the script that asked)
+        mine.add(p)
+        try:
+            p = int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    out = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit() or int(d) in mine:
+            continue
+        try:
+            if os.stat(f"/proc/{d}").st_uid != os.getuid():
+                continue
+            cmd = open(f"/proc/{d}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+            if cmd.startswith("Xwayland ") or "/Xwayland " in cmd:
+                continue
+            seen = [os.readlink(f"/proc/{d}/cwd")]
+            for fd in os.listdir(f"/proc/{d}/fd"):
+                try:
+                    seen.append(os.readlink(f"/proc/{d}/fd/{fd}"))
+                except OSError:
+                    pass
+        except OSError:
+            continue
+        hit = next((x for x in seen if under(x.replace(" (deleted)", ""))), None)
+        if hit:
+            out.append((int(d), " ".join(cmd.split())[:100], hit))
+    return out
+
+
+def units(paths):
+    """[{unit, timer, active, cwd, argv, calendar, memory_max}] of this user's systemd services whose working folder or command
+    is in one of paths (a transient timer's service: mm-buyer-report-N, made with systemd-run in a checkout), with the timer
+    that starts it: what a move of them breaks at its next start."""
+    import subprocess
+    roots = [_real(p) for p in paths]
+    under = lambda x: any(x == r or x.startswith(r + os.sep) for r in roots)   # noqa: E731
+
+    def show(names, props):
+        try:
+            txt = subprocess.run(["systemctl", "--user", "show", "-p", ",".join(props), *names], capture_output=True, text=True,
+                                 timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return [dict(ln.split("=", 1) for ln in block.splitlines() if "=" in ln) for block in txt.strip().split("\n\n") if block.strip()]
+
+    try:
+        listed = subprocess.run(["systemctl", "--user", "list-units", "--all", "--no-legend", "--plain", "--type=service"],
+                                capture_output=True, text=True, timeout=30).stdout.split("\n")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = [ln.split()[0] for ln in listed if ln.strip()]
+    out = []
+    for s in show(names, ["Id", "WorkingDirectory", "ExecStart", "TriggeredBy", "ActiveState", "MemoryMax", "Transient"]) if names else []:
+        argv = re.search(r"argv\[\]=(.*?) ;", s.get("ExecStart", ""))
+        argv = argv.group(1).split() if argv else []
+        wd = s.get("WorkingDirectory", "")
+        if not (under(_real(wd)) if wd.startswith("/") else False) and not any(a.startswith("/") and under(_real(a)) for a in argv):
+            continue
+        timer = next((t for t in s.get("TriggeredBy", "").split() if t.endswith(".timer")), "")
+        cal = ""
+        if timer:
+            t = (show([timer], ["TimersCalendar"]) or [{}])[0]
+            m = re.search(r"OnCalendar=(.*?) ;", t.get("TimersCalendar", ""))
+            cal = m.group(1) if m else ""
+        mm = s.get("MemoryMax", "")
+        out.append({"unit": s.get("Id", ""), "timer": timer, "active": s.get("ActiveState", ""), "cwd": wd, "argv": argv,
+                    "calendar": cal, "memory_max": mm if mm.isdigit() else "", "transient": s.get("Transient") == "yes"})
+    return out
+
+
+def restart_command(u, old, new):
+    """The systemd-run line that makes unit u again with old's paths as new's (shell-quoted)."""
+    import shlex
+    swap = lambda x: new + x[len(old):] if x == old or x.startswith(old + os.sep) else x   # noqa: E731
+    name = (u["timer"] or u["unit"]).rsplit(".", 1)[0]
+    cmd = ["systemd-run", "--user", f"--unit={name}"]
+    if u["calendar"]:
+        cmd.append(f"--on-calendar={u['calendar']}")
+    if u["memory_max"]:
+        cmd += ["-p", f"MemoryMax={u['memory_max']}"]
+    if u["cwd"]:
+        cmd.append(f"--working-directory={swap(u['cwd'])}")
+    return " ".join(shlex.quote(x) for x in cmd + [swap(a) for a in u["argv"]])
+
+
+def display_units(n, old, main=False):
+    """units(old) that are display :n's. In the PC's own checkout (main) only those named for :n (mm-buyer-report-5, mm5-...)
+    or running a display's program there (buyer_report.py, task_runner.py, keep_runner.sh, sync_client.py): the PC's own
+    (HOME-1's tab refresh, the feed backup) stay where they are."""
+    out = []
+    for u in units([old]):
+        named = re.search(rf"(^|\D){n}(\D|$)", (u["timer"] or u["unit"]).rsplit(".", 1)[0]) is not None
+        runs = any(os.path.basename(a) in ("buyer_report.py", "task_runner.py", "keep_runner.sh", "sync_client.py") for a in u["argv"])
+        if not main or named or runs:
+            out.append(u)
+    return out
+
+
+def repoint(moves, dry=False):
+    """Every checkout's config value that is a path into a moved place made to name its new place: moves {old: new} (real
+    paths). Written in place (its mode kept), "~/" kept where it was. [(config, key, old value, new value)]."""
+    changed = []
+    for co, c in configs().items():
+        if c["link"]:
+            continue
+        cfg = os.path.join(co, "config.local.json")
+        data, hit = c["config"], []
+        for k, v in data.items():
+            vals = v if isinstance(v, list) else [v]
+            new_vals = []
+            for x in vals:
+                y = x
+                if isinstance(x, str) and (x.startswith("~/") or x.startswith(HOME + os.sep)):
+                    p = _real(x)
+                    for old, new in moves.items():
+                        if p == old or p.startswith(old + os.sep):
+                            y = new + p[len(old):]
+                            if x.startswith("~/") and y.startswith(HOME + os.sep):
+                                y = "~/" + y[len(HOME) + 1:]
+                            hit.append((k, x, y))
+                            break
+                new_vals.append(y)
+            data[k] = new_vals if isinstance(v, list) else new_vals[0]
+        if hit and not dry:
+            mode = os.stat(cfg).st_mode & 0o777
+            fd = os.open(cfg + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+            with os.fdopen(fd, "w") as f:
+                json.dump(data, f, indent=2)
+            os.replace(cfg + ".tmp", cfg)
+        changed += [(cfg, k, a, b) for k, a, b in hit]
+    return changed
 
 
 def running(n, checkout=None):
@@ -575,6 +764,17 @@ def main(argv):
     elif len(argv) == 3 and argv[1] == "others":
         code, lines = 0, ["\t".join([o["n"], o["account"], o["machine"], o["checkout"], o["size"], o["last_used"],
                                      "running" if o["running"] else "stopped"]) for o in others(argv[2])]
+    elif len(argv) >= 3 and argv[1] == "users":
+        found = users(argv[2:])
+        code, lines = (1 if found else 0), [f"{p}\t{cmd}\t{path}" for p, cmd, path in found]
+    elif len(argv) in (5, 6) and argv[1] == "units" and argv[5:] in ([], ["--main"]):
+        found = display_units(argv[2], _real(argv[3]), main=argv[5:] == ["--main"])
+        code, lines = (1 if found else 0), ["\t".join([u["unit"], u["timer"] or "-", u["active"], "transient" if u["transient"] else "file",
+                                                       restart_command(u, _real(argv[3]), _real(argv[4]))]) for u in found]
+    elif len(argv) >= 4 and argv[1] == "repoint" and len([a for a in argv[2:] if a != "--dry-run"]) % 2 == 0:
+        pairs = [a for a in argv[2:] if a != "--dry-run"]
+        changed = repoint({_real(pairs[i]): _real(pairs[i + 1]) for i in range(0, len(pairs), 2)}, dry="--dry-run" in argv)
+        code, lines = 0, [f"{cfg}: {k} {a} -> {b}" for cfg, k, a, b in changed]
     elif len(argv) == 3 and argv[1] in ("checkout", "whose"):
         got = checkout_of(argv[2]) if argv[1] == "checkout" else whose(argv[2])
         code, lines = (0, [got]) if got else (1, [])
