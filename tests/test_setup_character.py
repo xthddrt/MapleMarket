@@ -95,6 +95,12 @@ ws = sc.words(game, sc.options_window(title))
 checks.append(("... CONFIRM and CANCEL", (near(sc.find(ws, "CONFIRM", need=0.8), 763, 616),
                                           near(sc.find(ws, "CANCEL", need=0.8), 832, 616)), (True, True)))
 
+# --- "Save changes before exit?" (the options window's CANCEL, mini-4 :8 08:07): its OK from its question
+ok = sc.save_box_ok(sc.words(screen("save_box_540_330.png"), sc.SAVE_AREA))
+checks.append(("'Save changes before exit?': its OK at (734, 411)", ok is not None and abs(ok[0] - 734) <= 6 and
+               abs(ok[1] - 411) <= 6, True))
+checks.append(("... not on the options window without it", sc.save_box_ok(sc.words(game, sc.SAVE_AREA)), None))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

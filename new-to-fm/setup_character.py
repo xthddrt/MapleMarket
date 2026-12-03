@@ -12,8 +12,9 @@ set up to exactly what it needs to be. record it and code it"; segment 2a of new
 Steps 2-5 read the screen and check what they did (owner, 2026-12-03: "after character creation you have to upgrade the
 code to account for closing the first information popup. then have an OCR style logic to update all the settings"): the
 words on it and where they stand (OCR: the key layout box, MENU, GAME OPTION, the options window, its Graphics tab, the
-Graphic Quality setting and its list, the actions on the keys, CONFIRM, CANCEL), a box by its own button wherever it
-stands (the controls guide by its END CHAT, as maple_island's NPC boxes; Key Bindings by its title bar), the chat and the
+Graphic Quality setting and its list, the actions on the keys, CONFIRM, the "Save changes before exit?" box), a box by
+its own button wherever it stands (the controls guide by its END CHAT, as maple_island's NPC boxes; Key Bindings by its
+title bar), the chat and the
 quick slots by their buttons' two looks (chat_box, quick_slots: the runner's own, after every login). A step acts only
 when its setting isn't so already, and checks the setting after: run again on a character set up, nothing changes.
 Was: each click when the screen around the owner's point looked like the owner's screen there. On mini-4 :8
@@ -92,6 +93,12 @@ KB_TITLE = "ui-keybindings.png"
 KB_FOUND = 0.8
 KEYS = {"Shift": (28, 215, 61, 247), "C": (163, 215, 196, 247), "Ctrl": (17, 248, 50, 280), "Alt": (119, 248, 152, 280)}
 KB_BUTTONS = {"CONFIRM": (521, 424), "CANCEL": (591, 424)}   # (when not read)
+# Both windows close with CONFIRM, the owner's way, even when nothing changed: their CANCEL asks "Save changes before
+# exit?" (OK / CANCEL) after a tab was only looked at (mini-4 :8, 2026-12-03 08:07). That box, if it comes: its OK, which
+# isn't read (too small), from its question's centre (the question at (682, 367), OK at (734, 411))
+SAVE_ASK = "Save changes before exit"
+SAVE_OK = (52, 44)
+SAVE_AREA = (150, 100, 1216, 700)
 KB_BUTTON_AREA = (300, 400, 640, 450)
 MOVES = [("JUMP", "Alt", "Shift"), ("ATTACK", "Ctrl", "C")]   # (the action, the key it comes on, the key it goes to)
 HOLDS = 0.7   # a key's word is its action at this likeness ("JUme" for JUMP: 0.75; "BTTACK" for ATTACK: 0.83)
@@ -197,6 +204,12 @@ def key_state(frame, origin):
         ws = words(frame, (origin[0] + x0, origin[1] + y0, origin[0] + x1, origin[1] + y1), scale=4)
         out[key] = [w[0] for w in ws]
     return out
+
+
+def save_box_ok(ws):
+    """The "Save changes before exit?" box's OK (a client point) from the words read, or None when it isn't open."""
+    q = find(ws, SAVE_ASK, need=0.8)
+    return (q[1] + SAVE_OK[0], q[2] + SAVE_OK[1]) if q else None
 
 
 def options_title(ws):
@@ -361,10 +374,25 @@ def quick_slots_hidden(g):
     log("  quick slots: hidden")
 
 
+def close_save_box(g, what):
+    """A "Save changes before exit?" box on the screen: its OK (saves what the window shows), checked gone. True if one
+    was there."""
+    ok = save_box_ok(words(g.frame(), SAVE_AREA))
+    if not ok:
+        return False
+    g.click(*ok)
+    g.park()
+    if not g.wait(lambda f: save_box_ok(words(f, SAVE_AREA)) is None, 5):
+        stop(what, "OK clicked on 'Save changes before exit?', the box is still there")
+    log(f"  {what}: 'Save changes before exit?': OK")
+    return True
+
+
 def graphics(g):
-    """MENU > GAME OPTION > Graphics: Graphic Quality to Very Low, CONFIRM; Very Low already: CANCEL."""
+    """MENU > GAME OPTION > Graphics: Graphic Quality to Very Low (unless it is already), CONFIRM."""
     what = "graphics"
     g.park()
+    close_save_box(g, what)   # (one left from a run before)
     title = options_title(words(g.frame(), OPTIONS_AREA))
     if not title:
         menu = find(words(g.frame(), MENU_AREA), "MENU")
@@ -400,7 +428,6 @@ def graphics(g):
             stop(what, "the Graphics tab has no Graphic Quality")
     label, value, ws = got
     if norm(value).startswith(VERY_LOW):
-        button = find(ws, "CANCEL", need=0.8)
         log(f"  {what}: Graphic Quality is {value!r} already")
     else:
         log(f"  {what}: Graphic Quality is {value!r}")
@@ -418,21 +445,23 @@ def graphics(g):
             g.key("esc")
             stop(what, "Graphic Quality didn't go to Very Low")
         label, value, ws = got
-        button = find(ws, "CONFIRM", need=0.8)
         log(f"  {what}: Graphic Quality {value!r}")
+    button = find(ws, "CONFIRM", need=0.8)
     if not button:
-        stop(what, "no CONFIRM / CANCEL read in the OPTIONS window")
+        stop(what, "no CONFIRM read in the OPTIONS window")
     g.click(button[1], button[2])
     g.park()
-    if not g.wait(lambda f: not options_title(words(f, OPTIONS_AREA)), 5):
-        stop(what, f"{button[0]} clicked, the OPTIONS window is still open")
-    log(f"  {what}: {button[0]}, the window closed")
+    if not g.wait(lambda f: not options_title(words(f, OPTIONS_AREA)), 5) and not (
+            close_save_box(g, what) and g.wait(lambda f: not options_title(words(f, OPTIONS_AREA)), 5)):
+        stop(what, "CONFIRM clicked, the OPTIONS window is still open")
+    log(f"  {what}: CONFIRM, the window closed")
 
 
 def key_bindings(g):
     """\\ (Key Bindings): Jump from Alt to Shift, Attack from Ctrl to C (a click on the key holding it picks it up, one on
-    the key it goes to puts it down), read back, CONFIRM; so already: CANCEL."""
+    the key it goes to puts it down), read back, CONFIRM (also when they were so already: CANCEL asks to save)."""
     what = "key bindings"
+    close_save_box(g, what)   # (one left from a run before)
     origin = kb_window(g.frame())
     if not origin:
         g.key("backslash")
@@ -468,14 +497,14 @@ def key_bindings(g):
     if any(not holds(keys[to], action) for action, _, to in MOVES):
         g.key("esc")
         stop(what, "Jump isn't on Shift or Attack isn't on C after two tries")
-    name = "CONFIRM" if moved else "CANCEL"
     b = find(words(g.frame(), (ox + KB_BUTTON_AREA[0], oy + KB_BUTTON_AREA[1], ox + KB_BUTTON_AREA[2],
-                               oy + KB_BUTTON_AREA[3])), name, need=0.8)
-    g.click(*(b[1:] if b else (ox + KB_BUTTONS[name][0], oy + KB_BUTTONS[name][1])))
+                               oy + KB_BUTTON_AREA[3])), "CONFIRM", need=0.8)
+    g.click(*(b[1:] if b else (ox + KB_BUTTONS["CONFIRM"][0], oy + KB_BUTTONS["CONFIRM"][1])))
     g.park()
-    if not g.wait(lambda f: kb_window(f) is None, 5):
-        stop(what, f"{name} clicked, the Key Bindings window is still open")
-    log(f"  {what}: Jump on Shift, Attack on C; {name}, the window closed")
+    if not g.wait(lambda f: kb_window(f) is None, 5) and not (
+            close_save_box(g, what) and g.wait(lambda f: kb_window(f) is None, 5)):
+        stop(what, "CONFIRM clicked, the Key Bindings window is still open")
+    log(f"  {what}: Jump on Shift, Attack on C{'' if moved else ' already'}; CONFIRM, the window closed")
 
 
 def main():
