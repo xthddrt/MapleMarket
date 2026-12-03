@@ -78,7 +78,8 @@
 <script src="/chart.js"></script>
 <script src="/colfilter.js"></script>
 <script>
-// Every item's fair price (fair_v3) with its ±1σ band over its whole history, and every sale and quote seen. The data is
+// Every item's fair price (fair_v3) with its ±1σ band over its whole history, and every sale seen (no asks since 2026-12-03,
+// owner: "it no longer shows asks. it just shows sales. that way loading it should be much faster"). The data is
 // written by research/fairprice/export_fair.py (research/optimize/refresh_scalp.py runs it), served by review_server.py
 // (/api/fair/items, /api/fair/item?key=...). The chart is review/chart.js (shared with the Scalp and Backtest tabs).
 // Times are unix ms, prices mesos per item.
@@ -103,14 +104,10 @@ const COLS = [
   ["mesos_24h", "Mesos 24 h", r => fmt(r.mesos_24h), "num", -1],
   ["med_24h", "Median sale 24 h", r => each(r.med_24h), "num", -1],
   ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
-  ["offers_now", "Offers now", r => fmt(r.offers_now), "num", -1],
-  ["ask_now", "Cheapest ask", r => each(r.ask_now), "num", 1],
-  // stock listed now, in days of sales (owner, 2026-10-17): the units still up over the units sold a day (last 7 days)
-  ["listed_days", "Listed now (days of sales)", r => r.listed_now == null ? "–" : `${fmt(r.listed_now)} <span class="muted">(${r.listed_days == null ? "no sales" : r.listed_days.toLocaleString(undefined, {maximumFractionDigits: 1}) + " d"})</span>`, "num", 1],
   ["sales", "Sales (all)", r => fmt(r.sales), "num", -1],
   ["first_seen", "First seen", r => when(r.first_seen), "num", 1],
 ];
-const FOOT = {sales_24h: fmt, units_24h: fmt, mesos_24h: fmt, offers_now: fmt, sales: fmt};
+const FOOT = {sales_24h: fmt, units_24h: fmt, mesos_24h: fmt, sales: fmt};
 
 async function start() {
   try { const d = await getJSON(`${API}/items`); S.meta = d.meta; S.items = d.items; }
@@ -226,15 +223,6 @@ function salesTable(d) {
       <td class="num">${each(pe)}${b > 1 ? ` <span class="muted">(${fmt(b)} per bundle)</span>` : ""}</td><td class="num">${fmt(n)}</td><td class="num">${fmt(pe * n)}</td>
       ${E ? copyCell(E.sf[i], E.sd[i]) + `<td class="num">${E.sf[i] && fv ? each(fv * E.sf[i]) : "–"}</td>` : ""}<td class="num">${each(fv)}</td><td class="num">${E && E.sf[i] && fv ? vsFair(pe, fv * E.sf[i]) : vsFair(pe, fv)}</td><td class="num">${ch}</td><td class="num">${rm}</td><td>${sa ? when(sa) : "–"}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
-function quotesTable(d, fairNow) {
-  const E = d.eq && d.eq.of ? d.eq : null, rows = d.quotes.map((r, i) => [r, i]).reverse();
-  return `<details style="margin-top:6px"><summary class="muted">Every offer seen${d.since_ms ? ` since ${when(d.since_ms)}` : ""} (${fmt(rows.length)})</summary>
-    <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>First seen</th><th>Last seen</th><th class="num">Price each</th><th class="num">Qty</th>
-    ${E ? "<th>Copy (stats, × typical)</th>" : ""}<th class="num">vs ${E ? "its copy's " : ""}fair now</th><th class="num">Ch</th><th class="num">Rm</th></tr></thead>
-    <tbody>${rows.map(([[t0, t1, pe, n, b, ch, rm], i]) => `<tr><td>${when(t0)}</td><td>${t1 ? when(t1) : '<span class="pos">still up</span>'}</td>
-      <td class="num">${each(pe)}${b > 1 ? ` <span class="muted">(${fmt(b)} per bundle)</span>` : ""}</td><td class="num">${fmt(n)}</td>
-      ${E ? copyCell(E.of[i], E.od[i]) : ""}<td class="num">${E && E.of[i] && fairNow ? vsFair(pe, fairNow * E.of[i]) : vsFair(pe, fairNow)}</td><td class="num">${ch}</td><td class="num">${rm}</td></tr>`).join("")}</tbody></table></div></details>`;
-}
 // Time-limited copies (the game server's expiry date, 2026-11-15): another product than the permanent item, so they're
 // not in the fair price, the chart or the tables above; listed here, flagged
 function timedTable(d) {
@@ -278,19 +266,17 @@ async function showItem(key) {
     </div>
     <div class="stats">
       ${st("Fair now", each(r.fair))}${st(`±1<span style="text-transform:none">σ</span> now`, r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`)}${st("Fair 24 h", chg(r.chg_24h))}
-      ${st("Cheapest ask now", `${each(r.ask_now)}${r.ask_now && r.fair ? ` <span class="muted">(${vsFair(r.ask_now, r.fair)})</span>` : ""}`)}${st("Offers now", fmt(r.offers_now))}
       ${st(`Sales (${esc(rangeLabel)})`, `${fmt(sr.length)} · ${fmt(units)} u`)}${st(`Mesos (${esc(rangeLabel)})`, short(mesos || 0))}
       ${st("Median sale 24 h", each(r.med_24h))}${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}${st("First seen", when(r.first_seen))}
     </div>
     <div class="chartwrap" id="chart"></div>
     <div class="legend">
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.5" fill="var(--quote)"/></svg>quote (offer seen)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
       <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair ${esc(S.meta.fair_model)} ±1σ</span>
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
     </div>
-    ${salesTable(d)}${quotesTable(d, r.fair)}${timedTable(d)}`;
+    ${salesTable(d)}${timedTable(d)}`;
   RANGES.forEach(([, v], i) => $("#rg" + i).onclick = () => { S.range = v; showItem(key); });
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
   if (d.eq) $("#tadj").onclick = () => { S.adj = !S.adj; showItem(key); };

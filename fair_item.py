@@ -7,8 +7,10 @@ import json
 import os
 
 
-def assemble(out, key):
-    """export_fair.py's item/<key>.json from the item's history lines and its recent file; None: no such item."""
+def assemble(out, key, asks=True):
+    """export_fair.py's item/<key>.json from the item's history lines and its recent file; None: no such item. asks False:
+    the sales and the fair line only, no quote points, offers or time-limited offers (the Fair tab, owner 2026-12-03: "it
+    no longer shows asks. it just shows sales. that way loading it should be much faster"; ~2/3 of a busy item's 7 days)."""
     try:
         with open(os.path.join(out, "item", f"{key}.json"), encoding="utf-8") as fh:
             recent = json.load(fh)
@@ -30,13 +32,16 @@ def assemble(out, key):
     eqq, eqs = [], []
     none = (None, None, 0)
     for p in parts:
-        q += p.get("q", ())
         fair += p.get("f", ())
         sales += p.get("s", ())
         timed += p.get("ts", ())
         if has_eq:
-            eqq += p.get("eq") or [none] * len(p.get("q", ()))
             eqs += p.get("es") or [none] * len(p.get("s", ()))
+        if not asks:
+            continue
+        q += p.get("q", ())
+        if has_eq:
+            eqq += p.get("eq") or [none] * len(p.get("q", ()))
         eo = p.get("eo")
         for i, row in enumerate(p.get("o", ())):
             cur = offers.get(row[0])

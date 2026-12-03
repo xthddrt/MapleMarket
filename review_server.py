@@ -774,7 +774,7 @@ class Handler(BaseHTTPRequestHandler):
             if path and url.path.endswith("item") and os.path.isdir(os.path.join(folder, "hist")):
                 # (the lean refresh's files, research/lean/fair.py: an item's history file and its recent rows, put
                 #  together here as the one file export_fair.py wrote)
-                got = fair_item.assemble(folder, os.path.basename(path)[:-5])
+                got = fair_item.assemble(folder, os.path.basename(path)[:-5], asks=False)   # (sales only: the Fair tab)
                 if got is not None and days:
                     fair_item.trim(got, fair_item.since_for(got, days))
                 data = json.dumps(got, separators=(",", ":"), ensure_ascii=False).encode() if got is not None else None
