@@ -47,6 +47,7 @@ def run(mob_fh, mob_x=600, mob_y=-60):
     p = object.__new__(mi.Player)   # (no game: no keys let go, no signal handler)
     p.st, p.log = st, said.append
     p.keys, p.hold_since = set(), {}
+    p.init_hands()   # (the steering's state: the walk into the mob is steer()'s)
     for name in ("release_all", "only", "tap"):
         setattr(p, name, lambda *a, **k: None)
     p.wait = lambda s: None
@@ -63,7 +64,7 @@ def run(mob_fh, mob_x=600, mob_y=-60):
         if on and here == Terrain.plat_of.get(mob_fh):
             did.append(("into the mob", key))
             st.stats["hp"] = 0
-    p.hold = hold
+    p.hold = p._hold = hold   # (_hold: steer()'s own presses)
 
     def click(point):   # (REVIVE IN TOWN)
         st.map = TOWN

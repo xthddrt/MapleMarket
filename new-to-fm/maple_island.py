@@ -15,6 +15,7 @@ import argparse
 import glob
 import json
 import os
+import random
 import struct
 import sys
 import time
@@ -89,6 +90,49 @@ OVERLAP_PX = 30        # a mob this close is on us (touching): walk off it ESCAP
 ESCAPE_S = 0.45
 BACK_OFF_PX = 45       # ... closer than this while we attack: step back to ~60 px and attack again (15:41: two snails
 BACK_OFF_S = 0.32      #     pressed against us for 8 s of held attack took 4 touches)
+
+# --- a person's hands (owner, 2026-12-03: "i want humanized inputs. so one thing that is unhuman is when you move towards
+#     a snail or move in general with twitches of keyboard arrows"). mini-4 :8's snails that morning, by our own moves (C
+#     0xdb): 336 walks in 9.3 min, half under 0.4 s, a quarter under 0.25 s; the way changed 19 times a minute, 111 times
+#     within 0.5 s of the last walk (the owner: 0.4 a minute). Each look (~20 a second) walked or stood by whether the
+#     screen showed the snail coming, a few px of jitter apart, and a stop at 100 px (140 walking) started and stopped
+#     the walk at its edge. Every range below is drawn anew each time (human()): no two presses alike.
+REACT_S = (0.14, 0.26)        # a new way to walk is pressed once the fight wanted it this long (a person's reaction)
+STOP_REACT_S = (0.08, 0.15)   # ... letting go to stand, once wanted this long
+MIN_WALK_S = (0.28, 0.45)     # an arrow, once down, stays down this long at least (bar an urgent stop)
+ARROW_MIN_S = 0.1             # ... any arrow press, urgent or not, this long at least
+REVERSE_GAP_S = (0.22, 0.4)   # from one arrow up to the other down
+REPRESS_GAP_S = (0.15, 0.3)   # from an arrow up to the same one down again
+TURN_S = (0.07, 0.12)         # a tap to turn around (the old one: 0.08 every time)
+STEP_MIN_S = 0.09             # a short step's hold at least (pick-ups: was 0.04-0.05, "0.04 s moved ~2 px")
+TAP_MIN_S = 0.05              # any key's tap at least
+STOP_LEAD_S = 0.2             # a snail coming at us: the walk stops this long before STOP_PX (reaction and the last look)
+RESUME_PX = 160               # standing: walk to our snail again only beyond this (or it doesn't come: PATIENCE_S)
+PATIENCE_S = (0.5, 1.2)       # standing near a snail that doesn't come: walk in to it after this
+C_REPEAT_S = (0.11, 0.2)      # attack: C pressed again after this (a press during a swing queues the next; was 0.1)
+C_HOLD_S = (0.04, 0.09)
+Z_GAP_S = (0.16, 0.3)         # pick-up: Z again after this (the owner: ~2.7 presses a pick-up)
+UP_GAP_S = (0.12, 0.22)       # Up at a portal: again after this (was every look: ~25 a second walking in)
+LOOK_S = (0.12, 0.25)         # a pause to look before the next nudge (pick-ups)
+KEY = {1: "right", -1: "left"}
+
+
+def human(span):
+    """A time drawn from (low, high), most often low-ish, like a person's (a triangle peaking at 40%)."""
+    lo, hi = span
+    return random.triangular(lo, hi, lo + 0.4 * (hi - lo))
+
+
+def approach_go(d, mob_vx, walking_toward, stood_s, patience):
+    """Whether to walk to our target on our platform now: d px away (screen or packets), mob_vx its own last move's
+    velocity (toward us: it comes), walking_toward: our arrow down its way. Walking: on until it's in reach (the attack
+    takes over at START_PX), unless it comes at us: then stand STOP_PX off, STOP_LEAD_S early (our reaction and the
+    last look), and let it in. Standing: on again only for one beyond RESUME_PX, or one that hasn't come for `patience`
+    seconds of standing."""
+    coming = mob_vx * (1 if d > 0 else -1) < 0
+    if walking_toward:
+        return not (coming and abs(d) - (WALK_PX_S + abs(mob_vx)) * STOP_LEAD_S <= STOP_PX)
+    return abs(d) > RESUME_PX or (not coming and abs(d) > START_PX and stood_s > patience)
 
 
 def last_fragment(b, count_at, first_at):
@@ -424,10 +468,34 @@ class Player:
         self.attacking, self.tap_t = False, 0.0
         self.trace = os.environ.get("MM_TRACE") == "1"   # (each travel step's end in the log)
         self.log = lambda s: print(time.strftime("%H:%M:%S ") + s, flush=True)
+        self.init_hands()
         for k in ("left", "right", "up", "down", "shift", "c"):   # (a run killed mid-hold left Right down in the X
             game_io.key_up(k)                                     #  server: Left then did nothing, 10000020 20:56)
+        # Every key down and up, to see how a run pressed them (new-to-fm/input_review.py; owner, 2026-12-03: "check how
+        # the inputs we gave were from all mouse and keyboard inputs")
+        os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+        self.keylog = open(os.path.join(ROOT, "logs", f"island-keys-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"), "a",
+                           buffering=1)
         import signal   # (stopped: let go of the keys on the way out)
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))
+
+    def init_hands(self, clock=time.time):
+        """The steering's state (steer()): no game needed (tests/test_island_hands.py)."""
+        self.clock, self.up_since, self.keylog = clock, {}, None
+        self.wish, self.wish_t, self.wish_urgent, self.steering = 0, 0.0, False, False
+        self.react, self.min_walk, self.gap, self.patience = human(REACT_S), human(MIN_WALK_S), human(REVERSE_GAP_S), \
+            human(PATIENCE_S)
+        self.c_gap, self.up_t, self.up_gap = human(C_REPEAT_S), 0.0, human(UP_GAP_S)
+
+    def key_down(self, key):
+        self.gio.key_down(key)
+        if self.keylog:
+            self.keylog.write(f'{{"t": {time.time():.3f}, "key": "{key}", "down": true}}\n')
+
+    def key_up(self, key):
+        self.gio.key_up(key)
+        if self.keylog:
+            self.keylog.write(f'{{"t": {time.time():.3f}, "key": "{key}", "down": false}}\n')
 
     def wait(self, s):
         end = time.time() + s
@@ -436,19 +504,36 @@ class Player:
             time.sleep(0.02)
 
     def tap(self, key, hold=0.08):
-        self.gio.key_down(key)
-        self.wait(hold)
-        self.gio.key_up(key)
+        """A press of about `hold`, a person's: never twice the same length, TAP_MIN_S at least."""
+        self.key_down(key)
+        self.wait(max(TAP_MIN_S, hold * random.uniform(0.85, 1.3)))
+        self.key_up(key)
+        self.up_since[key] = self.clock()
+
+    def step(self, d, s, least=STEP_MIN_S):
+        """A short walk Left (-1) or Right (1) of about s seconds (a turn, a nudge to a drop), a person's: not sooner than
+        REVERSE_GAP_S after the other arrow went up (REPRESS_GAP_S after this one), `least` at least."""
+        key = KEY[d]
+        self.only()
+        ready = max(self.up_since.get(KEY[-d], -99.0) + self.gap, self.up_since.get(key, -99.0) + human(REPRESS_GAP_S))
+        if ready > self.clock():
+            self.wait(ready - self.clock())
+        self.key_down(key)
+        self.hold_since[key], self.facing = self.clock(), d
+        self.wait(max(least, s * random.uniform(0.9, 1.15)))
+        self.key_up(key)
+        self.up_since[key], self.gap = self.clock(), human(REVERSE_GAP_S)
 
     def walk(self, d, s):
         """Hold Left (-1) or Right (1) for s seconds."""
         key = "right" if d > 0 else "left"
-        self.gio.key_down(key)
+        self.key_down(key)
         self.walking, self.facing = d, d
         try:
             self.wait(s)
         finally:
-            self.gio.key_up(key)
+            self.key_up(key)
+            self.up_since[key] = self.clock()
             self.walking = 0
 
     def click(self, p):
@@ -541,15 +626,65 @@ class Player:
     #  from its last velocity; the owner was hurt with a snail 17 px away (median, 90% within 46), and hit them from
     #  36-85 px: attack in SWING, back off inside CONTACT.
     def hold(self, key, on):
+        """Press (on) or let go of a key, kept down meanwhile. An arrow pressed here is the caller's (a travel step's, a
+        pick-up's): the fight's own walking goes through steer()."""
+        if key in ("left", "right"):
+            self.steering = False
+        self._hold(key, on)
+
+    def _hold(self, key, on):
+        now = self.clock()
         if on and key not in self.keys:
-            self.gio.key_down(key)
+            self.key_down(key)
             self.keys.add(key)
             if key in ("left", "right"):
-                self.hold_since[key] = time.time()
+                self.hold_since[key] = now
                 self.facing = 1 if key == "right" else -1
         elif not on and key in self.keys:
-            self.gio.key_up(key)
+            if key in ("left", "right"):   # (never a flick: ARROW_MIN_S down at least, whoever lets go)
+                left = self.hold_since.get(key, now) + ARROW_MIN_S - now
+                if left > 0:
+                    self.wait(left)
+                self.patience = human(PATIENCE_S)
+            self.key_up(key)
             self.keys.discard(key)
+            self.up_since[key] = self.clock()
+
+    def steer(self, d, urgent=False):
+        """Walk the way the fight wants now (-1 left, 0 stand, 1 right), said at every look; the hands follow it a
+        person's way: a new wish is acted on once it was wanted REACT_S (to stand: STOP_REACT_S; urgent: at once), an
+        arrow once down stays down MIN_WALK_S (urgent: ARROW_MIN_S), and an arrow goes down REVERSE_GAP_S after the other
+        went up (REPRESS_GAP_S after itself). Said again each tick (fight()) while it steers, so a let-go held back
+        happens when its time comes; any other hold() or only() takes the arrows back."""
+        now = self.clock()
+        self.steering = True
+        if d != self.wish:
+            self.wish, self.wish_t = d, now
+            self.react = human(STOP_REACT_S if d == 0 else REACT_S)
+        self.wish_urgent = urgent
+        cur = self.walk_dir()
+        if cur == d:
+            return
+        if cur:   # (an arrow down: up first, to stand or to turn around)
+            if now - self.hold_since.get(KEY[cur], now) < (ARROW_MIN_S if urgent else self.min_walk):
+                return
+            if not urgent and now - self.wish_t < self.react:
+                return
+            self._hold(KEY[cur], False)
+            self.gap = human(REVERSE_GAP_S)
+            return
+        if now - self.wish_t < self.react:
+            return
+        if now < max(self.up_since.get(KEY[-d], -99.0) + self.gap, self.up_since.get(KEY[d], -99.0) + REPRESS_GAP_S[0]):
+            return
+        self._hold(KEY[d], True)
+        self.min_walk = human(MIN_WALK_S)
+
+    def stood_s(self):
+        """How long no arrow has been down (since the last one went up)."""
+        if self.walk_dir():
+            return 0.0
+        return self.clock() - max(self.up_since.get("left", -99.0), self.up_since.get("right", -99.0))
 
     def release_all(self):
         for k in list(self.keys):
@@ -640,15 +775,16 @@ class Player:
 
     def attack_tap(self, now):
         """Attack, held the owner's way: a held key repeats on a keyboard and the game swings again as each swing ends;
-        our held key sends no repeats (one swing in 8.8 s held, 16:35), so a tap every 0.1 s (a swing each 0.8 s)."""
+        our held key sends no repeats (one swing in 8.8 s held, 16:35), so a press each C_REPEAT_S from a swing's last
+        part on (a swing each ~0.8 s), held C_HOLD_S (was every 0.1 s, held 0.04 s: ten alike a second)."""
         sw = self.st.swing   # (a press during a swing queues the next one: only from its last part, once the hit's
         if sw is not None and now < sw[0] + SWING_END_S:   # knockback shows: queued earlier it swung at a mob knocked out of
             return                                 # reach, 101-138 px, 17:33)
-        if now - self.tap_t >= 0.1:
-            self.tap_t = now
-            self.gio.key_down("c")
-            time.sleep(0.04)
-            self.gio.key_up("c")
+        if now - self.tap_t >= self.c_gap:
+            self.tap_t, self.c_gap = now, human(C_REPEAT_S)
+            self.key_down("c")
+            time.sleep(human(C_HOLD_S))
+            self.key_up("c")
 
     def busy(self, now):
         """In a swing: a turn pressed now is ignored by the game (and the next swings go the old way, 16:59), and a
@@ -657,10 +793,10 @@ class Player:
         return sw is not None and now < sw[0] + 0.62
 
     def turn(self, d):
-        """Face d (-1 left, 1 right): a tap the game takes as a turn."""
-        self.only()
-        self.tap("right" if d > 0 else "left", 0.08)
-        self.hold_since["right" if d > 0 else "left"] = time.time()
+        """Face d (-1 left, 1 right): a tap the game takes as a turn, a person's (step(): TURN_S, after the other arrow's
+        REVERSE_GAP_S)."""
+        self.step(d, human(TURN_S), least=TURN_S[0])
+        self.hold_since[KEY[d]] = self.clock()
         self.facing = d
 
     def rope_y(self, now):
@@ -693,6 +829,7 @@ class Player:
           travel: otherwise the mob quickest to reach by the terrain, step by step (running jumps)."""
         st, end = self.st, time.time() + 60 * minutes
         self.keys, self.hold_since = set(), {}
+        self.steering, self.wish = False, 0
         resting, no_egg, handled = False, False, len(st.levelups) - (1 if st.levelups and st.stats.get("ap") else 0)
         kills_seen, hurt_seen = len(st.kills), len(st.hurt)
         plan, plan_t, leg_t, leg_x0, jumped, settle = [], 0.0, 0.0, None, False, 0.0
@@ -713,6 +850,8 @@ class Player:
                 time.sleep(TICK_S)
                 st.poll()
                 now = time.time()
+                if self.steering:   # (the last wish again: a let-go held back for MIN_WALK_S happens when its time comes)
+                    self.steer(self.wish, self.wish_urgent)
                 while len(st.hurt) > hurt_seen:
                     hurt_seen += 1
                     self.log(f"hurt -{st.hurt[hurt_seen - 1][1]} HP ({st.stats.get('hp')}/{st.top_hp}), keys {sorted(self.keys)}, "
@@ -727,8 +866,8 @@ class Player:
                         and not self.our_drops() and not self.attacking:
                     return True
                 if st.pos is None or st.map is None:
-                    self.tap("left", 0.05)   # (a move message tells us where we are)
-                    self.wait(0.4)
+                    self.step(-1, human(TURN_S), least=TURN_S[0])   # (a move message tells us where we are)
+                    self.wait(human((0.35, 0.6)))
                     continue
                 ter = terrain.terrain(st.map)
                 x, y, fh = self.me_x(), st.pos[1], st.pos[2]
@@ -738,7 +877,7 @@ class Player:
                     mine = ter.platform_at(x, y - 2)
                 if not self.keys and mine is None and now - max(st.pos[3], idle_t) > 2.0:   # (where? a step: a fresh position)
                     idle_t = now
-                    self.tap("left" if self.facing < 0 else "right", 0.06)
+                    self.step(-1 if self.facing < 0 else 1, human(TURN_S), least=TURN_S[0])
                 if self.on_rope() and not (plan and plan[0][0].startswith(("climb", "ropehop"))):
                     # (on a ladder or rope outside a climb: finish it upward; still on it after 4 s, jump off sideways.
                     #  15:43: the fight logic let go of Up near a ladder's top and left us hanging for 2.5 min)
@@ -855,7 +994,8 @@ class Player:
                     continue
                 if ahead:
                     plan = []
-                    self.only()
+                    self.only("left", "right")   # (the arrow goes up as a person's does, walking into the swing: the
+                    self.steer(0, urgent=True)    #  swing stops us at once; the owner walked in to 84 of 94 first hits)
                     self.attacking = True
                     self.attack_tap(now)
                     self.doing = "attack"
@@ -864,19 +1004,18 @@ class Player:
                     plan = []
                     if not self.busy(now):
                         self.turn(1 if behind[0] > 0 else -1)
-                        self.wait(0.12)
+                        self.wait(human((0.1, 0.2)))
                     self.doing = "turn"
                     continue
                 if resting:   # (no seeking: keep away from them, swinging only at one that comes in reach)
                     close = [d for d, _ in level if abs(d) < 250]
-                    away = (-1 if sum(close) > 0 else 1) if close else 0
+                    away, edge = ((-1 if sum(close) > 0 else 1) if close else 0), False
                     if away and mine is not None:
                         p0 = ter.plats[mine]
                         if (away < 0 and x - p0["x0"] < 40) or (away > 0 and p0["x1"] - x < 40):
-                            away = 0   # (the platform's end: stand and defend)
-                    self.only("right" if away > 0 else "left" if away < 0 else None)
-                    if away:
-                        self.hold("right" if away > 0 else "left", True)
+                            away, edge = 0, True   # (the platform's end: stand and defend)
+                    self.only("left", "right")
+                    self.steer(away, urgent=edge)
                     continue
                 # --- our drop on our platform, nothing close ---
                 if mine is not None and not (level and abs(level[0][0]) < 120):
@@ -890,7 +1029,8 @@ class Player:
                         continue
                 if [d for d, _ in level if abs(d) <= START_PX]:   # (one in reach the screen didn't confirm: wait)
                     self.doing = 'wait-unconfirmed'
-                    self.only()
+                    self.only("left", "right")
+                    self.steer(0, urgent=True)
                     continue
                 # --- one target, kept until it's gone, or another takes under 60% of the time to reach (owner: "you
                 #     should be heading directly to another snail after each kill"; re-chosen each look it switched
@@ -910,9 +1050,10 @@ class Player:
                 if tm is None or mine is None:
                     if not plan:
                         self.doing = "idle"
-                        self.only()
+                        self.only("left", "right")
+                        self.steer(0)
                         continue
-                elif tm.get("pid") == mine:   # (on our platform: walk to it, stop near, let it come)
+                elif tm.get("pid") == mine:   # (on our platform: one walk to it, stop near only if it comes at us)
                     plan = []
                     d = st.mob_x(tm) - x
                     near_seen = [v for v in (seen or []) if abs(v - d) < 60]
@@ -931,26 +1072,20 @@ class Player:
                         unseen_t = None
                     if near_seen:
                         d = min(near_seen, key=lambda v: abs(v - d))   # (the screen's exact place for it)
-                    stop_at = STOP_PX + (40 if self.walk_dir() else 0)   # (walking: stop a look earlier)
-                    if abs(d) <= stop_at:
-                        coming = last_near is not None and abs(d) < abs(last_near[1]) - 4 and now - last_near[0] < 0.6
-                        last_near = (now, d)
-                        if coming or abs(d) <= START_PX + 10:   # (it comes, or it's near: stand, let it in)
-                            self.doing = "await"
-                            self.only()
-                        else:   # (not coming: walk on, a look at a time, never blind: a blocking walk ran into one, 18:27)
-                            self.doing = "close in"
-                            self.only("right" if d > 0 else "left")
-                            self.hold("right" if d > 0 else "left", True)
-                        continue
-                    self.doing = "approach"
-                    want = 1 if d > 0 else -1
-                    self.only("right" if want > 0 else "left")
-                    self.hold("right" if want > 0 else "left", True)
+                    # (one walk to it, the owner's way, decided by what it does, not by each look: whether it comes at
+                    #  us is its own last move's (vx toward us), and a stop or a start holds by steer()'s pace. Was: each
+                    #  look walked or stood by the screen's "it came 4 px nearer", a few px of jitter apart, and the stop
+                    #  at 100 px (140 walking) flipped at its edge: 19 ways a minute, mini-4 :8 2026-12-03)
+                    toward = 1 if d > 0 else -1
+                    self.only("left", "right")
+                    go = approach_go(d, tm.get("vx", 0), self.walk_dir() == toward, self.stood_s(), self.patience)
+                    self.doing = "approach" if go else "await"
+                    self.steer(toward if go else 0)
                     continue
                 if not plan:
                     self.doing = "idle"
-                    self.only()
+                    self.only("left", "right")
+                    self.steer(0)
                     continue
                 self.doing = "travel " + plan[0][0]
                 plan, leg_t, leg_x0, jumped, settle = self.travel_step(plan, mine, x, now, leg_t, leg_x0, jumped, settle)
@@ -1186,13 +1321,15 @@ class Player:
         return (best[1], best[2]) if best else ([], None)
 
     def loot(self, drop, eyes=None):
-        """Walk to the drop, then short taps until within 10 px of it, then Z (the owner picked up from 25 px at most,
-        median 11; at 16 px the game sent no pick-up, 15:56:59). Given up when a mob comes within 50 px or hits us."""
+        """Walk to the drop, Z as we come over it, then a short step at a time (a person's: step(), a look between)
+        until within 8 px of it, Z (the owner picked up from 25 px at most, median 11; at 16 px the game sent no
+        pick-up, 15:56:59). Given up when a mob comes within 50 px or hits us. Was: up to 8 taps of 0.05 s and up,
+        each a stop, often back and forth (mini-4 :8, 2026-12-03)."""
         st = self.st
         v = st.drops[drop]
         hurt0, path, why = len(st.hurt), [], "tries"
         near = 20   # (Z from 20 px first, owner 2026-11-28: "widen the range"; once Z there got nothing: 8 px)
-        for _ in range(8):
+        for _ in range(6):
             if drop not in st.drops:
                 break
             near_drop = abs(v["x"] - st.pos[0]) <= near   # (there: Z first, whatever else; a shell on the ground looks
@@ -1205,24 +1342,27 @@ class Player:
             if abs(dx) <= near:
                 for _ in range(3):
                     self.tap("z", 0.08)
-                    self.wait(0.22)
+                    self.wait(human(Z_GAP_S))
                     if drop not in st.drops:
                         break
                 near = 8
                 continue
             d = 1 if dx > 0 else -1
             if abs(dx) <= 35:
-                self.tap("right" if d > 0 else "left", max(0.05, (abs(dx) - 4) / WALK_PX_S))   # (0.04 s moved ~2 px)
+                self.step(d, (abs(dx) - 4) / WALK_PX_S)
             else:
-                self.hold("right" if d > 0 else "left", True)
-                t0 = time.time()
+                self.hold(KEY[d], True)
+                t0, z = time.time(), False
                 while time.time() - t0 < 2.0 and (v["x"] - self.me_x()) * d > near:   # (stops at it or once past it)
+                    if not z and (v["x"] - self.me_x()) * d <= 2 * near:   # (Z on the way over it, the owner's way)
+                        z = True
+                        self.tap("z", 0.07)
                     self.wait(0.02)
                 self.release_all()
             end = time.time() + 0.8   # (the move message as we stop: where we really are)
             while time.time() < end and st.pos[3] == moved:
                 self.wait(0.03)
-            self.wait(0.05)
+            self.wait(human(LOOK_S))
         if drop in st.drops:
             if why == "tries":
                 st.drops.pop(drop)   # (not tried again)
@@ -1252,8 +1392,8 @@ class Player:
                     self.release_all()
                     return False
                 if st.pos is None:
-                    self.tap("right", 0.05)
-                    self.wait(0.4)
+                    self.step(1, human(TURN_S), least=TURN_S[0])
+                    self.wait(human((0.35, 0.6)))
                     continue
                 if up_px and st.map != old_map:
                     return True
@@ -1267,8 +1407,9 @@ class Player:
                 hit = [j for j in range(via_i, len(via)) if via[j][0] == mine]
                 if hit:   # (on a via point's platform: on to the next one)
                     via_i = hit[0] + 1
-                if up_px and mine == pid and abs(x - tx) <= up_px:
-                    self.tap("up", 0.03)   # (taps: a held key is one press here)
+                if up_px and mine == pid and abs(x - tx) <= up_px and now - self.up_t >= self.up_gap:
+                    self.up_t, self.up_gap = now, human(UP_GAP_S)   # (taps: a held key is one press here; a person's
+                    self.tap("up", 0.05)                            #  ~5-8 a second, not one each look: ~25)
                 self.hop_over(st)   # (a mob in the way: jump over it, the owner's way; never stop to fight on the way)
                 if self.on_rope() and not (plan and plan[0][0].startswith(("climb", "ropehop"))):
                     self.only("up")   # (on a ladder outside a climb: finish it upward)
@@ -1362,12 +1503,14 @@ class Player:
         way = self.owner_path(old) or []
         if way and (way[-1]["platform"] != pid or abs(way[-1]["leave_x"] - p["x"]) > 150):
             way = []   # (the owner's ledges lead to THEIR portal only: west00 on 10000013 walked their eastward ledges, 20:47)
-        for _ in range(40):   # (just through a portal there's no place yet: without one the owner's ledges were skipped
-            if st.pos is not None or not way:   #  and the planner went up 10000020's upper ledges, 20:54)
-                break
-            self.tap("right" if p["x"] >= way[0]["enter_x"] else "left", 0.05)   # (a small step toward the portal)
-            self.wait(0.1)
-            st.poll()
+        if st.pos is None and way:   # (just through a portal there's no place yet: without one the owner's ledges were
+            # skipped and the planner went up 10000020's upper ledges, 20:54. A walk toward the portal until the game says
+            # where we are, a person's; was up to 40 taps of 0.05 s, 0.1 s apart)
+            self.hold("right" if p["x"] >= way[0]["enter_x"] else "left", True)
+            t0 = time.time()
+            while st.pos is None and time.time() - t0 < 4.0:
+                self.wait(0.03)
+            self.only()
         if way and st.pos is not None:
             x = st.pos[0]
             mine = ter.plat_of.get(st.pos[2]) or ter.platform_at(x, st.pos[1] - 2)
@@ -1397,6 +1540,7 @@ class Player:
                         break
                     if self.me_x() is None:   # (no place yet: just Up)
                         self.tap("up", 0.05)
+                        self.wait(human(UP_GAP_S))
                         continue
                     dx = p["x"] - self.me_x()
                     want = None if abs(dx) <= PORTAL_STOP_PX or flips >= 3 else ("right" if dx > 0 else "left")
@@ -1407,7 +1551,7 @@ class Player:
                             self.hold(want, True)
                         last = want
                     self.tap("up", 0.05)
-                    if self.wait_map(old, 0.05) is not None:
+                    if self.wait_map(old, human(UP_GAP_S)) is not None:
                         break
             finally:
                 self.release_all()
@@ -1495,8 +1639,8 @@ class Player:
             while time.time() < end and st.stats.get("hp", 1) > 0:
                 st.poll()
                 if st.pos is None:
-                    self.tap("right", 0.05)
-                    self.wait(0.3)
+                    self.step(1, human(TURN_S), least=TURN_S[0])
+                    self.wait(human((0.25, 0.45)))
                     continue
                 ter = terrain.terrain(st.map)
                 x, y, fh = self.me_x(), st.pos[1], st.pos[2]
@@ -1512,9 +1656,9 @@ class Player:
                     self.walk_to(target[0], int(target[1]), near=30, limit_s=max(1.0, min(20.0, end - time.time())))
                     continue
                 d = target[1] - x if target is not None else 1
-                self.only("right" if d > 0 else "left")
-                self.hold("right" if d > 0 else "left", True)
-                self.wait(0.3)
+                self.only("left", "right")
+                self.steer(1 if d > 0 else -1)   # (a person's walk at it: the mob re-chosen every 0.3 s flipped the way
+                self.wait(0.1)                    #  when two were near on both sides)
         finally:
             self.release_all()
         if st.stats.get("hp", 1) > 0:
