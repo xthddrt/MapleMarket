@@ -30,6 +30,7 @@ import spot_model
 
 INVENTORY_TITLE = cv2.imread(os.path.join(sr.ROOT, "templates", "inventory_title.png"))
 TITLE_MIN_MATCH = 0.85
+TAB_NO = {"equip": 1, "use": 2, "setup": 3, "etc": 4, "cash": 5, "deco": 6}   # (the game's own tab numbers: packets)
 TABS = {"equip": (16, 30), "use": (50, 30), "setup": (82, 30), "etc": (116, 30), "cash": (149, 30), "deco": (181, 30)}
 SLOT0 = (4, 47)            # the first slot's top-left, from the title bar's top-left
 SLOT_PITCH = (36, 34)
@@ -180,7 +181,8 @@ def _to_home(hwnd, a):
         time.sleep(random.uniform(0.17, 0.3))
         sr.gio.mouse_up()
         time.sleep(random.uniform(0.25, 0.4))
-        park(hwnd)
+        sr.move_mouse(left + gx + INVENTORY_HOME[0] - a[0] + random.randint(-20, 20),   # (just above the title bar it
+                      top + gy + INVENTORY_HOME[1] - a[1] - random.randint(25, 40))     #  covered, not the bottom bar)
         time.sleep(0.2)
         b = find_inventory(sr.grab(hwnd))
         if b is None:
@@ -228,40 +230,17 @@ def wheel_rows(hwnd, anchor, n):
     time.sleep(0.3)
 
 
-def page_is(hwnd, anchor, tab, row):
-    """The page shown holds the game server's slots of this tab from `row` on (the same slots filled); None: not known
-    this way (no game server data)."""
-    try:
-        import packet_shop
-        held = (packet_shop.inventory_now() or {}).get(tab)
-    except Exception:   # noqa: BLE001
-        held = None
-    if held is None:
-        return None
-    park(hwnd)
-    time.sleep(0.2)
-    f, n = sr.grab(hwnd), COLS * ROWS
-    return ({i for i in range(n) if occupied(f, anchor, i)} ==
-            {p - 1 - row * COLS for p in held if 0 <= p - 1 - row * COLS < n})
-
-
-def show_slot(hwnd, anchor, tab, slot):
+def show_slot(hwnd, anchor, slot):
     """slot's place on the page shown, the tab scrolled to it: past the first page (COLS x ROWS) its row becomes the
     page's last (owner, 2026-12-03: Brahma holds over 30 NX in the Deco tab, "make sure that is part of the
-    functionalities of the listing logic instead of being just stuck on the first page"). Once scrolled, the page is
-    checked against the game server's slots, and scrolled again from the top if it doesn't match; None if it still
-    doesn't."""
+    functionalities of the listing logic instead of being just stuck on the first page"). Not looked at after the
+    scroll (owner: "you shouldn't need to do that given that you have packet data of where items are"): the client's
+    own message at OK names the tab and slot that went in (_add_listing), and the store's list is checked at the end."""
     want = max(0, slot // COLS - (ROWS - 1))
-    for _ in range(2):
-        moved = want != TAB_ROW[0]
-        if moved:
-            wheel_rows(hwnd, anchor, want - TAB_ROW[0])
-            TAB_ROW[0] = want
-        if not moved or page_is(hwnd, anchor, tab, want) is not False:
-            return slot - want * COLS
-        wheel_rows(hwnd, anchor, -(want + 2 * ROWS))   # (to the top whatever it showed)
-        TAB_ROW[0] = 0
-    return None
+    if want != TAB_ROW[0]:
+        wheel_rows(hwnd, anchor, want - TAB_ROW[0])
+        TAB_ROW[0] = want
+    return slot - want * COLS
 
 
 TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the first page
@@ -417,10 +396,20 @@ def matched_whole(title, name):
     return bool(name.split()) and norm(name.split()[-1]) in norm(title)
 
 
+PARK_BAR = (295, 835, 738, 762)   # (x0, x1, y0, y1) the bottom bar from the level and name to the EXP gauge: any point
+                                  # in it is off every window (owner, 2026-12-03: "anywhere from the entire name tag to exp
+                                  # bar the entire bar at bottom not one spot"; was always 340, 748)
+
+
 def park(hwnd):
-    """The cursor on the bottom status bar (the level and name: nothing pops up there), off the inventory."""
+    """The cursor on the bottom status bar, off the inventory: below where it is (its x kept, within PARK_BAR, give or
+    take a little), at any height of the bar (owner, 2026-12-03: "see if you can just move it not so far from where you
+    are each time")."""
     left, top, _, _ = sr.client_rect(hwnd)
-    sr.move_mouse(left + 340, top + 748)
+    x0, x1, y0, y1 = PARK_BAR
+    cx = sr.gio.cursor_pos()[0] - left
+    x = min(max(cx + random.randint(-40, 40), x0), x1)
+    sr.move_mouse(left + x, top + random.randint(y0, y1))
 
 
 TOOLTIP_OFFSET = (3, 23)   # an inventory tooltip's top-left from the cursor's point (owner's recording, 2026-10-11)
@@ -1606,16 +1595,14 @@ def _add_listing(hwnd, e):
         time.sleep(0.2)
         if not occupied(sr.grab(hwnd), inv, e["slot"]):
             return False, f"{e['tab']} slot {e['slot']} is empty (the inventory moved?): skipped"
-    i = show_slot(hwnd, inv, e["tab"], e["slot"])   # (its place on the page shown: past the first page, scrolled to)
-    if i is None:
-        return False, (f"{e['tab']} slot {e['slot']}: scrolled to it, but the page shown doesn't match the game "
-                       "server's slots: skipped")
+    i = show_slot(hwnd, inv, e["slot"])   # (its place on the page shown: past the first page, scrolled to)
     x, y = slot_xy(inv, i)
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     f0 = sr.grab(hwnd)
     store_anchor = sr.find_anchor(f0)
-    if store_anchor is None and held is not None:   # (the cursor, left where the last box's OK was, may be over it)
-        park(hwnd)
+    if store_anchor is None and held is not None:   # (the cursor, left where the last box's OK was, may be over it: to
+        left, top, _, _ = sr.client_rect(hwnd)     #  the item it picks next, not the bottom bar; owner, 2026-12-03)
+        sr.move_mouse(left + cx, top + cy)
         time.sleep(0.2)
         f0 = sr.grab(hwnd)
         store_anchor = sr.find_anchor(f0)
@@ -1708,6 +1695,9 @@ def _add_listing(hwnd, e):
         if put is not None and (put[2], put[4]) != (e["count"], e["price"]):
             PUT_CHECK[0] = False
             return False, f"{MISLISTED}: the client's message put {put[2]} in at {put[4]:,}, not {e['count']} at {e['price']:,}"
+        if put is not None and (put[0], put[1]) != (TAB_NO[e["tab"]], e["slot"] + 1):   # (another item picked: a scroll
+            return False, (f"{MISLISTED}: the client's message put tab {put[0]} slot {put[1]} in, not "   # that missed)
+                           f"{e['tab']} slot {e['slot'] + 1}")
         how = "listed as typed (the client's own message)" if put is not None else "OK'd unread (no client message)"
     if held is not None:   # (the game server's answer, ~0.1 s after OK: the slot emptied or its count down)
         for _ in range(40):

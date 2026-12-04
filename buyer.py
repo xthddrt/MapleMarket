@@ -404,8 +404,9 @@ def nx_ready(hwnd, anchor, row, item_id, name):
         return (False, "an NX item untradable after a transaction (its record in the shop's packet): never bought") if rec \
             else (True, None)
     if st is None and row < sr.VISIBLE_ROWS:
+        import store   # (its park: the bottom bar below the cursor)
         left, top, _, _ = sr.client_rect(hwnd)
-        sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
+        store.park(hwnd)   # (off the list: the reference shot has no tooltip)
         time.sleep(0.25)
         ref = sr.grab(hwnd)
         a = sr.find_anchor(ref) or anchor
@@ -425,7 +426,7 @@ def nx_ready(hwnd, anchor, row, item_id, name):
                 print(f"      NX {name!r}: tooltip read now: " + ("UNTRADABLE after a transaction" if st else
                                                                 "tradable"), flush=True)
                 break
-        sr.move_mouse(left + 340, top + 748)
+        store.park(hwnd)
         time.sleep(0.15)
     if st is None:
         return False, "an NX item whose tooltip couldn't be read (untradable after a transaction or not): not bought"

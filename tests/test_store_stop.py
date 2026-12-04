@@ -75,14 +75,18 @@ run(None, count=2)
 checks.append(("x2: the typed count and price both read back", sorted(reads), [0, 20]))
 got, n, cancel, ok, moved = run(None)
 checks.append(("no STOP_SEARCH (every other runner): listed as before", got[0], True))
-got, n, cancel, ok, moved = run(None, put=(2, 3, 1, 1, 28_999))
+got, n, cancel, ok, moved = run(None, put=(2, 4, 1, 1, 28_999))
 checks.append(("the client's message records it as typed: OK'd with no box read, listed",
                (got[0], "client's own message" in got[1], list(reads), ok), (True, True, [], True)))
-got, n, cancel, ok, moved = run(None, put=(2, 3, 1, 1, 2_899))
+got, n, cancel, ok, moved = run(None, put=(2, 4, 1, 1, 2_899))
 checks.append(("the client's message shows another price: MISLISTED, and the box read back from then on",
                (got[0], got[1].startswith(store.MISLISTED), store.PUT_CHECK[0]), (False, True, False)))
-run(None, put=(2, 3, 1, 1, 28_999))
+run(None, put=(2, 4, 1, 1, 28_999))
 checks.append(("... the next listing: the box read back again (PUT_CHECK off)", sorted(reads), [0, 20]))
+store.PUT_CHECK[0] = True
+got, n, cancel, ok, moved = run(None, put=(2, 9, 1, 1, 28_999))
+checks.append(("the client's message names another slot (a scroll that missed): MISLISTED",
+               (got[0], got[1].startswith(store.MISLISTED), "slot 9" in got[1]), (False, True, True)))
 store.PUT_CHECK[0] = True
 checks.append(("stop_now() without STOP_SEARCH", store.stop_now(), False))
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_open_live.py"), encoding="utf-8").read()
