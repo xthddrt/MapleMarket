@@ -1553,7 +1553,9 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
     except OSError:
         pass
     log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account or '(no account set)'}, PLAY)")
-    if not fresh and vpn_dead():
+    # (a fresh restart looks too, unless it takes the tunnel down anyway (new_exit): the dead exit noted, so the
+    #  sandbox's connect doesn't resume it; login's restart of a game that showed no login screen, 2026-12-04)
+    if not new_exit and vpn_dead():
         log("  account fix: the VPN's exit reaches nothing: everything restarted first (the sandbox connects it again)")
         fresh = True
         try:   # (an unreliable exit, skipped by the next connects: vpn_quality)

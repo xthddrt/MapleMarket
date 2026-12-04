@@ -198,6 +198,34 @@ def restart_on_drift(log=print, look=True):
     return restart_or_stop(d[0], log, fresh=True, new_exit=True, force=d[1])
 
 
+# A game that showed none of its login screens in a whole try (LOAD_TIMEOUT_S): its start hung, not a restart loop.
+# linux-home-2 :5, 2026-12-04 17:14: PLAY on a new VPN exit, then the game's window stayed white; the restart guard
+# (MM_RESTART_GUARD_MIN, 5 min on a display of its own) had it "stopped for the owner" 3 min after the restart before,
+# and the login loop's 4 more tries (120 s each, 30 s between) and its 5-min wait would have kept the white window ~17 min.
+# Owner: "add logic to code to restart faster in these kinds of stalled situation". Now everything (the sandbox, which
+# ends a game that won't close, and the display) is restarted at once, past the guard, on any try; at most
+# NOSHOW_FORCED_MAX in NOSHOW_FORCED_S, then the guard as before. Only on a display of its own (restart_everything).
+NOSHOW_FORCED_MAX = 3
+NOSHOW_FORCED_S = 3600
+_noshow_forced = []
+
+
+def noshow_restart_ok():
+    """True (a restart taken) when a game that showed none of its login screens may be restarted now, past the guard:
+    on a display of its own, under NOSHOW_FORCED_MAX in NOSHOW_FORCED_S."""
+    try:
+        if not recover_module()._own_display():
+            return False
+    except Exception:   # noqa: BLE001  (Windows' account_recover has none: as before)
+        return False
+    now = time.time()
+    _noshow_forced[:] = [t for t in _noshow_forced if now - t < NOSHOW_FORCED_S]
+    if len(_noshow_forced) >= NOSHOW_FORCED_MAX:
+        return False
+    _noshow_forced.append(now)
+    return True
+
+
 def restart_or_stop(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
     """Stuck and nothing else fixed it (owner, 2026-10-14: "run this protocol anytime you just get stuck and nothing
     is fixing it"): the client restarted, then the login, then GameRestarted (the runner's next turn). False: it
@@ -594,8 +622,14 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     path = sr.capture_path("failed", what="login")
     cv2.imwrite(path, sr.grab(hwnd))
     log(f"  login: not in the game after {LOAD_TIMEOUT_S} s (last screen: {last}); screenshot: {path}")
-    if not restarted and may_restart:   # (stuck at the login: the client restarted once, owner 2026-10-14)
-        new = restart_client(f"not in the game after {LOAD_TIMEOUT_S} s at the login (last screen: {last})", log)
+    noshow = last is None and not restarted and noshow_restart_ok()   # (none of its login screens: its start hung)
+    if not restarted and (may_restart or noshow):   # (stuck at the login: the client restarted once, owner 2026-10-14)
+        if noshow:
+            log(f"  login: none of the game's login screens in {LOAD_TIMEOUT_S} s (its window blank or hidden: its "
+                "start hung): everything restarted now, past the restart guard")
+        new = restart_client(f"the game showed none of its login screens in {LOAD_TIMEOUT_S} s" if noshow else
+                             f"not in the game after {LOAD_TIMEOUT_S} s at the login (last screen: {last})", log,
+                             fresh=noshow, force=noshow)
         if new is not None:
             return _login_try(new, log, may_restart=False) and _restarted()
     return False
