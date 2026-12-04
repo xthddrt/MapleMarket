@@ -551,6 +551,16 @@ def _own_display():
                 and os.environ.get("DISPLAY", "").startswith(":"))
 
 
+def _display_keeper():
+    """linux/own_display.sh's watch on this display is running (it opens the display again within 5 s): its pid in
+    MM_DISPLAY_KEEPER, still a process of own_display.sh. None for a run started without it (new-to-fm, by hand)."""
+    try:
+        with open(f"/proc/{int(os.environ.get('MM_DISPLAY_KEEPER', ''))}/cmdline", "rb") as f:
+            return b"own_display.sh" in f.read()
+    except (ValueError, OSError):
+        return False
+
+
 def restart_everything(log, new_exit=False):
     """Linux, the game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
     sign-in Chrome and Wine's server in it) and the display too, then waited for the display to be back (own_display.sh
@@ -571,20 +581,31 @@ def restart_everything(log, new_exit=False):
     end = time.time() + 10
     while time.time() < end and up():   # (gone first: else the old server is taken for the new one)
         time.sleep(POLL_S)
-    end = time.time() + 60
+    # (waited for only while own_display.sh's watch runs to open it: with none, 60 s for nothing, every time:
+    #  new-to-fm's stuck restart on mini-8 :5, 2026-12-04 16:44:01-16:45:01; owner: "speed it up to the max of what
+    #  time it takes")
+    keeper = _display_keeper()
+    end = time.time() + (60 if keeper else 0)
     while time.time() < end and not up():
         time.sleep(1)
     if not up():
         # (nothing brought it back: a run outside own_display.sh, new-to-fm's stuck restart, 2026-12-04, mini-7 :5, whose
-        #  display stayed gone. Started here as own_display.sh does: apart from this run, -ac, -noreset)
-        log(f"  account fix: the display {disp} didn't come back by itself: starting it")
+        #  display stayed gone. Started here as own_display.sh does: apart from this run, -ac, -noreset; and its
+        #  backing store, without which the launcher comes back white where Chrome covered it, linux/backing_store.py)
+        log(f"  account fix: the display {disp} " + ("didn't come back by itself" if keeper else
+                                                     "has no own_display.sh watch to open it again") + ": starting it")
         env = dict(os.environ, WAYLAND_DISPLAY=os.environ.get("WAYLAND_DISPLAY") or "wayland-0")
+        os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
         with open(os.path.join(ROOT, "logs", "xwayland.log"), "ab") as xlog:
             subprocess.Popen(["setsid", "Xwayland", disp, "-geometry", "1440x900", "-decorate", "-ac", "-noreset"],
                              stdout=xlog, stderr=xlog, stdin=subprocess.DEVNULL, env=env)
         end = time.time() + 30
         while time.time() < end and not up():
-            time.sleep(1)
+            time.sleep(0.2)
+        if up():
+            subprocess.Popen(["setsid", os.path.join(ROOT, ".venv", "bin", "python"),
+                              os.path.join(ROOT, "linux", "backing_store.py"), disp],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     if not up():
         raise Stuck(f"the display {disp} didn't come back after it was restarted")
     log(f"  account fix: the display {disp} is back")

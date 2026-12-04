@@ -52,6 +52,9 @@ bstore_up
   done ) &
 KEEPER=$!
 trap 'kill $KEEPER 2>/dev/null' EXIT
+# (the command's restart of the display, account_recover_mac.restart_everything, waits for this watch to open it again
+#  only while it runs; with none it opens the display itself at once)
+export MM_DISPLAY_KEEPER=$KEEPER
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
 # (on the game's display: run with the desktop's DISPLAY, a prefix not yet running started its background programs
 #  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12 19:12:57)

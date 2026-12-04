@@ -42,7 +42,10 @@ class Refused(Exception):
 def fetch(n, url):
     """The body of url, asked from inside mm<n> as this user (what pasta can reach); Unavailable on any failure."""
     cmd = ["sudo", "-n", "ip", "netns", "exec", f"mm{n}", "setpriv", "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
-           "--clear-groups", "curl", "-sS", "--fail", "--max-time", "10", "--retry", "2", "--retry-delay", "1", "--retry-all-errors", url]
+           "--clear-groups", "curl", "-sS", "--fail", "--max-time", "5", "--retry", "2", "--retry-delay", "1", "--retry-all-errors", url]
+    # (5 s a try: a live exit answers 1.1.1.1 in well under 1 s, and two of TCP's resends (1 s, 3 s) still fit on a lossy
+    #  gateway; at 10 s a dead tunnel held every sandbox start 32 s before it was connected again, mini-8 :5 2026-12-04
+    #  16:45:05-16:45:35, owner: "speed it up to the max of what time it takes")
     if os.environ.get("MM_NO_VPN"):   # (a display with "vpn_netns": false: its pasta is in this PC's own network)
         cmd = cmd[cmd.index("curl"):]
     try:
