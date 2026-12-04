@@ -55,7 +55,7 @@ SETS = [
                 "pick_up": 0x329},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},
-    {"name": "2026-11-18",   # tools/packet_numbers_2026-11-18.md; tests/test_opcodes_20261118.py
+    {"name": "2026-11-18",   # tools/packet_numbers_2026-11-18.md; tests/test_opcodes_20261118.py (removed 2026-12-03: a superseded build; git history)
      "builds": (0x6AFD0604,),
      "from_ns": 1794981600 * 10**9,   # (2026-11-18 00:00 CST: recordings without a build record, from here)
      "server": {"set_field": 0x1A5, "user_enter_field": 0x229, "user_leave_field": 0x22A,

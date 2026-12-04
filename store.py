@@ -1256,7 +1256,7 @@ TO_SELL_COUNT, TO_SELL_PRICE, TO_SELL_OK = (165, 34), (165, 54), (148, 122)   # 
 TO_SELL_CANCEL = (198, 122)   # (the box's CANCEL, right of OK, x 177..219: Esc could reach the store and ask to close it)
 # Where a click may land around its point, (± x, ± y) px: anywhere in a button's middle, not one spot (owner, 2026-11-28:
 # "randomize a little the points they click ... but still stay within the buttons"); every button measured on :8's
-# screen that day, tests/test_store_clicks.py keeps each range inside its button
+# screen that day, each range inside its button (its test, tests/test_store_clicks.py, removed 2026-12-03)
 TO_SELL_BTN_JITTER = (16, 3)  # the TO SELL box's OK and CANCEL (x 127..169 and 177..219, y 116..129)
 FIELD_CLICK_DX, FIELD_JITTER = 37, (13, 4)   # its count and price fields (x 113..219; the digits end before +22)
 STORE_BTN_JITTER = (30, 4)    # OPEN STORE (x 4..79, y 32..45) and CLOSE STORE (y 52..65) from the store's anchor

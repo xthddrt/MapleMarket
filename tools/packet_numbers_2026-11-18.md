@@ -8,7 +8,7 @@ by hand: S npc_action 0x456 -> 0x452 (its NPC objects are NPCs the server announ
 C 6-minute check 0x407 -> 0x406 (every 6.0 min, answered by S 0x37c in 37-174 ms, as before). Names: client-server's
 traffic/protocol.py (its numbers are the ones before); its traffic/renumbering/2026-11-18.json is this table.
 Checked on the day's bodies too: set field, a player entering / leaving, the shop's sign, header and list
-(tests/test_opcodes_20261118.py), the client's enter portal.
+(tests/test_opcodes_20261118.py (removed 2026-12-03: a superseded build; git history)), the client's enter portal.
 MapleMarket reads: S 0x1a5 0x229 0x22a 0x1b4 0x578 0x579, C 0xd3 (packet_numbers.py, the set "2026-11-18").
 
 Unknown: the `?` rows (too rare to place, or where a run changes: the item drops 0x471 / 0x472 among them).

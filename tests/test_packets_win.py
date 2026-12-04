@@ -38,7 +38,7 @@ try:
     def record(read, log=print):
         raise Recorded(read)
     rm.where_am_i = lambda hwnd, **k: "entrance"
-    channel.open_window = lambda hwnd, log=print: (100, 100)
+    channel.open_window = lambda hwnd, log=print, aim=None: (100, 100)
     channel.cursor_off_window = lambda hwnd, anchor: None
     channel.sr.grab = lambda hwnd: None
     channel.on_channel = lambda frame, anchor: 9   # (the screen misreads 9)

@@ -171,7 +171,7 @@ linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --ne
 - **Offline tests** (`tests/test_*.py`, Python 3.12, with `game_items` built by `build_game_items.py` from this PC's
   own game files in the Wine prefix: 7361 items). 40 of 42 files end with FAILURES: 0, including the new
   `test_game_io_linux.py`, and the Mac's `test_launcher_update_mac.py`, which Linux now shares. `test_launcher_update.py`
-  tests the Windows launcher module (pywin32). `test_server_integrity.py` has 1 failure, check L8: the server's
+  tests the Windows launcher module (pywin32). (Both removed 2026-12-03: the Windows and Mac launchers aren't run.) `test_server_integrity.py` has 1 failure, check L8: the server's
   long-lived ops database connection counts as left open. It fails the same way without this port.
 
 **Not yet run on Linux**: the scraper, buyer or store against the live game (any input into the real game); a shop

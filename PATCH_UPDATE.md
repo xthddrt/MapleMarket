@@ -145,5 +145,5 @@ the renumbering from step 2, `analysis/decode-check.py` on BEFORE and AFTER, the
 
 | Update | Build | Moved | Notes |
 |---|---|---|---|
-| 2026-11-18 | `0x6AFD0604` | most server numbers -1..-5 | `tools/packet_numbers_2026-11-18.md`, `tests/test_opcodes_20261118.py`; the proxy then recorded nothing and the runner took a login with no map every 11 s, which is why the build check exists |
+| 2026-11-18 | `0x6AFD0604` | most server numbers -1..-5 | `tools/packet_numbers_2026-11-18.md`, `tests/test_opcodes_20261118.py (removed 2026-12-03: a superseded build; git history)`; the proxy then recorded nothing and the runner took a login with no map every 11 s, which is why the build check exists |
 | 2026-11-24 | `0x6B04BC71` | `S 0x44e..0x62c` -1 (shop header 0x578 -> 0x577, list 0x579 -> 0x578), the rest +0 | `tools/packet_numbers_2026-11-24.md`, `tests/test_opcodes_20261124.py`; 13 shops checked by hand, then 49 by `check_packet_shops` |

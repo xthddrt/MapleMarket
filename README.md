@@ -650,8 +650,8 @@ As of 2026-10-11 (morning):
   store is open). This replaces store_policy's timing on these two PCs. Setup: config.local.json `"account":
   "Thrifty"` (desk1) / `"AMWF"` (desk2), `"money_account": true`, `"buy_live": true`; who holds the stock to start:
   `.venv\Scripts\python money_swap.py set-shop AMWF`; status: `.venv\Scripts\python money_swap.py status`; an open
-  swap failed by hand: `.venv\Scripts\python money_swap.py fail-swap "why"`. Tests:
-  tests/test_trade_vision.py (the owner's recorded trade), tests/test_money_swap.py (the protocol, two processes); live:
+  swap failed by hand: `.venv\Scripts\python money_swap.py fail-swap "why"`. Its offline tests were removed with
+  the swap retired (2026-12-03; git history has tests/test_trade_vision.py and tests/test_money_swap.py); live:
   tests/swap_trade_live.py (both PCs, logs/swap_test.json `{"role": "giver"|"receiver", "limit": n}`).
 - **Store or buy: decided automatically** (owner, 2026-10-12; `store_policy.py`, `store_watch.py`): the money account is
   in the mode worth more profit per hour of its time. Store: k_S x sum over unsold listings of (units sold per hour x
