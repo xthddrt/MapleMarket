@@ -897,6 +897,14 @@ SLOTS = 18          # listings a store gets (owner, 2026-11-28: "go back to 18";
                     # "prioritize nx and scrolls ... only if theres space you list an equip item + stars"; "no cap for
                     # equipments. but they are capped by space left after nx and scrolls")
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
+LIMITED_TABS = ("equip", "use", "setup", "etc")   # the tabs with a real limit, 30 slots each (Cash 150, Deco 300: NX never
+                                                  # fills them; Brahma's character data, 2026-12-03)
+NEARLY_FULL = 24   # a limited tab holding this many items or more gets the store's slots first, its dearest first; then
+                   # the rest by liquidation value as before (owner, 2026-12-04: "build the nearly-full threshold one",
+                   # after "nx doesn't actually even count in most slots. its just use equip etc. because those have a real
+                   # limit"; the fullest tab first of 2026-12-03 had filled Counterfeits' 12 slots with 7k-12k scrolls
+                   # while its Use tab still had room). shortcut: a tab extended past 30 slots still counts at 24 items;
+                   # read each tab's own limit (the character data's 6 slot limits) if one ever is
 LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price), whatever the kind (OWNER_DECISIONS 28;
                          # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
 KIND_TIERS = False   # the store's slots by kind first (True: the NX and stat scrolls, then in the slots they leave the
@@ -1039,6 +1047,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
+    full = {t: len(inventory.get(t) or []) for t in LIMITED_TABS if len(inventory.get(t) or []) >= NEARLY_FULL}
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
@@ -1197,7 +1206,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
         #  Owner, 2026-12-04: "by liquidation value", after the fullest tab first of 2026-12-03 ("prioritize the slot tab
         #  that is most full when you list") left Counterfeits' Work Gloves, Shinkita and Emerald Earrings, about 1M of
         #  profit, out of its 12 slots for Use scrolls bringing 7k-12k each)
-        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: (-e["proceeds"], -e["profit"]))
+        #  A 30-slot tab nearly full (NEARLY_FULL) goes first, its dearest first (owner, 2026-12-04).
+        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: (e["tab"] not in full, -e["proceeds"], -e["profit"]))
+        for t, k in full.items():
+            if any(e["tab"] == t for e in rest):
+                notes.append(f"the {t} tab holds {k} items ({NEARLY_FULL}+ of its 30 slots): its items get the slots first")
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]

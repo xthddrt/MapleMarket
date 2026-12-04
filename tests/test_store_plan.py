@@ -307,8 +307,18 @@ checks.append(("... 2 NX in Deco, 3 pieces in Equip: all listed (room for every 
 _two = {"deco": _nx(20), "use": [{"slot": k, "name": f"Scroll {k}", "count": 1, "item_id": 2040000 + k, "why": "ok"}
                                  for k in range(25)]}
 _fs = {**_feed, **{2040000 + k: {"item_id": 2040000 + k, "fair": 5_000} for k in range(25)}}
-checks.append(("... 25 cheap scrolls in Use (5k, the fullest tab), 20 NX in Deco (20k): 18 NX listed, no scroll",
-               sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), ["deco"]))
+checks.append(("a 30-slot tab nearly full goes first (owner, 2026-12-04): 25 cheap scrolls in Use (5k; 24+ of its 30 slots), "
+               "20 NX in Deco (20k): 18 scrolls listed, no NX",
+               (sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), len(store.plan(_two, _fs, [])[0])), (["use"], 18)))
+checks.append(("... and the plan says why", any("the use tab holds 25 items" in n for n in store.plan(_two, _fs, [])[1]), True))
+_23 = {"deco": _nx(20), "use": _two["use"][:23]}
+checks.append(("... 23 in Use (under 24): by liquidation value again, 18 NX listed, no scroll",
+               sorted({e["tab"] for e in store.plan(_23, _fs, [])[0]}), ["deco"]))
+_nx40 = {"deco": [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(40)],
+         "use": _two["use"][:5]}
+_f40 = {**_fs, **{5000000 + k: {"item_id": 5000000 + k, "fair": 3_000} for k in range(40)}}
+checks.append(("... a Deco tab of 40 NX never counts as full (300 slots): the 5 dearer scrolls (5k) before the 3k NX",
+               sorted(e["name"] for e in store.plan(_nx40, _f40, [])[0])[-5:], [f"Scroll {k}" for k in range(5)]))
 store.KIND_TIERS = True   # (the tiers before 2026-12-02: these three checks)
 checks.append(("tiers: 20 NX: 18 NX listed, no equipment or stars",
                (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)), (18, [])))

@@ -960,3 +960,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    Emerald Earrings (179k, 30k): about 1M of profit against 270k listed. store.plan picks the slots by the mesos they
    bring back if all sell, the most first (the one-tier rule of 2026-12-02), every tab alike; listing past a tab's first
    page (cff8397) stays.
+85. **A nearly full 30-slot tab goes first in the store (2026-12-04)**: "nx doesn't actually even count in most slots.
+   its just use equip etc. because those have a real limit", then "build the nearly-full threshold one". The store still
+   picks its slots by liquidation value (84), except that a tab with a real limit (Equip, Use, Set-up, Etc: 30 slots
+   each) holding 24 or more items gets the slots first, its dearest first (store.LIMITED_TABS, NEARLY_FULL). NX's Cash
+   and Deco tabs (150 and 300 slots) never count. A tab with room left no longer pushes out dearer items (84's case:
+   Counterfeits' 12 slots filled with 7k-12k scrolls).
