@@ -122,10 +122,10 @@ checks.append(("the scraper's channel key: no look added", abs(at("down") - t) <
 # held as before (the game's limit); back to the runner's pace once the buying is done
 import buyer  # noqa: E402
 sr.RUSH, sr.BUYER_PACE[0] = True, 1.075
-checks.append(("an order of 99,999 only: not top speed", (buyer.top_speed([{"expected_profit": 99_999}]), sr.TOP,
-                                                         sr.BUYER_PACE[0]), (False, False, 1.075)))
-checks.append(("one of 100,000 in the batch: top speed, every input x 0.7",
-               (buyer.top_speed([{"expected_profit": 5_000}, {"expected_profit": 100_000}]), sr.TOP, sr.BUYER_PACE[0]),
+checks.append(("no trip (its buying done): the runner's own pace", (buyer.top_speed(()), sr.TOP, sr.BUYER_PACE[0]),
+               (False, False, 1.075)))
+checks.append(("any order, even one of no known profit: top speed, every input x 0.7 (owner, 2026-12-04)",
+               (buyer.top_speed([{"expected_profit": 5_000}, {"expected_profit": None}]), sr.TOP, sr.BUYER_PACE[0]),
                (True, True, 0.7)))
 base = min(sr.RUSH_GLIDE[2], sr.RUSH_GLIDE[0] + sr.RUSH_GLIDE[1] * math.log2(580 / 20 + 1))
 got = [glide_s(580) for _ in range(40)]

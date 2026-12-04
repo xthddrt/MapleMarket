@@ -1147,6 +1147,17 @@ def _on_floor(floor):
     return check
 
 
+PRE_AIM = [None]   # (client x, y, sign x, sign y): where enter_room_rush sent the cursor for the order's sign, its wobble
+                   # chosen (room_crawler.fast_order_visit double-clicks there, placed)
+
+
+def _pre_aim(hwnd, sign):
+    x, y = sign[0] + random.randint(-2, 2), sign[1] + random.randint(-2, 2)   # (fast_order_visit's click's wobble)
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + x, top + y)
+    PRE_AIM[0] = (x, y) + tuple(sign)
+
+
 def enter_room_rush(hwnd, room, sign=None, log=print):
     """enter_room for a buy order trip: the floor portal and the room's portal rushed (rush_through_portal, the careful
     way if that misses), and in the room no name check and no minimap toggle unless it covers the order's sign (sign:
@@ -1192,8 +1203,12 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
                 log("  Up at the portal didn't take us anywhere" if here in ("entrance", None)
                     else f"  in room {here}, not room {room}: not pressing Up here")
                 return False
-    elif not _new_map_after_rush(hwnd, room, t_rush, log, settle=0.0):   # (no extra wait for the fade's end: the
-        return False                                                     #  view is checked below)
+    else:
+        PRE_AIM[0] = None
+        if sign is not None:   # (the hand on its way to the order's sign while the room loads: a person knows where the
+            _pre_aim(hwnd, sign)   # shop will be; owner, 2026-12-04: "as fast as what is reasonably humanly possible")
+        if not _new_map_after_rush(hwnd, room, t_rush, log, settle=0.0):   # (no extra wait for the fade's end: the
+            return False                                                    #  view is checked below)
     t_in = time.time()
     if room in JUMP_ROOMS:
         sr.press_key("shift")   # (as enter_room: the shops' points were seen with the camera raised)
@@ -2358,7 +2373,9 @@ def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tr
         if stop is not None and stop():
             log(f"  channel {ch} not tried: a buy order came")
             return False
-        if not to_entrance(hwnd, log):
+        # (a buy order's first try: order_trip's back_to_entrance just cleared the screen and put us there; its looks
+        #  again cost ~0.25 s before the channel window, 2026-12-04)
+        if not (tries == 0 and tries_max is not None and known_location() == "entrance") and not to_entrance(hwnd, log):
             return False
         if channel.change_channel(hwnd, ch, confirm=confirm):
             return True
@@ -2659,7 +2676,7 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             batch = go + tests
         sr.RUSH = True   # (to the purchase at the scraper's speeds, the login too; a person's after: buyer.after_buy_pause)
         if buyer.top_speed(batch):
-            log(f"  top speed: an order worth {buyer.TOP_PROFIT:,}+ (every input x {sr.TOP_PACE})")
+            log(f"  top speed: every input x {sr.TOP_PACE}")
         if batch and before_trip is not None and not tripped:
             before_trip()
         tripped = tripped or bool(batch)

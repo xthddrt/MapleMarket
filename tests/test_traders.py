@@ -34,10 +34,10 @@ def order(price, units=1, bundle=1, room=5, **kw):
 
 
 def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=(), alt=False, store_open=False,
-         setup=False):
+         setup=False, channel=None):
     return cs.trader_beat({"account": account, "machine": machine, "mesos": mesos, "held": held, "available": available,
                            "in_game": True, "slots": slots, "store_open": store_open, "top": top, "holds": list(holds),
-                           "alt": alt, "store_setup": setup})
+                           "alt": alt, "store_setup": setup, "channel": channel})
 
 
 def pending(account):
@@ -456,6 +456,14 @@ h7, h8 = order(300_000, room=45, expected_profit=120_000), order(300_000, room=4
 checks.append(("top buyer mode: a 120k room to the free Brahma (first there), a 10k room to the top buyer",
                (pending(B), pending(C)), (1, 1)))
 drain()
+# (a 100k+ room, both alike: to the one already in its channel, whatever the order's number; owner 2026-12-04, faster buys)
+for ch_b, ch_c, want in ((3, 9, (1, 0)), (9, 3, (0, 1))):
+    beat(B, MB, 5_000_000, held=3, alt=False, store_open=True, channel=ch_b)
+    beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=True, channel=ch_c)
+    order(300_000, room=47, expected_profit=150_000)   # (channel 3)
+    checks.append((f"a 150k room in channel 3, both idle in their stores, {B if want[0] else C} in channel 3: theirs",
+                   (pending(B), pending(C)), want))
+    drain()
 st = beat(B, MB, 5_000_000, held=3, alt=False)
 checks.append(("alternate off again: the top buyer as before", (st["mode"], st["top"]), ("top", C)))
 cfg["alternate_priority"] = True

@@ -106,6 +106,12 @@ def _mesos():
     return buyer.LAST_MESOS[0]
 
 
+def _channel():
+    """The channel we're in (the server's high-profit ties go to an account already there: central_server.route_room)."""
+    import channel
+    return channel.STATE.get("channel")
+
+
 def beat(log=print):
     """Tell the server now; its answer (central_server.trader_state) kept. False: not sent."""
     a = account()
@@ -113,7 +119,8 @@ def beat(log=print):
         return False
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(),
-            "top": bool(_cfg().get("top_buyer")), "alt": bool(_cfg().get("alternate_priority")), "holds": holds(), **STATUS}
+            "top": bool(_cfg().get("top_buyer")), "alt": bool(_cfg().get("alternate_priority")), "holds": holds(),
+            "channel": _channel(), **STATUS}
     if sell_only():   # (shop sell only mode: can't take orders, so the server routes none here and doesn't count it live)
         body.update(available=False, note=sell_only_note())
     try:

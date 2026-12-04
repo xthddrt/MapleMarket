@@ -276,17 +276,23 @@ def stock_now():
     return [{"item_id": i, "units": stock_held(i)} for i in ids if stock_held(i) > 0]
 
 
+def _pull_feed():
+    try:
+        d = sync_client.get(sync_client.load_config(), "/api/feed", timeout=FEED_TIMEOUT_S)
+        _feed["items"], _feed["meta"] = {r["item_id"]: r for r in d["items"]}, d["meta"]
+    except Exception as e:   # keep the last one (its age decides)
+        note(f"couldn't pull the pricing feed ({type(e).__name__}: {e})")
+
+
 def feed():
     """{item_id: row} of a fresh enough feed, or None (no feed, or too old: then nothing is decided)."""
     now = time.time()
     if now - _feed["pulled"] >= PULL_EVERY_S and sync_client.configured():
         _feed["pulled"] = now
-        try:
-            d = sync_client.get(sync_client.load_config(), "/api/feed", timeout=FEED_TIMEOUT_S)
-            _feed["items"] = {r["item_id"]: r for r in d["items"]}
-            _feed["meta"] = d["meta"]
-        except Exception as e:   # keep the last one (its age decides)
-            note(f"couldn't pull the pricing feed ({type(e).__name__}: {e})")
+        if _feed["meta"] is None:
+            _pull_feed()
+        else:   # (a newer one fetched meanwhile, this answer from the one held: the pull took ~0.5 s of an order's
+            threading.Thread(target=_pull_feed, daemon=True).start()   # trip before its store close, 2026-12-04)
     m = _feed["meta"]
     if m is None:
         note("no pricing feed: buy check skipped")
@@ -1605,9 +1611,10 @@ AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before lea
                                  # everything you need from store exit speed can be slower")
 
 
-TOP_PROFIT = 100_000   # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP; owner,
-                       # 2026-12-03: "if there is a 100k profit or higher buy order, then the buyers go at top speed, instead
-                       # of the 200k"; central_server.HIGH_PROFIT the same)
+TOP_PROFIT = 0         # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP): every
+                       # order since 2026-12-04 (owner: "as fast as what is reasonably humanly possible. with some human
+                       # variance. we have been losing alot of orders due to our speed"; was 100,000 from 2026-12-03, as
+                       # central_server.HIGH_PROFIT still is for the routing)
 _PACE = [None]         # the runner's own pace while TOP is on
 
 

@@ -2256,7 +2256,10 @@ def close_store(hwnd):
                 time.sleep(0.4)   # (the booth gone from the view)
                 f = sr.grab(hwnd)
             _closed_shot(f, stamp, "closed", record=True)
-            _record_sales()
+            if sr.RUSH:   # (a buy order waits: logged while we walk out)
+                threading.Thread(target=_record_sales, daemon=True).start()
+            else:
+                _record_sales()
             return True
         if sr.rush() and not again and time.time() - t_ok >= CLOSE_OK_AGAIN_S and find(f, CLOSE_CONFIRM) is not None:
             again = True   # (the box still up: the Enter wasn't taken, its OK clicked)

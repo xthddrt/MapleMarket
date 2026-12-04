@@ -774,7 +774,7 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
-            holds TEXT, alt INTEGER, setup INTEGER);
+            holds TEXT, alt INTEGER, setup INTEGER, channel INTEGER);
     """)
     db.executescript(buyers.SCHEMA)   # (the Buyers tab: order verdicts, the buyer PCs' reports)
     tcols = [r[1] for r in db.execute("PRAGMA table_info(traders)")]
@@ -788,6 +788,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN alt INTEGER")   # (... and before the alternate priority, 2026-12-03)
     if "setup" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN setup INTEGER")   # (... and before the store setup's flag, 2026-12-03)
+    if "channel" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN channel INTEGER")   # (... and before its channel, 2026-12-04)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -960,7 +962,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "top", "holds", "alt", "setup")
+            "chosen_at", "top", "holds", "alt", "setup", "channel")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1077,7 +1079,8 @@ def route_room(orders, live, alt):
     """The one account all of a room's open orders go to (owner, 2026-12-03: "a room should not split it should be always
     which ever account can buy all of it goes"), or None: no account can take them all (each order is routed alone).
     The accounts that may take every kind there and afford the whole room; a room with a HIGH_PROFIT order (any mode) or
-    the alternate priority: the best _rank, ties in turn by the room's earliest order number; else the top buyer, then the
+    the alternate priority: the best _rank, ties to one already in the room's channel (owner, 2026-12-04, faster buys: a
+    channel change is ~4 s of the trip), then in turn by the room's earliest order number; else the top buyer, then the
     buyer, then the fewest items held."""
     kinds = {item_group(o.get("item_id")) for o in orders} - {None} if any(t["holds"] for t in live) else set()
     cost = sum(order_cost(o) for o in orders)
@@ -1088,6 +1091,7 @@ def route_room(orders, live, alt):
     if hi or alt:
         best = min(_rank(t, hi) for t in can)
         tied = [t for t in can if _rank(t, hi) == best]
+        tied = [t for t in tied if t.get("channel") == orders[0].get("channel")] or tied
         return tied[min(o["id"] for o in orders) % len(tied)]["account"]
     buyer = _trader_buyer(live)
     first = _top_trader(can) or next((t for t in can if t["account"] == buyer), None)
@@ -1182,15 +1186,16 @@ def trader_beat(body):
         top, alt, setup = int(bool(body.get("top"))), int(bool(body.get("alt"))), int(bool(body.get("store_setup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, top, "
-                   "holds, alt, setup) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON "
+                   "holds, alt, setup, channel) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                   "?, ?) ON "
                    "CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, top = excluded.top, holds = excluded.holds, alt = excluded.alt, "
-                   "setup = excluded.setup",
+                   "setup = excluded.setup, channel = excluded.channel",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    top, holds, alt, setup))
+                    top, holds, alt, setup, num("channel")))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):

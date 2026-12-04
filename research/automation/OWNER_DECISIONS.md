@@ -984,3 +984,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    (runner, keeper, game, sandbox and its buyer report timer stopped). The PC that runs Illusionists next needs the same
    keys in its config: trade_account Illusionists, store_slots 12, store_name Cheap, shop_sell_only true, hold_kinds
    ["NX"], money_account true, buy_live true, scrape_only false, vpn_netns false; and a buyer report timer of its own.
+87. **Every buy order at top speed, and the trip's dead time cut (2026-12-04)**: "assess the entire buy order time line
+   ... i want it to be done as fast as what is reasonably humanly possible. with some human variance. we have been losing
+   alot of orders due to our speed. namely the 1169 example"; then "All code changes". Measured on Brahma's 128 trips
+   since 12-02 (research/buy_speed): a scraper's sighting to our buy click 19.0 s median (22.8 s 90th pct), 17.0 s at top
+   speed. Now: buyer.TOP_PROFIT 0 (every trip at shop_reader.TOP_PACE, no calm pauses in the shop; central_server's
+   HIGH_PROFIT routing stays at 100k); the pricing feed pulled in the background, not inside an order's claim (~0.5 s
+   before the store's close); a buy trip's store-close sales log written while we walk out; the order's first channel
+   try without a second look at the screen (~0.25 s); the cursor sent to the order's sign while the room loads, the
+   double-click then placed (~0.3 s); in one shop, each next order's slot taken from the server's newest list (1169: our
+   buy of slot 1 moved slot 2 up, and we left the shop for it). The server: a 100k+ room's tie goes to the account
+   already in its channel (traders' beat carries its channel). Speed gear on Brahma (the walk, ~1.3 s) is the owner's.

@@ -1585,6 +1585,8 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
                   "room for it")
             left_over.append(o)
             continue
+        if got:   # (the server's newest list: our buy before this one sold its slot out and moved the rest up; order 1169)
+            got = packet_shop.order_slot(t0, o, newest=True) or got
         k = got[0] if got else o["slot"] - 1
         buyer.clear_box(hwnd)   # (a box left by the last buy blocks this one: Esc, never OK)
         if sr.find_anchor(sr.grab(hwnd)) is None:   # (the shop window closed under us: the careful way, for this and the rest)
@@ -1701,6 +1703,7 @@ def fast_order_visit(hwnd, room, batch):
     couldn't get to (the shop didn't open there, or that row isn't the offer): the caller reads the room for those."""
     import buyer
     import packet_shop
+    import room_mover
     packet_shop.start(lambda *_: None)   # (the server's list of the shop opened: packet_shop.order_slot)
     left_over, by_shop = [], {}
     for o in batch:
@@ -1725,8 +1728,12 @@ def fast_order_visit(hwnd, room, batch):
             pt = order_click(hwnd, room, shop_orders[0]) if by_list else (x, y, sr.MOUSE_MARGIN, 2)
             if pt is None:
                 break
+            aim, room_mover.PRE_AIM[0] = room_mover.PRE_AIM[0], None   # (the cursor sent to this sign as the room loaded)
             t0 = time.time()
-            sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0 if by_list else 2, margin=pt[2])
+            if not by_list and aim is not None and aim[2:] == (x, y):
+                sr.click(hwnd, aim[0], aim[1], double=True, margin=pt[2], placed=True)
+            else:
+                sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0 if by_list else 2, margin=pt[2])
             anchor = shop_answer(hwnd, t0)
             if anchor is not None and anchor != "popup":
                 x, y = pt[:2]
