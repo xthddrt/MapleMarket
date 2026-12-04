@@ -56,14 +56,21 @@ MIN_FAIR, CONS_N = 60_000, 10                         # (the tab's MIN_FAIR and 
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 import buy_rule as _BR   # (its cap: the S-curves' own, 0.80 x our list price; buy_rule imports nothing at load)
-CURVE = {"lo": 0.3001, "hi": 0.8444, "mid": 419_784, "g": 4.932, "cap": _BR.S_CEILING}   # the cheapest 2% of price / base, fitted
-#  under the 0.80 cap on the list-fair base (research/equip_scrolled/assess_2026-11-28_listed/onegraph.py, 2026-11-28).
+CURVE = {"lo": 0.4303, "hi": 0.8858, "mid": 408_123, "g": 3.3806, "cap": _BR.S_CEILING}   # the cheapest 3% of price / base,
+#  fitted under the 0.78 cap on every identical sale and the cheapest quarter of each group's listings under its base, all
+#  the data (11-15 to 12-03) at DEMAND_K 0.08 (owner, 2026-12-04: "3%, N/(N+2), K 0.08", after "i feel like we are too
+#  selective"; OWNER_DECISIONS 83; research/scurve_refit/equip_shares.py). Replay of 16.2 days: 139 buys, +24.2M at our
+#  list, no losing buy, 6 never resold (0.48M paid), 22 slots at most; the 2% curve before it 95 buys, +20.7M, 0, 3.
+#  Was the cheapest 2% under the 0.80 cap: 0.3001 / 0.8444 / 419,784 / 4.932 (onegraph.py, 2026-11-28).
 #  Was 0.3001 / 0.8461 / 426,220 / 4.912 on e6c787b's value base; 0.28 / 1.06 / 3,578,400 / 1.63 on the old fair used
 #  (OWNER_DECISIONS 62)
 HALF_D, CHANCE_A = 4, 2        # the buy rule: a sale's weight halves every HALF_D days; chance = N / (N + CHANCE_A)
 #  (MIN_FAIR is on sell, our list fair, since 2026-11-28 evening: one fair to buy and to sell; on the value that morning)
-DEMAND_K, DEMAND_D = 0.14, 3   # the demand discount (the list side's): fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
-# days)), -14% with none, -10% with 1, -7% with 3, -3% at the table's 20 (owner, 2026-11-28: "slow selling ones are fair
+DEMAND_K, DEMAND_D = 0.08, 3   # the demand discount (the list side's): fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
+# days)), -8% with none, -6% with 1, -4% with 3, -2% at the table's 20 (owner, 2026-12-04: "3%, N/(N+2), K 0.08"; refit on
+# 43,697 sales 11-11 to 12-03, research/scurve_refit/demand_cut*.py: the K whose cut fair each group's middle sale meets,
+# fitted on the first 60% of the days and checked on the rest, 1.89% off against 0.14's 4.12%; a fair term in it gained
+# nothing; the thin groups' discount shrank after 11-28). Was 0.14 from 2026-11-28 (owner: "slow selling ones are fair
 # less"; 45,967 sales: a group's middle sale against its fair 0.86 with none, 0.90, 0.92, 0.94 at 3-5, 0.97 at 12-29; out
 # of sample 0.99-1.02 of the discounted fair at every count). The cheapest other listing and the cheapest unsold copy are
 # cut the same way where they count (owner: "i also want to undercut rivals ... i really don't want to hold inventory")
@@ -280,12 +287,13 @@ def self_check():
     ts = {"s": [[100_000, "a", "01", 1 * D_], [100_000, "b", "02", 2 * D_], [100_000, "c", "03", 3 * D_]],
           "a": [[90_000, "r", "09"]], "w": [[80_000, "q", "08"]]}
     p0, p3 = price(ts, "x", None, now_ms=10 * D_), price(ts, "x", None, now_ms=3.5 * D_)
-    assert p0["n3"] == 0 and abs(p0["demand"] - 0.86) < 1e-9 and round(p0["fair"]) == 86_000 and p0["raw"]["fair"] > 99_999
-    assert p0["c1"] == 77_400 and round(p0["sell"]) == 77_400 and p0["stood"] == 68_800 and p0["raw"] == {
-        "fair": p0["raw"]["fair"], "c1": 90_000, "stood": 80_000}
-    assert p3["n3"] == 3 and abs(p3["demand"] - 0.93) < 1e-9 and round(p3["fair"]) == 93_000 and p3["c1"] == 83_700
+    d0, d3 = 1 - DEMAND_K, 1 - DEMAND_K / 2   # (none in 3 days; 3: sqrt(1 + 3) = 2)
+    assert p0["n3"] == 0 and abs(p0["demand"] - d0) < 1e-9 and round(p0["fair"]) == round(100_000 * d0) and p0["raw"]["fair"] > 99_999
+    assert p0["c1"] == round(90_000 * d0) and round(p0["sell"]) == round(90_000 * d0) and p0["stood"] == round(80_000 * d0)
+    assert p0["raw"] == {"fair": p0["raw"]["fair"], "c1": 90_000, "stood": 80_000}
+    assert p3["n3"] == 3 and abs(p3["demand"] - d3) < 1e-9 and round(p3["fair"]) == round(100_000 * d3) and p3["c1"] == round(90_000 * d3)
     assert price({"s": [r[:3] for r in ts["s"]], "a": ts["a"]}, "x", None)["demand"] == 1.0
-    # the 60k floor on our list fair: 66,000 sales, cut 7% for 3 sales in 3 days, are over it; 56,000 ones not
+    # the 60k floor on our list fair: 66,000 sales, cut for 3 sales in 3 days (4% at K 0.08), are over it; 56,000 ones not
     low = {"s": [[66_000, "a", "01", 1 * D_], [66_000, "b", "02", 2 * D_], [66_000, "c", "03", 3 * D_]], "a": []}
     assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]
     lower = {"s": [[56_000, "a", "01", 1 * D_], [56_000, "b", "02", 2 * D_], [56_000, "c", "03", 3 * D_]], "a": []}

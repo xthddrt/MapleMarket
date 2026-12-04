@@ -239,9 +239,16 @@ S_CAP_OF_LIST = 0.80   # the cap is this x our list price (owner, 2026-12-04: "c
                        # fair or our listed price which is .975*fair? i want to make it .8*.975*fair"; OWNER_DECISIONS 82)
 S_CEILING = round(S_CAP_OF_LIST * LIST_AT, 4)   # the cap: never a bid over this x fair, every kind (0.78 at LIST_AT 0.975;
                                                 # 0.80 x fair from 2026-10-14 to 2026-12-04)
-S_CURVE = {True: (0.28, 10_900, 1.62),     # stackable: floor, half-way fair, steepness
-           False: (0.74, 587_300, 2.44)}   # not stackable
-S_TOP = {True: 0.81, False: 0.88}          # each S's own top (its upper bound before the cap)
+# (Refit 2026-12-04 on all the data, 11-10 to 12-03, under the 0.78 cap, the same recipe (the mesos-weighted 2% pinball
+#  loss of min(S, cap), floor, top, half-way and steepness fitted, kept to a real S: floor 0..cap, top under 1.2,
+#  steepness 0.3..8); owner: "the 0.78 cap with the all-data refit is what looks like it makes the most sense"; OWNER_DECISIONS
+#  83; research/scurve_refit/refit14.py, plot.py). Stackable bids 0.60 / 0.73 / 0.78 x fair at 10k / 100k / 1M (were
+#  0.53 / 0.80 / 0.80, buying 2.7% of the mesos against the 2% aimed at); NX 0.74 to ~700k, then 0.78; Etc 0.72 to ~60k,
+#  then 0.78. Were, from 2026-11-27: stackable (0.28, 10,900, 1.62) top 0.81, not stackable (0.74, 587,300, 2.44) top
+#  0.88; Etc from 2026-11-30 (0.6812, 28,698, 2.992) top 0.8061.)
+S_CURVE = {True: (0.0, 1_453, 0.5485),     # stackable: floor, half-way fair, steepness
+           False: (0.7352, 766_961, 8.0)}   # not stackable
+S_TOP = {True: 0.802, False: 1.2}          # each S's own top (its upper bound before the cap)
 # THE ETC S-CURVE (owner, 2026-11-30: "The S-curve parameters to use is the one we just fitted for ETC items 2% one"): the
 # owner's Etc items (trade_items.ETC_IDS) are bought at or under min(S_CEILING, this S) x fair, a stackable's minimum fair
 # as any other's. The same fit as the live curves (scurve_cap_fit.py: the mesos-weighted 2% pinball loss of min(S, 0.80),
@@ -249,8 +256,8 @@ S_TOP = {True: 0.81, False: 0.88}          # each S's own top (its upper bound b
 # of the 122 stackable Etc items with 10+ sales, 2026-11-11 to 11-30 (299,847 sales, 44,139 offers, against the Fair
 # tab's fair just before each; lots under 10% of fair left out as errors: Mushroom Spore's fair read Mushmom Spore's).
 # 68% of fair on cheap items, 74% at 29,000, 80% (the cap) from about 100,000.
-S_CURVE_ETC = (0.6812, 28_698, 2.992)      # floor, half-way fair, steepness
-S_TOP_ETC = 0.8061
+S_CURVE_ETC = (0.7156, 69_004, 8.0)        # floor, half-way fair, steepness (the 2026-12-04 refit, above)
+S_TOP_ETC = 1.2
 
 
 # A STACKABLE'S MINIMUM FAIR (owner, 2026-11-26: "for stackables the minimum is 10k. and nonstackables is 40k which is what

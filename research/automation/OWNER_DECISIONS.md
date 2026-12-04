@@ -938,4 +938,18 @@ this file behind the live code); each cites the commit that carries the owner's 
    listed price which is .975*fair? i want to make it .8*.975*fair". It was 0.80 x fair. buy_rule.S_CAP_OF_LIST 0.80 and
    S_CEILING = 0.80 x LIST_AT (0.78 x fair at 0.975), for the stat scrolls', NX pieces' and Etc items' curves; the
    equipment rule's cap (equip_feed.CURVE "cap", on its base) is the same number. The curves themselves are unchanged
-   (a refit on the last 14 days and on all the data: research/scurve_refit, not applied). The Deviation tab follows.
+   (refitted under it in decision 83). The Deviation tab follows.
+83. **The S-curves refitted on all the data, and the equipment rule's curve, demand cut and chance (2026-12-04)**: "the 0.78
+   cap with the all-data refit is what looks like it makes the most sense", then for equipment "3%, N/(N+2), K 0.08"
+   (after "i feel like we are too selective"). research/scurve_refit (refit14.py, equip_shares.py, demand_cut*.py, the
+   charts scurves_refit.png and equip_shares.png):
+   - stat scrolls, NX pieces, Etc items: the 2% fit under the 0.78 cap on 11-10 to 12-03 (S kept a real S: floor 0..cap,
+     top under 1.2, steepness 0.3..8). buy_rule.S_CURVE stackable (0.0, 1,453, 0.5485) top 0.802; not stackable
+     (0.7352, 766,961, 8.0) top 1.2; S_CURVE_ETC (0.7156, 69,004, 8.0) top 1.2. Bids x fair at 10k / 100k / 1M: scrolls
+     0.60 / 0.73 / 0.78 (were 0.53 / 0.80 / 0.80, buying 2.7% of the mesos against 2%); NX 0.74 to ~700k then 0.78; Etc
+     0.72 to ~60k then 0.78.
+   - equipment: equip_feed.CURVE the cheapest 3% under the 0.78 cap, 0.4303 / 0.8858 / 408,123 / 3.3806 (was the 2% fit,
+     0.3001 / 0.8444 / 419,784 / 4.932); the chance stays N / (N + 2) (N / (N + 1): about the same profit, more losers
+     and never-resold); DEMAND_K 0.08 (was 0.14: the cut fair each group's middle sale meets, 1.89% off against 4.12%
+     on later days; a fair term in it gained nothing). Replay of 16.2 days: 139 buys, +24.2M at our list, no losing
+     buy, 6 never resold (0.48M paid), 22 slots at most; the curve before 95 buys, +20.7M, 0, 3.
