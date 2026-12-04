@@ -14,8 +14,9 @@ market activity: trade_items_2026-10-11.csv.
 # Our own stores' sellers (the characters): their listings are our stock, never market asks, deals or buy orders
 # (buyer.own_store; the Deviation and Equipment tabs, the equipment table). "Thrift": Thrifty's name cut short. Counterfeits,
 # the buyer/seller account on linux-home-2-D, 2026-12-01 (HOME-1's review: a scraper would have sent a buy order for its
-# store). Not money_swap.ACCOUNTS: those turn the October swap logic on.
-OUR_SELLERS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits")
+# store). Illusionists, the buyer/seller account on mini-6 :6 (mini-6.1-buyer), 2026-12-04: its store "Cheap" lists what
+# Counterfeits traded it. Not money_swap.ACCOUNTS: those turn the October swap logic on.
+OUR_SELLERS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits", "Illusionists")
 STAT_SCROLL_IDS = (2040000, 2049999)
 # 3. throwing stars and bullets (owner, 2026-11-19: "add stars and bullets to buying list with nx and scrolls for now"):
 #    item_id // 10000 in RECHARGE; a set is one item at its price (sales.one_set), bought and sold as a piece

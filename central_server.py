@@ -1771,8 +1771,10 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-4-8": "mini-4.1",   # (mini-4 :8, built from nothing 2026-12-03; owner: "make sure mini-4.1 is showing in the pc tab".
     #                           Its config said "mini-4.1" at first: the server refuses a machine name with a dot, every upload a 400)
     "mini-3-5": "mini-3",   # (mini-3 :5; owner, 2026-12-03: "the new mini-3 should be just called mini-3 not mini-3-5")
-    "mini-4-9": "mini-4.2"}   # (mini-4 :9, built from nothing 2026-12-03 for a new account after :8's was blocked; owner: "on pc
-#                               tab this will be mini 4.2")
+    "mini-4-9": "mini-4.2",   # (mini-4 :9, built from nothing 2026-12-03 for a new account after :8's was blocked; owner: "on pc
+    #                           tab this will be mini 4.2")
+    "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
+#   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-4-8",   # (mini-4.1: its account permanently blocked by Nexon 2026-12-03 13:29 local, :8 deleted for :9)
                "mini-5-6",   # (mini-5.1; owner, 2026-12-03: "you can remove 4.1 and 5.1 mini rows they are irrelevant now")

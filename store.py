@@ -2402,9 +2402,11 @@ def _tag_picture(n):
     return None
 
 
-NAME_TAGS = {n: t for n in ("AMWF", "Thrifty", "Brahma", "Counterfeits") if (t := _tag_picture(n)) is not None}   # (owner,
+NAME_TAGS = {n: t for n in ("AMWF", "Thrifty", "Brahma", "Counterfeits", "Illusionists")
+             if (t := _tag_picture(n)) is not None}   # (owner,
 #   2026-10-12: two store accounts; Brahma the third, 2026-10-16; Counterfeits, :8 on linux-home-2-D, 2026-12-01: its
-#   store found no spot, "our name tag isn't in view", without one; white letters, binarised)
+#   store found no spot, "our name tag isn't in view", without one; white letters, binarised. Illusionists, :6 on
+#   mini-6, 2026-12-04: cut the same way from :6's screen, the status bar's name matching it 1.0, the others' 0.28-0.45)
 STATUS_BAR_NAME = (735, 768, 300, 520)   # rows, columns of the status bar's character name (below the level)
 
 

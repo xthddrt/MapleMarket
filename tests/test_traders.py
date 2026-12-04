@@ -169,9 +169,9 @@ orders.ORDER_LOG = os.path.join(TMP, "orders.jsonl")
 cfg = {"machine": MC, "money_account": True, "trade_account": C, "store_slots": 12}
 traders._cfg = lambda: dict(cfg)
 orders._cfg = lambda: dict(cfg)
-checks.append(("our own stores are never bought from: Counterfeits and Brahma, not another seller",
+checks.append(("our own stores are never bought from: Counterfeits, Brahma and Illusionists, not another seller",
                (buyer.own_store("Counterfeits"), buyer.own_store(" counterfeits "), buyer.own_store("Brahma"),
-                buyer.own_store("Kjnt")), (True, True, True, False)))
+                buyer.own_store("Illusionists"), buyer.own_store("Kjnt")), (True, True, True, True, False)))
 checks.append(("the buyer's store (BUYER_STORE on): the buyer may list too; config buyer_store false: it may not",
                (lambda: (traders._state.update(state={"you": "buyer", "live": [B, C], "traders": []}, at=__import__("time").time()),
                          traders.may_list(), cfg.update(buyer_store=False), traders.may_list(), cfg.pop("buyer_store"),
