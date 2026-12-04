@@ -14,6 +14,7 @@ import store  # noqa: E402
 checks, clicks = [], []
 anchors, boxes = [], []
 saved = (sr.grab, sr.find_anchor, sr.click, store.wait_for, store.is_own_store, store._closed_shot, store.ON_GONE[0], sr.gio.WINE)
+_press_key = sr.press_key
 try:
     sr.grab = lambda hwnd: None
     sr.find_anchor = lambda f, local_only=False: anchors.pop(0) if anchors else None
@@ -43,13 +44,14 @@ try:
     checks.append(("no box after the second try either: not closed, two clicks only", (store.close_store(0), list(clicks)),
                    (False, [(400 + cx, 150 + cy), (300 + cx, 100 + cy)])))
 
-    # a buy trip (owner, 2026-12-04: "faster store close"): OK a plain click even on Linux (no wait for it to light up),
-    # pressed again when the box is still up CLOSE_OK_AGAIN_S later; the sales logged after the close, not before it
+    # a buy trip (owner, 2026-12-04: "faster store close", then "pressing enters anywhere"): Enter on the box, its OK
+    # clicked when it is still up CLOSE_OK_AGAIN_S later; the sales logged after the close, not before it
     import trade
     order = []
     trade._click_rel = lambda *a, **k: order.append("lit OK")
     store_policy.record_packet_sales = lambda log: order.append("sales")
     sr.click = lambda hwnd, x, y, **k: (clicks.append((x, y)), order.append("click"))
+    sr.press_key = lambda key: order.append(key)
     sr.gio.WINE, sr.RUSH, sr.FAST = True, True, False
     store.CLOSE_OK_AGAIN_S = 0.0
     store.find = lambda f, tpl: (1, 1)   # (the box still up after the first OK)
@@ -57,9 +59,9 @@ try:
     anchors[:] = [(400, 150), (400, 150), None]   # (still up once, then gone)
     boxes[:] = [(0, (500, 300))]
     got = store.close_store(0)
-    checks.append(("buy trip: CLOSE STORE, OK plainly, OK again (the box stayed), then the sales; closed",
+    checks.append(("buy trip: CLOSE STORE, Enter on the box, its OK clicked (the box stayed), then the sales; closed",
                    (got, list(order), [w for w, _ in store.CLOSE_TIMES]),
-                   (True, ["click", "click", "click", "sales"], ["box", "OK", "OK again", "gone"])))
+                   (True, ["click", "enter", "click", "sales"], ["box", "Enter", "OK clicked", "gone"])))
     order.clear()
     sr.RUSH = False   # (not a buy trip, on Linux: OK hovered until lit, as before)
     anchors[:] = [(400, 150), None]
@@ -70,6 +72,7 @@ try:
 finally:
     (sr.grab, sr.find_anchor, sr.click, store.wait_for, store.is_own_store, store._closed_shot, store.ON_GONE[0], sr.gio.WINE) = saved
     sr.RUSH = False
+    sr.press_key = _press_key
 
 bad = 0
 for name, got, want in checks:

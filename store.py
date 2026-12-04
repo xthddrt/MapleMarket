@@ -2164,16 +2164,21 @@ def store_opened(frame, anchor):
 ON_GONE = [None]   # a callable run the moment close_store sees our booth gone (money_swap's handover: "given" posted)
 
 
-CLOSE_OK_AGAIN_S = 0.6   # a buy trip's OK pressed again if the box is still up this long after (a press the game lost)
+CLOSE_OK_AGAIN_S = 0.6   # a buy trip's OK clicked if the box is still up this long after its Enter (not taken)
 CLOSE_TIMES = []         # the last close's steps: [(what, seconds from its start)] (task_runner logs them)
 
 
-def _press_close_ok(hwnd, at):
-    """The close box's OK. On a buy trip (sr.rush()) a plain click at the trip's pace, pressed again by close_store if
-    the box stays (owner, 2026-12-04: "faster store close": the lit wait below, up to 1 s, and its 0.25 s hold were
-    the slow part of closing for an order); else, on the Mac and Linux, hovered until lit, then pressed, as the open
-    box's (its picture the Mac's own, store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)."""
-    if sr.gio.WINE and not sr.rush():
+def _press_close_ok(hwnd, at, enter=False):
+    """The close box's OK. enter: Enter instead, the box seen up (owner, 2026-12-04: "speed up the buy order with
+    pressing enters anywhere ... everytime there is an ok choice most of the time if you press enter it would accept
+    that too"): close_store's first answer on a buy trip; never with no box seen (an Enter then opens the chat). On a
+    buy trip (sr.rush()) else a plain click at the trip's pace (owner, 2026-12-04: "faster store close": the lit wait
+    below, up to 1 s, and its 0.25 s hold were the slow part of closing for an order); else, on the Mac and Linux,
+    hovered until lit, then pressed, as the open box's (its picture the Mac's own, store_close_confirm_mac.png: Windows'
+    scored 0.56 there, Brahma 2026-10-16 16:08)."""
+    if enter:
+        sr.press_key("enter")
+    elif sr.gio.WINE and not sr.rush():
         import trade
         trade._click_rel(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
     else:
@@ -2220,9 +2225,9 @@ def close_store(hwnd):
         _record_sales()
         return False
     CLOSE_TIMES.append(("box", time.time() - t0))
-    _press_close_ok(hwnd, at)
+    _press_close_ok(hwnd, at, enter=sr.rush())   # (a buy trip: Enter on the box, OK clicked below if it stays)
     t_ok, again = time.time(), False
-    CLOSE_TIMES.append(("OK", t_ok - t0))
+    CLOSE_TIMES.append(("Enter" if sr.rush() else "OK", t_ok - t0))
     deadline = t_ok + 3.0
     while time.time() < deadline:
         time.sleep(0.04 if sr.rush() else 0.1)
@@ -2241,8 +2246,8 @@ def close_store(hwnd):
             _record_sales()
             return True
         if sr.rush() and not again and time.time() - t_ok >= CLOSE_OK_AGAIN_S and find(f, CLOSE_CONFIRM) is not None:
-            again = True   # (the box still up: the press was lost, pressed once more)
-            CLOSE_TIMES.append(("OK again", time.time() - t0))
+            again = True   # (the box still up: the Enter wasn't taken, its OK clicked)
+            CLOSE_TIMES.append(("OK clicked", time.time() - t0))
             _press_close_ok(hwnd, at)
     _record_sales()
     return False
