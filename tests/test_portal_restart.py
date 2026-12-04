@@ -140,3 +140,36 @@ finally:
 assert (len(tries), restarts) == (2, ["couldn't get to the Entrance after repeated portal tries"]), (tries, restarts)
 print("ok  repeated failures leaving a room restart the client")
 print("FAILURES: 0")
+
+
+def ups(outcomes, unanswered=None):
+    """up_into_new_map once per outcome (_up_into_new_map's answers); unanswered: what portal_unanswered says.
+    Returns (results, restarts) up to the first restart."""
+    saved = (rm._up_into_new_map, packet_shop.portal_unanswered, login.restart_or_stop)
+    outcomes, results, restarts = list(outcomes), [], []
+    rm.UP_FAILS[:] = [0, 0.0]
+    rm._up_into_new_map = lambda *a, **kw: outcomes.pop(0)
+    packet_shop.portal_unanswered = lambda wait_s=0.0: unanswered
+
+    def restart(why, log=print, pause_s=0):
+        restarts.append(why)
+        raise login.GameRestarted(why)
+
+    login.restart_or_stop = restart
+    try:
+        while outcomes:
+            results.append(rm.up_into_new_map(None, log=lambda *a: None))
+    except login.GameRestarted:
+        pass
+    finally:
+        rm._up_into_new_map, packet_shop.portal_unanswered, login.restart_or_stop = saved
+    return results, restarts
+
+
+# (owner, 2026-12-04: "portal stuck if not working after 3 tries ... is a restart"; :5 Zrie, room 19: ~70 s, 6 Ups)
+assert ups([False, False, False, False]) == ([False, False], ["Up took us nowhere 3 times in a row"])
+print("ok  three Ups in a row that take us nowhere restart the game")
+assert ups([False, False, True, False, False]) == ([False, False, True, False, False], [])
+print("ok  a map change between them starts the count again")
+assert ups([False, False], unanswered="out00") == ([], ["the server never answered portal 'out00'"])
+print("ok  an Up the server never answered restarts the game at once")

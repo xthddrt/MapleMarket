@@ -652,7 +652,36 @@ def known_location():
     return where if pauses == sr.PAUSES else None
 
 
+PORTAL_TRIES_RESTART = 3   # Ups in a row that took us nowhere: the game restarted (owner, 2026-12-04: "portal stuck if not
+                           # working after 3 tries or 5 tries is a restart ... i want it a little faster"; :5 Zrie in room
+                           # 19: 6 Ups, walks back to the exit between them, ~70 s before its restart)
+UP_FAILS = [0, 0.0]        # (Ups that took us nowhere in a row, the last one's time.time())
+UP_FAILS_FORGET_S = 120    # a miss this long ago doesn't count toward the next
+
+
 def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
+    """_up_into_new_map, and the game restarted (login.restart_or_stop: GameRestarted once back in) when the client's
+    portal is still unanswered by the server (packet_shop.portal_unanswered: the game takes no other portal till it is,
+    every Up after it sends nothing; :5 2026-12-04 17:23:40, room 19's exit, the connection dead) or after
+    PORTAL_TRIES_RESTART Ups in a row took us nowhere. True if the map changed."""
+    if _up_into_new_map(hwnd, wait, log, again_s, by_server):
+        UP_FAILS[0] = 0
+        return True
+    import login
+    import packet_shop
+    now = time.time()
+    UP_FAILS[:] = [(UP_FAILS[0] if now - UP_FAILS[1] < UP_FAILS_FORGET_S else 0) + 1, now]
+    stuck = packet_shop.portal_unanswered(PORTAL_MAP_S)
+    if stuck or UP_FAILS[0] >= PORTAL_TRIES_RESTART:
+        why = (f"the server never answered portal {stuck!r}" if stuck
+               else f"Up took us nowhere {UP_FAILS[0]} times in a row")
+        UP_FAILS[0] = 0
+        log(f"  {why}: restarting the game")
+        login.restart_or_stop(why, log)
+    return False
+
+
+def _up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
     """Press Up and wait for a new map. A map change fades the screen to black for a moment, which
     walking or other players never do, so watch for that (no need to touch the minimap). True if
     the map changed. again_s: Up pressed again every again_s until the screen starts to darken (a room left the moment
