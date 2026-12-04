@@ -181,7 +181,7 @@ if not already_open:
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()
-    print(f"PLAN: {len(listings)} listings, priced at {store.buy_rule.LIST_AT:.2f} x fair, rounded down ("
+    print(f"PLAN: {len(listings)} listings, priced at {store.buy_rule.LIST_AT:g} x fair, rounded down ("
           + (f"channel {_where[0]} room {_where[1]}" if _where else "where the store stands isn't known") + ")", flush=True)
     for e in listings:
         print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
