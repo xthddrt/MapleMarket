@@ -204,12 +204,13 @@ try:
         #  list their highest liquidatable value items. instead of nx scrolls first")
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         out_ = [n.split(":")[0] for n in notes if "slots with the most mesos back" in n]
-        check("the fullest tab first (owner, 2026-12-03): Use, with 18 scrolls and the stars, holds the most: the 18 "
-              "scrolls take every slot; the Mushmom Spore (Etc: more mesos back than any), the stars and the NPC buy left out",
+        check("by liquidation value, whatever the tab (owner, 2026-12-04: \"by liquidation value\"): the Mushmom Spore (Etc: "
+              "more mesos back than any) and the 17 dearest scrolls take the 18 slots, though Use holds the most; the "
+              "18th scroll, the stars and the NPC buy left out",
               (store.KIND_TIERS, SPORE in [e["item_id"] for e in got],
                sum(2040000 <= e["item_id"] <= 2040017 for e in got), STARS in [e["item_id"] for e in got],
                ORE2 in [e["item_id"] for e in got], len(got), "Subi Throwing Stars" in out_, len(out_)),
-              (False, False, 18, False, False, 18, True, 2))
+              (False, True, 17, False, False, 18, True, 2))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
               sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))

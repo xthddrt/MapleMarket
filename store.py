@@ -1039,11 +1039,6 @@ def plan(inventory, feed, buys, listed=(), split=()):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
-    # (the tab holding the most items: its items get the slots first, the most mesos back first, then the rest as before;
-    #  owner, 2026-12-03: "prioritize the slot tab that is most full when you list ... like brahma would be nx and
-    #  counterfeits would be use. as right now those are filling up". By items held, not the share of the tab's slots:
-    #  Deco has 300 slots, Use 30)
-    fullest = max(inventory, key=lambda t: len(inventory[t] or []), default=None)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
@@ -1198,11 +1193,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
     if KIND_TIERS:
         gear = [e for e in cands if not first_tier(e) and not e["npc"]]
         rest = [e for e in cands if first_tier(e) and not e["npc"]]
-    else:   # (one tier: every kind by the mesos it brings back if sold, the most first; KIND_TIERS above)
-        gear, rest = [], sorted((e for e in cands if not e["npc"]),
-                                key=lambda e: (e["tab"] != fullest, -e["proceeds"], -e["profit"]))
-        if any(e["tab"] == fullest for e in rest):
-            notes.append(f"the {fullest} tab holds the most items ({len(inventory[fullest])}): its items get the slots first")
+    else:   # (one tier: every kind by the mesos it brings back if sold, the most first, whatever its tab; KIND_TIERS above.
+        #  Owner, 2026-12-04: "by liquidation value", after the fullest tab first of 2026-12-03 ("prioritize the slot tab
+        #  that is most full when you list") left Counterfeits' Work Gloves, Shinkita and Emerald Earrings, about 1M of
+        #  profit, out of its 12 slots for Use scrolls bringing 7k-12k each)
+        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: (-e["proceeds"], -e["profit"]))
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]

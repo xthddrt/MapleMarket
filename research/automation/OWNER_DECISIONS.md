@@ -953,3 +953,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      and never-resold); DEMAND_K 0.08 (was 0.14: the cut fair each group's middle sale meets, 1.89% off against 4.12%
      on later days; a fair term in it gained nothing). Replay of 16.2 days: 139 buys, +24.2M at our list, no losing
      buy, 6 never resold (0.48M paid), 22 slots at most; the curve before 95 buys, +20.7M, 0, 3.
+84. **The store's slots by liquidation value again, whatever the tab (2026-12-04)**: "by liquidation value", after the
+   fullest tab first (2026-12-03, cff8397: "prioritize the slot tab that is most full when you list ... like brahma would
+   be nx and counterfeits would be use") filled Counterfeits' 12 slots with Use scrolls bringing 7k-12k each and left out
+   its Work Gloves (705k worth, paid 330k), Shinkita (570k, 175k), 6 One-Handed Weapon Crafting Catalysts (214k, 24k) and
+   Emerald Earrings (179k, 30k): about 1M of profit against 270k listed. store.plan picks the slots by the mesos they
+   bring back if all sell, the most first (the one-tier rule of 2026-12-02), every tab alike; listing past a tab's first
+   page (cff8397) stays.

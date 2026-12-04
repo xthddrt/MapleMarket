@@ -296,18 +296,19 @@ _pick = lambda n, listed=(): sorted(e["name"] for e in store.plan({**_gear, "dec
                                     if store.is_gear(e))
 # (now: one tier by liquidation value, owner 2026-12-02: "going forward both stores just list their highest liquidatable
 #  value items. instead of nx scrolls first": the 900k, 700k, 500k and 300k pieces before any ~20k NX)
-checks.append(("the fullest tab first (owner, 2026-12-03): 20 NX in Deco, the tab holding the most, get the 18 slots "
-               "before the 4 pieces of equipment and stars (300k-900k)",
+checks.append(("by liquidation value, whatever the tab (owner, 2026-12-04: \"by liquidation value\"; the fullest tab first "
+               "2026-12-03 to 12-04): 20 NX in Deco, the tab holding the most, and the 4 pieces of equipment and stars "
+               "(300k-900k) get slots first, then 14 NX",
                (store.KIND_TIERS, len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)),
-               (False, 18, [])))
-checks.append(("... 2 NX in Deco, 3 pieces in Equip (the fullest): all listed (room for every one)",
+               (False, 18, ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"])))
+checks.append(("... 2 NX in Deco, 3 pieces in Equip: all listed (room for every one)",
                sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(2)}, _feed, [])[0]),
                ["Gear 0", "Gear 1", "Gear 2", "NX 0", "NX 1", "Subi Throwing-Stars"]))
 _two = {"deco": _nx(20), "use": [{"slot": k, "name": f"Scroll {k}", "count": 1, "item_id": 2040000 + k, "why": "ok"}
                                  for k in range(25)]}
 _fs = {**_feed, **{2040000 + k: {"item_id": 2040000 + k, "fair": 5_000} for k in range(25)}}
-checks.append(("... 25 cheap scrolls in Use (5k), 20 NX in Deco (20k): Use the fullest, 18 scrolls listed",
-               sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), ["use"]))
+checks.append(("... 25 cheap scrolls in Use (5k, the fullest tab), 20 NX in Deco (20k): 18 NX listed, no scroll",
+               sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), ["deco"]))
 store.KIND_TIERS = True   # (the tiers before 2026-12-02: these three checks)
 checks.append(("tiers: 20 NX: 18 NX listed, no equipment or stars",
                (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)), (18, [])))
