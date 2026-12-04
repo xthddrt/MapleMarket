@@ -1770,6 +1770,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-5-6": "mini-5.1",   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
     "mini-4-8": "mini-4.1",   # (mini-4 :8, built from nothing 2026-12-03; owner: "make sure mini-4.1 is showing in the pc tab".
     #                           Its config said "mini-4.1" at first: the server refuses a machine name with a dot, every upload a 400)
+    "mini-7-5": "mini-7",   # (mini-7 :5, built from nothing 2026-12-04; owner: "add this to pc tab as mini-7")
     "mini-3-5": "mini-3",   # (mini-3 :5; owner, 2026-12-03: "the new mini-3 should be just called mini-3 not mini-3-5")
     "mini-5-8": "mini-5",   # (mini-5 :8, built from nothing 2026-12-04 for a new account, its runner from 11:26; owner: "it
     #                         should just be named mini-5". The machine "mini-5" itself, :5's old one, stays retired below:

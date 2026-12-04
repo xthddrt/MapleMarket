@@ -34,6 +34,9 @@ sys.path.insert(0, ROOT)
 STAGES = ["create", "setup", "route", "fm"]
 RESUMABLE = {"fm"}       # stages that start again after a drift restart, from wherever the character is
 DRIFT_RESTARTS = 3       # at most this many drift restarts in one run
+STUCK_RESTARTS = 3       # at most this many restarts of a stage that stopped by itself (stuck): owner, 2026-12-04, mini-7 :5,
+#                          stuck at 10000020's east portal (the client's Up sent the portal packet, the server never took
+#                          it): "if its getting stuck then restart the wayland and resume the route to fm"
 LOOK_S = 2.0             # how often the stage is checked for a drift (exit_watch's own look: every 20 s)
 
 
@@ -74,11 +77,12 @@ def let_go():
         pass
 
 
-def restart(why, force):
-    """The client restarted on a new exit and logged back in (the runners' own restart); True when back in the game."""
+def restart(why, force, new_exit=True):
+    """The client restarted (the sandbox and the display too: fresh) and logged back in (the runners' own restart);
+    True when back in the game. new_exit: on a new VPN exit too (a moved exit); a stuck stage restarts on the same."""
     import login
-    log(f"=== {why}: restarting the client on a new VPN exit")
-    hwnd = login.restart_client(why, lambda s: log(s.strip()), fresh=True, new_exit=True, force=force)
+    log(f"=== {why}: restarting the client" + (" on a new VPN exit" if new_exit else ""))
+    hwnd = login.restart_client(why, lambda s: log(s.strip()), fresh=True, new_exit=new_exit, force=force)
     if hwnd is None:
         log("the restart couldn't be done (above); stopped")
         return False
@@ -150,7 +154,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     drift()   # (starts the exit watch now, so it has looked by the time the stages run)
-    t_all, restarts = time.time(), 0
+    t_all, restarts, stucks = time.time(), 0, 0
     for stage in STAGES[STAGES.index(a.start):]:
         while True:
             t0 = time.time()
@@ -163,6 +167,14 @@ def main():
             d = code if isinstance(code, tuple) else drift(look=True)
             if not d:
                 log(f"== {stage}: STOPPED (exit {code}) in {time.time() - t0:.0f} s")
+                if stage in RESUMABLE and stucks < STUCK_RESTARTS:
+                    # (stuck: the whole client and its display restarted, then the stage again from wherever the
+                    #  character is; a character the server won't move on is what a restart clears)
+                    stucks += 1
+                    if not restart(f"{stage} stopped (exit {code}), restart {stucks}/{STUCK_RESTARTS}", True,
+                                   new_exit=False):
+                        sys.exit(f"stopped at {stage}; once the game is back: --from {stage}")
+                    continue
                 sys.exit(f"stopped at {stage}; again from there: --from {stage}")
             log(f"== {stage}: {d[0]} ({time.time() - t0:.0f} s in)")
             if stage not in RESUMABLE:
