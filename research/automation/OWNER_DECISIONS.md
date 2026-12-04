@@ -977,3 +977,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    Green Relaxer and Snail have no fair in the feed, Blue Calaf no price for its copy). buyers.TRANSFERS records the
    hand-over: on the Buyers tab Counterfeits holds them no more and Illusionists has them at what Counterfeits paid, so
    its sales count their real profit.
+   Then (owner, 2026-12-04): "also add for tammyfurke illusionist, they can't trade nx until i say so. so similar like
+   counterfeits": "hold_kinds": ["NX"] in its config, as Counterfeits' (no NX buy order routed to it until the owner
+   releases it); "we will be moving the pc that controls this to home-2 remote session's pc": mini-6 :6 signed out
+   (runner, keeper, game, sandbox and its buyer report timer stopped). The PC that runs Illusionists next needs the same
+   keys in its config: trade_account Illusionists, store_slots 12, store_name Cheap, shop_sell_only true, hold_kinds
+   ["NX"], money_account true, buy_live true, scrape_only false, vpn_netns false; and a buyer report timer of its own.
