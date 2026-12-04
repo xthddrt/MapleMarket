@@ -123,15 +123,26 @@ def _clip(spans, lo, hi):
     return sum(max(0.0, min(b, hi) - max(a, lo)) for a, b in spans or [])
 
 
-def fifo(buys, sales):
+def fifo(buys, sales, outs=()):
     """Our flips: each store sale unit matched to the oldest unsold unit bought of its item. -> (flips [{item_id, name,
-    bought_at, sold_at, paid, net, profit, held_h}], held lots {item_id: [[bought_at, units, paid each, fair], ...]})."""
+    bought_at, sold_at, paid, net, profit, held_h}], held lots {item_id: [[bought_at, units, paid each, fair], ...]}).
+    outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would, no flip."""
     lots, flips = {}, []
-    events = sorted([(utc(b["at"]), 0, b) for b in buys] + [(utc(s["at"]), 1, s) for s in sales], key=lambda e: e[:2])
+    events = sorted([(utc(b["at"]), 0, b) for b in buys] + [(utc(s["at"]), 1, s) for s in sales] +
+                    [(utc(o["at"]), 1, dict(o, out=True)) for o in outs], key=lambda e: e[:2])
     for t, is_sale, r in events:
         iid = r["item_id"]
         if not is_sale:
             lots.setdefault(iid, []).append([t, int(r.get("units") or 1), float(r.get("price_each") or 0), r.get("fair")])
+            continue
+        if r.get("out"):
+            units, q = int(r.get("units") or 1), lots.get(iid) or []
+            while units and q:
+                take = min(units, q[0][1])
+                q[0][1] -= take
+                units -= take
+                if not q[0][1]:
+                    q.pop(0)
             continue
         units = int(r.get("units") or 1)
         net_each = float(r.get("net") or r.get("paid") or 0) / max(units, 1)
@@ -146,6 +157,50 @@ def fifo(buys, sales):
             if not q[0][1]:
                 q.pop(0)
     return flips, {k: v for k, v in lots.items() if v}
+
+
+# Items handed in the game from one of our accounts to another (owner, 2026-12-04: "list the shop with all the items i
+# traded from counterfeits buyer seller account to this one. and record it that its been transfered"): at (by then),
+# from, to, [(item_id, units, name)]. The giver's oldest unsold units of each leave its lots and its holdings (no
+# flip); the taker gets them at what the giver paid, each lot's own buy time and fair, so its store's sales count its
+# real profit. Units the giver has no buy on record for come over at no known price (none added).
+TRANSFERS = [
+    # Counterfeits (linux-home-2-D :8) to Illusionists (mini-6 :6, mini-6.1-buyer): traded in the game by the owner
+    # after :6 was built (16:26Z); "at" is Illusionists' first stock record, every unit of these in it (its first store
+    # opening, before listing: 16 units of 10 items, channel 35 room 5). Counterfeits kept its 2 Armor Crafting
+    # Catalysts, Slime Stick, White High Top and One-Handed Weapon Crafting Catalyst.
+    {"at": "2026-12-04T16:49:46Z", "from": "Counterfeits", "to": "Illusionists",
+     "items": [(2048000, 7, "Pet Equip Speed Scroll: Lesser"), (1332015, 1, "Shinkita"),
+               (2044501, 1, "Bow Attack Scroll: Intermediate"), (1032007, 1, "Emerald Earrings"),
+               (1072128, 1, "Squishy Shoes"), (1051023, 1, "Blue Calaf"), (2040902, 1, "Shield DEF Scroll: Greater"),
+               (2043103, 1, "One-Handed Axe Attack Scroll: Chaos"), (3010000, 1, "The Green Relaxer"),
+               (5000034, 1, "Snail")]},
+]
+
+
+def apply_transfers(reports, transfers=None):
+    """reports {account: (machine, at, body)} (the buyer_reports rows) with TRANSFERS moved, oldest first: the giver's
+    body gets "outs" (fifo's and holdings' units gone), the taker's "buys" the units moved at what the giver paid. An
+    account without a report yet gets one with no machine or time. The rows given aren't changed."""
+    out = {a: (m, at, dict(b)) for a, (m, at, b) in reports.items()}
+    for tr in sorted(TRANSFERS if transfers is None else transfers, key=lambda tr: utc(tr["at"])):
+        t, giver = utc(tr["at"]), out.get(tr["from"], (None, None, {}))[2]
+        before = lambda rows: [r for r in rows or [] if (utc(r["at"]) or 0) <= t]   # noqa: E731
+        _, lots = fifo(before(giver.get("buys")), before(giver.get("sales")), before(giver.get("outs")))
+        moved = []
+        for iid, units, name in tr["items"]:
+            for lot in lots.get(iid) or []:
+                take = min(units, lot[1])
+                if take:
+                    moved.append({"at": iso(lot[0]), "item_id": iid, "units": take, "price_each": lot[2], "fair": lot[3],
+                                  "name": name, "moved_from": tr["from"]})
+                    units -= take
+        if tr["from"] in out:
+            giver["outs"] = list(giver.get("outs") or []) + [{"at": tr["at"], "item_id": iid, "units": n, "name": name,
+                                                               "to": tr["to"]} for iid, n, name in tr["items"]]
+        taker = out.setdefault(tr["to"], (None, None, {}))[2]
+        taker["buys"] = list(taker.get("buys") or []) + moved
+    return out
 
 
 SLOT_LIMIT = {"equip": 30, "use": 30, "etc": 30}   # (owner, 2026-12-02: "currently there is a 30 slot limit in equip,
@@ -190,6 +245,14 @@ def holdings(inv, rep, fair_of, now, group_of=None):
                 take = min(n, st[1])
                 st[1] -= take
                 n -= take
+    for o in (rep or {}).get("outs") or []:   # (handed to another of our accounts since: TRANSFERS, from the tabs first)
+        if (utc(o["at"]) or 0) > taken and o["item_id"] in items:
+            r, n = items[o["item_id"]], int(o.get("units") or 1)
+            r["units"] -= n
+            for st in sorted(r["stacks"], key=lambda st: st[0] == "store"):
+                take = min(n, st[1])
+                st[1] -= take
+                n -= take
     for b in (rep or {}).get("buys") or []:
         if (utc(b["at"]) or 0) > taken:
             iid, n = b["item_id"], int(b.get("units") or 1)
@@ -201,7 +264,7 @@ def holdings(inv, rep, fair_of, now, group_of=None):
                 whole[0][1] += n
             else:
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
-    _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [])
+    _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [])
     listed_since = (rep or {}).get("listed_since")
     by_id, by_name = {}, {}
     for iid, name, a, b in (rep or {}).get("listed") or []:
@@ -280,6 +343,7 @@ def view(ops, hours, fair_of, group_of, now=None):
     reports = {a: (m, at, json.loads(b)) for a, m, at, b in ops.execute("SELECT account, machine, at, body FROM buyer_reports")}
     acct = {t["machine"]: t["account"] for t in traders}
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
+    reports = apply_transfers(reports)   # (items handed between our accounts: TRANSFERS)
     rows = ops.execute(f"SELECT {', '.join('o.' + c for c in ORDER_COLS)}, v.verdict, v.detail, v.entered_at, "
                        "v.bought_at, v.others, v.sold_after_s FROM buy_orders o LEFT JOIN order_verdicts v ON "
                        "v.order_id = o.id WHERE julianday(o.created_at) >= julianday('now') - ? / 24.0 ORDER BY o.id DESC",
@@ -322,7 +386,7 @@ def view(ops, hours, fair_of, group_of, now=None):
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of)
-        f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [])
+        f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [])
         f = [dict(x, account=t["account"]) for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
         mine = [o for o in orders if o["account"] == t["account"]]
@@ -580,6 +644,41 @@ def selfcheck():
     assert store_listed({"listed_since": 1, "listed": [[1, "a", t - 999, t], [2, "b", t - 999, t - 600],
                                                        [3, "c", t - 50, t - 1]]}, "2026-12-02T18:40:58Z") == 2
     assert store_listed({"listed": []}, "2026-12-02T18:40:58Z") is None
+    # transfers: A bought 3 of item 1 (2 at 100, then 1 at 150) and 1 of item 2 at 40, sold 1 of item 1, then handed
+    # B 2 of item 1, 1 of item 2 and 1 of item 3 (no buy on record); B sells 2 of item 1 later
+    tr = [{"at": "2026-12-01T05:00:00Z", "from": "A", "to": "B",
+           "items": [(1, 2, "one"), (2, 1, "two"), (3, 1, "three")]}]
+    reps = {"A": ("pcA", "x", {"buys": [{"at": "2026-12-01T00:00:00Z", "item_id": 1, "units": 2, "price_each": 100, "fair": 300},
+                                        {"at": "2026-12-01T01:00:00Z", "item_id": 1, "units": 1, "price_each": 150, "fair": 310},
+                                        {"at": "2026-12-01T01:00:00Z", "item_id": 2, "units": 1, "price_each": 40}],
+                               "sales": [{"at": "2026-12-01T02:00:00Z", "item_id": 1, "units": 1, "net": 290}]}),
+            "C": ("pcC", "y", {"buys": []})}
+    moved = apply_transfers(reps, tr)
+    assert reps["A"][2].get("outs") is None and "B" not in reps   # (the rows given aren't changed)
+    b = moved["B"][2]["buys"]
+    assert [(x["item_id"], x["units"], x["price_each"], x["fair"], x["at"]) for x in b] == [
+        (1, 1, 100, 300, "2026-12-01T00:00:00Z"), (1, 1, 150, 310, "2026-12-01T01:00:00Z"),
+        (2, 1, 40, None, "2026-12-01T01:00:00Z")], b
+    assert moved["B"][:2] == (None, None) and moved["C"] == reps["C"]
+    fa, la = fifo(moved["A"][2]["buys"], moved["A"][2]["sales"], moved["A"][2]["outs"])
+    assert len(fa) == 1 and la == {}, (fa, la)   # (A: the one sale's flip, then nothing left: the rest went to B)
+    fb, lb = fifo(b, [{"at": "2026-12-01T06:00:00Z", "item_id": 1, "units": 2, "net": 600}])
+    assert [(f["paid"], f["profit"], f["held_h"]) for f in fb] == [(100, 200, 6.0), (150, 150, 5.0)] and lb == {2: [
+        [utc("2026-12-01T01:00:00Z"), 1, 40.0, None]]}, (fb, lb)
+    # A's holdings: its inventory taken before the hand-over less what went; after it, as recorded
+    inv = {"taken_at": "2026-12-01T03:00:00Z", "items": json.dumps([{"where": "use", "item_id": 1, "units": 2},
+                                                                    {"where": "etc", "item_id": 2, "units": 1},
+                                                                    {"where": "setup", "item_id": 3, "units": 1}])}
+    h = holdings(inv, moved["A"][2], lambda i: 10, utc("2026-12-01T07:00:00Z"))
+    assert h["items"] == [] and h["slots"] == 0, h
+    h = holdings(dict(inv, taken_at="2026-12-01T05:30:00Z", items="[]"), moved["A"][2], lambda i: 10,
+                 utc("2026-12-01T07:00:00Z"))
+    assert h["items"] == [], h
+    # B's holdings: its first record (after the hand-over) has them; the moved buys are older, so not added again
+    h = holdings({"taken_at": "2026-12-01T05:10:00Z", "items": json.dumps([{"where": "use", "item_id": 1, "units": 2}])},
+                 moved["B"][2], lambda i: 300, utc("2026-12-01T05:20:00Z"))
+    assert [(r["units"], r["paid"]) for r in h["items"]] == [(2, 100)], h
+    assert all(set(x) >= {"at", "from", "to", "items"} and all(len(i) == 3 for i in x["items"]) for x in TRANSFERS)
     print("selfcheck: ok")
 
 

@@ -966,3 +966,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    each) holding 24 or more items gets the slots first, its dearest first (store.LIMITED_TABS, NEARLY_FULL). NX's Cash
    and Deco tabs (150 and 300 slots) never count. A tab with room left no longer pushes out dearer items (84's case:
    Counterfeits' 12 slots filled with 7k-12k scrolls).
+86. **A third buyer/seller account, Illusionists, in shop sell only mode with what Counterfeits traded it (2026-12-04)**:
+   "list the shop with all the items i traded from counterfeits buyer seller account to this one. and record it that its
+   been transfered. and this is now known as mini-6.1-buyer. and you should update the website buyer tab to reflect we
+   have 3 buyer accounts now". Illusionists is mini-6's display :6 (machine mini-6-1-buyer, "mini-6.1-buyer" on the PCs
+   tab: central_server.PC_NAMES), on the home line, built from nothing; Brahma, Counterfeits and Illusionists are the
+   three. Its config: "trade_account": "Illusionists", "store_slots": 12, "store_name": "Cheap", "shop_sell_only": true
+   (owner: "Sell only for now"); it is one of our own stores (trade_items.OUR_SELLERS, store.NAME_TAGS). The owner traded
+   it 10 items of Counterfeits' (16 units); it listed 7 at 0.975 x fair in channel 35 room 5 at its first start (The
+   Green Relaxer and Snail have no fair in the feed, Blue Calaf no price for its copy). buyers.TRANSFERS records the
+   hand-over: on the Buyers tab Counterfeits holds them no more and Illusionists has them at what Counterfeits paid, so
+   its sales count their real profit.
