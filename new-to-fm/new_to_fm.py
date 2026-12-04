@@ -20,13 +20,22 @@ exit (login.restart_client: the sandbox and the tunnel too) and logged back in, 
 DRIFT_RESTARTS times. In create, setup and route (seconds to a minute; they can't take up again half-way) a drift stops
 the stage, and the log says how to go on. (CobbleCinder on linux-B :6, 2026-11-29: the exit went 50.35.x.x ->
 208.85.x.x at ~22:58 mid-fm; the server silent, its level-2 AP never answered; restarted by hand at 23:02.)
+
+A stage that stops by itself in fm, and an fm stage that still runs but gets nowhere (its position unmoved and nothing
+killed, picked up, rested, levelled or died for STALL_S, 5 min), is stuck: the stage stopped, the client and its display (Xwayland)
+restarted on the same exit, and fm started again, up to STUCK_RESTARTS times. (BreadBkr168 on mini-8 :5, 2026-12-04
+16:37: at the east edge of a Snail Hunting Ground I ledge facing left, a snail 47 px behind it to the right, the attack
+held for minutes and nothing hit; the stage's "status:" line every 10 s the same (1960, -205); owner: "it looks like
+it got stuck, have reset logic of restarting wayland when it gets stuck in new to fm and resume it".)
 """
 import argparse
 import fcntl
 import os
+import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +47,32 @@ STUCK_RESTARTS = 3       # at most this many restarts of a stage that stopped by
 #                          stuck at 10000020's east portal (the client's Up sent the portal packet, the server never took
 #                          it): "if its getting stuck then restart the wayland and resume the route to fm"
 LOOK_S = 2.0             # how often the stage is checked for a drift (exit_watch's own look: every 20 s)
+STALL_S = 300            # fm with no progress this long is stuck: above every wait of its own that says nothing (a walk
+#                          to a portal, maple_island.walk_to, and the death on 10001020, die_and_revive: 180 s each; the
+#                          town rest says "resting" every 20 s); a snail fight kills within a minute (49 s at most
+#                          without progress in BreadBkr168's fm before it stuck)
+MOVED_PX = 5             # a "status:" position this far from the last one is progress
+STATUS_AT = re.compile(r"status: .*?, at \((-?\d+), (-?\d+)")
+PROGRESS = re.compile(r"killed|level \d|map \d|rest|loot|pick|mesos|portal|die|revive", re.I)
+STALLED = "stalled"      # run_stage's answer for a stage stopped here for no progress
+
+
+class Progress:
+    """When the stage last got somewhere, from its log lines (each echoed as it comes): a "status:" line at a new
+    position, or any line of a kill, a pick-up, a rest, a level, a map or a portal. Its other lines (a target, a hurt,
+    the last keys) come in a stuck fight too and don't count."""
+
+    def __init__(self):
+        self.t, self.pos = time.time(), None
+
+    def see(self, line):
+        m = STATUS_AT.search(line)
+        if m:
+            p = (int(m[1]), int(m[2]))
+            if self.pos is None or max(abs(p[0] - self.pos[0]), abs(p[1] - self.pos[1])) >= MOVED_PX:
+                self.pos, self.t = p, time.time()
+        elif PROGRESS.search(line):
+            self.t = time.time()
 
 
 def log(line):
@@ -111,25 +146,46 @@ def stop(signum, frame):
     sys.exit(f"stopped (signal {signum})")
 
 
-def run_stage(cmd):
-    """The stage's exit code, or "drift" (why, force) when the exit moved while it ran (the stage stopped then)."""
-    p = subprocess.Popen(cmd, cwd=ROOT)
+def end_stage(p):
+    p.terminate()
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    let_go()
+
+
+def run_stage(cmd, watch=False):
+    """The stage's exit code, or (why, force) when the exit moved while it ran, or STALLED when watch and it got nowhere
+    for STALL_S (the stage stopped then, both). Its output is echoed line by line, read for progress when watch."""
+    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True, bufsize=1, errors="replace",
+                         env=dict(os.environ, PYTHONUNBUFFERED="1"))
     STAGE[0] = p
+    prog = Progress()
+
+    def echo():
+        for line in p.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            prog.see(line)
+    reader = threading.Thread(target=echo, daemon=True)
+    reader.start()
     while True:
         try:
-            return p.wait(timeout=LOOK_S)
+            code = p.wait(timeout=LOOK_S)
+            reader.join(timeout=5)   # (its last lines out before what this says of it)
+            return code
         except subprocess.TimeoutExpired:
             pass
         d = drift()
         if d:
-            p.terminate()
-            try:
-                p.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
-            let_go()
+            end_stage(p)
             return d
+        if watch and time.time() - prog.t > STALL_S:
+            log(f"no progress for {time.time() - prog.t:.0f} s (last position {prog.pos}): stopping the stage")
+            end_stage(p)
+            return STALLED
 
 
 def main():
@@ -159,19 +215,21 @@ def main():
         while True:
             t0 = time.time()
             log(f"== {stage}")
-            code = run_stage(cmds[stage])
+            code = run_stage(cmds[stage], watch=stage in RESUMABLE)
             if code == 0:
                 log(f"== {stage}: done in {time.time() - t0:.0f} s")
                 break
-            # (a stage that stopped by itself: a moved exit may be why, a look of its own through the tunnel)
+            # (a stage that stopped by itself or got nowhere: a moved exit may be why, a look of its own through the
+            #  tunnel)
             d = code if isinstance(code, tuple) else drift(look=True)
             if not d:
-                log(f"== {stage}: STOPPED (exit {code}) in {time.time() - t0:.0f} s")
+                what = f"no progress for {STALL_S} s" if code == STALLED else f"exit {code}"
+                log(f"== {stage}: STOPPED ({what}) in {time.time() - t0:.0f} s")
                 if stage in RESUMABLE and stucks < STUCK_RESTARTS:
                     # (stuck: the whole client and its display restarted, then the stage again from wherever the
                     #  character is; a character the server won't move on is what a restart clears)
                     stucks += 1
-                    if not restart(f"{stage} stopped (exit {code}), restart {stucks}/{STUCK_RESTARTS}", True,
+                    if not restart(f"{stage} stuck ({what}), restart {stucks}/{STUCK_RESTARTS}", True,
                                    new_exit=False):
                         sys.exit(f"stopped at {stage}; once the game is back: --from {stage}")
                     continue
