@@ -470,6 +470,25 @@ _spell = {"owner": None}   # this spell of an app with no X window in front: the
 _held = set()              # (event kind, key or button) we have pressed and not yet let go
 
 
+def let_go():
+    """Every key and button we hold let go (and a key's auto-repeat back on), on an X connection of its own: called from
+    a signal handler (task_runner's SIGTERM), the thread's own may be mid-request. A runner stopped mid-walk left its
+    arrow held: Brahma walked into the map's edge until the key was let go by hand (2026-12-03; owner: "we should never
+    have random held keys")."""
+    if not _held:
+        return
+    d = display.Display()
+    try:
+        for kind, detail in list(_held):
+            xtest.fake_input(d, X.KeyRelease if kind == X.KeyPress else X.ButtonRelease, detail)
+            if kind == X.KeyPress:
+                d.change_keyboard_control(key=detail, auto_repeat_mode=X.AutoRepeatModeOn)
+        d.sync()
+        _held.clear()
+    finally:
+        d.close()
+
+
 def note_closing():
     """A window of ours is being closed, or its program ended: the window manager hands the focus to whatever is
     behind it, maybe the Claude app (see _owner_took_over)."""

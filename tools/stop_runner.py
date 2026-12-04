@@ -47,9 +47,24 @@ def task_status():
     return next((l.split(":", 1)[1].strip() for l in out.splitlines() if l.lower().startswith("status")), "?")
 
 
+def _display_of(pid):
+    """The game display a runner works on (its MM_DISPLAY), or None."""
+    try:
+        env = open(f"/proc/{pid}/environ", "rb").read().split(b"\0")
+    except OSError:
+        return None
+    return next((e[11:].decode() for e in env if e.startswith(b"MM_DISPLAY=")), None)
+
+
 def main():
     t0 = time.time()
     if LINUX:
+        # (the keys are let go on the runner's own display, whatever this shell's DISPLAY: run without it, "no game
+        #  window" was found and a runner stopped mid-walk kept its arrow held, 2026-12-03; the runner lets go itself
+        #  too, at SIGTERM)
+        disp = next(filter(None, map(_display_of, _runner_pids())), None) or os.environ.get("MM_DISPLAY")
+        if disp:
+            os.environ["DISPLAY"] = os.environ["MM_DISPLAY"] = disp
         for pid in _runner_pids():
             try:
                 os.kill(pid, signal.SIGTERM)

@@ -210,7 +210,58 @@ def close_inventory(hwnd):
 def click_tab(hwnd, anchor, tab):
     dx, dy = TABS[tab]
     sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=TAB_JITTER[0], jitter_y=TAB_JITTER[1])
+    TAB_ROW[0] = 0   # (a tab clicked opens at its top: :8, 2026-12-03, Deco scrolled 2 rows, Use, Deco again)
     time.sleep(0.3)
+
+
+BAR_POINT = (190, 120)   # (from the inventory's anchor) on the tab's scrollbar: the wheel turns the tab only with the
+                         # cursor there, a row a notch (:8's Deco tab, 2026-12-03; over the slots it did nothing)
+TAB_ROW = [0]   # the shown tab's first row as scrolled here (0: its top)
+
+
+def wheel_rows(hwnd, anchor, n):
+    """The tab shown n rows down (up if n < 0): the cursor on its scrollbar, the notches in one burst."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + anchor[0] + BAR_POINT[0], top + anchor[1] + BAR_POINT[1] + random.randint(-15, 15))
+    time.sleep(0.25)
+    (sr.gio.wheel_down if n > 0 else sr.gio.wheel_up)(abs(n))
+    time.sleep(0.3)
+
+
+def page_is(hwnd, anchor, tab, row):
+    """The page shown holds the game server's slots of this tab from `row` on (the same slots filled); None: not known
+    this way (no game server data)."""
+    try:
+        import packet_shop
+        held = (packet_shop.inventory_now() or {}).get(tab)
+    except Exception:   # noqa: BLE001
+        held = None
+    if held is None:
+        return None
+    park(hwnd)
+    time.sleep(0.2)
+    f, n = sr.grab(hwnd), COLS * ROWS
+    return ({i for i in range(n) if occupied(f, anchor, i)} ==
+            {p - 1 - row * COLS for p in held if 0 <= p - 1 - row * COLS < n})
+
+
+def show_slot(hwnd, anchor, tab, slot):
+    """slot's place on the page shown, the tab scrolled to it: past the first page (COLS x ROWS) its row becomes the
+    page's last (owner, 2026-12-03: Brahma holds over 30 NX in the Deco tab, "make sure that is part of the
+    functionalities of the listing logic instead of being just stuck on the first page"). Once scrolled, the page is
+    checked against the game server's slots, and scrolled again from the top if it doesn't match; None if it still
+    doesn't."""
+    want = max(0, slot // COLS - (ROWS - 1))
+    for _ in range(2):
+        moved = want != TAB_ROW[0]
+        if moved:
+            wheel_rows(hwnd, anchor, want - TAB_ROW[0])
+            TAB_ROW[0] = want
+        if not moved or page_is(hwnd, anchor, tab, want) is not False:
+            return slot - want * COLS
+        wheel_rows(hwnd, anchor, -(want + 2 * ROWS))   # (to the top whatever it showed)
+        TAB_ROW[0] = 0
+    return None
 
 
 TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the first page
@@ -219,11 +270,14 @@ TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the firs
 def tab_to_top(hwnd, anchor):
     """Scroll the open tab to its first rows (the wheel over its slots): a tab left scrolled down hid the permit's row
     (owner, 2026-10-12 01:08: "the tab was scrolled to the bottom so you had to scroll up to find it")."""
+    if TAB_ROW[0]:   # (scrolled down here: as many rows back up; tab_at_top can't tell a row or two down a long tab)
+        wheel_rows(hwnd, anchor, -TAB_ROW[0])
+        TAB_ROW[0] = 0
+        return
     if sr.gio.WINE and tab_at_top(hwnd, anchor):
         return   # (at its top already: no move over the slots, no wheel; owner, 2026-11-27: "useless ... moving mouse")
     left, top, _, _ = sr.client_rect(hwnd)
-    x, y = slot_xy(anchor, COLS * ROWS // 2)
-    sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
+    sr.move_mouse(left + anchor[0] + BAR_POINT[0], top + anchor[1] + BAR_POINT[1])   # (on the scrollbar: BAR_POINT)
     time.sleep(0.25)   # (the game sees the cursor over the tab before the wheel turns)
     for _ in range(TAB_TOP_NOTCHES):
         if sr.gio.WINE and tab_at_top(hwnd, anchor):
@@ -996,6 +1050,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
+    # (the tab holding the most items: its items get the slots first, the most mesos back first, then the rest as before;
+    #  owner, 2026-12-03: "prioritize the slot tab that is most full when you list ... like brahma would be nx and
+    #  counterfeits would be use. as right now those are filling up". By items held, not the share of the tab's slots:
+    #  Deco has 300 slots, Use 30)
+    fullest = max(inventory, key=lambda t: len(inventory[t] or []), default=None)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
@@ -1151,7 +1210,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
         gear = [e for e in cands if not first_tier(e) and not e["npc"]]
         rest = [e for e in cands if first_tier(e) and not e["npc"]]
     else:   # (one tier: every kind by the mesos it brings back if sold, the most first; KIND_TIERS above)
-        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: (-e["proceeds"], -e["profit"]))
+        gear, rest = [], sorted((e for e in cands if not e["npc"]),
+                                key=lambda e: (e["tab"] != fullest, -e["proceeds"], -e["profit"]))
+        if any(e["tab"] == fullest for e in rest):
+            notes.append(f"the {fullest} tab holds the most items ({len(inventory[fullest])}): its items get the slots first")
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]
@@ -1544,7 +1606,11 @@ def _add_listing(hwnd, e):
         time.sleep(0.2)
         if not occupied(sr.grab(hwnd), inv, e["slot"]):
             return False, f"{e['tab']} slot {e['slot']} is empty (the inventory moved?): skipped"
-    x, y = slot_xy(inv, e["slot"])
+    i = show_slot(hwnd, inv, e["tab"], e["slot"])   # (its place on the page shown: past the first page, scrolled to)
+    if i is None:
+        return False, (f"{e['tab']} slot {e['slot']}: scrolled to it, but the page shown doesn't match the game "
+                       "server's slots: skipped")
+    x, y = slot_xy(inv, i)
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     f0 = sr.grab(hwnd)
     store_anchor = sr.find_anchor(f0)
@@ -1555,7 +1621,7 @@ def _add_listing(hwnd, e):
         store_anchor = sr.find_anchor(f0)
     if store_anchor is None:
         return False, "the store window isn't open"
-    units_before = held if held is not None else slot_count(f0, inv, e["slot"]) or 1   # (after OK the slot must lose them)
+    units_before = held if held is not None else slot_count(f0, inv, i) or 1   # (after OK the slot must lose them)
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
@@ -1569,7 +1635,8 @@ def _add_listing(hwnd, e):
         _shot("no_to_sell_box")
         said = store_box(hwnd)
         clear_cursor(hwnd, inv)
-        MISS_MOVED[0] = _miss_moved(f0, sr.grab(hwnd), inv, e["slot"])
+        moved = _miss_moved(f0, sr.grab(hwnd), inv, i)
+        MISS_MOVED[0] = {"slot": moved["slot"] + e["slot"] - i} if isinstance(moved, dict) else moved
         return False, "the TO SELL box didn't open" + (f" (the game: {said!r})" if said else "")
     if stop_now():   # (the box up: cancelled, the item back in its slot)
         _cancel_to_sell(hwnd, at)
@@ -1658,7 +1725,7 @@ def _add_listing(hwnd, e):
         park(hwnd)
         time.sleep(0.15)
         f = sr.grab(hwnd)
-        left = slot_count(f, inv, e["slot"]) if occupied(f, inv, e["slot"]) else 0
+        left = slot_count(f, inv, i) if occupied(f, inv, i) else 0
         if left <= units_before - e["count"]:
             return True, "box read back, OK'd, and the units left the inventory"
         said = store_box(hwnd)

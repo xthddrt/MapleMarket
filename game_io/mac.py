@@ -536,14 +536,15 @@ def wheel_down(notches=1):
         _last_wheel[0] = time.monotonic()
 
 
-def wheel_up():
-    """One notch away from the user: the list scrolls up (the same gap as wheel_down)."""
+def wheel_up(notches=1):
+    """Notches away from the user: the list scrolls up (the same gap as wheel_down)."""
     _require_input_permission()
-    wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
-    if wait > 0:
-        time.sleep(wait)
-    _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, 1))
-    _last_wheel[0] = time.monotonic()
+    for _ in range(notches):
+        wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, 1))
+        _last_wheel[0] = time.monotonic()
 
 
 # ---------- keyboard ----------

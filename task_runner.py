@@ -23,6 +23,20 @@ if sys.platform.startswith("linux"):
         print(f"task_runner.py: {_problem}", file=sys.stderr)
         sys.exit(2)
 os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+if sys.platform.startswith("linux"):
+    import signal
+
+    def _stopped(signum, _frame):
+        """A stop (tools/stop_runner.py, the keeper's restart: SIGTERM) ends the runner at once, as before, but first lets
+        go of every key and button it holds (game_io.linux.let_go): ended mid-walk, its arrow stayed held and the
+        character walked on (Brahma, 2026-12-03)."""
+        try:
+            from game_io import linux as _gl
+            _gl.let_go()
+        except Exception:   # noqa: BLE001  (ending anyway)
+            pass
+        os._exit(128 + signum)
+    signal.signal(signal.SIGTERM, _stopped)
 if sys.platform != "win32":
     # (one runner per folder: a second one, started by hand 4 s after the keeper's, ended the launcher under the first's
     #  sign-in, and both wrote crawler.log; 2026-11-22 17:20. Held until this process ends; its children don't inherit it)
