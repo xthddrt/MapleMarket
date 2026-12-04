@@ -51,6 +51,12 @@ MARKET_PORTAL = {10001040: 838}   # ... the market portal's x: walked to by our 
 WAY_BACK_S = 1.8       # the arrow held at most this long: ~290 map px at WALK_SPEED, short of h_west from anywhere left of
                        # the market portal's 838 + 200
 WAY_BACK_UP_S = 0.15   # Up pressed every this long while walking
+# A room off Henesys roads, outside an NPC trip (owner, 2026-12-04: Counterfeits signed in inside the Weapon Store, where the
+# owner had traded on it, found no way back and stopped for the owner: "add logic that if its not on npc sell trip to just
+# get it into the fm"): out through its door first, then MARKET_WAY_BACK. map: (its door's x, the map the door leads to).
+# The Weapon Store's door 'out00' at x 244 (npc_trip's), the shopkeeper to its left, a little floor to its right.
+MARKET_DOORS = {10001041: (244, 10001040)}
+DOOR_WALK_S = (5.0, 1.5)   # no position known: Right held this long with Up pressed (~750 px: the store's width), then Left
 # The route through the rooms (owner, 2026-11-09, recorded: "up portal 3 times. then left to right. then drop down ...
 # then right to left, then down shift left to right, down shift right to left"): up the up portals to the 3rd floor,
 # 17-20, a drop (Down + Shift) to the 2nd, 16-13, a drop, 7-12, a drop, 6-1, ending by the ground floor's up portal
@@ -2181,14 +2187,59 @@ def _hold_walking(key, hold, map_id):
         sr.key_up(key)
 
 
+def out_the_door(hwnd, m, log=print):
+    """In a room off Henesys roads (MARKET_DOORS): out through its door, walked to by our own position when the recording
+    has our moves, else Right held with Up pressed, then Left (DOOR_WALK_S). The map we're on after it: the door's, or
+    None (still inside)."""
+    import packet_shop
+    door_x, _ = MARKET_DOORS[m]
+    log(f"  outside the Free Market (map {m}): out through its door (x {door_x}) first")
+    set_location(None)
+    got = None
+    if packet_shop.position(wait_s=3.0) is not None and walk_to_map_x(hwnd, door_x, log):
+        t0 = time.time()
+        sr.press_key("up")
+        got = packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S)
+    for way, hold_s in zip(("right", "left"), DOOR_WALK_S):
+        if got is not None:
+            break
+        t0, last_up = time.time(), 0.0
+        sr.key_down(way)
+        try:
+            while time.time() < t0 + hold_s:
+                if packet_shop.map_now(since=t0) is not None:   # (out: no more Up, it could take the next portal)
+                    break
+                if time.time() - last_up >= WAY_BACK_UP_S:
+                    sr.press_key("up")
+                    last_up = time.time()
+                time.sleep(0.03)
+        finally:
+            sr.key_up(way)
+            sr.key_up("up")
+        got = packet_shop.map_now(since=t0, wait_s=1.0)
+    if got is None:
+        log(f"  didn't get out through the door of map {m}")
+        return None
+    time.sleep(0.5)   # (its fade-in; the client's first move on the new map comes ~1 s after it)
+    return got
+
+
 def back_into_market(hwnd, log=print):
     """Outside the Free Market by the game server's map (the Entrance's exit, EXIT_PORTAL_X): back into the Entrance by
-    MARKET_WAY_BACK, the arrow held and Up pressed on the way until the server's map changes. True if now in the
-    Entrance; False if not outside (or not known), a map without a known way back, or it didn't work."""
+    MARKET_WAY_BACK, the arrow held and Up pressed on the way until the server's map changes; from a room off Henesys
+    roads (MARKET_DOORS: the Weapon Store, a login after an NPC trip or the owner's own play) out through its door first.
+    True if now in the Entrance; False if not outside (or not known), a map without a known way back, or it didn't
+    work."""
     import packet_shop
     m = packet_shop.map_now()
     if m is None or 0 <= m - packet_shop.FM_MAP < 100:
         return False
+    if m in MARKET_DOORS:
+        m = out_the_door(hwnd, m, log)
+        if m is None:
+            return False
+        if 0 <= m - packet_shop.FM_MAP < 100:
+            return m == packet_shop.FM_MAP
     way = MARKET_WAY_BACK.get(m)
     if way is None:
         log(f"  outside the Free Market (map {m}); no way back known")
