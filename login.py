@@ -428,11 +428,13 @@ def _close_launcher(log):
         log(f"  login: the Nexon launcher couldn't be closed ({type(e).__name__}: {e}); left running")
 
 
-def _login_try(hwnd, log=print, may_restart=True):
+def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     """One try: if the game is on its login screens, go through them into the game. True when in the game. The game's
     "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
     from the new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks
-    behind the box). may_restart: stuck at the login, the client restarted once (else just False)."""
+    behind the box). may_restart: stuck at the login, the client restarted once (else just False). stop_at="character":
+    True on reaching character select, nothing picked there (a new account has no character yet:
+    new-to-fm/to_character_select.py)."""
     deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
     lost, clicked, box = 0, {}, False
 
@@ -571,6 +573,8 @@ def _login_try(hwnd, log=print, may_restart=True):
                 log(f"  login: channel {pick} ({_hms()})")
                 sr.click(hwnd, *tiles[pick], double=True)
         elif now == "character":
+            if stop_at == "character":
+                return True
             w = find(ws, lambda t: t.startswith("select"), right_of=700)
             if may_click(now):
                 sr.click(hwnd, w[1], w[2] + 8)   # the sign's middle ("Select a / character")

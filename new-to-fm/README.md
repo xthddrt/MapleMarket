@@ -13,6 +13,8 @@ was folded in; its code was older copies of the files here):
   `maple_island.py` (quests, fighting and looting, AP/SP and healing: logics 1-3). Also `terrain.py` (the map file's
   platforms and paths), `mob_packets.py` and `stat_packets.py` (the island's messages), `input_review.py` (how human
   the keys were), `data/` (the reference screens, route, ledges and templates).
+- `to_character_select.py`: before it, the display's launcher to character select (the game's first download, PLAY,
+  Login, the WINDIA tab, a channel), by the runner's own steps.
 - `record_play.py`: records a person's play with every key and the packets (how the recording was made).
 - `docs/`: the 11-27 recording and what it taught: `LEVEL15_RECORDING.md`, `logic1-quests.md`, `logic2-fight.md`,
   `logic3-upkeep.md`, `maple_island_quests.json`.
@@ -32,9 +34,12 @@ was folded in; its code was older copies of the files here):
 Everything from **the display's own checkout** (its sandbox writes the game's messages to that checkout's
 `captures/packets/`, which this reads). Display `:9` here; any free one of `:5`-`:19` works (each needs its own checkout, Wine prefix and Chrome folder).
 
-1. The game on the display; the owner signs in, PLAY, the world and a channel, to character select:
+1. The game on the display, to character select. The launcher signed in once by the owner (Google, and on a new account
+   Nexon's create pages: `linux/NEW_PC_SETUP.md` 4.4), then `to_character_select.py` does the rest: the game's first
+   download on a new display, PLAY, the sign-in Chrome and the launcher closed, Login, the WINDIA tab, a channel; it
+   ends with `AT CHARACTER SELECT`:
    ```bash
-   MM_DISPLAY=:9 systemd-run --user --scope --quiet --unit=mm-launcher-9 linux/own_display.sh linux/nexon-launcher
+   MM_DISPLAY=:9 systemd-run --user --scope --quiet --unit=mm9-tocs-$(date +%H%M%S) linux/own_display.sh .venv/bin/python new-to-fm/to_character_select.py
    ```
 2. At character select:
    ```bash

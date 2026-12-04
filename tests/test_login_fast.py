@@ -91,6 +91,13 @@ try:
                    [c for c in clicks if c[:2] in ((588, 185), (442, 416))], [(588, 185, False), (442, 416, True)]))
     checks.append(("the world shown: read from the name over the channels", (login.selected_world(W["zenith"]),
                    login.selected_world(W["windia"]), login.selected_world(W["login"])), ("zenith", "windia", None)))
+    # -- stop_at="character" (new-to-fm/to_character_select.py: a new account has no character to pick): True there,
+    #    the WINDIA tab still taken on the way, "Select a character" not clicked
+    clicks.clear()
+    frames = iter(["login", "zenith", "windia", "character", "game"])
+    got = login._login_try(1, log=lambda m: None, may_restart=False, stop_at="character")
+    checks.append(("stop_at character: True at character select, WINDIA picked on the way, nothing clicked there",
+                   (got, (588, 185, False) in clicks, [c for c in clicks if c[:2] == (900, 508)]), (True, True, [])))
     chat_box.keep_minimized, quick_slots.keep_hidden = saved_chat
 
     # -- logout with our own store open: no Esc (Esc there asks to close the store; :8, 2026-11-25 11:03)

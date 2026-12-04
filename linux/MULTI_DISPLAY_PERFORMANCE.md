@@ -1,0 +1,73 @@
+# Two game displays on one small PC: what helped
+
+work-1 (Core i3-1115G4, 2 cores / 4 threads, 7.6 GB RAM), 2026-12-03, two displays (:5 and :6), each a game, its
+runner and its uploader. Owner: "see with the two wayland clients up if we can do anything on this computer memory or
+cpu wise to make it not lag".
+
+## Before and after (both games up)
+
+|                                  | 14:19, before                  | 16:17, after                         |
+|----------------------------------|--------------------------------|--------------------------------------|
+| load average                     | 15                             | 6                                    |
+| CPU pressure (`/proc/pressure/cpu` some) | 58% (1.8% idle)        | 30%                                  |
+| swap used                        | 8.4 GB, 6.3 GB of it on disk   | 5.5 GB, 2.2 GB on disk               |
+| memory stalls (`/proc/pressure/memory` full) | ~9%, peaks 16%     | ~5%                                  |
+
+At 14:19 the scraping game on :6 had 1.66 of its 1.72 GB in swap: every look at the screen paged it back from disk,
+which is the lag the owner saw. The Claude desktop app stalled on swap the same way and restarted at 15:55 (its log:
+"main process blocked for 1177ms", no out-of-memory kill).
+
+## Where the memory goes (RAM + swap)
+
+| what                                              | each                 |
+|---------------------------------------------------|----------------------|
+| a game (MapleStory.exe)                           | 1.5 - 1.7 GB         |
+| its Nexon overlay (NxOverlay/DwarfAxe.exe, a Chromium) | ~0.55 GB         |
+| its anti-cheat (grap-core64)                      | ~0.15 GB             |
+| a runner (task_runner.py) + its uploader          | ~0.4 GB              |
+| a Nexon launcher left open                        | ~1.0 GB (7 processes)|
+| a sign-in Chrome left open                        | ~1.0 GB              |
+| the Claude desktop app (window, app, one Claude Code session) | 1.4 - 1.6 GB |
+
+## What worked
+
+1. **No Nexon launcher left open once the game runs** (~1 GB each). The runner quits it after PLAY; a launcher opened
+   by hand, by a script or by `own_display.sh linux/nexon-launcher` for a sign-in stays. Find one per display:
+   `for p in $(pgrep -f 'nexon_client\.exe'); do tr '\0' '\n' < /proc/$p/environ | grep '^DISPLAY='; done | sort | uniq -c`
+   and quit it the runner's way: `cd <its checkout> && DISPLAY=:N MM_DISPLAY=:N MM_NESTED=1 .venv/bin/python -c
+   "import account_recover_mac as a; a.close_launcher(print)"` (the game keeps running).
+2. **No sign-in Chrome left open** (~1 GB): the runner closes it after Google hands back to the launcher
+   (`account_recover_mac.close_signin_browser`); after a sign-in by hand, close it the same way.
+3. **Compressed swap (zram) from 25% to 50% of RAM** (zram-tools, needs the owner's sudo):
+   `sudo sed -i 's/^PERCENT=25/PERCENT=50/' /etc/default/zramswap` then `sudo systemctl restart zramswap` (a short
+   stall while it empties). It held 2.5 GB in 1.0 GB of RAM (zstd); disk swap went from 6.3 to 2.2 GB. More than 50%
+   takes RAM from the games and CPU for compressing: not done.
+4. **The Claude desktop app restarted after days up, idle sessions archived**: the app's window held ~1.6 GB after
+   15 days (it grows with a long conversation); an idle Claude Code session holds 0.1 - 0.4 GB until archived. A
+   fresh session for a long job is lighter than one very long conversation.
+5. **OCR threads 4 -> 2** on each display (`"ocr_threads": 2` in its `config.local.json`, read at the runner's
+   start): the runner's OCR no longer takes all 4 threads from the two games; a room is read a little slower (not
+   measured).
+6. **One new-to-fm run a display** (9115420): a run stopped by its PID used to leave its stage playing, and the next
+   run's stage joined it: two fights pressing keys over each other and twice the CPU.
+
+## What did not
+
+- **A frame-rate cap** (`DXVK_FRAME_RATE=30` in the sandbox): the game at its login screen went from 39% to 37% of a
+  core. Its CPU is Wine's thread pool (~20%), DXVK's frame thread (~16%), its main thread (~9%) and Wine's sound mixer
+  (~6%), not drawing. Reverted.
+- **Capping Claude's memory** (a cgroup `MemoryHigh`): not applied. It would push Claude into swap, which is what
+  made it stall and restart.
+- **Turning the Nexon overlay off** (~0.55 GB a game): no setting for it in the launcher's or the game's files, and
+  changing the game's files risks its anti-cheat. Left.
+
+## Not tried yet
+
+- Wine's sound off in each prefix (its mixer thread, ~6% of a core a game).
+- More RAM: two displays on 8 GB swap whatever else is done; 16 GB would not.
+
+## Checking a PC
+
+    free -h; swapon --show; cat /proc/pressure/memory    # memory "full" over ~5% (avg300): swapping hard
+    grep PERCENT /etc/default/zramswap                    # compressed swap size
+    grep -H ocr_threads ~/MapleMarket*/config.local.json  # 2 on a 4-thread CPU with two games

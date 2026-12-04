@@ -24,6 +24,8 @@ agent never types a password or a verification code, never accepts terms for the
 
 ## 0. Have these ready (owner)
 
+- **The agent:** the Claude desktop app on the PC, signed in (an agent does parts 1-4 with the owner).
+- **GitHub:** the owner's GitHub sign-in, approved once per PC in a browser (part 2): the repo is private.
 - **The server token** (part 3): a way to read it, from the server or from a working scraper.
 - **The PC's name** and **its limit**: each display has a machine name for the server, `<pc>-<N>` (`mini-4-8`: letters,
   digits, `-` and `_` only, never used before by any display), and a name on the server's PCs tab of the owner's choosing,
@@ -48,15 +50,41 @@ agent never types a password or a verification code, never accepts terms for the
    (`visudo -c` must print `parsed OK` for every file.)
 4. **Packages:**
    ```bash
-   sudo apt install git curl openssl xwayland x11-utils xdotool bubblewrap passt winetricks iw python3.12-venv python3.12-dev build-essential
+   sudo apt install git gh curl openssl xwayland x11-utils xdotool bubblewrap passt nftables winetricks iw python3.12-venv python3.12-dev build-essential
    ```
-   - **Wine 11** from WineHQ (`winehq-stable`, it installs to `/opt/wine-stable`).
-   - **Google Chrome** (`/usr/bin/google-chrome`).
+   (`nftables`: the sandbox's fence around the LAN is `nft` rules, and a display's sandbox doesn't start without it; a
+   minimal Ubuntu install may not have it.)
+   - **Wine 11** from WineHQ (`winehq-stable`, it installs to `/opt/wine-stable`; it needs 32-bit packages too):
+     ```bash
+     sudo dpkg --add-architecture i386 && sudo mkdir -pm755 /etc/apt/keyrings
+     ```
+     ```bash
+     wget -O - https://dl.winehq.org/wine-builds/winehq.key | sudo gpg --dearmor -o /etc/apt/keyrings/winehq-archive.key -
+     ```
+     ```bash
+     sudo wget -NP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/noble/winehq-noble.sources
+     ```
+     ```bash
+     sudo apt update && sudo apt install --install-recommends winehq-stable
+     ```
+     Check: `/opt/wine-stable/bin/wine --version` prints `wine-11.0` (or a newer 11.x).
+   - **Google Chrome** (`/usr/bin/google-chrome`; its package adds Google's own source, so it updates with the rest):
+     ```bash
+     wget -P ~/Downloads https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo apt install ~/Downloads/google-chrome-stable_current_amd64.deb
+     ```
    - **Mesa** from Ubuntu 24.04's updates (`libgl1-mesa-dri`, `mesa-vulkan-drivers`); the game draws through Vulkan (DXVK):
      ```bash
      sudo apt upgrade
      ```
-   - **`mystvpn`**, the Mysterium Linux CLI package (scrapers only).
+   - **`mystvpn`**, the Mysterium VPN's Linux CLI (scrapers only), from its releases on GitHub
+     (https://github.com/mysteriumnetwork/mysteriumvpncli); 0.3.2 is the version the fleet runs. It brings `wireguard-tools`:
+     ```bash
+     cd ~/Downloads && curl -fLO https://github.com/mysteriumnetwork/mysteriumvpncli/releases/download/0.3.2/mystvpn_0.3.2_amd64.deb && curl -fLO https://github.com/mysteriumnetwork/mysteriumvpncli/releases/download/0.3.2/mystvpn_0.3.2_amd64.deb.sha256
+     ```
+     ```bash
+     cd ~/Downloads && sha256sum -c mystvpn_0.3.2_amd64.deb.sha256 && sudo apt install ./mystvpn_0.3.2_amd64.deb
+     ```
+     (`sha256sum -c` must print `OK`; anything else, don't install it.)
 5. **Intel graphics (i915):** a longer GPU preemption timeout (640 ms to 5 s; part 8, "A black display"). After part 2:
    ```bash
    sudo cp ~/MapleMarket/linux/i915-preempt-timeout.service /etc/systemd/system/ && sudo systemctl enable --now i915-preempt-timeout.service
@@ -85,6 +113,16 @@ agent never types a password or a verification code, never accepts terms for the
 
 ## 2. The code (once)
 
+The repo is private: first the owner's GitHub sign-in (**owner**: approve the code it prints, in a browser):
+```bash
+gh auth login --hostname github.com --git-protocol https --web
+```
+Then git uses that sign-in, with no prompt (each display's start pulls main with it, `linux/pull_main.sh`, and can't
+answer a password prompt):
+```bash
+gh auth setup-git && git ls-remote https://github.com/xthddrt/MapleMarket HEAD
+```
+(`git ls-remote` prints one line, a commit and `HEAD`; `Repository not found` means the sign-in can't see the repo.)
 ```bash
 git clone https://github.com/xthddrt/MapleMarket ~/MapleMarket && cd ~/MapleMarket
 ```
@@ -112,9 +150,13 @@ Then part 1.5's GPU service and part 1.6's check.
    | `server`, `server_ip` | as in the example |
    | `token` | **owner**: step 2 |
    | `max_displays` | `2` on the Minis and WORK, `4` on the HOME PCs |
-   | `interval_s`, `launcher_command`, `minimap_pinned`, `ocr_threads` | as in the example |
+   | `interval_s`, `launcher_command`, `minimap_pinned` | as in the example |
+   | `ocr_threads` | `2` on a CPU of 4 threads (`nproc` prints `4`) running two displays; else as in the example (`3`) |
 
-   No `machine`, `google_account` or `wine_prefix` here: those are each display's own (part 4).
+   No `machine`, `google_account` or `wine_prefix` here: those are each display's own (part 4). A display's builder
+   copies these keys into its own config (4.3), so set them first; a display built already: its own
+   `~/MapleMarket-N/config.local.json`, read at the runner's start. (`ocr_threads`: on work-1, 4 threads and two
+   games, each runner's OCR at 3-4 threads took the CPU from both games; 2026-12-03, `MULTI_DISPLAY_PERFORMANCE.md`.)
 2. **The token (owner).** Every scraper and the central server share one token (the server's `INGEST_TOKEN`). It isn't in git.
    Read it from one of these:
    - **The server, in a browser:** sign in to the AWS account, open the instance's terminal at
@@ -151,7 +193,8 @@ from another display, ever.
   builder asks the server and refuses a name it has data from (a new database numbers its rows from 1 again, and under an old
   name they would overwrite that one's).
 - **Its name on the PCs tab** (owner): `<pc>.<k>` (`mini-4.1`), one line in `central_server.py`'s `PC_NAMES`
-  (`"mini-4-8": "mini-4.1"`), on the server once `deploy/push_server.py` has run from a PC with the Lightsail key. A display it
+  (`"mini-4-8": "mini-4.1"`), on the server once `deploy/push_server.py` has run from a PC with the Lightsail key, on the
+  **owner's** go-ahead (a deploy restarts the live server). A display it
   replaces goes into `PCS_RETIRED`, off the tab (its rows stay).
 - **Its account** (`--account`): the Google account made for it (part 0).
 - **Scraper or buyer.** A buyer has no VPN (it buys from the home line): after 4.3 stops at the VPN, set `"vpn_netns": false`,
@@ -217,21 +260,59 @@ The window `Xwayland on :N` opens with the launcher's login page. **The owner**,
 2. **Nexon's "Create Your New Account"** pages in the launcher: country (Canada, from the VPN), date of birth, a name of 2-64
    characters, the terms, the picture check. Then the launcher is signed in (its account name top right).
 
+**Nexon's create page fails on the VPN** with a system error (codes 2024 and 1902 on work-1 `:5`, on several exits,
+2026-12-03; the same sign-up then went through on the PC's own line): first another exit (part 8, "Another exit on
+purpose"). Still failing: the sign-up on this PC's own line, **only on the owner's OK, each time** (the new Nexon account's
+first address is then the home line's, which otherwise only buyer/seller displays use). Everything else of the sandbox
+stays as it is (its identity, its fence, the trackers blocked). No runner on the display meanwhile:
+1. Its Chrome and launcher closed, its sandbox stopped:
+   ```bash
+   cd ~/MapleMarket-N && MM_DISPLAY=:N linux/own_display.sh .venv/bin/python -c "import account_recover_mac as a; a.close_signin_browser(print); a.close_launcher(print)"; DISPLAY=:N linux/sandbox.sh --stop
+   ```
+2. Its config kept, then made a buyer/seller's for the sign-up (`home_line.py` puts nothing else on the PC's line):
+   ```bash
+   cd ~/MapleMarket-N && cp -p config.local.json ~/.config/maple-sandbox-N/config-before-home-line.json
+   ```
+   In `config.local.json`: `"vpn_netns": false`, `"money_account": true`, `"scrape_only": false`.
+   `python3 home_line.py config.local.json` prints `home`.
+3. Chrome on Nexon's create page, in the sandbox (`:5`'s Chrome folder has no `-5`); **the owner** signs up there with
+   Google, as the display's account:
+   ```bash
+   cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mmN-signup-$(date +%H%M%S) linux/own_display.sh linux/sandbox.sh google-chrome --ozone-platform=x11 --user-data-dir=$HOME/.config/google-chrome-maple-N --profile-directory=Default https://www.nexon.com/account/en/create
+   ```
+4. Straight after: Chrome closed and the sandbox stopped (as 1), and the config put back, so the next start is on the VPN:
+   ```bash
+   cd ~/MapleMarket-N && cp -p ~/.config/maple-sandbox-N/config-before-home-line.json config.local.json && python3 home_line.py config.local.json
+   ```
+   (`vpn`.) Then 4.5: the launcher signs in on the VPN with the Nexon account now made.
+
 Sign in with the account given to `--account`. Another one: the display's config and its identity folder must be renamed to it
 before the runner starts (ask the agent).
 
 A display has no window manager: a click doesn't give a window the keyboard. When typing goes to the wrong window:
 `DISPLAY=:N xdotool windowfocus <window id>` (ids: `DISPLAY=:N xwininfo -root -tree`).
 
-### 4.5 The game
+### 4.5 The game, to character select
 
-In the launcher: **MapleStory**, **Classic World**, **Install** (~1.1 GB through the VPN). It shows **PLAY** when done.
+Once the launcher is signed in (4.4), the runner's own launcher steps take it on, nothing typed:
+```bash
+cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mmN-tocs-$(date +%H%M%S) linux/own_display.sh .venv/bin/python new-to-fm/to_character_select.py
+```
+It signs in with Google if the launcher asks (the display's account), then on the games page: the **MapleStory** tab (bottom
+left), **Classic World**, **DOWNLOAD** (**PLAY NOW** on a Nexon account that never played), the Download window's
+**Download**, the game's download waited for (~1.1 GB through the VPN), **PLAY**. Once the game is up it closes the sign-in
+Chrome and the launcher (~1 GB each; the game keeps running), then logs in: **Login**, the **WINDIA** tab, a channel (18, or
+the first one lit), and stops at character select: `AT CHARACTER SELECT`. `STOPPED` says why (the owner's part, a Google
+check or a Nexon account not made yet, it only says).
+
+By hand, the same clicks. Take care at the world/channel screen: a new account's client can open on another world's
+channels (ZENITH's on work-1 `:5`, 2026-12-03); a channel picked there makes the character on that world, not Windia's
+market. Click the **WINDIA** tab first. A launcher or sign-in Chrome left open costs ~1 GB each until the runner's first
+login closes them.
 
 ### 4.6 A new account to the Free Market
 
-A new account has no character. `new-to-fm/README.md` takes it from character select to the FM by itself (~20 min): PLAY in the
-launcher; the game logs in from the launcher's sign-in (nothing typed): **Login**, world **Windia**, channel **18**; then at
-character select:
+A new account has no character. `new-to-fm/README.md` takes it from character select (4.5) to the FM by itself (~20 min):
 ```bash
 cd ~/MapleMarket-N && DISPLAY=:N MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-to-fm/new_to_fm.py NAME1,NAME2,NAME3 --slot 1
 ```
@@ -371,6 +452,13 @@ checked against their published checksums, the same bytes for anyone anywhere).
 
 ## 8. Troubleshooting
 
+- **After a reboot or a power cut** nothing starts by itself (the keepers are `systemd-run` scopes, gone with the session).
+  Log in to the desktop (each display is a window of that session), then start each display's keeper (4.7). Its X server,
+  sandbox and VPN tunnel come back by themselves (the sandbox brings `mmN` up and connects it, on its last exit when it
+  can); a new exit means a Google sign-in ("A new VPN exit" below).
+- **Two displays lag** (a PC of 4 threads and 8 GB): `linux/MULTI_DISPLAY_PERFORMANCE.md`, what helped on work-1 and what
+  didn't. First: no Nexon launcher or sign-in Chrome left open once the game runs (~1 GB each; how to find and close one
+  there), and `ocr_threads` 2 (part 3).
 - **Stopping a display.** Its runner (in its checkout: `touch stop_after_pass.txt` to stop after the pass, or at once
   `.venv/bin/python tools/stop_runner.py`; a keeper ends with it), then its sandbox (`DISPLAY=:N linux/sandbox.sh --stop`),
   then close its window.
