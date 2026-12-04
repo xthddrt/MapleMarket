@@ -918,3 +918,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    (research/trend_sell/README.md): since noon on 2026-12-01 a listing sells about 2.5 times slower market-wide, and 1%
    of price is 13-15% of speed. buy_rule.LIST_AT 0.98 (was 0.99, decision 74); the rounding as before. The expected
    profit of a buy and the Deviation tab's list price follow LIST_AT; the bids stay on fair.
+80. **The store lists at 2.5% under fair (2026-12-03)**: "lets set sell price to be .975 x fair rounded down", after the 1-2 h
+   price forecast came out too weak to price by (R2 0.15-0.18 against the fair standing still, research/trend_sell/
+   README.md). buy_rule.LIST_AT 0.975 (was 0.98, decision 79, for a few hours); the rounding as before. The expected
+   profit of a buy and the Deviation tab's list price follow LIST_AT; the bids stay on fair.

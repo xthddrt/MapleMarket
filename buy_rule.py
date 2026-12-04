@@ -22,11 +22,12 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
-LIST_AT = 0.98   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-12-03: "make selling to be
-                 # .98*fair": the market cooled at noon on 2026-12-01, a listing selling ~2.5x slower, and 1% of price is
-                 # 13-15% of speed, research/trend_sell/README.md). Was 0.99 from 2026-12-01 ("it is now 1% discount
-                 # rounded down 3 digits + 999s": rows at 0.98-0.99 sold as fast as at 0.97-0.98 then), 0.98 from
-                 # 2026-11-25 ("lets do 2% under fair and lets do rounded down to 9s with 3 leading digits").
+LIST_AT = 0.975   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-12-03: "lets set sell price
+                  # to be .975 x fair rounded down", after the 1-2 h price forecast came out too weak to price by,
+                  # research/trend_sell/README.md: the market cooled at noon on 2026-12-01, a listing selling ~2.5x slower,
+                  # and 1% of price is 13-15% of speed). Was 0.98 for a few hours that day ("make selling to be .98*fair"),
+                  # 0.99 from 2026-12-01 ("it is now 1% discount rounded down 3 digits + 999s"), 0.98 from 2026-11-25
+                  # ("lets do 2% under fair and lets do rounded down to 9s with 3 leading digits").
 
 
 def store_price(fair, loc):

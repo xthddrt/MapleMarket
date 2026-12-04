@@ -55,9 +55,9 @@ check("describe() says the S-curve", BR.describe(MF, 4e6).startswith("S-curve: "
 
 # the expected profit logged with a buy and sent with an order: at our store's real list price (2% under fair, rounded
 # down to 3 leading digits then 9s), after the 3% fee (owner, 2026-11-28: "Only fix the profit"; it was counted at fair)
-check("list_profit: 47,682 fair (lists 46,699) bought at 30,000", round(BR.list_profit(47_682, 30_000), 2),
-      round(0.97 * 46_699 - 30_000, 2))
-check("... 2 units: twice", round(BR.list_profit(47_682, 30_000, 2), 2), round(2 * (0.97 * 46_699 - 30_000), 2))
+check("list_profit: 47,682 fair (lists 46,399) bought at 30,000", round(BR.list_profit(47_682, 30_000), 2),
+      round(0.97 * 46_399 - 30_000, 2))
+check("... 2 units: twice", round(BR.list_profit(47_682, 30_000, 2), 2), round(2 * (0.97 * 46_399 - 30_000), 2))
 check("... under the old count at fair (0.97 x fair - price)", BR.list_profit(47_682, 30_000) < 0.97 * 47_682 - 30_000, True)
 
 bad = 0
