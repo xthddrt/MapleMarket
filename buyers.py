@@ -355,8 +355,9 @@ class Judge:
         except sqlite3.OperationalError:
             self.untradable = set()
 
-    def __call__(self, iid, each, seller, stats, serial, t_ms):
-        """(kind, fair) when the buy rule takes this offer at `each` a unit, else None."""
+    def __call__(self, iid, each, seller, stats, serial, t_ms, units=None):
+        """(kind, fair) when the buy rule takes this offer at `each` a unit, else None. units: the offer's (an offer of any
+        kind brings buy_rule.MIN_PROFIT or more at our list, buy_rule.lot_pays; None: one unit's check only)."""
         import buy_rule
         import equip_feed
         if iid in self.equip:
@@ -366,7 +367,7 @@ class Judge:
                 ok, _, p = equip_feed.decide(self.table, iid, json.loads(stats), each, seller, serial, now_ms=t_ms)
             except (ValueError, TypeError, KeyError):
                 return None
-            return ("equipment", p["sell"]) if ok else None
+            return ("equipment", p["sell"]) if ok and buy_rule.lot_pays(False, p["sell"], each) else None
         kind = self.groups.get(iid)
         row = self.feed.get(iid)
         if kind is None or iid in self.untradable or row is None or row.get("kind") == "equip piece":
@@ -374,7 +375,9 @@ class Judge:
         stackable = row.get("kind") == "stackable"
         if not row.get("fair") or (not stackable and row["fair"] < buy_rule.PIECE_MIN_FAIR):
             return None
-        ok = buy_rule.is_buy(None, stackable, buy_rule.trigger_fair(row, t_ms), each, 0, item_id=iid)
+        fair = buy_rule.trigger_fair(row, t_ms)
+        ok = buy_rule.is_buy(None, stackable, fair, each, 0, item_id=iid) and (
+            (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid))
         return (kind, row["fair"]) if ok else None
 
 
@@ -409,7 +412,7 @@ def edge_update(edge, central, judge, budget_s=120, ours=()):
                 continue
             t = utc(at)
             each = price / max(bundle or 1, 1)
-            got = t and judge(iid, each, seller, stats, serial, t * 1000)
+            got = t and judge(iid, each, seller, stats, serial, t * 1000, units=qty or bundle or 1)
             if got:
                 _offer(edge, offer_key(seller, iid, each, serial), iid, name, got, seller, each, qty, ch, room, iso(t))
         n_scans += hi - scan
@@ -432,7 +435,7 @@ def edge_update(edge, central, judge, budget_s=120, ours=()):
         each = price / max(bundle or 1, 1)
         key = offer_key(seller, iid, each, serial)
         if edge.execute("SELECT 1 FROM offers WHERE key = ?", (key,)).fetchone() is None:
-            got = t and judge(iid, each, seller, stats, serial, t * 1000)
+            got = t and judge(iid, each, seller, stats, serial, t * 1000, units=qty or bundle or 1)
             if not got:
                 continue
             _offer(edge, key, iid, name, got, seller, each, qty, ch, room, iso(t))

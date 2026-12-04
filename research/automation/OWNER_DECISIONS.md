@@ -922,3 +922,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    price forecast came out too weak to price by (R2 0.15-0.18 against the fair standing still, research/trend_sell/
    README.md). buy_rule.LIST_AT 0.975 (was 0.98, decision 79, for a few hours); the rounding as before. The expected
    profit of a buy and the Deviation tab's list price follow LIST_AT; the bids stay on fair.
+81. **Every offer must bring 15,000 at our list, and an NPC lot 15,000 at the NPC (2026-12-03)**: "i feel like we buy too
+   many scrolls. do you think we should make a filter where instead of say 10k fair value scroll min, make it so its like
+   10k profit minimum or even 15k profit"; "ok add the 15k scroll minimum and also add it for npc trips too. need 15k
+   min"; then "no i want it for all items effectively 15k profit min. so including nx, equip, etc, use everything".
+   buy_rule.MIN_PROFIT 15,000: an offer is a buy only when the units we'd buy bring that much at our list (list_profit,
+   the fee taken; buy_rule.lot_pays): a stat scroll's or an Etc item's whole offer, an NX piece, a star set, an equipment
+   copy (its table's sell price as the fair), on top of each kind's least fair (57); the scraper's trigger, the buyer's
+   check of an order before its trip and the Buyers tab's market edge alike. buyer.NPC_MIN_PROFIT 10,000 -> 15,000 (a lot
+   bought to sell to an NPC). The buy orders of 2026-11-27 to 12-04, both accounts (954 orders, 806 trips): 253 were under
+   15,000 (stat scrolls 215, Etc 19, NX 12, equipment 4, NPC 3); without them 29 fewer trips a day (25%) for 281k a day,
+   3.0% of all the expected profit (the scrolls alone: 25 fewer, 2.6%). Scroll lots under it sold slowest: 1-2k realized
+   per slot-hour against 12-86k for 20k+ lots.
