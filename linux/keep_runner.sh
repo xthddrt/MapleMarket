@@ -3,8 +3,11 @@
 # its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes; stop the runner, the
 # sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black. At
 # most MAX_RESTARTS restarts in a row that didn't get a room read, 10 min apart, then it gives up (a restart after which
-# the runner read a room counts the restarts from 0 again). Not after a stop on purpose (stop_now.txt, the uploader's
-# when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
+# the runner read a room counts the restarts from 0 again). A VPN exit that moved (its address seen from inside mm<N> not
+# the one the sandbox started under) and is still so a minute later, or one that reaches nothing on DEAD_LOOKS looks in a
+# row: the runner, the sandbox and the display restarted at once, past the 10-minute wait (a moved exit not counted as a
+# restart that didn't help; a dead one counted, so a VPN that stays down ends in giving up). Not after a stop on purpose
+# (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
 #
 #   systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
 #     'cd <this folder> && MM_DISPLAY=:6 setsid nohup linux/keep_runner.sh 12 >/dev/null 2>&1 </dev/null & disown'
@@ -51,6 +54,35 @@ all_black() {   # every pixel of the display 0 (a screenshot that fails isn't bl
 #  for good: the display stayed black, the runner tried Esc every few seconds, no shop read for 3 h. Owner, 2026-12-01:
 #  "add a fix so you don't stall for 3h again". The limit is for restarts that don't help (each one a sign-in more):
 #  only those in a row count.)
+# (mini-7 :5, 2026-12-04 16:13: the exit moved to 70.52.x.x; the runner's own drift restart (room_mover.sweep, between
+#  rooms) left the display black at "opening the Nexon launcher" for 13 min, and the keeper, which never looked at the
+#  exit, would have waited for its 40-min stall check. Owner: "add more prompt restart when ip address change into the
+#  keeper code". The runner asks before each room (exit_watch.drifted) and its restart rewrites the sandbox's record, so
+#  a drift it handles is gone by the keeper's next look; one seen on two looks a minute apart is the keeper's. The same
+#  exit at 16:32 then passed nothing, its address unchanged ("the VPN's exit reaches nothing"): the runner caught that one
+#  at an unanswered portal, but in the launcher or at a login nothing asks, so the keeper looks for that too.)
+DRIFT_GRACE_S=180   # (no look this soon after a restart: the new sandbox writes its exit record as it starts)
+DEAD_LOOKS=3        # (looks a minute apart: the runner's own restart for a dead exit takes ~1-2 min, and goes first)
+exit_moved() {   # "70.52.x.x -> 99.240.x.x" when this display's VPN exit moved since its sandbox started (exit_watch.py),
+  #                "nothing" when its tunnel passes nothing; exit 1 when it's as it started (or no tunnel to watch)
+  .venv/bin/python - "$N" <<'PY' 2>/dev/null
+import sys
+import exit_watch as w
+n = sys.argv[1]
+if not w._vpn_on():   # (a buyer/seller on this PC's own line: no tunnel to watch)
+    sys.exit(1)
+base = w.start_exit(n)
+if not base:   # (no sandbox record yet: starting)
+    sys.exit(1)
+cur = w.seen_exit(n) or w.seen_exit(n)   # (a second try: one lost look isn't a dead exit)
+if cur is None:
+    print("nothing")
+elif cur != base:
+    print(f"{w.masked(base)} -> {w.masked(cur)}")
+else:
+    sys.exit(1)
+PY
+}
 worked() {   # a room read since the last restart: a crawl log of a runner started after it ("Done: ..." per room)
   local since f t
   since=$(date -d "@$last" '+%Y%m%d%H%M%S')
@@ -68,11 +100,23 @@ say "watching $D until $(date -d @$END '+%F %T')"
 before=""; runner_up || before=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
 while [ "$(date +%s)" -lt "$END" ]; do
   sleep 60
-  why=""; display=""
+  why=""; display=""; drift=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
   xpid=$(xwayland | head -1)
+  moved=""; [ $(( $(date +%s) - last )) -ge "$DRIFT_GRACE_S" ] && [ -n "$xpid" ] && moved=$(exit_moved)
+  [ "$moved" = nothing ] && dead=$(( ${dead:-0} + 1 )) || dead=0
+  [ "$moved" = nothing ] && moved=""
+  [ -z "$moved" ] && drift_seen=""
   if [ -n "$xpid" ] && gpu_hung "$xpid" && all_black && sleep 10 && all_black; then
     why="Xwayland $D (pid $xpid) had a GPU hang and draws only black"; display=1
+  elif [ "$dead" -ge "$DEAD_LOOKS" ]; then
+    why="the VPN exit has reached nothing for $dead looks and the runner hasn't restarted for it"; display=1; drift=dead
+  elif [ "$dead" -gt 0 ]; then
+    say "the VPN exit reaches nothing (look $dead of $DEAD_LOOKS): restarting then unless the runner does first"
+  elif [ -n "$moved" ] && [ "$moved" = "${drift_seen:-}" ]; then
+    why="the VPN exit moved ($moved) and the runner hasn't restarted for it"; display=1; drift=moved
+  elif [ -n "$moved" ]; then
+    say "the VPN exit moved ($moved): restarting in a minute unless the runner does first"; drift_seen=$moved
   elif ! runner_up; then
     # (the buy-order runner ended for the login limit, task_runner.close_client_for_limit: the game and launcher closed;
     #  the sandbox and this display closed here too, owner 2026-11-25: "exit the entire client. so close the entire
@@ -98,8 +142,8 @@ while [ "$(date +%s)" -lt "$END" ]; do
   fi
   [ -z "$why" ] && continue
   if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; fi
-  if [ $n -ge $MAX_RESTARTS ]; then say "$why; $n restarts in a row without a room read: giving up"; exit 1; fi
-  if [ $(( $(date +%s) - last )) -lt 600 ]; then say "$why; last restart under 10 min ago, waiting"; continue; fi
+  if [ "$drift" != moved ] && [ $n -ge $MAX_RESTARTS ]; then say "$why; $n restarts in a row without a room read: giving up"; exit 1; fi
+  if [ -z "$drift" ] && [ $(( $(date +%s) - last )) -lt 600 ]; then say "$why; last restart under 10 min ago, waiting"; continue; fi
   say "$why: restarting"
   runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
   if [ -n "$display" ]; then   # (as for the login limit above: the game and Chrome go with the sandbox and display)
@@ -109,6 +153,8 @@ while [ "$(date +%s)" -lt "$END" ]; do
     for _ in $(seq 20); do xwayland >/dev/null || break; sleep 0.5; done
     pkill -KILL -u "$(id -u)" -f "^Xwayland $D( |\$)"
   fi
-  last=$(date +%s); start "$why"; n=$((n + 1))   # (last before the start: the runner's crawl log is named after it)
+  drift_seen=""; dead=0
+  last=$(date +%s); start "$why"   # (last before the start: the runner's crawl log is named after it)
+  [ "$drift" = moved ] || n=$((n + 1))   # (a moved exit isn't a restart that didn't help: the next exit may well work)
 done
 say "${1:-12} h done; the runner is left running"
