@@ -657,8 +657,9 @@ try:
                         _threading.Thread(target=buyer.equip_table, daemon=True).start()   # in the store's start)
                         if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
                             gone = store.close_store(hwnd)
-                            print("=== a buy order: our store closed first" + ("" if gone else ": IT DIDN'T CLOSE"),
-                                  flush=True)
+                            print("=== a buy order: our store closed first" + ("" if gone else ": IT DIDN'T CLOSE")
+                                  + (" (" + ", ".join(f"{w} {t:.2f}s" for w, t in store.CLOSE_TIMES) + ")"
+                                     if store.CLOSE_TIMES else ""), flush=True)
                             room_mover.SCREEN_CLEAR[0] = store.close_inventory(hwnd) and gone
                         closed.append(True)
                         if traders.account():   # (out of our store now: the orders that come meanwhile come here first,

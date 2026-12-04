@@ -1497,11 +1497,17 @@ def retry_worth(outcome):
                 or buyer.out_of_mesos(o))
 
 
+REACTED_AT = [0.0]   # (time.time()) a buy trip's reaction to a shop opening, made from the server's answer (shop_answer)
+
+
 def shop_answer(hwnd, t0, timeout=SHOP_OPEN_WAIT_S):
     """After a double-click on a sign at t0 (time.time()): the shop window's anchor, "popup" (refused: its message box
     up) or None. The server's answer first (owner, 2026-11-26: "everything that can be packeted be done as a primary"):
     no visit sent (the click missed the sign): None at once; refused: its box waited for; opened: the window waited
-    for. The screen alone when the recording has no visits."""
+    for. The screen alone when the recording has no visits. On a buy trip the reaction to the shop opening (sr.react)
+    starts at the server's item list, while the window draws, not once it's seen drawn (owner, 2026-12-04: "buy from
+    shops packet list": the window came ~0.15-0.2 s after the list); buy_in_shop then doesn't react again
+    (REACTED_AT)."""
     import packet_shop
     f = packet_shop.FEED
     if f is None or not f.fresh() or not f.visits_seen:
@@ -1510,6 +1516,9 @@ def shop_answer(hwnd, t0, timeout=SHOP_OPEN_WAIT_S):
     if not f.visit_since(since, VISIT_SENT_S):
         return None
     if f.opened_since(since, SERVER_ANSWER_VISITED_S):
+        if sr.rush():
+            sr.react()
+            REACTED_AT[0] = time.time()
         return wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)
     if f.refused_since(since):
         end = time.time() + REFUSAL_BOX_WAIT_S
@@ -1541,7 +1550,8 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
     # packet driven. but have a fall back for the ocr version"): (slot index, items left); False: not in this
     # shop; None: no server data, the row read on the screen as before.
     by_server = by_server or {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
-    sr.react()   # (a buy trip: the shop seen open first, not the hand off 6 ms after the double-click: order 523)
+    if REACTED_AT[0] < t0:   # (made already from the server's list while the window drew: shop_answer)
+        sr.react()   # (a buy trip: the shop seen open first, not the hand off 6 ms after the double-click: order 523)
     todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
     first = by_server[next_order(todo, packet_shop.FEED)["id"]]
     if first and first[0] < sr.VISIBLE_ROWS and first[1] > 0:

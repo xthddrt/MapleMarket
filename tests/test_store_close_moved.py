@@ -40,10 +40,36 @@ try:
     clicks.clear()
     anchors[:] = [(400, 150), (300, 100)]   # (no box either time: not closed, two tries only)
     boxes[:] = []
-    checks.append(("no box after the second try either: not closed, two clicks only", (store.close_store(0), clicks),
+    checks.append(("no box after the second try either: not closed, two clicks only", (store.close_store(0), list(clicks)),
                    (False, [(400 + cx, 150 + cy), (300 + cx, 100 + cy)])))
+
+    # a buy trip (owner, 2026-12-04: "faster store close"): OK a plain click even on Linux (no wait for it to light up),
+    # pressed again when the box is still up CLOSE_OK_AGAIN_S later; the sales logged after the close, not before it
+    import trade
+    order = []
+    trade._click_rel = lambda *a, **k: order.append("lit OK")
+    store_policy.record_packet_sales = lambda log: order.append("sales")
+    sr.click = lambda hwnd, x, y, **k: (clicks.append((x, y)), order.append("click"))
+    sr.gio.WINE, sr.RUSH, sr.FAST = True, True, False
+    store.CLOSE_OK_AGAIN_S = 0.0
+    store.find = lambda f, tpl: (1, 1)   # (the box still up after the first OK)
+    clicks.clear()
+    anchors[:] = [(400, 150), (400, 150), None]   # (still up once, then gone)
+    boxes[:] = [(0, (500, 300))]
+    got = store.close_store(0)
+    checks.append(("buy trip: CLOSE STORE, OK plainly, OK again (the box stayed), then the sales; closed",
+                   (got, list(order), [w for w, _ in store.CLOSE_TIMES]),
+                   (True, ["click", "click", "click", "sales"], ["box", "OK", "OK again", "gone"])))
+    order.clear()
+    sr.RUSH = False   # (not a buy trip, on Linux: OK hovered until lit, as before)
+    anchors[:] = [(400, 150), None]
+    boxes[:] = [(0, (500, 300))]
+    got = store.close_store(0)
+    checks.append(("not a buy trip, Linux: OK hovered until lit as before; the sales after", (got, list(order)),
+                   (True, ["click", "lit OK", "sales"])))
 finally:
     (sr.grab, sr.find_anchor, sr.click, store.wait_for, store.is_own_store, store._closed_shot, store.ON_GONE[0], sr.gio.WINE) = saved
+    sr.RUSH = False
 
 bad = 0
 for name, got, want in checks:

@@ -2164,23 +2164,45 @@ def store_opened(frame, anchor):
 ON_GONE = [None]   # a callable run the moment close_store sees our booth gone (money_swap's handover: "given" posted)
 
 
+CLOSE_OK_AGAIN_S = 0.6   # a buy trip's OK pressed again if the box is still up this long after (a press the game lost)
+CLOSE_TIMES = []         # the last close's steps: [(what, seconds from its start)] (task_runner logs them)
+
+
+def _press_close_ok(hwnd, at):
+    """The close box's OK. On a buy trip (sr.rush()) a plain click at the trip's pace, pressed again by close_store if
+    the box stays (owner, 2026-12-04: "faster store close": the lit wait below, up to 1 s, and its 0.25 s hold were
+    the slow part of closing for an order); else, on the Mac and Linux, hovered until lit, then pressed, as the open
+    box's (its picture the Mac's own, store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)."""
+    if sr.gio.WINE and not sr.rush():
+        import trade
+        trade._click_rel(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
+    else:
+        sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
+
+
+def _record_sales():
+    """Our store's sales from the game server's SOLD ITEMS list: logged at each close, after it (owner, 2026-12-04: not
+    before, holding the close up), so a sale since the last 10 s log isn't lost (audit 2026-11-29: Tania Gloves, Fluffy
+    Cat Hood, Mokbi Throwing Stars): only the next store's set-up replaces that list in the recording."""
+    try:
+        import store_policy
+        store_policy.record_packet_sales(print)
+    except Exception as e:   # noqa: BLE001  (logging never holds up the close)
+        print(f"  store sales not logged at its close: {type(e).__name__}: {e}")
+
+
 def close_store(hwnd):
     """CLOSE STORE and its confirmation (the unsold items go back to the inventory): True once the store window is
-    gone (or there was none). The box closes by itself after a while (2026-10-12 00:33), so it's answered at once."""
+    gone (or there was none). The box closes by itself after a while (2026-10-12 00:33), so it's answered at once.
+    CLOSE_TIMES has its steps."""
+    t0 = time.time()
+    CLOSE_TIMES[:] = []
     f = sr.grab(hwnd)
     a = sr.find_anchor(f)
     if a is None:
         return True
     if not is_own_store(f, a):
         return False   # (another player's shop window: nothing of ours to close)
-    # its sales logged now: the next store's SOLD ITEMS list replaces this one's in the recording, and a sale since the
-    # last 10 s log was lost when the store closed for an order or a relist (audit 2026-11-29: Tania Gloves, Fluffy Cat
-    # Hood, Mokbi Throwing Stars)
-    try:
-        import store_policy
-        store_policy.record_packet_sales(print)
-    except Exception as e:   # noqa: BLE001  (logging never holds up the close)
-        print(f"  store sales not logged before closing: {type(e).__name__}: {e}")
     stamp = time.strftime("%m%d_%H%M%S")
     for again in (False, True):
         if again:   # (no box: the window moved since it was seen, found again and clicked once more; 2026-11-30 21:45 on
@@ -2195,15 +2217,18 @@ def close_store(hwnd):
         if at is not None:
             break
     else:
+        _record_sales()
         return False
-    if sr.gio.WINE:   # (the Mac, Linux: OK hovered then pressed, as the open box's; its picture the Mac's own,
-        import trade  #   store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)
-        trade._click_rel(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
-    else:
-        sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
-    for _ in range(30):
-        time.sleep(0.1)
-        if sr.find_anchor(sr.grab(hwnd)) is None:
+    CLOSE_TIMES.append(("box", time.time() - t0))
+    _press_close_ok(hwnd, at)
+    t_ok, again = time.time(), False
+    CLOSE_TIMES.append(("OK", t_ok - t0))
+    deadline = t_ok + 3.0
+    while time.time() < deadline:
+        time.sleep(0.04 if sr.rush() else 0.1)
+        f = sr.grab(hwnd)
+        if sr.find_anchor(f) is None:
+            CLOSE_TIMES.append(("gone", time.time() - t0))
             if ON_GONE[0] is not None:   # (a handover: the new shop told the moment our booth is gone, before the pause
                 try:                      #  and the picture below; owner, 2026-10-17: the gap is when the spot can be lost)
                     ON_GONE[0]()
@@ -2211,8 +2236,15 @@ def close_store(hwnd):
                     pass
             if not sr.RUSH:   # (a buy order waits: no pause, the picture as it is)
                 time.sleep(0.4)   # (the booth gone from the view)
-            _closed_shot(sr.grab(hwnd), stamp, "closed", record=True)
+                f = sr.grab(hwnd)
+            _closed_shot(f, stamp, "closed", record=True)
+            _record_sales()
             return True
+        if sr.rush() and not again and time.time() - t_ok >= CLOSE_OK_AGAIN_S and find(f, CLOSE_CONFIRM) is not None:
+            again = True   # (the box still up: the press was lost, pressed once more)
+            CLOSE_TIMES.append(("OK again", time.time() - t0))
+            _press_close_ok(hwnd, at)
+    _record_sales()
     return False
 
 
@@ -2224,7 +2256,13 @@ def _closed_shot(frame, stamp, what, record=False):
     """A store we close (owner, 2026-10-15: "each time you close a shop, save a screenshot of that. that atleast tells
     you what a successful spot looks like"): the view with our store up ("open") and just after it's gone ("closed": the
     character on the spot, the stores around it), in CLOSED_DIR; with record, a line in CLOSED_LOG (where it stood,
-    when it opened, the shots), for the spot finding to learn from. Never in the way of closing."""
+    when it opened, the shots), for the spot finding to learn from. Never in the way of closing: written in the
+    background (a PNG of the screen took ~50-100 ms before the walk out)."""
+    closed_at = datetime.now().isoformat(timespec="seconds")
+    threading.Thread(target=_write_closed_shot, args=(frame, stamp, what, record, closed_at), daemon=True).start()
+
+
+def _write_closed_shot(frame, stamp, what, record, closed_at):
     try:
         where = store_location()
         os.makedirs(CLOSED_DIR, exist_ok=True)
@@ -2239,7 +2277,7 @@ def _closed_shot(frame, stamp, what, record=False):
                 opened = datetime.fromtimestamp(ts).isoformat(timespec="seconds") if ts else None
             except Exception:   # noqa: BLE001
                 pass
-            rec = {"closed_at": datetime.now().isoformat(timespec="seconds"), "opened_at": opened,
+            rec = {"closed_at": closed_at, "opened_at": opened,
                    "channel": where[0] if where else None, "room": where[1] if where else None,
                    "shot_open": os.path.join(CLOSED_DIR, f"{stamp}_{tag}_open.png"), "shot_closed": path}
             with open(CLOSED_LOG, "a", encoding="utf-8") as fh:
