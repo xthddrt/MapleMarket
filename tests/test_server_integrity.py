@@ -480,7 +480,11 @@ checks.append(("public page: NULL counts as not verified; 'Not verified' looks a
 checks.append(("review page: NULL counts as not verified; 'Not verified' looks at every flag",
                ("const notOk = v => v !== 1;" in page, "Object.values(checks(t, r)).some(notOk)" in page,
                 "r.name_checked === 0" not in page and "r.price_checked === 0" not in page), (True, True, True)))
-checks.append(("every database connection the requests opened is closed (L8)", (len(opened) >= 4, all(closed(c) for c in opened)), (True, True)))
+# (but the ops database's one connection, central_server.OPS: opened by the first request that needs it and kept for the
+#  server's life on purpose, ops(); LINUX_PORT.md called it this check's one failure)
+checks.append(("every database connection the requests opened is closed (L8), but the server's lasting ops connection",
+               (len(opened) >= 4, all(closed(c) for c in opened if c is not cs.OPS), cs.OPS is None or not closed(cs.OPS)),
+               (True, True, True)))
 checks.append(("/api/status: scans waiting and failed", (status["scans_waiting"], status["scans_failed"]), (0, 0)))
 checks.append(("/api/coverage: every room's last crawl and the busy channels, as lists; not without the token",
                (isinstance(coverage.get("rooms"), list), isinstance(coverage.get("active"), list), "now" in coverage,

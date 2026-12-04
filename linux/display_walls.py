@@ -652,15 +652,19 @@ def repoint(moves, dry=False):
     return changed
 
 
+def _ps():
+    """This PC's processes, "pid args" a line (tests/test_display_walls.py stands in its own)."""
+    import subprocess
+    return subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True).stdout.splitlines()
+
+
 def running(n, checkout=None):
     """Display :n in use now: its sandbox, its X server, or a runner or keeper working in its checkout."""
-    import subprocess
     pid = (_read(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", f"maple-sandbox-{n}", "pid"))
            or b"").decode().strip()
     if pid.isdigit() and os.path.exists(f"/proc/{pid}"):
         return True
-    ps = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True).stdout.splitlines()
-    for line in ps:
+    for line in _ps():
         p, _, args = line.strip().partition(" ")
         if re.match(rf"^\S*Xwayland :{n}( |$)", args):
             return True

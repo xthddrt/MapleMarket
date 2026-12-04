@@ -52,10 +52,11 @@ _inv = {"use": inventory["use"][:1],
                   {"slot": 1, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "odd"}}]}
 chosen, notes = store.plan(_inv, {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
 checks.append(("an equipment piece: listed at 2.5% under its copy's fair, rounded down (not the feed's 5), one unit; a copy the "
-               "equipment table can't price: to the NPC (owner, 2026-11-25: where it pays more)",
+               "equipment table can't price: kept, not listed, and not to the NPC either (owner, 2026-11-29: \"make it such "
+               "that only those ever bought for npc sell can ever be sold to npc\"; until then it went to the NPC)",
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
-               ([("Red Hat", "equip", 1, 85_399)], ["Red Hat: sold to an NPC (the equipment table can't price this copy)"])))
+               ([("Red Hat", "equip", 1, 85_399)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
 _star = {"slot": 9, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070000, "why": "ok"}
 store.SLOTS = 5
 chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
@@ -335,13 +336,6 @@ _ps.store_list = _sl
 checks.append(("the list check: all there ok; B missing ok (left out, named); B at another price not ok",
                _vchecks, [(True, 0), (True, 1), (False, 1)]))
 
-bad = 0
-for name, got, want in checks:
-    ok = got == want
-    bad += not ok
-    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
-print("FAILURES:", bad)
-
 # No listing discount any more (owner, 2026-11-16; was 5% for NX and scrolls below fair x the location factor)
 import store as _st  # noqa: E402
 _loc = _st.store_location
@@ -349,8 +343,8 @@ _st.store_location = lambda: None   # (fair x 0.94 when not known)
 _ok = [(_st.sell_price(100_000, kind="NX"), 97_499), (_st.sell_price(50_000, item_id=2040506), 48_699),
        (_st.sell_price(50_000, item_id=1057098), 48_699), (_st.sell_price(50_000), 48_699)]
 _st.store_location = _loc
-print(("ok  " if all(a == b for a, b in _ok) else "FAIL"), "listing price: NX, scrolls and unknown kinds alike at 2.5% under fair, rounded down",
-      _ok)
+checks.append(("listing price: NX, scrolls and unknown kinds alike at 2.5% under fair, rounded down",
+               [a for a, _ in _ok], [b for _, b in _ok]))
 
 # The feed's LP factors never change the list price (owner, 2026-10-17: the saved rule only; was tests/test_factors_rule.py)
 _lf = _st._live_factors
@@ -358,5 +352,12 @@ _st._live_factors = lambda: {"anchors": {"scroll": {"fair": [1, 1e9], "r": [0.5,
                                          "nx": {"fair": [1, 1e9], "r": [0.5, 0.5], "b": [0.1, 0.1]}}}
 _with = _st.sell_price(100_000, kind="scroll")
 _st._live_factors = _lf
-print(("ok  " if _with == _st.sell_price(100_000, kind="scroll") else "FAIL"),
-      "the feed's factors don't change the list price", _with)
+checks.append(("the feed's factors don't change the list price", _with, _st.sell_price(100_000, kind="scroll")))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)
+sys.exit(1 if bad else 0)

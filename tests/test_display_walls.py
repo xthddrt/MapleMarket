@@ -203,9 +203,22 @@ try:
     check("configs: the PC's checkout also a live display's, and the PC-wide installer of before 2026-12-03: notes, not SHARED",
           (len(shared), sorted(ln.split()[0] for ln in notes)), (1, ["note", "unused"]))
     # (shared: :5 and the PC's checkout name one prefix, ~/.wine-nexon-5, in this made-up home)
-    o = dw.others(6)
-    check("others: the displays but :6, each with its account, prefix size and stopped",
-          [(x["n"], x["account"], x["running"]) for x in o], [("5", "five@x.com", False), ("7", "seven@x.com", False)])
+    # (this PC's own displays kept out: on a PC with a real :5 up it read as running; HOME-2, 2026-12-03)
+    _ps, _rt = dw._ps, os.environ.get("XDG_RUNTIME_DIR")
+    os.environ["XDG_RUNTIME_DIR"] = os.path.join(T, "run")
+    try:
+        dw._ps = lambda: ["4242 /usr/bin/Xwayland :7 -rootless -terminate"]
+        o = dw.others(6)
+        check("others: the displays but :6, each with its account and whether it runs (:7's X server up, :5 stopped)",
+              [(x["n"], x["account"], x["running"]) for x in o], [("5", "five@x.com", False), ("7", "seven@x.com", True)])
+        dw._ps = lambda: ["4243 /usr/bin/Xwayland :75 -rootless"]
+        check("... another display's X server (:75) isn't :7's", dw.running("7"), False)
+    finally:
+        dw._ps = _ps
+        if _rt is None:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = _rt
 finally:
     shutil.rmtree(T, ignore_errors=True)
 

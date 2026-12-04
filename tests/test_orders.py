@@ -166,24 +166,21 @@ n = buyer.on_page([dict(cheap, price=61), cheap], 0, None, (0, 0), "Bob", 3)
 checks.append(("test order, live: exactly that offer, one bundle, bought once (not the 61-meso one)",
                (n, list(tries), list(buyer.TEST_ORDERS)), (1, [(3, 1, 40)], [])))
 
-# Live with no confirmed mesos (a fresh start): read on every page until two readings agree, a deal or not (desk2,
-# 2026-10-13: Thrifty at 102 mesos never had a reading, so never asked for a swap)
-buyer.mesos_from_server = lambda: False   # (the screen's readings: a PC with a display recording has the server's)
+# A page never reads our mesos: an offer seen is only sent as an order or logged, buys come from orders alone (owner,
+# 2026-11-24: "buys must happen only on buy-order runners, and plain data scrapers must never buy"; 9400317). Until then
+# a money account crawling shops read them on every page until two readings agreed (desk2, 2026-10-13); the order's
+# runner knows them from the game server (buyer.mesos_from_server) or reads them at the order's own buy.
+buyer.mesos_from_server = lambda: False
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
 reads.clear()
 for _ in range(3):
     buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
-checks.append(("no confirmed mesos: read on pages without a deal until two agree, then not",
-               (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))
-buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
-reads.clear()
 saved_feed = buyer.feed
-buyer.feed = lambda: None   # (a stale feed: no buying, but the mesos are still read)
-for _ in range(3):
-    buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
+buyer.feed = lambda: None   # (a stale feed too)
+buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 buyer.feed = saved_feed
-checks.append(("no confirmed mesos and a stale feed: still read until two agree",
-               (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))
+checks.append(("a page never reads our mesos, the feed fresh or stale: buys come from orders alone (2026-11-24)",
+               (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (0, None, False)))
 recs = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")]
 checks.append(("test order logged with its order id", [(r["test_order"], r["outcome"]) for r in recs], [(99, "bought")]))
 orders_out = orders.outcomes([torder], "2000")
