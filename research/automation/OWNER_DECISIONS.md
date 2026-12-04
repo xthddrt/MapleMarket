@@ -914,3 +914,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    3+ asks held within S / 1.5 .. S x 1.5 and its smoothing, fair.VERSION 3, the equipment table's own fair with its
    demand discount and caps, the 24 h equipment cut); the store still lists at 0.99 x fair (74). The research
    (research/equip_scrolled/assess_2026-11-30_scurve, research/fairprice/unified) is kept.
+79. **The store lists at 2% under fair again (2026-12-03)**: "make selling to be .98*fair", after the trend study
+   (research/trend_sell/README.md): since noon on 2026-12-01 a listing sells about 2.5 times slower market-wide, and 1%
+   of price is 13-15% of speed. buy_rule.LIST_AT 0.98 (was 0.99, decision 74); the rounding as before. The expected
+   profit of a buy and the Deviation tab's list price follow LIST_AT; the bids stay on fair.

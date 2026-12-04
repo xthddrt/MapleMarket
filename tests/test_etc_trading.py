@@ -204,36 +204,36 @@ try:
         #  list their highest liquidatable value items. instead of nx scrolls first")
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         out_ = [n.split(":")[0] for n in notes if "slots with the most mesos back" in n]
-        check("by liquidation value (the default): the Mushmom Spore (3 x 352,999) gets a slot, then 17 of the 18 scrolls "
-              "(~49,500 each); the stars (44,550), one scroll and the NPC buy left out",
+        check("the fullest tab first (owner, 2026-12-03): Use, with 18 scrolls and the stars, holds the most: the 18 "
+              "scrolls take every slot; the Mushmom Spore (Etc: more mesos back than any), the stars and the NPC buy left out",
               (store.KIND_TIERS, SPORE in [e["item_id"] for e in got],
                sum(2040000 <= e["item_id"] <= 2040017 for e in got), STARS in [e["item_id"] for e in got],
                ORE2 in [e["item_id"] for e in got], len(got), "Subi Throwing Stars" in out_, len(out_)),
-              (False, True, 17, False, False, 18, True, 2))
+              (False, False, 18, False, False, 18, True, 2))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
               sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))
         store.KIND_TIERS = True   # (the tiers before 2026-12-02: these checks below)
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
-        check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 352,999) brings more back than any; "
+        check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 349,999) brings more back than any; "
               "the stars and the ore get none",
               (sorted(e["item_id"] for e in got) == list(range(2040000, 2040018)),
                [n.split(":")[0] for n in notes if "only in the slots the NX and scrolls leave" in n]),
               (True, ["Mushmom Spore", "Subi Throwing Stars"]))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("15 scrolls: the 3 slots left go to the Mushmom Spore and the stars (second tier), then the NPC buy, its "
-              "45 nets 2,987 each in our store against 2,000 at the NPC (third tier)",
+              "45 nets 2,958 each in our store against 2,000 at the NPC (third tier)",
               sorted(e["item_id"] for e in got if e["item_id"] < 2040000 or e["item_id"] > 2049999), sorted([SPORE, STARS, ORE2]))
         got, notes = store.plan(inv(16), feed2, buys + [npc_buy])
         check("16 scrolls: the Mushmom Spore and the stars, the NPC buy none (sold to the NPC)",
               (sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999),
                any(n.startswith("Black Crystal Ore: not listed (bought to sell to an NPC") for n in notes)),
               (sorted([SPORE, STARS]), True))
-        NPCP[ORE2] = 3_000   # (now the NPC pays more than our store nets: 2,987)
+        NPCP[ORE2] = 3_000   # (now the NPC pays more than our store nets: 2,958)
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... an NPC buy that nets less in our store than at the NPC (3,000): never listed, even with a slot free",
               (ORE2 in [e["item_id"] for e in got], [n for n in notes if n.startswith("Black Crystal Ore")]),
-              (False, ["Black Crystal Ore: sold to an NPC, bought to sell there (3,000 each there, 2,987 in our store)"]))
+              (False, ["Black Crystal Ore: sold to an NPC, bought to sell there (3,000 each there, 2,958 in our store)"]))
     finally:
         buyer.npc_price = _np
         store.KIND_TIERS = False
