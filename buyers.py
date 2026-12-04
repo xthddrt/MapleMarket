@@ -167,14 +167,15 @@ def fifo(buys, sales, outs=()):
 TRANSFERS = [
     # Counterfeits (linux-home-2-D :8) to Illusionists (mini-6 :6, mini-6.1-buyer): traded in the game by the owner
     # after :6 was built (16:26Z); "at" is Illusionists' first stock record, every unit of these in it (its first store
-    # opening, before listing: 16 units of 10 items, channel 35 room 5). Counterfeits kept its 2 Armor Crafting
-    # Catalysts, Slime Stick, White High Top and One-Handed Weapon Crafting Catalyst.
+    # opening, before listing; the trade itself from Counterfeits' packet recording, ended 16:49:16Z): 14 units of 8
+    # items, channel 35 room 5 (owner: "its not 10 items its just 8, the non-nx ones"). Counterfeits kept its 2 Armor
+    # Crafting Catalysts, One-Handed Weapon Crafting Catalyst, Slime Stick, White High Top, The Green Relaxer and Snail
+    # (Illusionists holds its own Green Relaxer and Snail).
     {"at": "2026-12-04T16:49:46Z", "from": "Counterfeits", "to": "Illusionists",
      "items": [(2048000, 7, "Pet Equip Speed Scroll: Lesser"), (1332015, 1, "Shinkita"),
                (2044501, 1, "Bow Attack Scroll: Intermediate"), (1032007, 1, "Emerald Earrings"),
                (1072128, 1, "Squishy Shoes"), (1051023, 1, "Blue Calaf"), (2040902, 1, "Shield DEF Scroll: Greater"),
-               (2043103, 1, "One-Handed Axe Attack Scroll: Chaos"), (3010000, 1, "The Green Relaxer"),
-               (5000034, 1, "Snail")]},
+               (2043103, 1, "One-Handed Axe Attack Scroll: Chaos")]},
 ]
 
 
