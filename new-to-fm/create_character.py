@@ -120,7 +120,11 @@ def main():
     start_points = points()                         # 0
     last = [start_points]
     freed, floor = 0, False
-    for _ in range(2):   # (a second round only if two missed presses in a row were taken for the floor)
+    # Another round only while the count is short: a round in which no row moves proves every stat at 4 (◄ does nothing
+    # there), whatever was counted. Two rounds weren't always enough: mini-5 :8, 2026-12-04 09:33, 9 freed on the screen
+    # (4/4/4/4, 9 points) but 6 counted in the first round and 1 in the second (the counter redrawn after the next look),
+    # so it stopped with nothing wrong; a third round would have moved nothing and gone on.
+    for _ in range(3):
         moved_now = 0
         for row in ("LUK", "INT", "DEX", "STR"):    # (the owner's order) down to 4: two presses in a row that move nothing
             moved_now += arrow(DOWN_X, row, lambda moved, flat: flat >= 2, 13)

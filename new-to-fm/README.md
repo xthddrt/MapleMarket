@@ -56,7 +56,7 @@ Everything from **the display's own checkout** (its sandbox writes the game's me
 | create | `create_character.py NAME` | 12 STR / 5 DEX / 4 / 4, the name (taken: the next, in place), OK; each screen checked against the owner's (`data/ref/create`) |
 | setup | `setup_character.py --slot N` | log in (`data/ref/setup` 00, 01); the first-login set-up, each step read off the screen (OCR; a box by its own button) and checked after: the key layout box's CONFIRM, the controls guide's OK wherever it stands, chat minimized, quick slots hidden, graphics Very Low, Shift = jump, C = attack |
 | route | `replay_route.py` | the tutorial maps 0 -> 40 by the owner's own keys (`data/route.json`) |
-| fm | `maple_island.py to-fm` | snails to 150 mesos (mesos picked up only; level-ups: AP to HP, no SP), Shanks's ship (any AP left over goes to HP on arriving in a map; rest to full HP only in Lith Harbor, and after a revive anywhere but Southperry: from there straight to Shanks), the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
+| fm | `maple_island.py to-fm` | snails to 150 mesos (mesos picked up only; level-ups: AP to HP, no SP), Shanks's ship (any AP left over goes to HP on arriving in a map; a rest to 70% HP (`REST_TOWN_UNTIL`, owner 2026-12-04: not full) only in Lith Harbor, and after a revive anywhere but Southperry: from there straight to Shanks), the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
 
 Under them: `terrain.py` (the game's map file: footholds, ladders, ropes, portals, and the path planner),
 `mob_packets.py`, `stat_packets.py` (the messages; `python new-to-fm/mob_packets.py` and `stat_packets.py` check
@@ -111,6 +111,13 @@ and up of a run is in `logs/island-keys-<time>.jsonl`; the numbers, from it or f
 
 mini-4 :8's snails before it (2026-12-03 07:42:54-07:52:14): 336 walks in 9.3 min, 109 under 0.25 s, 19.3 changes of
 way a minute (the owner: 0.4). `tests/test_island_hands.py` checks the pace without a game.
+
+Since 2026-12-04: each key in the log says what the run was doing (`"doing"`: approach, attack, turn, loot, travel
+walk/jump/fall/climb, ...), and `moves` leaves a hit's knockback out (its fast fragment and the slowing ones after it
+were counted as a walk the other way: two changes of way per hit; mini-5 :8's run, 91 hits, 19.8 a minute counted,
+14.3 without them). Where mini-5's runs of that day found the twitches: pick-ups (half the arrow presses, a position
+from the walk's middle read as where it stopped), and travel (an arrow let go at each step's end and pressed again,
+up to 3 taps of 0.04-0.05 s at a ladder); the fixes are in `Player.loot`, `stood`, `stand_at` and `_travel_step`.
 
 Each display's own checkout, prefix, Chrome folder and VPN: [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md), part 4
 (a display) and part 7 (what is walled off).

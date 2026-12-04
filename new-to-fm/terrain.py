@@ -213,7 +213,66 @@ class Terrain:
                 e.append(((foot, x), (head, x), secs, "climb", (top, bottom, fy - bottom)))   # (gap: > GRAB_PX, jump onto it)
                 e.append(((head, x), (foot, x), secs, "climb_down", (top, bottom)))
         e += self._rope_hops()
+        e += self._jumps_off()
         self.edges = e
+        return e
+
+    def arc_landing(self, a, x0, side):
+        """Where a running jump from (platform a, x0) going `side` (1 right, -1 left) comes down: (platform, x) of the
+        first ledge its arc meets on the way down (JUMP_V up, GRAVITY, WALK_PX_S across), or None (nothing within
+        1000 px below). Ledges are passed through going up, as in the game."""
+        ya = self.y_at(a, x0)
+        if ya is None:
+            return None
+
+        def arc_y(x):
+            t = (x - x0) * side / WALK_PX_S
+            return ya - JUMP_V * t + GRAVITY / 2 * t * t
+        # (only the arc's way down, peak to 1000 px below, and only the ledges under it: every ledge at every 5 ms took
+        #  minutes for 10000020's 200 ledges)
+        x_top = x0 + side * WALK_PX_S * JUMP_V / GRAVITY
+        x_end = x0 + side * WALK_PX_S * (JUMP_V + (JUMP_V * JUMP_V + 2 * GRAVITY * 1000) ** 0.5) / GRAVITY
+        lo, hi = sorted((x_top, x_end))
+        best = None
+        for q, Q in enumerate(self.plats):
+            if Q["x1"] < lo or Q["x0"] > hi:
+                continue
+            s0, s1 = max(lo, Q["x0"]), min(hi, Q["x1"])
+            n = int((s1 - s0) / 3) + 1
+            above = False   # (the arc over the ledge first, then at or under it: it comes down on it)
+            for i in range(n + 1):
+                x = (s0 + (s1 - s0) * i / n) if side > 0 else (s1 - (s1 - s0) * i / n)
+                yq = self.y_at(q, x)
+                if yq is None:
+                    above = False
+                    continue
+                if arc_y(x) < yq:
+                    above = True
+                elif above:
+                    if best is None or (x - x0) * side < (best[1] - x0) * side:
+                        best = (q, x)
+                    break
+        return best
+
+    def _jumps_off(self):
+        """A running jump off a ledge's end onto a lower ledge further on: where its arc comes down (owner, 2026-12-04, a
+        higher ledge on the way to a portal: "make sure you jump to get more distance. you aren't jumping"; 10000013's 4,
+        walked off its end, fell past its 90 px ledge 2 to the floor, while a jump off it comes down on 3, the portal's).
+        Only more than 40 px down (up to that, jump edges above), with room for a run-up, landing 15 px inside."""
+        e = []
+        for a, pa in enumerate(self.plats):
+            if pa["x1"] - pa["x0"] < TAKE_OFF_PX + RUN_UP_PX:
+                continue
+            for x_end, side in ((pa["x1"], 1), (pa["x0"], -1)):
+                x0 = x_end - side * TAKE_OFF_PX
+                ya, land = self.y_at(a, x0), self.arc_landing(a, x0, side)
+                if ya is None or land is None:
+                    continue
+                q, lx = land
+                Q, yq = self.plats[q], self.y_at(q, lx)
+                if q == a or yq is None or yq - ya <= 40 or not Q["x0"] + 15 <= lx <= Q["x1"] - 15:
+                    continue
+                e.append(((a, x0), (q, lx), JUMP_S, "jump", side))
         return e
 
     def _rope_hops(self):

@@ -113,9 +113,18 @@ def move_review(path, t0, t1):
             frags.append((end, f))
             end -= f[0] if f else 0
     frags.sort(key=lambda f: f[0])
-    walks, cur, stops = [], None, 0
+    walks, cur, stops, knock = [], None, 0, 0
     for end, f in frags:
         s = 0 if f is None else (f[1] > 0) - (f[1] < 0)
+        # A hit's knockback: its first fragment faster than walking, then the same way slowing down (269, 134, 79, 7):
+        # none of it our keys. Counted as a walk the other way, each hit was two changes of way (mini-5 :8, 2026-12-04:
+        # 91 hits in the snails' 13.7 min). It ends at a stop, the other way, or a walk at full speed (150).
+        if f is not None and abs(f[1]) > 160:
+            knock = s
+        elif knock and s == knock and abs(f[1]) < 150:
+            continue
+        else:
+            knock = 0
         if cur and s != cur["way"]:
             walks.append(cur)
             stops += s == 0 and f is not None

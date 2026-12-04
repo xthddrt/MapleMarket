@@ -36,9 +36,15 @@ REACH_PX = 85          # attack a mob on our height this close (the owner's firs
 SAME_HEIGHT_PX = 20    # "on our height" (88 of 94 of the owner's first hits at dy 0)
 LOOT_PX = 120          # our drops this close are picked up (the owner: within 105)
 WALK_PX_S = 154        # walking speed
+SLIDE_PX = 14          # walking at full speed, how far on we go after the arrow goes up (mini-5 :8, 2026-12-04 09:47:11:
+                       # let go at ~2334, stopped at 2350; a step's length is ~WALK_PX_S x its hold + 3, the slide paying
+                       # for the start): a stop on a take-off lets go this much early
 HEAL_AT = 0.30         # the Egg on key 1 at 30% of the most HP seen (the owner: 23%, 23%)
 REST_AT = 0.35         # no Egg: stop fighting and keep away from mobs until REST_UNTIL
 REST_UNTIL = 0.70
+REST_TOWN_UNTIL = 0.70  # the town's rest (Lith Harbor, after a revive) until this share of max HP, not full (owner,
+                        # 2026-12-04: "lower threshold of what rest needs so not to full but to say 70% hp is good enough";
+                        # mini-5 :8 rested 50 s there to full)
 DEX_UP, AP_OK = (763, 474), (745, 465)   # (no SP at level-ups; owner, 2026-11-28: "you don't have to add the sp skill")
 STR_UP = (760, 452)    # (measured on the Stat window, 2026-11-27 19:5x: STR's max button; (763, 456) hit its edge, nothing sent)
 HP_UP = (760, 373)     # (the HP row's max button, 79 px above STR's on the Stat window screenshot, 2026-11-27 20:38)
@@ -60,12 +66,12 @@ AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "
                                   # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
 EGG = 2010002
 SOUTHPERRY = 60       # (its map in the packets): never a rest there, after a revive either (to_fm)
-HEAL_TOWN = 10000000   # Lith Harbor: the one rest to full HP on the way (Southperry: straight to Shanks; owner, 2026-11-28:
+HEAL_TOWN = 10000000   # Lith Harbor: the one rest (to REST_TOWN_UNTIL) on the way (Southperry: straight to Shanks; owner, 2026-11-28:
                        # "it should go to shanks asap ... healing should be done in lith harbor not southperry")
 ROPE_OFF_ABOVE = 50   # off a rope (a rope hop) from at least this far over the landing ledge
 PORTAL_STOP_PX = 20   # arrows let go this near a portal; Up tapped all the way in
-REST_SAY_S = 20      # while resting to full HP, the HP said this often
-PORTAL_UP_PX = 60      # Up tapped from this far from a portal, still walking in (the owner pressed it ~20 px out)   # (rest to full HP there before setting off)
+REST_SAY_S = 20      # while resting in town, the HP said this often
+PORTAL_UP_PX = 60      # Up tapped from this far from a portal, still walking in (the owner pressed it ~20 px out)
 TICK_S = 0.01          # the fight loop's pace (with the screen's ~40 ms: ~20 a second; at 0.05 and every message
                        # decoded it was ~6 a second, and a snail closed 30-40 px between two looks, 17:17)
 CONTACT_PX = 28        # a mob on our height this close: step away first
@@ -82,6 +88,8 @@ STOP_PX = 100          # walking to a mob stops this far from it: walking and a 
                        # started at 65 the attack began at 29-43 px (16:37)
 REACH_AHEAD = 80       # ... and keep holding while one is this near (85: misses at 95-129 after a knockback, 18:33) (hits land 20-95 px ahead,
                        # median 66; at 83 one missed, 16:07)
+ATTACK_LEAD_S = 0.12   # the swing starts this much of the gap's closing early: from the look that decides it to the
+                       # swing's own message (~0.05 s) and the slide of a walk let go (SLIDE_PX at full speed)
 HURT_PAUSE_S = 0.5     # no swing this long after we're hit (the knockback moves us mid-swing: a miss, 16:06)
 SWING_END_S = 0.7      # the next attack press no sooner than this after a swing's own message: a queued press can't be
                        # called back once the hit knocks the mob out of reach (misses at 101-138 px, 17:33-17:42)
@@ -114,6 +122,7 @@ C_HOLD_S = (0.04, 0.09)
 UP_GAP_S = (0.12, 0.22)       # Up at a portal: again after this (was every look: ~25 a second walking in)
 LOOK_S = (0.12, 0.25)         # a pause to look before the next nudge (pick-ups)
 LOOT_PASSES = 5               # pick-up: a timed walk onto the drop, or Z on it, at most this many times
+STOP_VX = 10                  # a move message's last fragment this slow: standing (the stop's own frames: 6, then 0)
 PICK_NEAR_PX = 22             # ... Z from this near (all 60 of the client's pick-ups on work-1 :5, 2026-12-03, from 25 px at most)
 Z_HOLD_S = (0.12, 0.22)       # ... each Z held this long (a 0.07 s tap went unseen when the game lagged)
 FFA_S = 15                    # anyone's drop: free to pick up this long after it fell
@@ -492,13 +501,15 @@ class Player:
 
     def key_down(self, key):
         self.gio.key_down(key)
-        if self.keylog:
-            self.keylog.write(f'{{"t": {time.time():.3f}, "key": "{key}", "down": true}}\n')
+        if self.keylog:   # (with what we were doing: input_review.py keys tells the short presses apart by it)
+            self.keylog.write(f'{{"t": {time.time():.3f}, "key": "{key}", "down": true, '
+                              f'"doing": "{getattr(self, "doing", "")}"}}\n')
 
     def key_up(self, key):
         self.gio.key_up(key)
         if self.keylog:
-            self.keylog.write(f'{{"t": {time.time():.3f}, "key": "{key}", "down": false}}\n')
+            self.keylog.write(f'{{"t": {time.time():.3f}, "key": "{key}", "down": false, '
+                              f'"doing": "{getattr(self, "doing", "")}"}}\n')
 
     def wait(self, s):
         end = time.time() + s
@@ -1005,7 +1016,17 @@ class Player:
                                 self.log(f"ignoring the spot at x {spot * 15} for 20 s")
                 # (the screen can't see us: the packets' mobs, not none; blind, it never swung and took 35 HP, 2026-11-28)
                 vis = seen if seen is not None else [d for d, _ in pk_level]
-                reach = REACH_AHEAD if self.attacking else START_PX   # (start close, keep on further)
+                if self.attacking:   # (start close, keep on further)
+                    reach = REACH_AHEAD
+                else:
+                    # The start by how fast the gap closes: our walk its way, and the target's own when it comes. At a
+                    # fixed START_PX the swing began at 49 px (median of 61 first hits; 10% under 26) walking in at full
+                    # speed, and the snail touched us before the hit landed: 81 of 91 hits taken while attacking (mini-5
+                    # :8, 2026-12-04). The owner's first hits: median 65, 10% under 36, walking in for 84 of 94.
+                    tm_ = st.mobs.get(self.target)
+                    come = abs(tm_.get("vx", 0)) if tm_ and tm_.get("vx", 0) * (st.mob_x(tm_) - x) < 0 else 0
+                    closing = (WALK_PX_S if self.walk_dir() == facing else 0) + come
+                    reach = min(REACH_AHEAD, START_PX + closing * ATTACK_LEAD_S)
                 ahead = [d for d in (vis or []) if 0 <= d * facing <= reach]
                 behind = [d for d in (vis or []) if 0 < -d * facing <= START_PX]
                 if self.attacking:
@@ -1055,7 +1076,8 @@ class Player:
                         there = ter.platform_at(v["x"], v["y"] - 2)
                         self.only()
                         if there == mine or there is None or self.walk_to(there, v["x"], near=PICK_NEAR_PX, limit_s=20):
-                            self.loot(d, eyes)
+                            self.doing = 'loot'   # (before it: the key log's word for its keys; set after, they had the
+                            self.loot(d, eyes)    #  last thing's, and the walk to the portals after the fight had "loot")
                         else:
                             st.drops.pop(d, None)   # (out of reach by the terrain: not tried again)
                             self.log(f"drop {d} at ({v['x']}, {v['y']}): couldn't get to its platform {there}")
@@ -1079,6 +1101,10 @@ class Player:
                         self.target, plan = best[2], best[1]
                         plan_t, leg_t, leg_x0, jumped = now, now, x, False
                     elif cur is not None and (not plan or plan[0][0] == "walk"):
+                        if cur[1] and (not plan or (cur[1][0][0], cur[1][0][2]) != (plan[0][0], plan[0][2])):
+                            # (a new first step: it starts here. Kept from the old one, a walk the other way read as
+                            #  "passed" at once and the jump went from 63 px off its spot, mini-5 :8 09:44:15)
+                            leg_t, leg_x0, jumped = now, x, False
                         plan = cur[1]
                     self.target_t = now
                 tm = st.mobs.get(self.target)
@@ -1153,6 +1179,33 @@ class Player:
             nxt = plan[1][0] if len(plan) > 1 else None
             d = 1 if dx > 0 else -1
             jd = plan[1][3] if nxt == "jump" else plan[1][3][0] if nxt == "ropehop" else 0
+            if jd:
+                sgn = 1 if jd > 0 else -1
+                kj = KEY[sgn]
+                ahead = (b[1] - x) * sgn   # (the run there is left to the take-off: below 0 if we passed it)
+                if kj in self.keys and ahead < 0 and mine == plan[1][1][0]:
+                    # Running its way past the take-off, still on its ledge (landed running from the step below, map 40's
+                    # stairs: 90 px ledges 60 px apart): jump now, on the run. Was: back to the take-off, turned, and
+                    # jumped with the turn's momentum (mini-5 :8 2026-12-04 09:39:08: at -102 px/s, fell back on 5).
+                    self.only(kj)
+                    self.tap("shift", 0.1)
+                    self.jump_t = time.time()
+                    if nxt == "ropehop":
+                        self.hold("up", True)
+                        self.rope_off_t = 0.0
+                        return plan[1:], time.time(), x, True, settle
+                    return plan[2:] if len(plan) > 2 and plan[1][2][0] == mine else plan[1:], time.time(), x, True, settle
+                if kj not in self.keys and ahead < terrain.RUN_UP_PX + 30:
+                    # Standing (or walking the other way) with the take-off behind us or too near for a run-up: first one
+                    # walk back to where a run at it starts, then the run and the jump; only where the ledge has room for
+                    # a whole run-up, SLIDE_PX and more short of its back end. Was: on to the take-off, backed up, ran again
+                    # (two turns in a second). On map 40's 90 px stairs there's no such room: walked back to 10 px from
+                    # the back end, it slid off it and fell a step (mini-5 :9, 2026-12-04 10:48:29).
+                    p0 = terrain.terrain(st.map).plats[plan[1][1][0]]
+                    tx = max(p0["x0"] + 30, min(p0["x1"] - 30, b[1] - sgn * (terrain.RUN_UP_PX + 40)))
+                    if (b[1] - tx) * sgn >= terrain.RUN_UP_PX + 10 and (b[1] - tx) * sgn > ahead + 15:
+                        self.only()
+                        return [("walk", a, (b[0], tx), None)] + plan, now, x, False, settle
             if jd and abs(dx) <= 30 and jd * d >= 0:   # (sideways jumps and rope hops only: a straight-up one taken
                 # "on the run" leapt off a small ledge, map 41, 19:58)
                 if self.failed.get((plan[1][1][0], plan[1][2][0], nxt), 0) >= 10:   # (failed twice: a run-up first)
@@ -1188,16 +1241,33 @@ class Player:
                 self.hold("right" if jd > 0 else "left", True)
                 self.tap("shift", 0.1)
                 self.jump_t = time.time()
+                # (the jump's own clock from now: from the tick's start, the run to the take-off (up to 1.5 s) ate its
+                #  1.8 s, and it was given up in the air, "didn't land", keys let go: up and down again, mini-5 :9 10:48:35)
                 if nxt == "ropehop":   # (Up held in the air: caught as we pass its line, the owner's way)
                     self.hold("up", True)
                     self.rope_off_t = 0.0
-                    return plan[1:], now, x, True, settle
-                return plan[2:] if len(plan) > 2 and plan[1][2][0] == mine else plan[1:], now, x, True, settle
+                    return plan[1:], time.time(), x, True, settle
+                return plan[2:] if len(plan) > 2 and plan[1][2][0] == mine else plan[1:], time.time(), x, True, settle
+            fk = self.fall_kind(terrain.terrain(st.map), plan[1:]) if nxt == "fall" else None
+            if fk == "jump" and plan[1][3] * d > 0 and KEY[d] in self.keys and \
+                    now - self.hold_since.get(KEY[d], now) > 0.2 and dx * d <= terrain.TAKE_OFF_PX + 6:
+                self.tap("shift", 0.1)   # (off the end with a running jump: the arrow stays down through it)
+                self.jump_t = time.time()
+                return plan[1:], time.time(), x, True, settle
             precise = LADDER_GRAB_PX - 4 if nxt in ("climb", "climb_down") else 8 if nxt == "jump" else 12
+            stop_at = precise
+            if nxt == "jump" and KEY[d] in self.keys and now - self.hold_since.get(KEY[d], now) > 0.2:
+                stop_at = SLIDE_PX   # (a take-off, at full speed: let go the slide early; at 8 px it slid on to 19 px
+                #                      past a straight-up jump's spot and the jump missed, mini-5 :8 09:47:12)
             passed = leg_x0 is not None and (b[1] - leg_x0) * dx < 0
-            if abs(dx) <= precise or passed:
-                self.only()
-                return plan[1:], now, x, False, now + (0.35 if precise < 10 else 0.0)
+            if abs(dx) <= stop_at or passed:
+                # The next step on the same way (a walk further on, a fall off the end): the arrow stays down. Let go and
+                # pressed again a moment later was a stutter at each step's end (20 in the travel of mini-5 :8's run).
+                on = precise >= 10 and len(plan) > 1 and (
+                    (nxt == "walk" and (plan[1][2][1] - x) * d > 12) or
+                    (nxt == "fall" and fk != "slow" and (plan[1][3] or 0) * d > 0))   # ("slow": let go 12 px short)
+                self.only(KEY[d]) if on else self.only()
+                return plan[1:], now, x, False, now + (0.35 if precise < 10 and not on else 0.0)
             self.only("right" if d > 0 else "left")
             self.hold("right" if d > 0 else "left", True)
             return plan, leg_t, leg_x0 if leg_x0 is not None else x, jumped, settle
@@ -1225,25 +1295,40 @@ class Player:
             tries = self.__dict__.setdefault("align", {})
             key = (a, st.pos[3])   # (taps since the last position update)
             tries[key] = tries.get(key, 0) + 1
-            if tries[key] <= 3:
+            if tries[key] <= 1:   # (one step of its distance, not up to 3 taps of 0.04-0.05 s: the owner's "fidget")
                 self.only()
-                self.tap("right" if a[1] > st.pos[0] else "left", max(0.04, (abs(st.pos[0] - a[1]) - 4) / WALK_PX_S))
-                return plan, leg_t, leg_x0, jumped, time.time() + 0.35
-            # (three taps and not a word of a move: already hanging on it, motionless, so the game sends nothing; taps
-            #  do nothing there; climb: Up or Down, map 42, 20:01)
+                self.stand_at(a[1], grab - 2)
+                return plan, leg_t, leg_x0, jumped, time.time() + human((0.1, 0.2))
+            # (no word of a move since: already hanging on it, motionless, so the game sends nothing; steps do nothing
+            #  there; climb: Up or Down, map 42, 20:01)
         if self.watchdog(how):
             return plan, now, x, False, settle
         if mine == b[0] and now - leg_t > 0.2 and (how != "ropehop" or (
                 st.pos[2] not in (0, None) and st.pos[2] < 65500 and terrain.terrain(st.map).plat_of.get(st.pos[2]) == b[0])):
-            self.only()
+            # Landed from a sideways jump with more of the same way next (a walk on that way, or one to the next jump
+            # that way: stairs): the arrow stays down, the run goes on into the next jump. Let go on landing, the next
+            # step stood, turned back for a run-up, or pressed again (map 40's stairs, mini-5 :8 and :9 2026-12-04).
+            sgn = (1 if detail > 0 else -1) if (how == "jump" and detail) or (
+                how == "fall" and self.fall_kind(terrain.terrain(st.map), plan) != "slow") else 0
+            n1 = plan[1] if len(plan) > 1 else None
+            n2 = plan[2] if len(plan) > 2 else None
+            on = sgn and n1 is not None and n1[0] == "walk" and (
+                (n1[2][1] - x) * sgn > 0 or (n2 is not None and n2[0] == "jump" and n2[3] and n2[3] * sgn > 0))
+            self.only(KEY[sgn]) if on else self.only()
             return plan[1:], now, x, False, settle
         if how in ("jump", "ropehop") and jumped and (how == "ropehop" or detail) and st.pos[3] > getattr(self, "jump_t", 0) + 0.1 \
                 and st.pos[2] not in (0, None) and st.pos[2] < 65500 and terrain.terrain(st.map).plat_of.get(st.pos[2]) == a[0] \
                 and now - getattr(self, "jump_t", 0) > 0.4:
             self.tap("shift", 0.1)   # (still on the take-off ledge after the jump: the game ignored it, a hit's stun at
             self.jump_t = time.time()   # the moment, 10000012 21:20:40; walked on, it went off the end. Again.)
+            leg_t = self.jump_t   # (and its own time to land: the first's, run out in the air, gave it up as it landed,
+            #                       mini-5 :9 10000013 11:05:45)
         limit = (abs(detail[1] - detail[0]) / terrain.CLIMB_PX_S + 3.0) if how.startswith("climb") else \
             4.0 if how == "ropehop" else 1.8
+        if now - leg_t > limit and how in ("jump", "fall", "drop") and now - leg_t < limit + 1.5 and (
+                mine is None or st.pos is None or now - st.pos[3] > 0.35):
+            return plan, leg_t, leg_x0, jumped, settle   # (in the air, or no word since: the landing's message may be on
+            #  its way. Judged on one from before it, a jump that landed was given up, keys let go: 10000013, 11:05:45)
         if now - leg_t > limit:
             k = (a[0], b[0], how)
             self.failed[k] = self.failed.get(k, 0) + 5   # (tried less: +5 s each failure)
@@ -1252,9 +1337,11 @@ class Player:
             return [], now, x, False, settle
         if how == "jump" and not jumped and not detail:   # (straight up: standing still, no arrow held)
             self.only()
-            self.wait(0.12)
+            if not self.stand_at(a[1], 8):   # (from where we really stopped: 19 px past the spot it missed, 09:47:12)
+                self.log(f"jump to platform {b[0]}: not on its spot ({st.pos[0]} for {a[1]:.0f}): jumping anyway")
+            self.wait(human((0.08, 0.16)))
             self.tap("shift", 0.1)
-            return plan, leg_t, leg_x0, True, settle
+            return plan, time.time(), leg_x0, True, settle
         if how == "jump" and not jumped:
             if detail and self.failed.get((a[0], b[0], how), 0) >= 10:   # (failed twice: a run-up, then jump on the run)
                 self.only()
@@ -1272,8 +1359,16 @@ class Player:
             self.tap("shift", 0.1)
             jumped = True
         elif how == "fall":
-            self.only("right" if detail > 0 else "left")
-            self.hold("right" if detail > 0 else "left", True)
+            sgn = 1 if detail > 0 else -1
+            if not jumped and self.fall_kind(terrain.terrain(st.map), plan) == "slow":
+                # (off at a crawl: the slide of the arrow let go 12 px short takes us off; stopped short of it, a tap)
+                if mine == a[0] and self.stood_s() > 0.3 and now - getattr(self, "fall_tap_t", 0.0) > 0.6:
+                    self.only()
+                    self.tap(KEY[sgn], 0.06)
+                    self.fall_tap_t = time.time()
+            else:   # (walked off, or a jump off the end, in the air: the arrow its way)
+                self.only(KEY[sgn])
+                self.hold(KEY[sgn], True)
         elif how == "ropehop" and not jumped:   # (at the take-off standing: a run at it from a step back)
             self.only()
             self.hold("right" if detail[0] < 0 else "left", True)
@@ -1355,6 +1450,58 @@ class Player:
                     best = (secs, path, k)
         return (best[1], best[2]) if best else ([], None)
 
+    def stood(self, since=0.0, wait_s=1.5):
+        """Wait up to wait_s for our move message that ends standing (its last fragment STOP_VX or slower), received after
+        `since` (time.time()): the client's own word on where we stopped. At once when the last one already does. True
+        when it came."""
+        st, end = self.st, time.time() + wait_s
+        while True:
+            if st.pos and st.pos[3] > since and abs(st.vx) <= STOP_VX:
+                return True
+            if time.time() >= end:
+                return False
+            self.wait(0.03)
+
+    def fall_kind(self, ter, plan):
+        """How to go off a ledge's end for plan[0], a fall ("fall", (a, end x), (b, x), side):
+          "jump": a running jump off the end (owner, 2026-12-04, on the way to a portal by a higher ledge: "make sure you
+                  jump to get more distance. you aren't jumping"): where the ledge below has room for the jump's carry
+                  (TAKE_OFF_PX before the end, JUMP_V up against GRAVITY, down onto it, at WALK_PX_S), 40 px to spare,
+                  the next step walks on that way past where it lands, and no other ledge is in the arc;
+          "slow": off at a crawl, the arrow let go before the end: the ledge below too short for even a walk's carry (a
+                  walk off 10000013's 4 at full speed flew past its 90 px ledge 2 to the floor, mini-5 :9 11:05:59);
+          "walk": walked off, as before."""
+        _, (pa, xe), (pb, xl), side = plan[0]
+        side = 1 if side > 0 else -1
+        ya, yb = ter.y_at(pa, xe), ter.y_at(pb, xl)
+        if ya is None or yb is None or yb <= ya:
+            return "walk"
+        dy, P = yb - ya, ter.plats[pb]
+        room = ((P["x1"] if side > 0 else P["x0"]) - xe) * side   # (the ledge below, past the end, our way)
+        if WALK_PX_S * (2 * dy / terrain.GRAVITY) ** 0.5 + 20 > room:
+            return "slow"
+        nxt = plan[1] if len(plan) > 1 else None
+        land = ter.arc_landing(pa, xe - side * terrain.TAKE_OFF_PX, side)   # (where the jump's own arc comes down)
+        if land is None or land[0] != pb or not P["x0"] + 15 <= land[1] <= P["x1"] - 15 or nxt is None or \
+                nxt[0] != "walk" or (nxt[2][1] - land[1]) * side < 30:
+            return "walk"   # (onto another ledge, past this one's end, or the walk after it not on beyond it)
+        return "jump"
+
+    def stand_at(self, tx, tol):
+        """Stand within tol px of x tx, a person's way: where we stopped by the client's own stop message, then one step of
+        the distance (a hold of it at WALK_PX_S, STEP_MIN_S at least), looked at again, a second only if still off. Never
+        a string of taps (owner, 2026-11-28: "you fidget too much there"; 3 taps of 0.04-0.05 s at each ladder). True
+        when within tol."""
+        st = self.st
+        for _ in range(2):
+            self.stood(wait_s=1.0)
+            dx = tx - st.pos[0]
+            if abs(dx) <= tol:
+                return True
+            self.step(1 if dx > 0 else -1, abs(dx) / WALK_PX_S, exact=True)
+            self.stood(since=time.time())
+        return abs(tx - st.pos[0]) <= tol
+
     def loot(self, drop, eyes=None):
         """Stop on the drop and Z, the owner's way: each walk to it a timed hold for its distance (WALK_PX_S), so it
         stops on it whatever our position reads; where we stopped from the move message the game sends as we stop;
@@ -1369,6 +1516,10 @@ class Player:
         for _ in range(LOOT_PASSES):
             if drop not in st.drops:
                 break
+            # (the last move message still walking: its stop is on the way; until it comes, where we stand isn't known.
+            #  mini-5 :8 09:51:04: a message from the walk's middle said 2225, the drop's own x, while we stood at 2294;
+            #  Z 15 times at nothing, the drop left)
+            self.stood(wait_s=1.0)
             x = st.pos[0]
             path.append(x)
             dx = v["x"] - x
@@ -1383,11 +1534,13 @@ class Player:
                         break
                 if drop not in st.drops or abs(dx) <= 4:
                     continue
-            moved = st.pos[3]
             self.step(1 if dx > 0 else -1, abs(dx) / WALK_PX_S, exact=True)   # (timed: stops on it, not by a late position)
-            end = time.time() + 1.5   # (the move message as we stop: where we really are)
-            while time.time() < end and st.pos[3] == moved:
-                self.wait(0.03)
+            # Where we stopped: the first move message after the key went up that ends standing (its last fragment's
+            # speed STOP_VX at most). Not any message after the step began: the client sends one each ~0.5 s while we
+            # walk, and one of those, still at full speed, was read as the stop (mini-5 :8, 2026-12-04 09:39:01: stopped
+            # at 624 on the drop at 624, read 560 from the walk's middle; stepped again, overshot to 692, misread again
+            # the same way, 5 passes and the drop left).
+            self.stood(since=time.time())
             self.wait(human(LOOK_S))
         if drop in st.drops:
             if why == "tries":
@@ -1447,6 +1600,7 @@ class Player:
                 if not plan:
                     self.only()
                     continue
+                self.doing = "travel " + plan[0][0]   # (the key log's word for it: was the fight's last, "loot")
                 plan, leg_t, leg_x0, jumped, settle = self.travel_step(plan, mine, x, now, leg_t, leg_x0, jumped, settle)
             return False
         finally:
@@ -1700,28 +1854,29 @@ class Player:
                 return new
         return None
 
-    def heal_full(self, limit_s=300):
-        """Rest until HP is full (by the packets) before setting off (owner, 2026-11-27 20:2x: "don't go until you healed
-        up to full hp ... either that or you just idle and you'll heal slowly"; it left Lith Harbor at 50/130 and died)."""
+    def heal_full(self, limit_s=300, share=REST_TOWN_UNTIL):
+        """Rest until HP is at `share` of max HP (by the packets) before setting off (owner, 2026-11-27 20:2x: "don't go
+        until you healed up to full hp ... either that or you just idle and you'll heal slowly"; it left Lith Harbor at
+        50/130 and died. 2026-12-04: "not to full but to say 70% hp is good enough")."""
         st, end = self.st, time.time() + limit_s
         st.poll()
         top = st.stats.get("max_hp") or st.top_hp
-        if st.stats.get("hp", top) >= top:
+        if st.stats.get("hp", top) >= share * top:
             return True
         self.release_all()
-        self.log(f"resting to full HP ({st.stats.get('hp')}/{top}; up to {limit_s} s)")
+        self.log(f"resting to {share:.0%} HP ({st.stats.get('hp')}/{top}; up to {limit_s} s)")
         said = time.time()
         while time.time() < end:
             st.poll()
             top = st.stats.get("max_hp") or st.top_hp
-            if st.stats.get("hp", 0) >= top:
-                self.log(f"full HP ({st.stats.get('hp')}/{top})")
+            if st.stats.get("hp", 0) >= share * top:
+                self.log(f"rested: HP {st.stats.get('hp')}/{top}")
                 return True
             if time.time() - said >= REST_SAY_S:   # (resting said nothing for minutes, which looked stuck; owner,
                 said = time.time()                 # 2026-12-03, after the revive in Southperry: "new to fm isn't doing
                 self.log(f"  resting: HP {st.stats.get('hp')}/{top}")   # anything anymore past that step")
             time.sleep(0.5)
-        self.log(f"not at full HP after {limit_s} s ({st.stats.get('hp')}/{top}): going on")
+        self.log(f"not at {share:.0%} HP after {limit_s} s ({st.stats.get('hp')}/{top}): going on")
         return False
 
     def to_fm(self):
