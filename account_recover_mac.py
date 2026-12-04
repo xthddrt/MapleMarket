@@ -568,6 +568,17 @@ def restart_everything(log, new_exit=False):
     while time.time() < end and not up():
         time.sleep(1)
     if not up():
+        # (nothing brought it back: a run outside own_display.sh, new-to-fm's stuck restart, 2026-12-04, mini-7 :5, whose
+        #  display stayed gone. Started here as own_display.sh does: apart from this run, -ac, -noreset)
+        log(f"  account fix: the display {disp} didn't come back by itself: starting it")
+        env = dict(os.environ, WAYLAND_DISPLAY=os.environ.get("WAYLAND_DISPLAY") or "wayland-0")
+        with open(os.path.join(ROOT, "logs", "xwayland.log"), "ab") as xlog:
+            subprocess.Popen(["setsid", "Xwayland", disp, "-geometry", "1440x900", "-decorate", "-ac", "-noreset"],
+                             stdout=xlog, stderr=xlog, stdin=subprocess.DEVNULL, env=env)
+        end = time.time() + 30
+        while time.time() < end and not up():
+            time.sleep(1)
+    if not up():
         raise Stuck(f"the display {disp} didn't come back after it was restarted")
     log(f"  account fix: the display {disp} is back")
     gio.linux.reconnect()   # (the old X connection is to the server that was ended)
