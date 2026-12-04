@@ -1774,7 +1774,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
 #                               tab this will be mini 4.2")
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-4-8",   # (mini-4.1: its account permanently blocked by Nexon 2026-12-03 13:29 local, :8 deleted for :9)
-               "mini-5-6"}   # (mini-5.1; owner, 2026-12-03: "you can remove 4.1 and 5.1 mini rows they are irrelevant now")
+               "mini-5-6",   # (mini-5.1; owner, 2026-12-03: "you can remove 4.1 and 5.1 mini rows they are irrelevant now")
+               "linux-home-2-C"}   # (home-2-C; owner, 2026-12-03: "remove home-2-c row on pc tab")
 #   PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
 #   down ones are never used anymore you can just remove those rows"; their logs are kept). linux-B: its :5 account
 #   (lucasleemewtwo, Google's recovery-phone checks) stopped; linux-B-6 (:6) took its place as mini-2 (owner, 2026-11-29:
