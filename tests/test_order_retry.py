@@ -159,14 +159,14 @@ class Feed:
         return False
 
 
-for feed, want in ((Feed(False), [(302, 1, True), (301, 1, True)]), (None, [(302, 1, True), (301, 1, True)]),
-                   (Feed(True), [(301, 1, True), (302, 1, True)])):
+# (owner, 2026-12-04: "we should go for the best deal first always": alone too, since order 1125)
+for feed in (Feed(False), None, Feed(True)):
     packet_shop.FEED = feed
     page[0], order_seen[:] = 0, []
     left = rc.fast_order_visit(None, 5, two)
     who = "alone" if feed and feed.alone else "someone else in" if feed else "not known"
-    check(f"two orders, {who}: " + ("by the list's order" if who == "alone" else "the 600k one first, then back up a page"),
-          (list(order_seen), left, page[0]), (want, [], 1 if who == "alone" else 0))
+    check(f"two orders, {who}: the 600k one first, then back up a page",
+          (list(order_seen), left, page[0]), ([(302, 1, True), (301, 1, True)], [], 0))
 # (owner, 2026-12-01: "the mouse goes to the scroll bar even when the item to buy is on the first page ... just directly
 #  buy"): the first buy on page 1 by the server's list: the cursor not parked on the scrollbar first; on page 2: parked
 parks = []

@@ -1520,13 +1520,12 @@ def shop_answer(hwnd, t0, timeout=SHOP_OPEN_WAIT_S):
 
 
 def next_order(todo, feed):
-    """The order bought next in this shop (todo: in the list's order): the first, fewest page turns; but while anyone
-    else is in the shop, or that isn't known, the one expected to make the most (owner, 2026-12-01: "if there is another
-    player in the shop you go for the highest profit item first"; 2026-11-30 23:13, Elizabeth Fan, 556k, sold 4 s after
-    the shop opened while we bought slots 1 and 2)."""
-    if feed is not None and feed.alone_in_shop():
-        return todo[0]
-    return max(todo, key=lambda o: o.get("expected_profit") or 0)
+    """The order bought next in this shop (todo: in the list's order): always the one expected to make the most, the
+    list's order breaking a tie (owner, 2026-12-04: "we should go for the best deal first always", after order 1125: we
+    were alone, took slot 1's Pink Sweater (27,758) first, and a buyer who came in 0.8 s after us took slot 2's Beaded
+    Cross Earrings (68,560) about 0.13 s before our buy would have reached the server). Until then the list's order while
+    alone, the most first only with someone else in the shop (2026-12-01). feed: kept for the callers."""
+    return max(todo, key=lambda o: o.get("expected_profit") or 0)   # (max keeps the first of equals: the list's order)
 
 
 def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
