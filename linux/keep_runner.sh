@@ -1,12 +1,13 @@
 #!/bin/bash
 # Keep this folder's runner alive on its display (MM_DISPLAY, default :5) for $1 hours (default 12): start it again when
 # its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes; stop the runner, the
-# sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black. At
+# sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black, or when
+# its log moves but no room was read in NO_ROOM_MIN (sign-in or launcher tries going round) and it waits on nothing. At
 # most MAX_RESTARTS restarts in a row that didn't get a room read, 10 min apart, then it gives up (a restart after which
 # the runner read a room counts the restarts from 0 again). A VPN exit that moved (its address seen from inside mm<N> not
 # the one the sandbox started under) and is still so a minute later, or one that reaches nothing on DEAD_LOOKS looks in a
-# row: the runner, the sandbox and the display restarted at once, past the 10-minute wait (a moved exit not counted as a
-# restart that didn't help; a dead one counted, so a VPN that stays down ends in giving up). Not after a stop on purpose
+# row: the runner, the sandbox and the display restarted at once, past the 10-minute wait, a dead one onto a new exit (a
+# moved exit not counted as a restart that didn't help; a dead one counted, so a VPN that stays down ends in giving up). Not after a stop on purpose
 # (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
 #
 #   systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
@@ -63,6 +64,28 @@ all_black() {   # every pixel of the display 0 (a screenshot that fails isn't bl
 #  at an unanswered portal, but in the launcher or at a login nothing asks, so the keeper looks for that too.)
 DRIFT_GRACE_S=180   # (no look this soon after a restart: the new sandbox writes its exit record as it starts)
 DEAD_LOOKS=3        # (looks a minute apart: the runner's own restart for a dead exit takes ~1-2 min, and goes first)
+# (linux-B :6, 2026-12-04 17:05: the exit went dead; the runner's sandbox start resumed the same exit at 17:07 and it died
+#  again within 5 min, and the account fix's launcher tries ran out one 240 s wait after another, its log moving all the
+#  while, so the 40-min quiet check never came. Owner: "see why you are stalled. add logic to code to restart faster in
+#  these kinds of stalled situation for keeper and restart runner". A dead exit the keeper restarts for is taken down for
+#  a new one (vpn_netns.sh down N new), never resumed; and a runner whose log moves with no room read in NO_ROOM_MIN is
+#  restarted as a quiet one is, unless it waits on purpose: the game's maintenance, the owner's turn, a buy-order trip.)
+NO_ROOM_MIN=20
+waits_on_purpose() {   # $1: the crawl log; its last lines say the runner waits for something a restart can't hurry
+  tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|stopped for the owner|=== buy order trip|=== the buyer waits'
+}
+vpn_script() {   # linux/vpn_netns.sh as this PC's sudo runs it (account_recover_mac._vpn_script): this checkout's, else the PC's own
+  local s
+  for s in "$PWD/linux/vpn_netns.sh" "${MM_MAIN:-$HOME/MapleMarket}/linux/vpn_netns.sh"; do
+    [ -x "$s" ] && sudo -n "$s" signed_in "$N" >/dev/null 2>&1 && { echo "$s"; return; }
+  done
+  echo "$PWD/linux/vpn_netns.sh"
+}
+new_exit() {   # the dead exit's drop noted (vpn_quality) and its tunnel taken down, "new": the sandbox's start connects another
+  .venv/bin/python -c "import sys, vpn_quality; vpn_quality.note_drop(sys.argv[1], 'reached nothing')" "$N" >> "$LOG" 2>&1
+  if sudo -n "$(vpn_script)" down "$N" new >> "$LOG" 2>&1; then say "the VPN tunnel mm$N taken down: the sandbox's start connects a new exit"
+  else say "the VPN tunnel mm$N couldn't be taken down: the sandbox starts on it as it is"; fi
+}
 exit_moved() {   # "70.52.x.x -> 99.240.x.x" when this display's VPN exit moved since its sandbox started (exit_watch.py),
   #                "nothing" when its tunnel passes nothing; exit 1 when it's as it started (or no tunnel to watch)
   .venv/bin/python - "$N" <<'PY' 2>/dev/null
@@ -98,10 +121,12 @@ say "watching $D until $(date -d @$END '+%F %T')"
 #  the "stop_now.txt found" their 2026-12-02 11:41 stop had left there; owner: "check if anything is stuck and get all 3
 #  runners in". A runner already up at the start writes its stop into the newest log: that one counts)
 before=""; runner_up || before=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
+rooms=""; room_at=$(date +%s)   # (the newest crawl log and its rooms read, and when that last changed)
 while [ "$(date +%s)" -lt "$END" ]; do
   sleep 60
-  why=""; display=""; drift=""
+  why=""; display=""; drift=""; newexit=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
+  r="$crawl:$(grep -c '^Done: ' "$crawl" 2>/dev/null)"; [ "$r" != "$rooms" ] && { rooms=$r; room_at=$(date +%s); }
   xpid=$(xwayland | head -1)
   moved=""; [ $(( $(date +%s) - last )) -ge "$DRIFT_GRACE_S" ] && [ -n "$xpid" ] && moved=$(exit_moved)
   [ "$moved" = nothing ] && dead=$(( ${dead:-0} + 1 )) || dead=0
@@ -110,7 +135,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
   if [ -n "$xpid" ] && gpu_hung "$xpid" && all_black && sleep 10 && all_black; then
     why="Xwayland $D (pid $xpid) had a GPU hang and draws only black"; display=1
   elif [ "$dead" -ge "$DEAD_LOOKS" ]; then
-    why="the VPN exit has reached nothing for $dead looks and the runner hasn't restarted for it"; display=1; drift=dead
+    why="the VPN exit has reached nothing for $dead looks and the runner hasn't restarted for it"; display=1; drift=dead; newexit=1
   elif [ "$dead" -gt 0 ]; then
     say "the VPN exit reaches nothing (look $dead of $DEAD_LOOKS): restarting then unless the runner does first"
   elif [ -n "$moved" ] && [ "$moved" = "${drift_seen:-}" ]; then
@@ -137,8 +162,12 @@ while [ "$(date +%s)" -lt "$END" ]; do
     if [ -n "$asked" ]; then say "the runner stopped on purpose ($asked): not started again; the keeper ends"; exit 0; fi
     why="runner not running"
   elif [ "${ARGS%% *}" = --mover ]; then
-    age=$(( $(date +%s) - $(stat -c %Y "$crawl" 2>/dev/null || date +%s) ))
-    [ "$age" -gt $(( STALL_MIN * 60 )) ] && why="crawl log $crawl quiet for $(( age / 60 )) min"
+    age=$(( $(date +%s) - $(stat -c %Y "$crawl" 2>/dev/null || date +%s) )); idle=$(( $(date +%s) - room_at ))
+    if [ "$age" -gt $(( STALL_MIN * 60 )) ]; then why="crawl log $crawl quiet for $(( age / 60 )) min"
+    elif [ "$idle" -gt $(( NO_ROOM_MIN * 60 )) ] && ! waits_on_purpose "$crawl"; then
+      why="no room read for $(( idle / 60 )) min, the runner busy at something else (its log moving)"
+      display=1
+    fi
   fi
   [ -z "$why" ] && continue
   if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; fi
@@ -148,12 +177,13 @@ while [ "$(date +%s)" -lt "$END" ]; do
   runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
   if [ -n "$display" ]; then   # (as for the login limit above: the game and Chrome go with the sandbox and display)
     DISPLAY=$D linux/sandbox.sh --stop >> "$LOG" 2>&1
+    [ -n "$newexit" ] && new_exit
     sleep 3   # (own_display.sh's watch, gone with the runner, would otherwise open the display again at once)
     pkill -TERM -u "$(id -u)" -f "^Xwayland $D( |\$)"
     for _ in $(seq 20); do xwayland >/dev/null || break; sleep 0.5; done
     pkill -KILL -u "$(id -u)" -f "^Xwayland $D( |\$)"
   fi
-  drift_seen=""; dead=0
+  drift_seen=""; dead=0; room_at=$(date +%s)
   last=$(date +%s); start "$why"   # (last before the start: the runner's crawl log is named after it)
   [ "$drift" = moved ] || n=$((n + 1))   # (a moved exit isn't a restart that didn't help: the next exit may well work)
 done

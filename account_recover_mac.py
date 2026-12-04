@@ -95,6 +95,14 @@ class LauncherPageError(Stuck):
     should automatically restart the entire wayland"; the sandbox's start connects a dead exit again)."""
 
 
+class ExitDead(LauncherPageError):
+    """The display's VPN exit reached nothing while the launcher was read or the game waited for after PLAY: no more
+    launcher tries (none can work), everything restarted at once onto a new exit (run, _exit_dead). (:6, 2026-12-04:
+    its exit went dead at 17:05; the sandbox's start resumed it at 17:07 and it died again within 5 min; the launcher's
+    page said "Something went terribly wrong" while PLAY's 240 s ran out, try after try; owner: "see why you are
+    stalled. add logic to code to restart faster in these kinds of stalled situation")"""
+
+
 class Maintenance(OwnersTurn):
     """The game started but showed its "down for maintenance" popup (maintenance.py): this restart stops (closed), the
     login's next round tries again in half an hour (owner, 2026-10-15: "try every half hour until you get in")."""
@@ -643,6 +651,32 @@ def vpn_dead():
     return rc not in (0, 1)   # (1: sudo or ip refused, no such namespace: not known; curl's own failures are others)
 
 
+def _exit_dead(e):
+    """A launch that failed for a dead VPN exit (ExitDead, or a launcher page that didn't load with the exit reaching
+    nothing now): its drop noted (vpn_quality: an exit that lived under SHORT_MIN is skipped by the next connects), and
+    True: everything restarts onto a new exit, not onto the sandbox's resume of the one that just died."""
+    dead = isinstance(e, ExitDead) or (isinstance(e, LauncherPageError) and vpn_dead())
+    if dead:
+        try:
+            import vpn_quality
+            vpn_quality.note_drop(os.environ.get("DISPLAY", ":")[1:], "reached nothing")
+        except Exception:   # noqa: BLE001
+            pass
+    return dead
+
+
+def _launcher_error(ws, img):
+    """The launcher's own error page ("Something went terribly wrong. Please click RESTART to restart the launcher.",
+    :6 2026-12-04 17:12, its exit dead): ExitDead when the exit reaches nothing, else Stuck at once (the launcher quit
+    and opened again, as its RESTART would), not the rest of the wait. Nothing when the page isn't that."""
+    if "somethingwentterriblywrong" not in _letters(" ".join(w for w, _, _ in ws)):
+        return
+    _shot(img, "launcher_error")
+    if vpn_dead():
+        raise ExitDead("the launcher's error page (Something went terribly wrong), the VPN exit reaching nothing")
+    raise Stuck("the launcher's error page (Something went terribly wrong)")
+
+
 def _launcher_running():
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
     pids = [line.split(None, 1)[0] for line in out.splitlines()
@@ -983,6 +1017,7 @@ def play(log):
         img, l, t = _grab(wins)
         ws = _words(img)
         _nudge_if_blank(wins[0], ws, img)
+        _launcher_error(ws, img)
         close = _whats_new_close(ws)
         if close:
             log("  account fix: closing the What's New popup")
@@ -1042,6 +1077,7 @@ def play(log):
     import maintenance
     end, hard_end = time.time() + GAME_START_S, time.time() + UPDATE_MAX_S
     plays, said_pct, looked, last_play, updating = 1, None, 0.0, time.time(), False
+    vpn_looked = time.time()
     while time.time() < end:
         if maintenance.close(log):
             raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again in half an hour")
@@ -1051,6 +1087,10 @@ def play(log):
             time.sleep(5)   # (then the login waits for its screens)
             gio.activate(hwnd)   # (it opens behind: the owner clicked its Dock icon)
             return hwnd
+        if time.time() - vpn_looked >= VPN_LOOK_S:   # (a dead exit: no game ever, however long the wait)
+            vpn_looked = time.time()
+            if vpn_dead():
+                raise ExitDead("the VPN exit reached nothing while the game was waited for after PLAY")
         if time.time() - looked >= UPDATE_LOOK_S:
             looked = time.time()
             wins = _launcher_windows()
@@ -1065,6 +1105,7 @@ def play(log):
                 except Exception:   # noqa: BLE001  (gone meanwhile: look again)
                     ws = []
             text = " ".join(w for w, _, _ in ws)
+            _launcher_error(ws, img)
             close = _whats_new_close(ws)
             if close:
                 log("  account fix: closing the What's New popup")
@@ -1108,6 +1149,7 @@ def play(log):
 
 
 UPDATE_LOOK_S = 2         # how often the launcher is read while waiting for the game after PLAY
+VPN_LOOK_S = 30           # ... and the VPN exit looked at (vpn_dead: ~0.3 s when it answers, 10 s when dead)
 UPDATE_MAX_S = 30 * 60    # a patch download after PLAY waited for at most this long
 PLAY_TRIES = 3            # PLAY clicked at most this many times in one start (the 2nd: after the update)
 PLAY_AGAIN_S = 45         # PLAY seen again this long after a click, with no update seen: clicked again
@@ -1542,9 +1584,10 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
         except (OwnersTurn, SigninStalled):   # (SigninStalled: its full restarts done, _launch_restarting)
             raise
         except Stuck as e:
-            if not restart_everything(log):
+            dead = _exit_dead(e)
+            if not restart_everything(log, new_exit=dead):
                 raise
-            log(f"  account fix: {e}: starting again with everything fresh")
+            log(f"  account fix: {e}: starting again with everything fresh" + (" on a new VPN exit" if dead else ""))
             try:
                 hwnd = _launch_restarting(account, log)
             except OwnersTurn:

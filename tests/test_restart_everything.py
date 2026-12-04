@@ -52,7 +52,7 @@ try:
             raise arm.Stuck("the game didn't start in 240 s (3 tries, the launcher quit and opened again each time)")
         return "new window"
     arm._launch = launch
-    arm.restart_everything = lambda log: calls.append("restart_everything") or True
+    arm.restart_everything = lambda log, new_exit=False: calls.append("restart_everything") or True
     got = arm.run(log=lambda m: None, why="test")
     checks.append(("stuck: everything restarted, then the game started", (got, calls[-1], len(tries), list(alerts)),
                    ("new window", "restart_everything", 2, [])))
@@ -68,7 +68,7 @@ try:
     # -- not on a display of its own (the Mac, a plain desktop run): nothing restarted, alerted as before
     alerts.clear()
     tries.clear()
-    arm.restart_everything = lambda log: False
+    arm.restart_everything = lambda log, new_exit=False: False
     got = arm.run(log=lambda m: None, why="test")
     checks.append(("no display of its own: one launch round, alerted", (got, len(tries), len(alerts)), (None, 1, 1)))
 
@@ -76,7 +76,7 @@ try:
     #    a game that wouldn't close is ended with the sandbox
     calls.clear(); alerts.clear(); tries.clear()
     arm._launch = lambda account, log: calls.append("launch") or "new window"
-    arm.restart_everything = lambda log: calls.append("restart_everything") or True
+    arm.restart_everything = lambda log, new_exit=False: calls.append("restart_everything") or True
     got = arm.run(log=lambda m: None, why="test", fresh=True)
     checks.append(("fresh: close the game, the launcher, restart everything, then launch",
                    (got, list(calls)), ("new window", ["close_game", "close_launcher", "restart_everything", "launch"])))
