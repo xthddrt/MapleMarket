@@ -107,9 +107,14 @@ def _mesos():
 
 
 def _channel():
-    """The channel we're in (the server's high-profit ties go to an account already there: central_server.route_room)."""
+    """The channel we're in (the server's high-profit ties go to an account already there: central_server.route_room):
+    the game server's latest set field, else the runner's own (a runner started in its store hasn't changed channel)."""
     import channel
-    return channel.STATE.get("channel")
+    try:
+        import packet_shop
+        return packet_shop.channel_now() or channel.STATE.get("channel")
+    except Exception:   # noqa: BLE001  (a beat never fails for it)
+        return channel.STATE.get("channel")
 
 
 def beat(log=print):
