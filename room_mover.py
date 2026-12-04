@@ -3218,10 +3218,28 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
                 return None, False, failed_in_a_row
             else:   # (a refusal is the server's: full or busy, not a stuck client)
                 failed_in_a_row = 0 if channel.LAST_REFUSED else failed_in_a_row + 1
+                if channel.LAST_UNANSWERED and failed_in_a_row < STUCK_CHANNELS and _vpn_dead_now(log):
+                    return None, True, failed_in_a_row
             if failed_in_a_row >= STUCK_CHANNELS:
                 return None, True, failed_in_a_row
         log(f"  couldn't change to channel {cand} ({tries} {'try' if tries == 1 else 'tries'}); the next stalest")
     return None, False, failed_in_a_row
+
+
+def _vpn_dead_now(log):
+    """After a channel change the game server didn't answer at all: True when this display's VPN exit reaches nothing
+    (account_recover_mac.vpn_dead, one look of at most ~10 s; Linux, the game in its sandbox): the client is restarted
+    at once, not after STUCK_CHANNELS changes on a dead connection (Mini-1 :5, 2026-12-04 16:35-17:12: 3 unanswered
+    changes, ~20 s, before each of 5 restarts for a dead exit; owner: "restart faster in these kinds of stalled
+    situation"). False when it reaches the internet, or can't be told (no sandbox, another OS)."""
+    try:
+        import account_recover_mac
+        dead = account_recover_mac.vpn_dead()
+    except Exception:   # noqa: BLE001  (not known: the changes go on as before)
+        return False
+    if dead:
+        log("  the VPN exit reaches nothing too: restarting the game now, not after more changes")
+    return dead
 
 
 CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed (twice: claim_channel)
@@ -3440,8 +3458,11 @@ def _main(argv=None):
                 break
             if stuck:
                 import login
-                print(f"Couldn't change channel {failed_in_a_row} times in a row (not refusals): restarting the game")
-                login.restart_or_stop(f"couldn't change channel {failed_in_a_row} times in a row", print)
+                why = (f"couldn't change channel {failed_in_a_row} times in a row" if failed_in_a_row >= STUCK_CHANNELS
+                       else "the game server didn't answer a channel change and the VPN exit reaches nothing")
+                print(f"{why[0].upper()}{why[1:]}{' (not refusals)' if failed_in_a_row >= STUCK_CHANNELS else ''}: "
+                      "restarting the game")
+                login.restart_or_stop(why, print)
                 failed_in_a_row = 0
                 continue
             if ch is None:

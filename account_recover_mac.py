@@ -59,7 +59,12 @@ CLOSE_TRIES = 3
 CLOSE_WAIT_S = 30
 GUARD_S = float(os.environ.get("MM_RESTART_GUARD_MIN", 30)) * 60   # (monitor-filter's live block testing sets 0: it restarts the game every few minutes by design)
 GUARD_FILE = os.path.join(ROOT, "logs", "client_restart.json")
-_state = {"last": 0.0}
+# A VPN exit that reaches nothing restarts the game even within GUARD_S, at most DEAD_PAST_GUARD times in DEAD_PAST_GUARD_S
+# (run): a known cause, not a restart loop. More than that, the guard stands (and linux/keep_runner.sh's own looks at the
+# exit restart it all the same, counted toward its MAX_RESTARTS).
+DEAD_PAST_GUARD = 4
+DEAD_PAST_GUARD_S = 1800
+_state = {"last": 0.0, "dead_past_guard": []}
 
 
 class Stuck(Exception):
@@ -1539,9 +1544,22 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
     # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
     # stops a restart loop on an open game; the login loop's rounds already space the tries half an hour apart)
     game_open = gio.find_window(GAME_TITLE) is not None
+    dead = None   # (vpn_dead: asked here when the guard would stop the fix, else below)
     if game_open and not force and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
-        _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
-        return None
+        # (a VPN exit that reaches nothing is a known cause, not a restart loop: nothing else brings the game back.
+        #  Mini-1 :5, 2026-12-04 16:35-17:12: its exit died 5 times, twice within 5 min of a restart, and each time the
+        #  runner tried channel changes on the dead connection, ~20 s a round, till the guard ran out ~2 min later;
+        #  owner: "add logic to code to restart faster in these kinds of stalled situation")
+        now = time.time()
+        _state["dead_past_guard"] = [t for t in _state["dead_past_guard"] if now - t < DEAD_PAST_GUARD_S]
+        dead = not new_exit and len(_state["dead_past_guard"]) < DEAD_PAST_GUARD and vpn_dead()
+        if not dead:
+            _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
+            return None
+        _state["dead_past_guard"].append(now)
+        log(f"  account fix: the game was restarted less than {GUARD_S // 60} min ago, but its VPN exit reaches nothing "
+            f"(a known cause, not a restart loop): restarted again ({len(_state['dead_past_guard'])} of "
+            f"{DEAD_PAST_GUARD} such in {DEAD_PAST_GUARD_S // 60} min)")
     warning = gio.input_permission_warning()
     if warning:
         _alert(f"{why}, but {warning}", log)
@@ -1555,9 +1573,14 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
     log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account or '(no account set)'}, PLAY)")
     # (a fresh restart looks too, unless it takes the tunnel down anyway (new_exit): the dead exit noted, so the
     #  sandbox's connect doesn't resume it; login's restart of a game that showed no login screen, 2026-12-04)
-    if not new_exit and vpn_dead():
-        log("  account fix: the VPN's exit reaches nothing: everything restarted first (the sandbox connects it again)")
-        fresh = True
+    if not new_exit and (dead or (dead is None and vpn_dead())):
+        # (its tunnel taken down on the way too, new_vpn_exit: the sandbox's start connects afresh, resuming this exit
+        #  only if vpn_quality hasn't found it unreliable. Left up, a tunnel that came back by the sandbox's start was
+        #  kept as it was: Mini-1 :5 got the same Quebec exit 5 times from 16:47 to 17:10 on 2026-12-04, each dead
+        #  within 5 min)
+        log("  account fix: the VPN's exit reaches nothing: everything restarted first, its tunnel taken down (the "
+            "sandbox's start connects one again, passing over this exit if it dropped young)")
+        fresh = new_exit = True
         try:   # (an unreliable exit, skipped by the next connects: vpn_quality)
             import vpn_quality
             vpn_quality.note_drop(os.environ.get("DISPLAY", ":")[1:], "reached nothing")

@@ -224,6 +224,8 @@ def close_window(hwnd, log=print):
 STATE = {"channel": None, "since": None, "pauses": 0}
 LAST_REFUSED = False   # the last change_channel failed as a refusal (the window closed, the screen never went dark: the
                        # server's "full or busy", S 0x1b4), not a client that is stuck: not counted as stuck
+LAST_UNANSWERED = False   # the last change_channel failed with no answer from the game server at all (its connection
+                          # may be dead): room_mover.enter_stalest looks at the VPN exit at once
 MISMATCHES = []   # reads that showed another channel than the one data was being labelled with
 
 
@@ -384,8 +386,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     2026-10-08), so channels are only changed in the Entrance: anywhere else this refuses (returns False).
     confirm=False (a buy order trip, owner 2026-10-12: "stop double checking channels"): no read of the window after the
     change (~1.9 s); the fade says it happened, and the next change's read (before its click) confirms it."""
-    global LAST_REFUSED
-    LAST_REFUSED = False
+    global LAST_REFUSED, LAST_UNANSWERED
+    LAST_REFUSED = LAST_UNANSWERED = False
     import room_mover   # (imports this module)
     where = room_mover.where_am_i(hwnd)   # (no reading if it's known: e.g. we just came out of a room)
     if where != "entrance":
@@ -499,7 +501,7 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     # as stuck). Counted as stuck then, so STUCK_CHANNELS of them restart the client.
     import packet_shop
     if LAST_REFUSED and packet_shop.channel_refused(t1) is False:
-        LAST_REFUSED = False
+        LAST_REFUSED, LAST_UNANSWERED = False, True
         log("  (no refusal from the game server either: it didn't answer, its connection may be dead)")
     return False
 

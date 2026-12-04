@@ -49,16 +49,46 @@ try:
     arm.GUARD_FILE = os.path.join(tempfile.mkdtemp(), "guard.json")
     arm.close_game = lambda log: steps.append("close game")
     arm.close_launcher = lambda log: steps.append("close launcher")
-    arm.restart_everything = lambda log: steps.append("restart everything") or True
+    arm.restart_everything = lambda log, new_exit=False: steps.append(
+        "restart everything" + (" on a new exit" if new_exit else "")) or True
     arm._launch = lambda account, log: steps.append("launch") or "hwnd"
     arm.close_signin_browser = quiet
     arm._alert = lambda msg, log: steps.append("alert")
-    for dead, want in ((True, ["close game", "close launcher", "restart everything", "launch"]),
+    # (a dead exit: its tunnel taken down on the way, so the sandbox's start connects afresh and vpn_quality's list of
+    #  unreliable exits applies; left up, Mini-1 :5 got the same dead Quebec exit back 5 times, 2026-12-04)
+    for dead, want in ((True, ["close game", "close launcher", "restart everything on a new exit", "launch"]),
                        (False, ["close game", "close launcher", "launch"])):
         steps.clear()
         arm.vpn_dead = lambda dead=dead: dead
         got = arm.run(log=quiet, why="couldn't get to the Entrance after repeated portal tries")
         checks.append((f"run, the VPN exit {'dead' if dead else 'fine'}: " + ", ".join(want), (got, steps[:]), ("hwnd", want)))
+
+    # run within the guard, the game open: a dead exit restarts it all the same (a known cause, not a restart loop), at
+    # most DEAD_PAST_GUARD times in DEAD_PAST_GUARD_S; a live one is stopped for the owner as before (Mini-1 :5,
+    # 2026-12-04 17:07: 2 min of channel changes on a dead connection till the 5-min guard ran out)
+    arm.gio.find_window = lambda *a, **k: "game"
+    saved_guard, saved_last = arm.GUARD_S, dict(arm._state)
+    arm.GUARD_S = 300
+    looks = []
+    for dead, past, want in ((True, 0, ["close game", "close launcher", "restart everything on a new exit", "launch"]),
+                             (False, 0, ["alert"]),
+                             (True, arm.DEAD_PAST_GUARD, ["alert"])):
+        steps.clear()
+        arm._state["last"] = arm.time.time() - 60   # (restarted a minute ago)
+        arm._state["dead_past_guard"] = [arm.time.time() - 60] * past
+        arm.vpn_dead = lambda dead=dead: looks.append(1) or dead
+        n_looks = len(looks)
+        got = arm.run(log=quiet, why="the server never answered portal in18")
+        what = ("dead" if dead else "fine") + (f", {past} restarts past the guard already" if past else "")
+        checks.append((f"run within the guard, the exit {what}: " + ", ".join(want), (got, steps[:]),
+                       ("hwnd" if want[-1] == "launch" else None, want)))
+        if not past:
+            checks.append((f"... the exit looked at once ({what})", len(looks) - n_looks, 1))
+    checks.append(("... the cap reached: not even looked at (the guard stands)", len(looks), 2))
+    arm.GUARD_S = saved_guard
+    arm._state.clear()
+    arm._state.update(saved_last)
+    arm.gio.find_window = lambda *a, **k: None
     arm.vpn_dead = saved["vpn_dead"]
     arm.restart_everything = saved["restart_everything"]
 
