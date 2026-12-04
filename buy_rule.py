@@ -256,6 +256,22 @@ S_TOP_ETC = 0.8061
 STACK_MIN_FAIR = 10_000
 PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a trip (owner, 2026-11-26; 11-29: "nx 40k or
                           # higher"): the buyer's and the Deviation tab's one number (equipment's own: equip_feed.MIN_FAIR)
+# AN OFFER'S MINIMUM PROFIT, EVERY KIND (owner, 2026-12-03: "i feel like we buy too many scrolls ... instead of say 10k
+# fair value scroll min, make it so its like 10k profit minimum or even 15k profit"; then "no i want it for all items
+# effectively 15k profit min. so including nx, equip, etc, use everything"; OWNER_DECISIONS 81): an offer is a buy only
+# when the units we'd buy bring this much or more at our list (list_profit: the store's price, the fee taken): a stat
+# scroll's or an Etc item's whole offer, an NX piece, a star set, an equipment copy (its table's sell price as the fair),
+# on top of each kind's least fair above (and an NPC lot's own: buyer.NPC_MIN_PROFIT, the same 15,000). The buy orders of
+# 2026-11-27 to 12-04, both accounts (954 orders, 806 trips, 116 a day): 253 orders were under 15,000 (scrolls 215, Etc
+# 19, NX 12, equipment 4, NPC 3); without them 29 fewer trips a day (25%) for 281k a day, 3.0% of all the expected profit.
+# Scroll lots under it also sold slowest (1-2k realized per slot-hour against 12-86k for 20k+ lots).
+MIN_PROFIT = 15_000
+
+
+def lot_pays(stackable, fair, price, units=1, item_id=None):
+    """True when an offer is worth its trip: the units we'd buy (a stackable's whole offer, a piece's one) bring MIN_PROFIT
+    or more at our list (list_profit), any kind. item_id: kept for the callers (no kind is left out)."""
+    return list_profit(fair, price, max(int(units or 1), 1) if stackable else 1) >= MIN_PROFIT
 
 
 def s_curve(stackable, item_id=None):
@@ -350,8 +366,11 @@ def limit_price(mf, stackable, fair, M, name=None, item_id=None):
 def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if one unit is a buy (owner, 2026-10-12:
-    "there should be no limit"; only our mesos limit it, buyer.on_page). item_id: an Etc item's own curve (s_curve)."""
+    "there should be no limit"; only our mesos limit it, buyer.on_page), and only when those units bring MIN_PROFIT or
+    more at our list (lot_pays, every kind). item_id: an Etc item's own curve (s_curve)."""
     if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id):
+        return 0
+    if not lot_pays(stackable, fair, price, qty, item_id):
         return 0
     return int(qty) if stackable else 1
 
@@ -378,4 +397,4 @@ def s_describe():
             f"stackable floor {sl:g}, top {S_TOP[True]:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; "
             f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}; "
             f"the owner's Etc items floor {S_CURVE_ETC[0]:g}, top {S_TOP_ETC:g}, half-way {S_CURVE_ETC[1]:,.0f}, "
-            f"steepness {S_CURVE_ETC[2]:g}")
+            f"steepness {S_CURVE_ETC[2]:g}; every offer only when it brings {MIN_PROFIT:,}+ at our list")

@@ -36,8 +36,9 @@ def tally(others, ours):
     return out
 
 
-def judge(sale, feed, tab):
-    """(kind, fair) when the buy rule takes this sale's listing at its price, else None."""
+def judge(sale, feed, tab, units=None):
+    """(kind, fair) when the buy rule takes this sale's listing at its price, else None. units: the sale's (an offer
+    of any kind brings buy_rule.MIN_PROFIT or more at our list, buy_rule.lot_pays)."""
     import buy_rule
     import buyer
     import equip_feed
@@ -46,14 +47,17 @@ def judge(sale, feed, tab):
         if tab is None or not stats:
             return None
         ok, _, eq = equip_feed.decide(tab, iid, json.loads(stats), each, seller, serial, now_ms=t_ms)
-        return ("equip", eq["sell"]) if ok else None
+        return ("equip", eq["sell"]) if ok and buy_rule.lot_pays(False, eq["sell"], each) else None
     row = (feed or {}).get(iid)
     if not buyer.traded(iid) or row is None or row["kind"] == "equip piece":
         return None
     stackable = row["kind"] == "stackable"
     if not stackable and (row.get("fair") or 0) < buyer.PIECE_MIN_FAIR:
         return None
-    return ("dev", row["fair"]) if buy_rule.is_buy(None, stackable, buy_rule.trigger_fair(row, t_ms), each, 0, item_id=iid) else None
+    fair = buy_rule.trigger_fair(row, t_ms)
+    ok = buy_rule.is_buy(None, stackable, fair, each, 0, item_id=iid) and (
+        (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid))
+    return ("dev", row["fair"]) if ok else None
 
 
 def main():
@@ -79,7 +83,7 @@ def main():
     for after, seen, iid, name, each, qty, seller, stats, serial in db.execute(
             "SELECT sold_after, seen_at, item_id, item_name, unit_price, quantity, seller, stats, serial FROM sales "
             "WHERE sold_after >= ? AND item_id IS NOT NULL", (since.isoformat(),)):
-        got = judge((iid, each, seller, stats, serial, P(seen).timestamp() * 1000), feed, tab)
+        got = judge((iid, each, seller, stats, serial, P(seen).timestamp() * 1000), feed, tab, units=qty or 1)
         if got is None:
             continue
         # (one of our own buys, should the sales hold it: counted once, as ours)
