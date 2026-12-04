@@ -80,8 +80,7 @@ An item id may differ only where two items share one name on the screen (Green B
 **A number can change meaning between builds** (2026-11-24: `0x578` was the header and is now the item list). That is
 safe: the Feed routes each message by name through its own connection's set, and `parse_header` also wants action 2 and
 room kind 3. But a test that writes bodies with an old set's numbers at today's time reads them by the new set: such
-a test pins its Feed (`feed.numbers = packet_numbers.for_build(0x6AFD0604)`), as `tests/test_packet_shop.py` and
-`tests/test_quick_checks.py` do.
+a test pins its Feed (`feed.numbers = packet_numbers.for_build(0x6AFD0604)`), as `tests/test_packet_shop.py` does.
 
 ## 4. Add the set and its test
 
@@ -92,8 +91,8 @@ a test pins its Feed (`feed.numbers = packet_numbers.for_build(0x6AFD0604)`), as
   owner's sign, the client's visit, header, list, the server's close, the client's leave), read by the parsers and the
   Feed. Copy `tests/test_opcodes_20261124.py`.
 - `tests/test_packet_numbers.py`: its list of every set's shop header numbers.
-- Run every `tests/test_*.py` (**never** `*_live.py` while a runner is up: one killed the live game on 2026-11-23).
-  `tests/test_quick_checks.py` has one timing check that fails now and then on a loaded PC: run it again.
+- Run every `tests/test_*.py` with `tests/run_offline.sh` (**never** `*_live.py` while a runner is up: one killed the live
+  game on 2026-11-23).
 
 ## 5. Restart, and see the packet path come back
 

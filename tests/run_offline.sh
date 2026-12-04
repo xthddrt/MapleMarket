@@ -5,8 +5,8 @@
 # unset, so nothing reaches a screen (the few tests that need one say "Can't open the X display"). Never from a runner's
 # own checkout (its logs and market.db are the runner's): it refuses while this checkout's task_runner.py runs.
 #   tests/run_offline.sh [jobs]        jobs: tests at a time (default: half the CPU threads, at most 10)
-# A test that doesn't pass (its last line ending "FAILURES: 0", or "OK") is run once more alone: a few measure real time
-# and can miss under load (test_quick_checks, test_room_park). Prints each that still doesn't pass with its last line,
+# A test that doesn't pass (its last line ending "FAILURES: 0", or "OK") is run once more alone: one that measures real
+# time can miss under load. Prints each that still doesn't pass with its last line,
 # then a count and the time taken.
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 2
 ROOT=$PWD
