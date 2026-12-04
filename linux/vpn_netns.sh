@@ -214,6 +214,13 @@ PY
 # The exit IPs this display's sandbox has run under (owner, 2026-11-21: "save what the last residential vpn was for an account
 # and try that first"; a display is one account): lines "epoch ip country city", newest last, written by `check`.
 HIST=$CONF/exit-history
+# Unreliable exits (vpn_quality.py, owner 2026-12-04: "log quality of vpn by ip address and record the ones that are
+# unreliable so we skip them"): one IP a line, those that dropped (moved by themselves, or reached nothing) within 30 min
+# of a start in the last 7 days, on this PC or any PC (the server's list). connect passes them over: up to BAD_SKIPS_MAX
+# such connects, not counted in ATTEMPTS_MAX; past that, kept as any other.
+BAD_FILE=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.local/state/maplemarket/vpn_bad_exits.txt
+BAD_SKIPS_MAX=4
+is_bad() { [ -n "${1:-}" ] && [ -s "$BAD_FILE" ] && grep -qxF "$1" "$BAD_FILE"; }
 hist_ips() {   # newest first, each once, for country $1 and city $2 (city empty: any)
     [ -s "$HIST" ] || return 0
     tac "$HIST" | awk -v c="$1" -v city="$2" 'tolower($3) == tolower(c) && (city == "" || tolower($4) == tolower(city)) && !seen[$2]++ {print $2}'
@@ -294,13 +301,15 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          #  left :5 with no exit at 01:45: US washington's one IP refused 3 times while Mysterium answered 429 to the rest.
          #  Only an exit that reached nothing in this connect is passed over, below)
          taken=""
+         bad_skips=0
          best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0; ranked=""
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
              [ "$measured" -ge "$TRIES" ] || [ "$attempts" -ge "$ATTEMPTS_MAX" ] && break
              k=$((k + 1)); [ "$pcity" = - ] && pcity=""
              grep -qxiF "$pcc $pcity" <<< "$unavailable" && continue
              mine=$(hist_ips "$pcc" "$pcity")
-             if [ "$k" -eq 1 ] && ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken"; then
+             if [ "$k" -eq 1 ] && ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken" &&
+                ! { is_bad "$ip" && echo "$NS: its saved connection's exit IP $ip is unreliable (vpn_quality): a new one" >&2; }; then
                  attempts=$((attempts + 1))
                  if reaches; then
                      measured=$((measured + 1))
@@ -330,6 +339,11 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              mark_wg
              if ! reaches; then
                  echo "$NS: $pcc $pcity: exit IP $ip reaches nothing" >&2
+                 taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
+             fi
+             if is_bad "$ip" && [ "$bad_skips" -lt "$BAD_SKIPS_MAX" ]; then
+                 echo "$NS: $pcc $pcity: exit IP $ip is unreliable (vpn_quality: it dropped soon after a start lately): the next" >&2
+                 bad_skips=$((bad_skips + 1)); attempts=$((attempts - 1))
                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
              fi
              measured=$((measured + 1)); cur=$ip

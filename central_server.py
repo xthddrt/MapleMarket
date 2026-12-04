@@ -767,6 +767,10 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS room_spots (   -- a Free Market room's free store spots, as last counted (put_room_spots)
             channel INTEGER NOT NULL, room INTEGER NOT NULL, free INTEGER NOT NULL, shops INTEGER, at TEXT NOT NULL,
             machine TEXT, PRIMARY KEY (channel, room));
+        CREATE TABLE IF NOT EXISTS vpn_exit_log (   -- each VPN exit's starts and drops, by IP (vpn_quality.py)
+            id INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT, display TEXT, ip TEXT NOT NULL, event TEXT NOT NULL,
+            lived_s INTEGER, why TEXT, cc TEXT, city TEXT);
+        CREATE INDEX IF NOT EXISTS idx_vpn_exit_log_ip ON vpn_exit_log(ip, at);
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
@@ -1493,6 +1497,58 @@ def put_room_spots(body):
                        f"VALUES (?, ?, ?, ?, {UTC_NOW}, ?, ?)", rows)
         db.commit()
     return {"ok": True, "rooms": len(rows)}
+
+
+# ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the
+# ones that are unreliable so we skip them. add that as a feature in our database"; vpn_quality.py on the PCs) ----------
+VPN_SHORT_MIN = 30   # a drop this soon after the exit's start: unreliable (as vpn_quality.SHORT_MIN)
+VPN_BAD_DAYS = 7     # ... for this long
+
+
+def put_vpn_exits(body):
+    """{"machine": name, "events": [{"event": "up"|"drop", "ip", "at" (epoch, the PC's), "display", "lived_s", "why",
+    "cc", "city"}]}: kept as sent, timed by this server's clock."""
+    machine = str(body.get("machine") or "")
+    rows = []
+    for e in body.get("events") or []:
+        ev, ip = str(e.get("event") or ""), str(e.get("ip") or "")
+        if ev not in ("up", "drop") or not ip or len(ip) > 45:
+            continue
+        lived = e.get("lived_s")
+        rows.append((machine, str(e.get("display") or "")[:8], ip, ev, None if lived is None else int(lived),
+                     (str(e["why"])[:80] if e.get("why") else None), (str(e["cc"])[:4] if e.get("cc") else None),
+                     (str(e["city"])[:40] if e.get("city") else None)))
+    if not rows:
+        raise ValueError("needs events: [{event: up|drop, ip}]")
+    with ops_lock:
+        db = ops()
+        db.executemany("INSERT INTO vpn_exit_log (at, machine, display, ip, event, lived_s, why, cc, city) "
+                       f"VALUES ({UTC_NOW}, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        db.commit()
+    return {"ok": True, "events": len(rows)}
+
+
+def vpn_exits(days=30):
+    """{"exits": [{ip, cc, city, sessions, drops, short, longest_min, last_at, bad}], "bad": [{ip, why, at}]}: each exit
+    seen in the last `days`, and the unreliable ones: a drop within VPN_SHORT_MIN of its start in the last VPN_BAD_DAYS."""
+    db = _ops_ro()
+    try:
+        exits = [dict(zip(("ip", "cc", "city", "sessions", "drops", "short", "longest_min", "last_at"), r)) for r in db.execute(
+            "SELECT ip, MAX(cc), MAX(city), SUM(event = 'up'), SUM(event = 'drop'), "
+            f"SUM(event = 'drop' AND lived_s IS NOT NULL AND lived_s <= {VPN_SHORT_MIN * 60}), "
+            "ROUND(MAX(CASE WHEN event = 'drop' THEN lived_s END) / 60.0, 1), MAX(at) "
+            "FROM vpn_exit_log WHERE julianday(at) >= julianday('now', ?) GROUP BY ip ORDER BY MAX(at) DESC", (f"-{int(days)} days",))]
+        bad = [{"ip": ip, "why": why, "at": at} for ip, why, at in db.execute(
+            "SELECT ip, MAX(why), MAX(at) FROM vpn_exit_log WHERE event = 'drop' AND lived_s IS NOT NULL "
+            f"AND lived_s <= {VPN_SHORT_MIN * 60} AND julianday(at) >= julianday('now', '-{VPN_BAD_DAYS} days') GROUP BY ip")]
+    except sqlite3.OperationalError:   # (no vpn_exit_log yet: nothing sent)
+        exits, bad = [], []
+    finally:
+        db.close()
+    badset = {b["ip"] for b in bad}
+    for e in exits:
+        e["bad"] = e["ip"] in badset
+    return {"exits": exits, "bad": bad}
 
 
 def room_spots():
@@ -3052,7 +3108,7 @@ class Handler(review_server.Handler):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
-                        "/api/rooms/spots",
+                        "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report"):
             return super().do_POST()
@@ -3086,6 +3142,8 @@ class Handler(review_server.Handler):
                 self.send(post_inventory(json.loads(data)))
             elif path == "/api/rooms/spots":
                 self.send(put_room_spots(json.loads(data)))
+            elif path == "/api/vpn/exits":
+                self.send(put_vpn_exits(json.loads(data)))
             elif path == "/api/money/beat":
                 self.send(money_beat(json.loads(data)))
             elif path == "/api/money/swap":
@@ -3168,6 +3226,10 @@ class Handler(review_server.Handler):
                 return self.send({"known": known_shops(db, ch, pairs, hours)})
             finally:
                 db.close()
+        if url.path == "/api/vpn/exits":   # for the PCs: each VPN exit's quality and the unreliable ones (vpn_quality)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            return self.send(vpn_exits())
         if url.path == "/api/rooms/spots":   # for the PCs: each room's free store spots, as last counted (room_spots)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

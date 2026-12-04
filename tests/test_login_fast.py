@@ -98,6 +98,26 @@ try:
     got = login._login_try(1, log=lambda m: None, may_restart=False, stop_at="character")
     checks.append(("stop_at character: True at character select, WINDIA picked on the way, nothing clicked there",
                    (got, (588, 185, False) in clicks, [c for c in clicks if c[:2] == (900, 508)]), (True, True, [])))
+    # -- the Login button's word unread, the cursor left on it (mini-5 :8, 2026-12-04 15:43: "Losin"; owner: "i see it
+    #    not clicking login"): clicked at once at its known spot, again after LOGIN_AGAIN_S, not every look
+    W["hover"] = [("Log-In", 600, 300), ("Losin", 984, 345)]
+    real_time, clock = login.time, [1000.0]
+    login.time = types.SimpleNamespace(time=lambda: clock[0], strftime=time.strftime,
+                                       sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+    try:
+        for first, at, what in (("hover", login.LOGIN_BUTTON, "a pass begun with the cursor on it: its known spot"),
+                                ("login", (900, 400), "read once, then hidden: where it was read")):
+            clicks.clear()
+            sr.click = lambda hwnd, x, y, **k: clicks.append((clock[0], x, y))
+            frames = iter([first] + ["hover"] * 40 + ["world", "channels", "character", "game"])
+            sr.grab = lambda hwnd: next(frames)
+            t0 = clock[0]
+            login._login_try(1, log=lambda m: None, may_restart=False)
+            logins = [(round(t - t0), x, y) for t, x, y in clicks if (x, y) == at]
+            checks.append((f"Login unread, {what}: clicked at 0 s and after {login.LOGIN_AGAIN_S} s",
+                           [t for t, _, _ in logins], [0, login.LOGIN_AGAIN_S]))
+    finally:
+        login.time = real_time
     chat_box.keep_minimized, quick_slots.keep_hidden = saved_chat
 
     # -- logout with our own store open: no Esc (Esc there asks to close the store; :8, 2026-11-25 11:03)

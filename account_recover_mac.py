@@ -292,16 +292,23 @@ STEADY_PX = 3
 
 
 def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), ready=None, min_y=0,
-                    steady=False):
+                    steady=False, done=None):
     """Click the first text that test() accepts on the windows get_wins() returns (brought in front); waits up to
     timeout. ready: a phrase that must show first (the page loaded); min_y: text above this is never clicked (as in
     account_recover: desk1's bookmark matched the account while the page loaded). steady: only once the text has stayed
     at one place STEADY_S (a page still loading moves; owner, 2026-12-03, :6: "click use another account instaed of the
     email to use and it lead you to enter new email": Google's "Choose an account" read while loading, its account 32 px
     lower than once loaded, and the click landed in the "Use another account" row under it). Raises Stuck (screen saved)
-    if it never shows, or OwnersTurn if a stop word shows."""
-    end, img, seen = time.time() + timeout, None, None
+    if it never shows, or OwnersTurn if a stop word shows. done: looked at every DONE_LOOK_S; what it returns (a reason)
+    ends the wait with False, nothing clicked (_signed_in_meanwhile)."""
+    end, img, seen, done_at = time.time() + timeout, None, None, 0.0
     while time.time() < end:
+        if done and time.time() - done_at >= DONE_LOOK_S:
+            done_at = time.time()
+            why = done()
+            if why:
+                log(f"  account fix: {what}: not needed, signed in ({why})")
+                return False
         wins = get_wins()
         if not wins:
             time.sleep(POLL_S)
@@ -725,6 +732,21 @@ def _launcher_shows_play():
     return False
 
 
+DONE_LOOK_S = 3   # how often a sign-in step's wait looks whether it's signed in meanwhile
+
+
+def _signed_in_meanwhile():
+    """Signed in without the step waited for: the game's window open (PLAY pressed, by the owner or before) or the
+    launcher's games page (its hand-back taken). (mini-5 :8, 2026-12-04 15:48: Google signed in by itself, the launcher
+    took the hand-back and the owner pressed PLAY; the account's choice was still waited for, its 90 s ran out, and the
+    launcher was quit and the owner's game ended. Owner: "why did launcher shut down when i pressed play. fix it")"""
+    if gio.find_window(GAME_TITLE):
+        return "the game is open"
+    if _launcher_page() == "signed in":
+        return "the launcher shows its games"
+    return None
+
+
 def sign_in_with_google(account, log):
     """The launcher's "Continue with Google", then the account in Chrome's "Choose an account". Skipped when the
     launcher already shows PLAY (signed in)."""
@@ -740,6 +762,9 @@ def sign_in_with_google(account, log):
             if any(w.strip().upper() == "PLAY" for w, _, _ in ws) or (len(wins) > 1 and _launcher_shows_play()):
                 log("  account fix: the launcher is signed in already")
                 return
+            if gio.find_window(GAME_TITLE):
+                log("  account fix: the game is open already")
+                return
             if any(is_google_button(w) for w, _, _ in ws):
                 break
         time.sleep(POLL_S)
@@ -752,19 +777,22 @@ def sign_in_with_google(account, log):
         _account_profile_in_front(account, log)
     # (a display of its own: the launcher's first page after the display came up took over 30 s, 2026-11-12 14:07;
     # quitting and opening it again only showed the owner more launchers)
-    _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log,
-                    timeout=30 if LINUX and gio.linux.NESTED else 5)
+    if not _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log,
+                           timeout=30 if LINUX and gio.linux.NESTED else 5, done=_signed_in_meanwhile):
+        return
     end = time.time() + STEP_TIMEOUT_S
     while time.time() < end and not _chrome_signin():
-        if _launcher_shows_play():   # (Google may sign in without asking)
+        if _launcher_shows_play() or gio.find_window(GAME_TITLE):   # (Google may sign in without asking)
             log("  account fix: signed in (Google didn't ask for the account)")
             return
         time.sleep(1)
     if not _chrome_signin():
         raise Stuck("Google's sign-in page didn't open in the browser")
-    _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
-                    # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10 07:32)
-                    stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP, steady=True)
+    if not _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
+                           # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10)
+                           stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP, steady=True,
+                           done=_signed_in_meanwhile):
+        return
     end, backed = time.time() + 20, False
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
         wins = _signin_page()
@@ -785,9 +813,10 @@ def sign_in_with_google(account, log):
             gio.key_up("alt")
             time.sleep(1)
             try:
-                _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
-                                stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP, steady=True,
-                                timeout=15)
+                if not _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}",
+                                       log, stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP,
+                                       steady=True, timeout=15, done=_signed_in_meanwhile):
+                    return
             except Stuck:   # (no "Choose an account" to go back to: Google forgot the account, as before)
                 raise EmailAsked(EMAIL_ASKED)
             end = time.time() + 20
@@ -1464,6 +1493,11 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
     if not fresh and vpn_dead():
         log("  account fix: the VPN's exit reaches nothing: everything restarted first (the sandbox connects it again)")
         fresh = True
+        try:   # (an unreliable exit, skipped by the next connects: vpn_quality)
+            import vpn_quality
+            vpn_quality.note_drop(os.environ.get("DISPLAY", ":")[1:], "reached nothing")
+        except Exception:   # noqa: BLE001
+            pass
     try:
         unclosed = None
         try:

@@ -17,6 +17,11 @@ LOAD_TIMEOUT_S = 120
 POLL_S = 0.3          # between two looks at the login screens: the next step as soon as its screen shows
 CLICK_AGAIN_S = 2.5   # ... but a screen's button clicked again only after this long (the server may still be answering;
                       # the fixed 2-2.5 s wait after every click took ~10 s of each login, owner 2026-11-17: "get back in asap")
+LOGIN_BUTTON = (985, 345)   # the login screen's Login button (client coordinates), where its word isn't read
+LOGIN_AGAIN_S = 10    # the Login button clicked again, unread, after this long on the login screen with nothing changed
+#   (mini-5 :8, 2026-12-04 15:43-15:47: the cursor left on the button after its click hides the word: OCR read "Losin"
+#    or "LOC", and the Login was never clicked again, nor at all in the next pass, the cursor still there; owner: "i see
+#    it not clicking login")
 CHANNEL_LIT_SATURATION = 110   # from the login screen to standing in the game
 
 
@@ -436,7 +441,7 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     True on reaching character select, nothing picked there (a new account has no character yet:
     new-to-fm/to_character_select.py)."""
     deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
-    lost, clicked, box = 0, {}, False
+    lost, clicked, box, login_at = 0, {}, False, LOGIN_BUTTON
 
     def may_click(what):   # (the same button not again within CLICK_AGAIN_S)
         if time.time() - clicked.get(what, 0.0) < CLICK_AGAIN_S:
@@ -520,8 +525,15 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
         last = now
         if now == "login":
             w = find(ws, lambda t: t == "login", right_of=800)
-            if w and may_click(now):
-                sr.click(hwnd, w[1], w[2])
+            if w:
+                login_at = (w[1], w[2])
+                if may_click(now):
+                    sr.click(hwnd, w[1], w[2])
+            elif time.time() - clicked.get(now, 0.0) >= LOGIN_AGAIN_S:
+                # (the word unread: the cursor on the button, from this try's click or a pass before: its spot)
+                clicked[now] = time.time()
+                log(f"  login: Login (its word unread, the cursor on it; {_hms()})")
+                sr.click(hwnd, *login_at)
         elif now == "world":
             w = find(ws, lambda t: t == WORLD)
             if w and may_click(now):

@@ -75,12 +75,32 @@ def poll_once(n, seen=seen_exit, start=start_exit):
     return _state["drift"]
 
 
+REFRESH_S = 3600   # the server's list of unreliable exits fetched this often (vpn_quality.refresh)
+
+
+def _quality(n, drift):
+    """vpn_quality's record (owner, 2026-12-04: "log quality of vpn by ip address and record the ones that are
+    unreliable so we skip them"): the sandbox's exit noted once a start, a move once a move, the server's list hourly."""
+    import vpn_quality
+    vpn_quality.note_up(n)
+    if drift and _state.get("noted") != drift:
+        _state["noted"] = drift
+        vpn_quality.note_drop(n, "moved", ip=drift[0])
+    if time.time() - _state.get("refreshed", 0) >= REFRESH_S:
+        _state["refreshed"] = time.time()
+        vpn_quality.refresh()
+
+
 def _loop(n):
     while True:
         try:
             poll_once(n)
         except Exception:   # noqa: BLE001  (a look that failed is no change)
             _state["drift"] = None
+        try:
+            _quality(n, _state["drift"])
+        except Exception:   # noqa: BLE001  (the record never stops the watch)
+            pass
         time.sleep(CHECK_S)
 
 
@@ -107,9 +127,14 @@ def check_now():
     if _state["thread"] is None or n is None:
         return None
     try:
-        return poll_once(n, seen_exit, start_exit)
+        drift = poll_once(n, seen_exit, start_exit)
     except Exception:   # noqa: BLE001  (a look that failed is no change)
         return None
+    try:
+        _quality(n, drift)
+    except Exception:   # noqa: BLE001
+        pass
+    return drift
 
 
 def acknowledge(ip):
