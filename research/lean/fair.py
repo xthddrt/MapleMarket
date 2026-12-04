@@ -1029,18 +1029,55 @@ def write_held(st, out, h):
 
 
 def _late(db, cut, log_from, log_to, last_scan):
-    """The rows changed up to `cut` since the last run (from the server's log; None when it couldn't say), their time
-    span (ms; from None: every row, e.g. all sales worked out again), and the scans that came in late with their items."""
-    rows = lo = hi = None
+    """What a run leaves out, described for the owner's call (owner, 2026-12-03: "make that notification more descriptive
+    ... so i can have a quick assessment of its worth a refit. or why it happened"): the rows changed up to `cut` since the
+    last run (the server's log; None when it couldn't say), their time span (ms; from None: every row), how many hours after
+    their own time they changed (mean, most); the scans that came in late: how many, their sales, the share of all scans
+    in their span, the machines that sent them (scans, span, hours late at most), and the items most in them."""
+    rows = lo = hi = late_avg = late_max = None
     if log_from is not None and log_to is not None:
-        rows, lo, hi = db.execute("SELECT COUNT(*), MIN(jd), MAX(jd) FROM fp_changes WHERE id > ? AND id <= ? AND jd <= ?",
-                                  (log_from, log_to, cut)).fetchone()
+        rows, lo, hi, late_avg, late_max = db.execute(
+            "SELECT COUNT(*), MIN(jd), MAX(jd), AVG(at - jd), MAX(at - jd) FROM fp_changes WHERE id > ? AND id <= ? AND jd <= ?",
+            (log_from, log_to, cut)).fetchone()
     late = "FROM scans s WHERE s.id > ? AND julianday(s.scanned_at) <= ?"
-    scans = db.execute(f"SELECT COUNT(*) {late}", (last_scan or 0, cut)).fetchone()[0]
-    items = [n for (n,) in db.execute(f"SELECT DISTINCT l.item_name FROM listings l WHERE l.scan_id IN (SELECT s.id {late}) "
-                                      "AND l.item_name IS NOT NULL LIMIT 20", (last_scan or 0, cut))]
+    args = (last_scan or 0, cut)
+    scans, s_lo, s_hi = db.execute(f"SELECT COUNT(*), MIN(julianday(s.scanned_at)), MAX(julianday(s.scanned_at)) {late}",
+                                   args).fetchone()
+    items = [[n, k] for n, k in db.execute(
+        f"SELECT l.item_name, COUNT(*) FROM listings l WHERE l.scan_id IN (SELECT s.id {late}) AND l.item_name IS NOT NULL "
+        "GROUP BY l.item_name ORDER BY COUNT(*) DESC, l.item_name LIMIT 12", args)]
+    sales = period = 0
+    machines = []
+    if scans:
+        sales = db.execute(f"SELECT COUNT(*) FROM sales WHERE scan_id IN (SELECT s.id {late})", args).fetchone()[0]
+        period = db.execute("SELECT COUNT(*) FROM scans WHERE julianday(scanned_at) BETWEEN ? AND ?", (s_lo, s_hi)).fetchone()[0]
+        try:   # (the central database's origin: which machine sent each row; not in every test database)
+            machines = [[m, k, ms(a), ms(z)] for m, k, a, z in db.execute(
+                f"SELECT o.machine, COUNT(*), MIN(julianday(s.scanned_at)), MAX(julianday(s.scanned_at)) {late.replace('FROM scans s', 'FROM scans s JOIN origin o ON o.tbl = ? AND o.central_id = s.id')} "
+                "GROUP BY o.machine ORDER BY COUNT(*) DESC", ("scans",) + args)]
+        except sqlite3.OperationalError:
+            machines = []
+    hours = lambda d: None if d is None else round(d * 24, 1)
     return {"noticed": int(time.time() * 1000), "rows": rows, "from": ms(lo) if lo is not None and lo > 0 else None,
-            "to": ms(hi) if hi is not None and hi > 0 else None, "scans": scans, "items": items}
+            "to": ms(hi) if hi is not None and hi > 0 else None, "late_h": hours(late_avg), "late_h_max": hours(late_max),
+            "scans": scans, "sales": sales, "period_scans": period, "machines": machines,
+            "items": [n for n, _ in items], "item_counts": items}
+
+
+SMALL_NAMES = ("corrections", "deleted rows", "auto exclusions")
+
+
+def _tables_changed(old, new):
+    """What changed in the small tables the prices read (_small), as phrases; [] when nothing did."""
+    if old is None or new is None or old == new:
+        return []
+    out = []
+    (gi_old, other_old), (gi_new, other_new) = old, new
+    if gi_old != gi_new:
+        out.append(f"the game's item list ({gi_old[0]:,} -> {gi_new[0]:,} items" +
+                   (", the same count but other contents" if gi_old[0] == gi_new[0] else "") + ")")
+    out += [f"{name} {a:,} -> {b:,}" for name, a, b in zip(SMALL_NAMES, other_old, other_new) if a != b]
+    return out
 
 
 def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
@@ -1097,7 +1134,7 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
             raise Held(why)
         from_log = fp_new is None   # (the log said what changed; else the tables' sums did, which can't count rows)
         h, late = held(st), _late(db, cut_old, log_from if from_log else None, log_at[0] if from_log else None, meta(st, "last_scan"))
-        late["tables"] = small != meta(st, "fp_small")   # (game_items, corrections, deletions or exclusions changed)
+        late["tables"] = _tables_changed(meta(st, "fp_small"), small)   # (game_items, corrections, deletions, exclusions)
         h["late"] = (h["late"] + [late])[-50:]
         write_held(st, out, h)
         log(f"fair: {why}: left out, not built from the start without the owner ({h['late'][-1]})")

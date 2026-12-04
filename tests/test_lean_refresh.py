@@ -318,6 +318,10 @@ def main():
                            (r3["whole"], len((held() or {}).get("late", [])), (held() or {}).get("waiting")), (None, 1, None)))
             if with_log:
                 checks.append((tag + "... the log's changed rows counted", held()["late"][0]["rows"] > 0, True))
+                checks.append((tag + "... with how late they changed (hours)", held()["late"][0]["late_h"] is not None, True))
+            checks.append((tag + "... described for the owner: late reads' sales, their hours' reads, machines, items, tables",
+                           sorted(k for k in ("sales", "period_scans", "machines", "item_counts", "tables") if k in held()["late"][0]),
+                           ["item_counts", "machines", "period_scans", "sales", "tables"]))
             items_at = os.path.getmtime(os.path.join(tmp, "o1", "fair_web", "items.json"))
             st_ = sqlite3.connect(os.path.join(tmp, "s1", "state.db"))
             st_.execute("UPDATE meta SET v = '\"old\"' WHERE k = 'version'")   # (another version kept: a build waits)
@@ -375,6 +379,14 @@ def main():
                 checks.append((tag + "... and the next run goes on from the log again", r5["whole"], None))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+    import fair as F
+    checks.append(("what changed in the small tables, in words",
+                   F._tables_changed([[100, 1, 5, 9, 9], [0, 0, 0]], [[101, 1, 6, 9, 9], [0, 2, 0]]),
+                   ["the game's item list (100 -> 101 items)", "deleted rows 0 -> 2"]))
+    checks.append(("... the same count, other contents; nothing changed: none",
+                   (F._tables_changed([[100, 1, 5, 9, 9], [0, 0, 0]], [[100, 1, 7, 9, 9], [0, 0, 0]]),
+                    F._tables_changed([[1, 1, 1, 1, 1], [0, 0, 0]], [[1, 1, 1, 1, 1], [0, 0, 0]])),
+                   (["the game's item list (100 -> 100 items, the same count but other contents)"], [])))
     fails = 0
     for name, got, want_ in checks:
         ok = got == want_
