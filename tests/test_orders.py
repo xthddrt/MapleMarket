@@ -30,6 +30,18 @@ checks.append(("the same offer posted twice (two PCs): one order", (len(a), a ==
 c = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
 d = cs.post_orders({"orders": [order(channel=12, room=9, seller="Cy")]})["ids"]
 checks.append(("three different offers: three orders", len({a[0], c[0], d[0]}), 3))
+# (owner, 2026-12-04: "skip all shops with that seller number": a name read under a blocked account number is never ordered)
+import trade_items  # noqa: E402
+import sqlite3  # noqa: E402
+w = sqlite3.connect(cs.DB_PATH)
+w.execute("INSERT INTO scans (scanned_at, channel, room, seller, seller_id) VALUES (?, 27, 10, 'Unpurrbanger', ?)",
+          ("2026-12-04T17:02:35-06:00", trade_items.BLOCKED_SELLER_IDS[0]))
+w.commit()
+w.close()
+n0 = cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0]
+e = cs.post_orders({"orders": [order(channel=27, room=10, seller="Unpurrbanger", slot=1)]})["ids"]
+checks.append(("an offer from a blocked seller's shop: refused (no order, id None)",
+               (e, cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0] - n0), ([None], 0)))
 got = cs.claim_orders({"machine": "desk2"})["orders"]
 checks.append(("claim: the oldest order and the other one in its channel and room (one trip)",
                sorted((o["channel"], o["room"], o["seller"]) for o in got), [(7, 3, "Ann"), (7, 3, "Bob")]))

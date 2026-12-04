@@ -995,3 +995,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    double-click then placed (~0.3 s); in one shop, each next order's slot taken from the server's newest list (1169: our
    buy of slot 1 moved slot 2 up, and we left the shop for it). The server: a 100k+ room's tie goes to the account
    already in its channel (traders' beat carries its channel). Speed gear on Brahma (the walk, ~1.3 s) is the owner's.
+88. **The bait-and-switch seller's shops skipped (2026-12-04)**: "add logic that we skip all shops with that seller number",
+   after order 1198: Unpurrbanger's one Gloves Attack Scroll: Intermediate at 999,999 (fair ~2.0M) became, 18 s later in a
+   reopened shop at the same spot and title, a Gloves Magic Attack Scroll: Intermediate (fair ~400k) at the same price.
+   Its account number (the shop header's seller_id) is 198114893, moobz's (the 2026-12-02 scam). trade_items.
+   BLOCKED_SELLER_IDS lists it: the crawl never opens its shops (outcome "blocked", left out of the room's freshness
+   count like full or being-set-up shops; one read before isn't kept as read), and the server refuses an order whose
+   seller name was ever read under that number (a PC on older code). Its past scans stay in the data.

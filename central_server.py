@@ -851,6 +851,24 @@ ORDER_SAME_MIN = 30   # (NOT USED since 2026-10-15: no skip after a buy) the sam
                       # dropped (an order that ended without a buy doesn't block it: owner, 2026-10-14)
 
 
+def _blocked_seller(name):
+    """True if this seller name was read under a blocked account number (trade_items.BLOCKED_SELLER_IDS; owner,
+    2026-12-04: "skip all shops with that seller number"). Orders carry the name only."""
+    try:
+        import trade_items
+        ids = tuple(trade_items.BLOCKED_SELLER_IDS)
+    except (ImportError, AttributeError):   # (a server deployed without it: nothing blocked here)
+        return False
+    if not name or not ids:
+        return False
+    db = _central_ro()
+    try:
+        return db.execute(f"SELECT 1 FROM scans WHERE seller = ? AND seller_id IN ({', '.join('?' * len(ids))}) LIMIT 1",
+                          (name, *ids)).fetchone() is not None
+    finally:
+        db.close()
+
+
 def post_orders(body):
     """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed isn't ordered
     twice (it's still to be checked); one done, bought or not, is ordered again (owner, 2026-10-15). An order that ended without a buy (failed, not bought,
@@ -862,6 +880,10 @@ def post_orders(body):
         try:
             for o in body["orders"]:
                 row = {c: o.get(c) for c in ORDER_COLS}
+                if _blocked_seller(row["seller"]):   # (a PC on older code still orders from it: never routed)
+                    print(f"order refused: {row['seller']} is a blocked seller (trade_items.BLOCKED_SELLER_IDS)", flush=True)
+                    ids.append(None)
+                    continue
                 if row["ref_image"] is not None and (not isinstance(row["ref_image"], str) or len(row["ref_image"]) > REF_IMAGE_MAX):
                     row["ref_image"] = None   # (a picture is a reference only: never a reason to refuse the order)
                 if row["channel"] is None or row["room"] is None:

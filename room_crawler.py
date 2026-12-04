@@ -1904,7 +1904,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
               + (f": {len(listed) - len(shops)} not found on screen" if len(listed) > len(shops) else ""))
     # Shops read before (the same channel, seller and shop number): not opened again, counted as read for the room's
     # freshness (owner, 2026-11-15)
-    skip = {p: ids[p] for p in shops if ids.get(p) in known}
+    import trade_items   # (a blocked seller's shop read before isn't kept as read: its turn below skips it as blocked)
+    skip = {p: ids[p] for p in shops if ids.get(p) in known and ids[p] not in trade_items.BLOCKED_SELLER_IDS}
     # Keep the room as the crawler saw it, with the shops it found circled in visiting order.
     marked = frame.copy()
     for i, (x, y) in enumerate(shops, 1):
@@ -2041,6 +2042,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             #  no box (2026-11-23 15:29, 'MEEPO' at the left edge, four heights on its board, twice): tried at the end,
             #  then left for the next visit)
             oid = ids.get((x, y))
+            if oid in trade_items.BLOCKED_SELLER_IDS:
+                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is a blocked seller's (account {oid}): not opened")
+                set_outcome((x, y), "blocked")
+                continue
             st = ((packet_shop.room_shops() or {}).get(oid) if view is not None and oid is not None else None) \
                 or (view or {}).get(oid) or {}
             if st.get("users") == 1:

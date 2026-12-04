@@ -19,13 +19,13 @@ LAGGING_ROOM_S = 20 * 60   # a room this much older than a channel's STALE_ROOMS
 def fresh_sql(t="crawls"):
     """The SQL condition for a visit (a row of crawls, as `t`) that leaves its room fresh: finished, and most of the
     room's shops read (shops read before and not opened again count as read: owner 2026-11-15; shops still full at the
-    end or being set up are left out of the count: owner 2026-11-16, 2026-11-26), or no shops at all in a visit that
+    end, being set up or a blocked seller's are left out of the count: owner 2026-11-16, 2026-11-26, 2026-12-04), or no shops at all in a visit that
     finished completely. (An empty visit cut short, finished_all 0, is not fresh: channel 20 room 15, 2026-11-29 16:55,
     linux-home-2 saw 0 of its ~18 shops and left; the picker took the room as read and channel 20 as 3.5 h old while
     the room's last real read was 7.5 h old. 24 such visits of 61,827 in that day.)"""
     return (f"{t}.finished_at IS NOT NULL AND ((COALESCE({t}.shops_found, 0) = 0 AND {t}.finished_all IS NOT 0) OR "
             f"{t}.shops_found > 0 AND COALESCE({t}.shops_logged, 0) + COALESCE({t}.shops_known, 0) >= "
-            f"{FRESH_SHARE} * ({t}.shops_found - (SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = {t}.id AND f.outcome IN ('full', 'being_set_up'))))")
+            f"{FRESH_SHARE} * ({t}.shops_found - (SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = {t}.id AND f.outcome IN ('full', 'being_set_up', 'blocked'))))")
 
 
 def age(times):

@@ -17,6 +17,10 @@ market activity: trade_items_2026-10-11.csv.
 # store). Illusionists, the buyer/seller account on mini-6 :6 (mini-6.1-buyer), 2026-12-04: its store "Cheap" lists what
 # Counterfeits traded it. Not money_swap.ACCOUNTS: those turn the October swap logic on.
 OUR_SELLERS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits", "Illusionists")
+# Sellers' account numbers (a shop header's seller_id) whose shops are never opened and whose offers are never ordered
+# (owner, 2026-12-04: "add logic that we skip all shops with that seller number"): 198114893, the bait-and-switch seller
+# (moobz 2026-12-02; Unpurrbanger 2026-12-04, order 1198: a Gloves Attack Scroll swapped for a Magic Attack one).
+BLOCKED_SELLER_IDS = (198114893,)
 STAT_SCROLL_IDS = (2040000, 2049999)
 # 3. throwing stars and bullets (owner, 2026-11-19: "add stars and bullets to buying list with nx and scrolls for now"):
 #    item_id // 10000 in RECHARGE; a set is one item at its price (sales.one_set), bought and sold as a piece
