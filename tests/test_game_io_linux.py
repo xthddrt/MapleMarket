@@ -53,6 +53,11 @@ saved_sleep, time.sleep = time.sleep, (lambda s: slept.append(s))
 L._hold_for_owner()
 time.sleep = saved_sleep
 checks.append(("paused until a game-side window is in front again (one look still Claude, then the game)", len(slept), 1))
+saved_nested, L.NESTED = L.NESTED, True   # (a display of the game's own, just restarted: nothing in front there)
+L._spell["owner"], L._active = None, (lambda: 0)
+checks.append(("a display of the game's own with nothing in front (just restarted): no pause", L._owner_took_over(),
+               False))
+L.NESTED = saved_nested
 L._active = saved_active
 if saved_env is None:
     os.environ.pop("WAYLAND_DISPLAY")

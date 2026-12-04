@@ -27,9 +27,15 @@ restarted on the same exit, and fm started again, up to STUCK_RESTARTS times. (B
 16:37: at the east edge of a Snail Hunting Ground I ledge facing left, a snail 47 px behind it to the right, the attack
 held for minutes and nothing hit; the stage's "status:" line every 10 s the same (1960, -205); owner: "it looks like
 it got stuck, have reset logic of restarting wayland when it gets stuck in new to fm and resume it".)
+
+A game server that sends nothing for SILENT_S in fm (the display's packet recording, captures/packets) is a dead
+connection: the same restart at once, not after STALL_S. (That same 16:37: the server's last message, then nothing; the
+VPN tunnel had died under the same exit IP, so no drift was seen, and the fight swung at a world that no longer moved.
+In fm the server is never quiet a second: mobs and other players; 25 s at most on the tutorial's empty maps.)
 """
 import argparse
 import fcntl
+import glob
 import os
 import re
 import signal
@@ -55,6 +61,37 @@ MOVED_PX = 5             # a "status:" position this far from the last one is pr
 STATUS_AT = re.compile(r"status: .*?, at \((-?\d+), (-?\d+)")
 PROGRESS = re.compile(r"killed|level \d|map \d|rest|loot|pick|mesos|portal|die|revive", re.I)
 STALLED = "stalled"      # run_stage's answer for a stage stopped here for no progress
+SILENT_S = 60            # fm with no message from the game server this long: its connection is dead
+SILENT = "silent"        # run_stage's answer for a stage stopped here for a silent server
+CAPTURES = os.path.join(ROOT, "captures", "packets")   # (the display's sandbox records the game's messages here)
+
+
+class ServerWatch:
+    """When the game server last sent anything: the display's packet recording (packet_proxy.py, the newest
+    captures/packets/proxy-*.jsonl), read as it grows from where it was when the stage started. Nothing known (no
+    recording): never silent."""
+
+    def __init__(self):
+        self.t, self.path, self.pos = time.time(), None, 0
+        self.look(start=True)
+
+    def look(self, start=False):
+        try:
+            newest = max(glob.glob(os.path.join(CAPTURES, "proxy-*.jsonl")), key=os.path.getmtime)
+            if newest != self.path:   # (the first, or a new sandbox's: from its start)
+                self.path, self.pos = newest, os.path.getsize(newest) if start else 0
+            with open(newest, "rb") as f:
+                f.seek(self.pos)
+                data = f.read()
+        except (ValueError, OSError):
+            return
+        whole = data[:data.rfind(b"\n") + 1]   # (a line still being written: read next time)
+        self.pos += len(whole)
+        if b'"server_to_client"' in whole:
+            self.t = time.time()
+
+    def silent_s(self):
+        return time.time() - self.t if self.path else 0.0
 
 
 class Progress:
@@ -157,8 +194,10 @@ def end_stage(p):
 
 
 def run_stage(cmd, watch=False):
-    """The stage's exit code, or (why, force) when the exit moved while it ran, or STALLED when watch and it got nowhere
-    for STALL_S (the stage stopped then, both). Its output is echoed line by line, read for progress when watch."""
+    """The stage's exit code, or (why, force) when the exit moved while it ran, or, when watch, SILENT when the game
+    server sent nothing for SILENT_S or STALLED when it got nowhere for STALL_S (the stage stopped then, all three).
+    Its output is echoed line by line, read for progress when watch."""
+    server = ServerWatch() if watch else None
     p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True, bufsize=1, errors="replace",
                          env=dict(os.environ, PYTHONUNBUFFERED="1"))
     STAGE[0] = p
@@ -182,6 +221,13 @@ def run_stage(cmd, watch=False):
         if d:
             end_stage(p)
             return d
+        if watch:
+            server.look()
+            if server.silent_s() > SILENT_S:
+                log(f"the game server sent nothing for {server.silent_s():.0f} s (its connection is dead): stopping the "
+                    "stage")
+                end_stage(p)
+                return SILENT
         if watch and time.time() - prog.t > STALL_S:
             log(f"no progress for {time.time() - prog.t:.0f} s (last position {prog.pos}): stopping the stage")
             end_stage(p)
@@ -223,7 +269,8 @@ def main():
             #  tunnel)
             d = code if isinstance(code, tuple) else drift(look=True)
             if not d:
-                what = f"no progress for {STALL_S} s" if code == STALLED else f"exit {code}"
+                what = {STALLED: f"no progress for {STALL_S} s",
+                        SILENT: f"the game server silent for {SILENT_S} s"}.get(code, f"exit {code}")
                 log(f"== {stage}: STOPPED ({what}) in {time.time() - t0:.0f} s")
                 if stage in RESUMABLE and stucks < STUCK_RESTARTS:
                     # (stuck: the whole client and its display restarted, then the stage again from wherever the

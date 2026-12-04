@@ -499,8 +499,13 @@ def _owner_took_over():
     """The owner has an app with no X window in front (owner, 2026-11-09: "when i click claude i want it to be up in
     front ... script ends immediately or paused"): under Wayland this PC's Claude app (also Settings, Files ...; the
     game, the launcher and Chrome are X windows). Decided once a spell, when it starts: within CLOSE_GRACE_S of our
-    own close of a window (or of the start) it's the window manager's doing, not the owner's."""
-    if not os.environ.get("WAYLAND_DISPLAY"):
+    own close of a window (or of the start) it's the window manager's doing, not the owner's. Never on a display of the
+    game's own (MM_NESTED): every window there is ours, the owner's apps are never in it, and our keys and clicks can't
+    reach them; nothing in front there is only a display that was just restarted (reconnect forgets the window in
+    front), which activate's raise and X focus fix. (mini-8 :5, 2026-12-04 16:45:55: new-to-fm's stuck restart sat
+    "paused: another app (e.g. Claude) is in front" 48 s after the display came back, until its launcher was focused
+    by hand; owner: "why does it take so long for a wayland to load each time ... speed it up".)"""
+    if NESTED or not os.environ.get("WAYLAND_DISPLAY"):
         return False
     if _active() != 0:
         _spell["owner"] = None
