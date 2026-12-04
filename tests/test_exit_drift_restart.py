@@ -20,6 +20,7 @@ import login  # noqa: E402
 checks = []
 saved_env = os.environ.get("DISPLAY")
 saved_ew = (ew.seen_exit, ew.start_exit, ew.drifted, ew.check_now, dict(ew._state))
+ew._quality = lambda n, drift: None   # (this PC's real VPN record left alone: vpn_quality)
 
 # -- exit_watch.check_now: a look made now, not the watch's last (up to 20 s old)
 os.environ["DISPLAY"] = ":5"

@@ -55,6 +55,9 @@ try:
     checks.append(("note_drop: its life from the start (8 min), on the bad list file", (round(d["lived_s"] / 60),
                    open(vq.BAD_FILE).read()), (8, "174.115.1.2\n")))
     checks.append(("... both sent to the server", [e["event"] for e in sent], ["up", "drop"]))
+    checks.append(("note_drop: an exit that isn't the display's own (a test's made-up move): not noted",
+                   (vq.note_drop("8", "moved", ip="70.31.31.146"), vq.note_drop("5", "moved", ip="70.31.31.146"),
+                    len(sent)), (None, None, 2)))
 
     # -- exit_watch: a move noted once however many looks see it, the start before it
     import exit_watch

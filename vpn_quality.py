@@ -162,12 +162,13 @@ def note_up(n):
 def note_drop(n, why, ip=None):
     """Display :n's exit dropped (why: "moved" or "reached nothing"): its life from the sandbox's start under it."""
     rec = _record(n)
-    ip = ip or (rec or {}).get("ip")
-    if not ip:
+    if not rec or (ip and ip != rec["ip"]):
+        # (only the exit the display's sandbox started under: a test's made-up move, 70.31.x.x on :5 from
+        #  tests/test_exit_drift_restart.py, was written into this PC's record, 2026-12-04 16:38)
         return None
-    started = (rec or {}).get("at") if (rec or {}).get("ip") == ip else None
+    ip, started = rec["ip"], rec.get("at")
     lived = time.time() - float(started) if started else None
-    return note("drop", ip, f":{n}", lived_s=lived, why=why, cc=(rec or {}).get("country"), city=(rec or {}).get("state"))
+    return note("drop", ip, f":{n}", lived_s=lived, why=why, cc=rec.get("country"), city=rec.get("state"))
 
 
 def refresh(timeout=5):
