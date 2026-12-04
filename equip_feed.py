@@ -55,7 +55,8 @@ MIN_FAIR, CONS_N = 60_000, 10                         # (the tab's MIN_FAIR and 
 # hour; was 40,000, which NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
-CURVE = {"lo": 0.3001, "hi": 0.8444, "mid": 419_784, "g": 4.932, "cap": 0.80}   # the cheapest 2% of price / base, fitted
+import buy_rule as _BR   # (its cap: the S-curves' own, 0.80 x our list price; buy_rule imports nothing at load)
+CURVE = {"lo": 0.3001, "hi": 0.8444, "mid": 419_784, "g": 4.932, "cap": _BR.S_CEILING}   # the cheapest 2% of price / base, fitted
 #  under the 0.80 cap on the list-fair base (research/equip_scrolled/assess_2026-11-28_listed/onegraph.py, 2026-11-28).
 #  Was 0.3001 / 0.8461 / 426,220 / 4.912 on e6c787b's value base; 0.28 / 1.06 / 3,578,400 / 1.63 on the old fair used
 #  (OWNER_DECISIONS 62)

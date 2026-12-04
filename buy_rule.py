@@ -235,7 +235,10 @@ USE_S_CURVE = True
 #  +9.20M), the same 0.44M lost. Was, from 07:51 that day, the 2% fit with ceiling 0.80 and floors set: (0.20, 9,700, 1.91),
 #  (0.50, 126,800, 3.96); the 1.5% fit (0.20, 12,600, 1.50), (0.50, 147,000, 2.37); the 1% fit of 2026-11-26 (0.20,
 #  21,000, 0.96), (0.50, 318,700, 1.35); before that ceiling 0.75, (0.25, 20,000, 0.93), (0.50, 78,800, 0.67).)
-S_CEILING = 0.80   # the cap: never a bid over this x fair (both kinds)
+S_CAP_OF_LIST = 0.80   # the cap is this x our list price (owner, 2026-12-04: "can you see the S curve 0.8 limit is based on
+                       # fair or our listed price which is .975*fair? i want to make it .8*.975*fair"; OWNER_DECISIONS 82)
+S_CEILING = round(S_CAP_OF_LIST * LIST_AT, 4)   # the cap: never a bid over this x fair, every kind (0.78 at LIST_AT 0.975;
+                                                # 0.80 x fair from 2026-10-14 to 2026-12-04)
 S_CURVE = {True: (0.28, 10_900, 1.62),     # stackable: floor, half-way fair, steepness
            False: (0.74, 587_300, 2.44)}   # not stackable
 S_TOP = {True: 0.81, False: 0.88}          # each S's own top (its upper bound before the cap)

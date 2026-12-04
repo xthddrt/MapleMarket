@@ -79,7 +79,7 @@
     <h2>S-curve buy rule</h2>
     <p class="muted" style="margin:0 0 10px">An offer is a buy when its price is at or under its <b>S-curve bid</b>: a share
       of fair that rises with fair, from its kind's floor for cheap items toward its top for dear ones, half-way between them
-      at the half-way fair, and never over the <b>cap</b> (0.80 × fair). Stackables (scrolls), non-stackables (NX, stars)
+      at the half-way fair, and never over the <b>cap</b> (0.80 × our list price: 0.78 × fair). Stackables (scrolls), non-stackables (NX, stars)
       and the owner's seven <b>Etc</b> items (Mushmom Spore, Ancient Scroll, Flaming Feather and the four crafting
       catalysts) each have their own curve.
       Under its kind's <b>minimum fair</b> (stackable and Etc 10,000, non-stackable 40,000) nothing is a buy, whatever the
@@ -139,7 +139,7 @@
     buys</b>: the live buyer's S-curve (buy_rule.py; its numbers change at the owner's request, not with a refit). Rows: <b>green</b> both buy; <b>amber "ADDS"</b> only
     the S-curve; <b>grey "DROPS"</b> only the live buyer.
     The S-curve (owner, 2026-11-19; the live buyer's rule since, replacing the margin rule and the σ and × fair triggers): the
-    cap (0.80 × fair) is the owner's ("i will never buy an item unless price/fair is 0.8 or less", 2026-11-27); each kind's
+    cap is the owner's, 0.80 × our list price (2026-12-04: "i want to make it .8*.975*fair"; 0.80 × fair from 2026-11-27); each kind's
     floor, top, half-way fair and steepness are fitted for the capped curve, the 2% quantile weighed by mesos over the items
     we trade (stat scrolls; NX tradable after a trade, time-limited types included; stars): every sale and the cheapest
     quarter of each item's offers below fair, against the Fair tab's fair just before them. <b>Refit</b> asks the refit PC (research/optimize/refit_watch.py) to fetch the newest
@@ -161,7 +161,7 @@ const COLS = [
   ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["live_bid", "Live bid"], ["live_buys", "Live buys"], ["s24", "Sales 24 h"], ["sold", "Sold"]];
 // The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
 // of 2026-11-26 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
-const BUILTIN = {hi: 0.80, S: {lo: 0.28, top: 0.81, mid: 10900, g: 1.62}, N: {lo: 0.74, top: 0.88, mid: 587300, g: 2.44},
+const BUILTIN = {hi: 0.78, S: {lo: 0.28, top: 0.81, mid: 10900, g: 1.62}, N: {lo: 0.74, top: 0.88, mid: 587300, g: 2.44},
                  E: {lo: 0.6812, top: 0.8061, mid: 28698, g: 2.992}};   // (hi: the cap; E: the owner's Etc items, 2026-11-30)
 let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the built-in numbers)
 // The live buyer's S-curve (buy_rule.S_CURVE, OWNER_DECISIONS 56): the export's meta.live_curve, else these (the same

@@ -934,3 +934,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    15,000 (stat scrolls 215, Etc 19, NX 12, equipment 4, NPC 3); without them 29 fewer trips a day (25%) for 281k a day,
    3.0% of all the expected profit (the scrolls alone: 25 fewer, 2.6%). Scroll lots under it sold slowest: 1-2k realized
    per slot-hour against 12-86k for 20k+ lots.
+82. **The S-curves' cap is 0.80 x our list price (2026-12-04)**: "can you see the S curve 0.8 limit is based on fair or our
+   listed price which is .975*fair? i want to make it .8*.975*fair". It was 0.80 x fair. buy_rule.S_CAP_OF_LIST 0.80 and
+   S_CEILING = 0.80 x LIST_AT (0.78 x fair at 0.975), for the stat scrolls', NX pieces' and Etc items' curves; the
+   equipment rule's cap (equip_feed.CURVE "cap", on its base) is the same number. The curves themselves are unchanged
+   (a refit on the last 14 days and on all the data: research/scurve_refit, not applied). The Deviation tab follows.
