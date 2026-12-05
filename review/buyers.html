@@ -64,7 +64,7 @@
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
   <details class="card" id="edgeBox"><summary class="sum" id="edge"></summary>
-  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Others', units</th><th>Others', profit</th><th>Our share of profit</th><th>Still up, units</th><th>Its profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
+  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Our share of profit</th><th>Ours, units</th><th>Ours, profit</th><th>All market, units</th><th>All market, profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
@@ -161,11 +161,11 @@ function render() {
     const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
     rows.forEach(([, r]) => ["ours", "market", "left"].forEach(k => { all[k][0] += r[k][0]; all[k][1] += r[k][1]; }));
     const share = r => r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—";
-    $("edge").innerHTML = `<span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b style="color:var(--bad)">${fmt(all.market[1])}</b> others took</span>
-      <span><b>${share(all)}</b> our share of ${fmt(all.ours[1] + all.market[1])}</span><span><b>${fmt(all.left[1])}</b> still up, not sold</span>
-      <span class="muted" title="profit the buy rule would take: ours against what other buyers took">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
-    const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${fmt(r.ours[0])}</td><td>${fmt(r.ours[1])}</td>
-      <td>${fmt(r.market[0])}</td><td>${fmt(r.market[1])}</td><td>${share(r)}</td><td>${fmt(r.left[0])}</td><td>${fmt(r.left[1])}</td></tr>`;
+    $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
+      <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.ours[1] + all.market[1])}</b> all market</span>
+      <span class="muted" title="profit the buy rule would take: ours against the whole market's (ours and what other buyers took)">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
+    const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${share(r)}</td><td>${fmt(r.ours[0])}</td>
+      <td>${fmt(r.ours[1])}</td><td>${fmt(r.ours[0] + r.market[0])}</td><td>${fmt(r.ours[1] + r.market[1])}</td></tr>`;
     $("edgeKinds").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
   } else {
     $("edge").innerHTML = `<span class="muted">Market edge: not worked out yet (the server judges the listings every 10 minutes).</span>`;
