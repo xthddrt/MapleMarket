@@ -8,7 +8,7 @@ flow. from character creation to in fm"). Each stage is its own tool, run in tur
   fm      new-to-fm/maple_island.py to-fm     snails to 150 mesos (level-ups: AP to HP), the ship, the owner's ledges to
                                           each portal, the death on 10001020, the town, the FM's door
 
-    DISPLAY=:9 MM_NESTED=1 python new-to-fm/new_to_fm.py NAME [--slot 1] [--from setup]
+    DISPLAY=:9 MM_NESTED=1 python new-to-fm/new_to_fm.py [NAME] [--slot 1] [--from setup]   (no NAME: a random made-up one)
 
 Run it in its own scope: systemd-run --user --scope -p MemoryMax=2G ... (the owner types any password or code).
 
@@ -236,12 +236,13 @@ def run_stage(cmd, watch=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("name", help="the new character's name (12 letters or digits at most)")
+    ap.add_argument("name", nargs="?", help="the new character's name (12 letters or digits at most); none: a random "
+                    "made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     ap.add_argument("--slot", type=int, default=1, help="its place at character select (1 on a new account)")
     ap.add_argument("--from", dest="start", default="create", choices=STAGES)
     a = ap.parse_args()
     py, tools = sys.executable, os.path.dirname(os.path.abspath(__file__))
-    cmds = {"create": [py, "-W", "ignore", os.path.join(tools, "create_character.py"), a.name],
+    cmds = {"create": [py, "-W", "ignore", os.path.join(tools, "create_character.py")] + ([a.name] if a.name else []),
             "setup": [py, "-W", "ignore", os.path.join(tools, "setup_character.py"), "--slot", str(a.slot)],
             "route": [py, "-W", "ignore", os.path.join(tools, "replay_route.py")],
             "fm": [py, "-W", "ignore", os.path.join(tools, "maple_island.py"), "to-fm"]}
@@ -291,7 +292,7 @@ def main():
             restarts += 1
             if not restart(d[0], d[1]):
                 sys.exit(f"stopped at {stage}; once the game is back: --from {stage}")
-    log(f"IN THE FREE MARKET: {a.name}, {(time.time() - t_all) / 60:.1f} min" +
+    log(f"IN THE FREE MARKET: {a.name or 'the name CREATED above'}, {(time.time() - t_all) / 60:.1f} min" +
         (f" ({restarts} restart{'s' if restarts > 1 else ''} for a moved VPN exit)" if restarts else ""))
 
 

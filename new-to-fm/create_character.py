@@ -57,9 +57,10 @@ def same(gray, origin, ref, box, slack=6):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("name", nargs="?", help="NAME, or NAME1,NAME2,... tried in turn (then made-up two-word ones)")
+    ap.add_argument("name", nargs="?", help="NAME, or NAME1,NAME2,... tried in turn (then made-up two-word ones); "
+                    "none: a random made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     a = ap.parse_args()
-    names = (a.name or "").split(",")
+    names = a.name.split(",") if a.name else []
     if not all(n and len(n) <= 12 and n.isalnum() for n in names):
         sys.exit("a name of 12 letters or digits at most (or several, comma-separated)")
     import shop_reader as sr   # (here: they open the game's display)
