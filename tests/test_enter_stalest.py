@@ -32,12 +32,12 @@ try:
     rm.to_entrance = lambda hwnd: True
     rm.claim_channel = lambda order, **kw: (order[0], None)
     fake_game({3})
-    checks.append(("1 and 4 full: 1 five times, 4 twice, then 3 (once is enough)",
-                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet), tried[:]), ((3, False, 0), [1, 1, 1, 1, 1, 4, 4, 3])))
+    checks.append(("1 and 4 full: 1 TRIES_BY_RANK[0] times, 4 twice, then 3 (once is enough)",
+                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet), tried[:]), ((3, False, 0), [1] * rm.TRIES_BY_RANK[0] + [4, 4, 3])))
     tried.clear()
     fake_game({16})
     checks.append(("1, 4, 3 full: the rest once each, in order",
-                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet)[0], tried[:]), (16, [1, 1, 1, 1, 1, 4, 4, 3, 16])))
+                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet)[0], tried[:]), (16, [1] * rm.TRIES_BY_RANK[0] + [4, 4, 3, 16])))
     tried.clear()
     fake_game({1})
     checks.append(("the stalest lets us in at once: no other tried",
@@ -78,7 +78,7 @@ try:
     shuffle, rm.unclaimed_order = rm.unclaimed_order, list
     late, rm.late_claim = rm.late_claim, lambda ch, log=print: None
     checks.append(("the server down: tried unclaimed, same order",
-                   (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (3, [1, 1, 1, 1, 1, 4, 4, 3])))
+                   (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (3, [1] * rm.TRIES_BY_RANK[0] + [4, 4, 3])))
     rm.unclaimed_order, rm.late_claim = shuffle, late
     tried.clear()
     rm.claim_channel = lambda order, **kw: (None, "every channel is taken by another PC ([1, 4, 3])")
