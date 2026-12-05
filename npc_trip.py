@@ -30,10 +30,26 @@ LIST = (686, 318, 886, 558)     # our items' list: x0, y0, x1, y1 (6 rows of 40 
                                 # a player's name tag was read as an item, 2026-11-25 14:49)
 SHOP_TOP = (556, 215, 1036, 300)   # the shop's top: "BUY ITEM" and "SELL ITEM"
 BOX = (556, 330, 860, 470)      # the box after a double-click: "How many are you willing to sell?" (or a yes/no)
+# The list shows 6 of a tab's items; one further down is reached with the mouse wheel over the list (owner, 2026-12-04:
+# "counterfeits constantly go to npc but not sell anything ... either it doesn't know how to scroll down items to find
+# what to sell or something else": Power Elixir sat below 6 scrolls on the use tab, every trip stopped on it, the Silver
+# Ingots unsold too, and the next store tried again ~10 min later). The cursor rests in the list's lower right corner
+# (the game's hand is drawn down-right of its point, so it covers no item's name); one notch at a time, read again,
+# until the name shows or the list stops moving (its end).
+WHEEL_AT = (LIST[2] - 8, LIST[3] - 8)
+WHEEL_MAX = 30                  # notches down at most (a full tab is 96 items)
+WHEEL_SETTLE_S = 0.3            # the list redrawn after a notch
+MATCH = 0.8                     # a row's name this alike (difflib) is the item
+MISSING_S = 6 * 3600            # an item the list didn't show even scrolled: no trip for it for this long (it stays
+                                # held; a runner restart tries it again)
 
 
 class Failed(Exception):
     pass
+
+
+class NotListed(Failed):
+    """The item isn't on the shop's list, scrolled to its end: the trip goes on with the other items."""
 
 
 def _words(hwnd, box):
@@ -98,20 +114,70 @@ def open_shop(hwnd, log=print):
     log(f"  shop open ({time.time() - t0:.1f}s)")
 
 
+_SCROLLED = {}   # (this trip: notches each tab's list was turned down; trip() clears it)
+
+
+def _wheel(hwnd, down, notches=1):
+    """The mouse wheel over our items' list (the cursor moved there first)."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    cx, cy = sr.gio.cursor_pos()
+    if abs(cx - left - WHEEL_AT[0]) > 4 or abs(cy - top - WHEEL_AT[1]) > 4:
+        sr.move_mouse(left + WHEEL_AT[0], top + WHEEL_AT[1])
+        time.sleep(0.15)
+    sr.require_game_in_front()
+    (sr.gio.wheel_down if down else sr.gio.wheel_up)(notches)
+    time.sleep(WHEEL_SETTLE_S)
+
+
+def _find_row(hwnd, tab, name, log=print):
+    """(x, y) of `name`'s row on the list, the list turned down notch by notch while it isn't in view. Raises NotListed
+    (with the names read) when the list's end comes first."""
+    want = _letters(name)
+
+    def look():
+        words = _words(hwnd, LIST)
+        names = [w for w, _, _ in words if "meso" not in _letters(w)]
+        rows = [(difflib.SequenceMatcher(None, want, _letters(w)).ratio(), x, y) for w, x, y in words
+                if "meso" not in _letters(w)]
+        return max(rows, default=(0, 0, 0)), names
+
+    if _SCROLLED.get(tab):   # (turned down for an item before: back to the top, the item may sit above)
+        _wheel(hwnd, False, _SCROLLED[tab] + 1)
+        _SCROLLED[tab] = 0
+    best, names = look()
+    seen = list(names)
+    known = {_letters(n) for n in names}
+    notches = 0
+    while best[0] < MATCH and notches < WHEEL_MAX:
+        _wheel(hwnd, True)
+        notches += 1
+        _SCROLLED[tab] = _SCROLLED.get(tab, 0) + 1
+        best, names = look()
+        if best[0] >= MATCH:
+            break
+        new = [n for n in names if _letters(n) not in known]
+        if not new:   # (no name not read before: the list didn't move, its end; spaces and case aside, as OCR reads them)
+            break
+        known |= {_letters(n) for n in new}
+        seen += new
+    if best[0] < MATCH:
+        raise NotListed(f"{name} isn't on the shop's {tab} list"
+                        + (f", turned down {notches} notches" if notches else "") + f" ({seen[:30]})")
+    if notches:
+        log(f"  {name}: {notches} notches down the {tab} list")
+    return best[1], best[2]
+
+
 def sell(hwnd, tab, name, units, npc_price, log=print):
-    """Sell every unit of `name` from `tab`: its row found by name, double-clicked, the box's OK (Enter); checked by our
-    mesos on the game server's messages. Returns the mesos it brought."""
+    """Sell every unit of `name` from `tab`: its row found by name (the list turned down while it isn't in view:
+    _find_row), double-clicked, the box's OK (Enter); checked by our mesos on the game server's messages. Returns the
+    mesos it brought."""
     import packet_shop
     sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
     time.sleep(0.3)
-    want = _letters(name)
-    rows = [(difflib.SequenceMatcher(None, want, _letters(w)).ratio(), x, y) for w, x, y in _words(hwnd, LIST)
-            if "meso" not in _letters(w)]
-    best = max(rows, default=(0, 0, 0))
-    if best[0] < 0.8:
-        raise Failed(f"{name} isn't on the shop's {tab} list ({[w for w, _, _ in _words(hwnd, LIST)]})")
+    x, y = _find_row(hwnd, tab, name, log)
     before = packet_shop.mesos_now()
-    sr.click(hwnd, best[1], best[2], double=True, jitter_x=3, jitter_y=2)
+    sr.click(hwnd, x, y, double=True, jitter_x=3, jitter_y=2)
     if not _wait_text(hwnd, BOX, "sell", timeout=3.0):
         raise Failed(f"no box after double-clicking {name}")
     sr.press_key("enter")
@@ -140,15 +206,33 @@ def back_to_market(hwnd, log=print):
         raise Failed("didn't get back into the Free Market")
 
 
+MISSING = {}   # {item name: until (epoch s)}: not on the NPC's list even scrolled to its end (MISSING_S)
+
+
 def trip(hwnd, items, log=print):
-    """items: [(tab, name, units, npc_price)]. The mesos the NPC paid. Raises Failed with where it stopped."""
+    """items: [(tab, name, units, npc_price)]. The mesos the NPC paid. Raises Failed with where it stopped. An item the
+    list doesn't show, scrolled to its end (NotListed), is left (MISSING, no trip for it for MISSING_S) and the others
+    are still sold (it stopped the whole trip before, every time)."""
     t0 = time.time()
+    _SCROLLED.clear()
     to_store(hwnd, log)
     open_shop(hwnd, log)
-    got = sum(sell(hwnd, *it, log=log) for it in items)
+    got, sold = 0, 0
+    for it in items:
+        try:
+            got += sell(hwnd, *it, log=log)
+            sold += 1
+        except NotListed as e:
+            MISSING[it[1]] = time.time() + MISSING_S
+            log(f"  {e}: left, no trip for it for {MISSING_S // 3600} h")
     back_to_market(hwnd, log)
-    log(f"  NPC trip: {len(items)} items, +{got:,} mesos, {time.time() - t0:.0f}s")
+    log(f"  NPC trip: {sold} of {len(items)} items sold, +{got:,} mesos, {time.time() - t0:.0f}s")
     return got
+
+
+def missing(name, now=None):
+    """True while `name` is left out of the trips (MISSING)."""
+    return MISSING.get(name, 0) > (time.time() if now is None else now)
 
 
 SALES_LOG = os.path.join(sr.ROOT, "logs", "npc_sales.jsonl")
@@ -202,6 +286,9 @@ def sell_held(hwnd, log=print):
         log(f"  the NPC trip waits: no store plan ({type(e).__name__}: {e})")
         return 0
     items = store.npc_bound(inv, listing)
+    left = [n for _, n, _, _ in items if missing(n)]   # (not on the NPC's list last trip: no trip for it yet)
+    if left:
+        items = [it for it in items if it[1] not in left]
     value = sum(units * npc for _, _, units, npc in items)
     forced = bool(items) and owner_held()   # (nothing the NPC would take: no trip, forced or not)
     if value < store.NPC_TRIP_MIN and not forced:
