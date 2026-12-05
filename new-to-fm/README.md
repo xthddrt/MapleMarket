@@ -46,7 +46,7 @@ Everything from **the display's own checkout** (its sandbox writes the game's me
    DISPLAY=:9 MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-to-fm/new_to_fm.py --slot 1
    ```
    No name: a random made-up two-word one (owner, 2026-12-05: "it always chooses a name for me and its a random one"),
-   another if it's taken. A name of your own goes before `--slot`: 12 letters or digits at most; or
+   another if it's taken. A name of your own goes before `--slot`: 12 letters at most, no digits (owner, 2026-12-05); or
    `NAME1,NAME2,...`: a taken name is answered in place with the next (then made-up two-word ones). `--slot`: the character's place at character select (1 on a new account).
    It ends with `IN THE FREE MARKET`. Any stage that isn't where it should be stops everything (nothing more is
    pressed); `--from create|setup|route|fm` starts again at a stage. A character already in the game anywhere on the
