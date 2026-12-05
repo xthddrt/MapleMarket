@@ -8,6 +8,7 @@ board and winuser checks. Temp folders, a fake /sys; no Wine, no sandbox.
     python tests/test_sandbox_hw_story.py      ends with FAILURES: n
 """
 import calendar
+import shutil
 import json
 import os
 import subprocess
@@ -244,6 +245,29 @@ f1, f2 = fence("192.168.1.1"), fence("10.0.2.3")
 checks.append(("the fence: DNS address accepted before the private ranges are dropped; nothing else of 192.168/16 let through",
                ("ip daddr 192.168.1.1 accept" in f1, f1.index("ip daddr 192.168.1.1 accept") < f1.index("192.168.0.0/16"), "ip daddr 10.0.2.3 accept" in f2,
                 "192.168.0.0/16" in f1 and "10.0.0.0/8" in f1), (True, True, True, True)))
+# QUIC refused by the fence itself, not only by client-server's recording (linux-B :7, 2026-12-05: Nexon's HTTP/3 never
+# answered through its exit; pages hung; "way laggier than the other ones", whose PCs have client-server)
+checks.append(("the fence: QUIC (UDP 443) refused on eth0, after DNS and loopback, before the private ranges; in both renderings",
+               [('oifname "eth0" udp dport 443 reject' in f, f.index('oifname "lo" accept') < f.index("udp dport 443 reject") < f.index("10.0.0.0/8"))
+                for f in (f1, f2)], [(True, True), (True, True)]))
+if shutil.which("unshare") and shutil.which("nft"):
+    with open(os.path.join(TMP, "fence.nft"), "w") as fh:
+        fh.write(f1)
+    probe = ("import socket\n"
+             "def udp(a, p):\n"
+             "    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(0.5)\n"
+             "    try:\n"
+             "        s.connect((a, p)); s.send(b'x' * 1200); s.recv(10); return 'answered'\n"
+             "    except (ConnectionRefusedError, PermissionError): return 'refused'\n"
+             "    except OSError: return 'passed'\n"
+             "print(udp('52.84.1.1', 443), udp('192.168.1.1', 53), udp('52.84.1.1', 3478))\n")
+    live = subprocess.run(["unshare", "-rn", "sh", "-c",
+                           "ip link add eth0 type dummy && ip addr add 192.168.1.37/24 dev eth0 && ip link set eth0 up && "
+                           f"ip route add default via 192.168.1.1 && nft -f {os.path.join(TMP, 'fence.nft')} && python3 -c \"$P\""],
+                          capture_output=True, text=True, env=dict(os.environ, P=probe))
+    if live.returncode == 0:
+        checks.append(("the fence, loaded in a throwaway namespace: QUIC out refused at once; DNS to the gateway and other UDP not",
+                       live.stdout.split(), ["refused", "passed", "passed"]))
 
 # -- the audit's lan and screen checks
 FIB = ("Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 0.0.0.0\n        /0 universe UNICAST\n     +-- 127.0.0.0/8 2 0 2\n        |-- 127.0.0.1\n"

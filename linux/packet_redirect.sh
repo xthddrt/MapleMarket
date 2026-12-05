@@ -11,6 +11,12 @@
 # before), where the game's programs talk to each other (2026-11-16: dropped, PLAY showed "The game world is down for
 # maintenance"); IPv6 only on loopback. No fence, no sandbox.
 #
+# QUIC (UDP 443) refused in the fence itself, on every PC: web pages go over HTTPS on TCP at once. (linux-B :7, 2026-12-05:
+# www.nexon.com's HTTP/3 through its Toronto exit set up and then never answered, every time, while Google's and YouTube's
+# QUIC worked; Chrome and the launcher sat on Nexon's pages, the launcher's page ~2 min a start, the sign-in's hand-back
+# page never came back; with QUIC off the login page loaded in 6 s. Owner: "i feel like this wyalnd sandbox is way laggier
+# than the other ones": the others' PCs have client-server, whose recording below already refused QUIC; linux-B hasn't.)
+#
 # The redirect is added only once the proxy listens, and taken away when the proxy ends: a connection never meets a
 # proxy that isn't there. Its own connections carry mark 0x4d4d and aren't redirected. No sudo: the rules live in
 # this namespace only.
@@ -26,6 +32,7 @@ table ip mm_fence {
         type filter hook output priority 0; policy accept;
         ip daddr $DNS accept
         oifname "lo" accept
+        oifname "eth0" udp dport 443 reject
         ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } meta l4proto { tcp, udp } add @dropped { ip daddr . meta l4proto . th dport } drop
         ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } drop
     }
