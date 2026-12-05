@@ -1908,8 +1908,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
     "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2.1-buyer",
     "linux-home-2-E": "home-2.2-buyer",
-    "linux-home-2-F": "home-2.3-buyer", "linux-home-2-G": "home-2.4-buyer",   # (HOME-2 :7 and :10, buyer/sellers built
-    #   2026-12-05 for the owner's 6-display plan)
+    "linux-home-2-F": "home-2-C", "linux-home-2-G": "home-2-D",   # (HOME-2 :7 and :10, built 2026-12-05 for the owner's
+    #   6-display plan; scrapers: "both of these accounts are scrapers so get them up and running and make sure pc tab has
+    #   them logged as home-2-C and D". The old linux-home-2-C, also "home-2-C", stays hidden below)
     "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.2.1",   # (WORK's :6, icbc; its :5, a new account
     #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
     #   name work-1.2.1 and the existing runner here should be work-1.1.1")
