@@ -4,8 +4,9 @@ sales or quotes we saw, what were the ones with the largest expect profit if we 
 profit with the condition it is 20% discount at a minimum vs fair at time of sale and atleast 15k of profit for the
 entire slot").
 
-    python research/untraded_items/untraded.py fetch [DB [traded]]   the server's Fair tab series of every untraded item
-                                                         (or, "traded": of the items we trade, the yardstick), 8 days
+    python research/untraded_items/untraded.py fetch [DB [traded | equipment]]   the server's Fair tab series of every
+                                                         untraded item (or, "traded": of the items we trade; "equipment":
+                                                         of every equipment item), 8 days
                                                          (one request an item, spaced out; cached in work/). DB: a
                                                          scraper's market.db (the game's item table)
     python research/untraded_items/untraded.py report    the table (results.json, results.csv) from the cache and
@@ -69,18 +70,24 @@ def traded(items, db):
     return {int(it["key"]): "traded" for it in items if it["key"].isdigit() and int(it["key"]) in buy}
 
 
+def equipment(items):
+    """{item id: "equipment"} of the Fair tab's equipment items (their copies judged one by one: report.py)."""
+    return {int(it["key"]): "equipment" for it in items if it["key"].isdigit() and it.get("group") == "Equipment"}
+
+
 def fetch(db_path, which="untraded"):
     import sync_client
     # (MM_CONFIG: a display checkout's config.local.json, when the main checkout's holds only the PC-wide keys)
     cfg = json.load(open(os.environ["MM_CONFIG"])) if os.environ.get("MM_CONFIG") else sync_client.load_config()
     os.makedirs(os.path.join(WORK, "item"), exist_ok=True)
-    if which == "traded" and os.path.exists(os.path.join(WORK, "items.json")):   # (the same table as the untraded pass)
+    if which != "untraded" and os.path.exists(os.path.join(WORK, "items.json")):   # (the same table as the untraded pass)
         table = json.load(open(os.path.join(WORK, "items.json")))
     else:
         table = sync_client.get(cfg, "/api/fair/items", timeout=90)
         json.dump(table, open(os.path.join(WORK, "items.json"), "w"))
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    want = traded(table["items"], db) if which == "traded" else classes(table["items"], db)
+    want = (traded(table["items"], db) if which == "traded" else equipment(table["items"]) if which == "equipment"
+            else classes(table["items"], db))
     print(f"{len(want)} {which} items priced by the Fair tab", collections.Counter(want.values()).most_common(), flush=True)
     for n, iid in enumerate(sorted(want)):
         path = os.path.join(WORK, "item", f"{iid}.json")
