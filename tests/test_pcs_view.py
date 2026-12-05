@@ -64,6 +64,10 @@ checks = [
     ("... a FINISHED line at 10:10 ends the run there (a minute), 10:20 starts again",
      cs.uptime_spans({600: False, 610: True, 620: False}, 10**6), [[36000, 36660], [37200, 37380]]),
     ("... not past now", cs.uptime_spans({600: False}, 36060), [[36000, 36060]]),
+    ("the buyers' names (owner, 2026-12-05), listed first by their -buyer; work-1.2.1 and mini-6.1-buyer off the tab",
+     ([cs.PC_NAMES[m] for m in ("linux4", "linux-home-2-D", "linux-home-2-E")],
+      {"richard-linux-5", "mini-6-1-buyer"} <= cs.PCS_RETIRED),
+     (["home-1.1-buyer", "home-2.1-buyer", "home-2.2-buyer"], True)),
 ]
 bad = 0
 for name, got, want in checks:

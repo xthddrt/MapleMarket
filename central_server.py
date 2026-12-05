@@ -1899,12 +1899,13 @@ def _mask(text):
 
 
 PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the owner's PC, its displays A, B, ...
-    "linux4": "home-1-A", "linux": "home-1-B", "linux2": "home-1-C",
+    "linux4": "home-1.1-buyer", "linux": "home-1-B", "linux2": "home-1-C",   # (the buyers "-buyer", listed first: owner,
+    #   2026-12-05, "home-1.1-buyer and home-2.1-buyer and home-2.2-buyer instead of home-1-A"; Brahma, Counterfeits, Illusionists)
     "linux7": "home-1-D",   # (:7, built from nothing 2026-12-04 for a new account in Brahma's place; owner: "the pc tab name
     #                         it should have is home-1-D". linux3, the old home-1-D, stays retired)
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
-    "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2-D",
-    "linux-home-2-E": "home-2-E",
+    "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2.1-buyer",
+    "linux-home-2-E": "home-2.2-buyer",
     "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.2.1",   # (WORK's :6, icbc; its :5, a new account
     #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
     #   name work-1.2.1 and the existing runner here should be work-1.1.1")
@@ -1927,7 +1928,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-4-8",   # (mini-4.1: its account permanently blocked by Nexon 2026-12-03 13:29 local, :8 deleted for :9)
                "mini-5-6",   # (mini-5.1; owner, 2026-12-03: "you can remove 4.1 and 5.1 mini rows they are irrelevant now")
-               "linux-home-2-C"}   # (home-2-C; owner, 2026-12-03: "remove home-2-c row on pc tab")
+               "linux-home-2-C",   # (home-2-C; owner, 2026-12-03: "remove home-2-c row on pc tab")
+               "richard-linux-5", "mini-6-1-buyer"}   # (work-1.2.1 and mini-6.1-buyer; owner, 2026-12-05: "remove the rows")
 #   PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
 #   down ones are never used anymore you can just remove those rows"; their logs are kept). linux-B: its :5 account
 #   (lucasleemewtwo, Google's recovery-phone checks) stopped; linux-B-6 (:6) took its place as mini-2 (owner, 2026-11-29:
@@ -2231,7 +2233,8 @@ def _pcs_make():
         p["status"] = pc_status(p["log_at"], p["line"], now.strftime(_TS), p.get("signin_at"))
     order = {"signin": 0, "live": 1, "quiet": 2, "down": 3}   # (one waiting for the owner first: it needs them)
     view = {"now": now.strftime(_TS), "stale": stale, "live_s": PCS_LIVE_S, "quiet_s": PCS_QUIET_S, "waiting_s": PCS_WAITING_S,
-            "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower())), "held": refresh_held()}
+            "pcs": sorted(pcs.values(), key=lambda p: (not p["name"].endswith("-buyer"), order[p["status"]], p["name"].lower())),
+            "held": refresh_held()}   # (the buyers on top: owner, 2026-12-05)
     _PCS[:] = [time.time(), view]
     return view
 

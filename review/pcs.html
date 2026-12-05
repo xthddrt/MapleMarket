@@ -139,7 +139,8 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
   const live = (spans, a, b) => spans.reduce((s, [f, t]) => s + Math.max(0, Math.min(b, t * 1000) - Math.max(a, f * 1000)), 0);
   const hm = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-  const pcs = [...data.pcs].sort((x, y) => x.name.localeCompare(y.name)), n = pcs.length;
+  const buyer = p => p.name.endsWith("-buyer");   // (the buyers on top: owner, 2026-12-05)
+  const pcs = [...data.pcs].sort((x, y) => (buyer(y) - buyer(x)) || x.name.localeCompare(y.name)), n = pcs.length;
   const row = (name, cls, liveOf, tip, total) => `<tr class="${cls}"><td class="l"><b>${esc(name)}</b></td>` +
     blocks.map(day => `<td><div class="d">${day.map(([a, b]) => {
       if (a >= now) return `<i class="fut"></i>`;
