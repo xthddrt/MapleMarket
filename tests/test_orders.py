@@ -59,6 +59,12 @@ got3 = cs.claim_orders({"machine": "desk2"})["orders"]
 checks.append(("then the re-sent order (bought before), and nothing left", ([o["id"] for o in got3],
                cs.claim_orders({"machine": "desk2"})["orders"]), (f, [])))
 cs.order_results({"results": [{"id": f[0], "result": "bought 1 at 5000"}]})   # (done: out of the later checks' way)
+# (owner, 2026-12-05: "the next one queued is always the one with highest expected profit")
+lo = cs.post_orders({"orders": [order(channel=20, room=1, seller="Lo", expected_profit=1000.0)]})["ids"]
+hi = cs.post_orders({"orders": [order(channel=21, room=2, seller="Hi", expected_profit=90000.0)]})["ids"]
+checks.append(("next trip: the highest expected profit first, not the oldest",
+               [[o["id"] for o in cs.claim_orders({"machine": "desk2"})["orders"]] for _ in range(2)], [hi, lo]))
+cs.order_results({"results": [{"id": hi[0], "result": "not seen"}, {"id": lo[0], "result": "not seen"}]})
 # an order that ended without a buy doesn't block the same offer seen again (owner, 2026-10-14: "if its a buy order. we
 # must go check it"): Ann's slot-5 order ended 'not seen' above, so the same offer again is a NEW order
 h = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]

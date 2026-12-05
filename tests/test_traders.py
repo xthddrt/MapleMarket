@@ -586,6 +586,16 @@ checks.append(("the runner's beat carries its config's backup_buyer",
                db.execute("SELECT backup FROM traders WHERE account = ?", (C,)).fetchone(), (1,)))
 cfg.pop("backup_buyer")
 
+# --- the next trip: the highest expected profit, not the oldest (owner, 2026-12-05: "the next one queued is always the one
+#     with highest expected profit")
+clear()
+beat(C, MC, 50_000_000)
+lo = order(1000, room=1, expected_profit=500.0)
+hi = order(2000, room=2, expected_profit=90_000.0)
+checks.append(("a live account's next trip: the higher expected profit first, then the older one",
+               (claim(C, MC), claim(C, MC)), ([hi], [lo])))
+clear()
+
 fails = 0
 for what, got, want in checks:
     ok = got == want
