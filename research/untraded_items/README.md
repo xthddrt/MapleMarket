@@ -33,6 +33,14 @@ Three places hold nearly all of it:
 The NX items untradable after a trade (Selective 5-slot Coupon, SP Reset Scroll: 1.4M) can't
 be sold on at all, and the thin equipment the rules exclude adds 0.7M.
 
+**Untradable after a trade (owner's follow-up, 2026-12-05: "remove all items that are untradable after trade").** The
+game's tooltip says "Untradable after transaction" on Item Megaphone, Safety Charm, Super Megaphone, Mystery Fashion
+Crate, Mystery Hair Coupon, the Signature coupons, Water of Life, Selective 5-slot Coupon, SP Reset Scroll and the Auto
+Move Skills (nx_trade.py's labels; the Fair tab's tag "untradable after a trade"): bought once, they can't be sold on, so
+none of them is a trade, and the packs-against-singles idea above doesn't work. 28.7M of the total is in these items.
+Black Friday Mystery Fashion Crate hasn't been read yet; its sibling Mystery Fashion Crate is untradable after a trade.
+`work/top100_tradable.md`: the top 100 without them.
+
 ## By reason
 
 | Why it isn't bought | Items with a counted slot | Slots | Sold | Offers not seen sold | **Total** | Resellable in a week | Seen on offer by a scraper |
