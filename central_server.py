@@ -792,6 +792,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN channel INTEGER")   # (... and before its channel, 2026-12-04)
     if "fullest" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN fullest INTEGER")   # (... and before the buyer's swap by room, 2026-12-05)
+    if "tabs" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN tabs TEXT")   # (... and its slots used by tab, the same day)
     if "backup" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN backup INTEGER")   # (... and before the backup buyer, 2026-12-04)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
@@ -973,7 +975,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "holds", "setup", "channel", "fullest")
+            "holds", "setup", "channel", "fullest", "tabs")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -985,13 +987,20 @@ def _live_traders(db):
             t["holds"] = [str(k) for k in json.loads(t["holds"] or "[]")]
         except (TypeError, ValueError):
             t["holds"] = []
+        try:
+            t["tabs"] = dict(json.loads(t["tabs"] or "{}"))
+        except (TypeError, ValueError):
+            t["tabs"] = {}
     return out
 
 
 FULL_AT = 25       # the buyer with this many slots used in any one tab (of TAB_SLOTS) is full: a seller takes over
 ROOM_AT = 20       # ... one with this many or fewer in its fullest tab (its store's rows counted: they come back when it
 #                    closes), so the two don't swap back and forth at the line
-TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with one full takes no order
+TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with one full takes no order for that tab
+#                    (owner, 2026-12-05: "only if its the orders for that tab. they should still be able to take orders
+#                    for other tabs")
+TAB_OF_KIND = {"equipment": "equip", "stat scroll": "use", "stars": "use", "etc": "etc"}   # (_group_of's kinds; NX: Deco)
 HOT_PROFIT = 200_000   # a room with an order expected to make this much or more goes to every account that can take it
 
 
@@ -1092,8 +1101,25 @@ def _tried(o):
     return set(json.loads(o.get("raced_by") or "[]")) | set(json.loads(o.get("passed_by") or "[]"))
 
 
-def _can_take(t, cost, tried=()):
-    return _affords(t, cost) and _used(t) < TAB_SLOTS and t["machine"] not in tried
+def _order_tab(o):
+    """The inventory tab an order's item goes into, of those with TAB_SLOTS slots (Equip, Use, Etc); None: another (NX:
+    Deco), or not known."""
+    try:
+        return TAB_OF_KIND.get(_group_of(int(o.get("item_id"))))
+    except (TypeError, ValueError, sqlite3.Error):
+        return None
+
+
+def _has_slot(t, o):
+    """Account t has a slot free in the tab the order's item goes into (not known: taken to have one)."""
+    used = (t.get("tabs") or {}).get(_order_tab(o))
+    return used is None or used < TAB_SLOTS
+
+
+def _can_take(t, orders, tried=()):
+    """Account t can take these orders together: its mesos cover them, a slot free for each, none tried by it before."""
+    return (_affords(t, sum(order_cost(o) for o in orders)) and t["machine"] not in tried
+            and all(_has_slot(t, o) for o in orders))
 
 
 def reopen_stale_claims(db):
@@ -1129,7 +1155,7 @@ def _hot_claims(db, account, live, max_age_s):
         return []
     top = _most_profit(rows)
     room = [r for r in rows if (r["channel"], r["room"]) == (top["channel"], top["room"])]
-    return room if _can_take(me, sum(order_cost(r) for r in room)) else [top] if _can_take(me, order_cost(top)) else []
+    return room if _can_take(me, room) else [top] if _can_take(me, [top]) else []
 
 
 def _goes_to(o, live, account):
@@ -1146,9 +1172,8 @@ def route_room(orders, live):
     """The accounts a room's open orders go to, together (rules 1 and 2 above): the buyer if it can take them all, else
     the seller with the most room that can; a room with a HOT_PROFIT order: every account that can. Empty: no one account
     can take it whole."""
-    cost = sum(order_cost(o) for o in orders)
     tried = set().union(*(_tried(o) for o in orders))
-    can = [t for t in live if _can_take(t, cost, tried)]
+    can = [t for t in live if _can_take(t, orders, tried)]
     if not can:
         return set()
     if any((o.get("expected_profit") or 0) >= HOT_PROFIT for o in orders):
@@ -1201,7 +1226,7 @@ def trader_state(db, account=None):
 
 
 def trader_beat(body):
-    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "fullest", "note"} ->
+    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "tabs", "fullest", "note"} ->
     trader_state for that account. The buyer swapped when it's full (_swap_if_full). Open orders are told again when
     what routes them changed (mesos, can take orders, its room, the buyer)."""
     account, machine = str(body.get("account") or ""), str(body.get("machine") or "")
@@ -1210,26 +1235,30 @@ def trader_beat(body):
     num = lambda k: None if body.get(k) is None else int(body[k])
     with ops_lock:
         db = ops()
-        old = db.execute("SELECT mesos, available, store_open, setup, fullest FROM traders WHERE account = ?",
+        old = db.execute("SELECT mesos, available, store_open, setup, fullest, tabs FROM traders WHERE account = ?",
                          (account,)).fetchone()
+        tabs = {str(k): int(v) for k, v in (body.get("tabs") or {}).items() if v is not None}   # (slots used: equip, use, etc)
+        fullest = max(tabs.values()) if tabs else num("fullest")
+        tabs = json.dumps(tabs, sort_keys=True) if tabs else None
         setup = int(bool(body.get("store_setup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
-                   "holds, setup, channel, fullest) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, "
-                   "?, ?, ?, ?) ON CONFLICT(account) "
+                   "holds, setup, channel, fullest, tabs) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, "
+                   "?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
-                   "channel = excluded.channel, fullest = excluded.fullest",
+                   "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    holds, setup, num("channel"), num("fullest")))
+                    holds, setup, num("channel"), fullest, tabs))
         stale = reopen_stale_claims(db)
         swapped = _swap_if_full(db, _live_traders(db))
         db.commit()
         state = trader_state(db, account)
     if (stale or swapped or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
-            or bool(old[2]) != bool(body.get("store_open")) or bool(old[3]) != bool(setup) or old[4] != num("fullest")):
+            or bool(old[2]) != bool(body.get("store_open")) or bool(old[3]) != bool(setup) or old[4] != fullest
+            or old[5] != tabs):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
 

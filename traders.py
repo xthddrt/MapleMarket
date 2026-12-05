@@ -33,7 +33,7 @@ BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 60 s,
 STALE_S = 120             # no answer from the server for this long: this account is buyer and seller again
 DEFAULT_SLOTS = 18
 
-STATUS = {"store_open": False, "store_setup": False, "in_game": True, "available": True, "held": None, "fullest": None,
+STATUS = {"store_open": False, "store_setup": False, "in_game": True, "available": True, "held": None, "tabs": None,
           "note": None}   # (the runner's loop)
 _state = {"state": None, "at": 0.0, "thread": False, "warned": None}
 _now = threading.Event()   # (set: beat at once, beat_now)
@@ -258,10 +258,26 @@ def release(batch, log=print, said=None):
 TABS_30 = {1: "equip", 2: "use", 4: "etc"}   # (an item id's millions: its tab, the ones with 30 slots; buyers.SLOT_LIMIT)
 
 
+def _row_tab(item_id):
+    """The 30-slot tab one of our store's rows comes back to when the store closes; None: an NX item (Deco), another tab."""
+    try:
+        iid = int(item_id)
+    except (TypeError, ValueError):
+        return None   # (a row without a known id: not counted)
+    try:
+        import buyer
+        if buyer.traded(iid) and buyer._trade.get(iid) == "NX":
+            return None
+    except Exception:   # noqa: BLE001  (the kinds not known here: by its id alone)
+        pass
+    return TABS_30.get(iid // 1_000_000)
+
+
 def note_held():
-    """Our item count and our fullest tab for the beat (the main loop's thread: the game server's data is read there
-    only): every inventory slot the store could list from, and our open store's rows (they come back to their tabs when
-    it closes). Fullest: the most slots used in Equip, Use or Etc (the server's swap, central_server.FULL_AT)."""
+    """Our item count and our slots used by tab for the beat (the main loop's thread: the game server's data is read
+    there only): every inventory slot the store could list from, and our open store's rows (they come back to their
+    tabs when it closes). Tabs: Equip, Use and Etc, the ones with 30 slots (the server's swap at FULL_AT in the fullest,
+    and no order for a tab that is full: central_server)."""
     import store
     import store_policy
     n, tabs = 0, {}
@@ -277,10 +293,10 @@ def note_held():
             rows = d.get("rows") or []
             n += len(rows)
             for r in rows:
-                tab = TABS_30.get(int(r.get("item_id") or 0) // 1_000_000)
-                if tab and not r.get("sold"):
+                tab = None if r.get("sold") else _row_tab(r.get("item_id"))
+                if tab:
                     tabs[tab] = tabs.get(tab, 0) + 1
         except (OSError, ValueError, TypeError):
             pass
-    STATUS["fullest"] = max(tabs.get(t, 0) for t in TABS_30.values())
+    STATUS["tabs"] = {t: tabs.get(t, 0) for t in TABS_30.values()}
     STATUS["held"] = n

@@ -44,10 +44,16 @@ def order(price, room=5, profit=20_000, units=1, bundle=1, **kw):
     return i
 
 
-def beat(account, mesos, fullest=0, available=True, store_open=False):
-    return cs.trader_beat({"account": account, "machine": MACHINE[account], "mesos": mesos, "held": fullest,
-                           "fullest": fullest, "available": available, "in_game": True, "slots": 18,
+def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None):
+    """A beat; its slots used by tab: `tabs`, else `fullest` in Use and none in the others."""
+    tabs = tabs or {"equip": 0, "use": fullest, "etc": 0}
+    return cs.trader_beat({"account": account, "machine": MACHINE[account], "mesos": mesos, "held": sum(tabs.values()),
+                           "tabs": tabs, "available": available, "in_game": True, "slots": 18,
                            "store_open": store_open, "store_setup": False, "channel": None})
+
+
+SCROLL, EQUIP, NX = 2040804, 1302000, 1002999   # (made-up ids: a Use item, an Equip one, an NX one (Deco))
+cs._group_of = lambda i: {SCROLL: "stat scroll", EQUIP: "equipment", NX: "NX"}.get(i)
 
 
 def pending(account):
@@ -125,9 +131,18 @@ d2 = order(5_000_000)
 checks.append(("an order over the new buyer's mesos: the full seller takes it, but stays the seller",
                (pending(B), claim(B), buyer()), (1, [d2], I)))
 orders_off()
-beat(B, 57_000_000, fullest=30)
-d3 = order(5_000_000)
-checks.append(("an account with a tab full (30) takes no order", (pending(B), claim(B)), (0, [])))
+# a full tab: no order for that tab, the others still (owner, 2026-12-05: "only if its the orders for that tab")
+beat(B, 57_000_000, tabs={"equip": 4, "use": 30, "etc": 2})
+d3 = order(5_000_000, item_id=SCROLL)
+checks.append(("its Use tab full (30): no scroll order for it", (pending(B), claim(B)), (0, [])))
+orders_off()
+d4, d5, d6 = order(5_000_000, item_id=EQUIP), order(4_000_000, room=6, item_id=NX), order(3_000_000, room=7)
+checks.append(("... an equipment order, an NX one (Deco: no limit) and one of no known kind are still its",
+               (pending(B), claim(B), claim(B), claim(B)), (3, [d4], [d5], [d6])))
+orders_off()
+d7, d8 = order(5_000_000, room=8, item_id=EQUIP), order(4_000_000, room=8, item_id=SCROLL)
+checks.append(("a room with a scroll and an equipment order: not whole (no Use slot); the equipment one alone",
+               (pending(B), claim(B)), (1, [d7])))
 orders_off()
 
 # rule 2: a room with a 200k+ order goes to every account that can take it
@@ -200,21 +215,22 @@ json.dump({"rows": [{"item_id": 2040804, "sold": False}, {"item_id": 2040805, "s
                     {"item_id": 5000000}]}, open(store_policy.OPEN_ROWS, "w"))
 traders.STATUS.update(store_open=False)
 traders.note_held()
-closed = (traders.STATUS["held"], traders.STATUS["fullest"])
+closed = (traders.STATUS["held"], dict(traders.STATUS["tabs"]))
 traders.STATUS.update(store_open=True)
 traders.note_held()
-checks.append(("fullest: the most slots used in Equip, Use or Etc; the open store's unsold rows counted in their tabs",
-               (closed, (traders.STATUS["held"], traders.STATUS["fullest"])), ((30, 14), (34, 15))))
+checks.append(("slots used by tab (Equip, Use, Etc); the open store's unsold rows counted in their tabs",
+               (closed, (traders.STATUS["held"], traders.STATUS["tabs"])),
+               ((30, {"equip": 4, "use": 14, "etc": 2}), (34, {"equip": 5, "use": 15, "etc": 2}))))
 
 buyer_mod.LAST_MESOS[0] = 2_000_000
-traders.STATUS.update(store_open=False, fullest=3, held=3)
+traders.STATUS.update(store_open=False, tabs={"equip": 0, "use": 3, "etc": 0}, held=3)
 beat(B, 60_000_000, fullest=12, store_open=True)
 ok = traders.beat(log=lambda *a: None)
 checks.append(("its beat reaches the server with its fullest tab: it has the most room, so it is the buyer: no store",
                (ok, traders.role(), traders.multi(), traders.no_store(), traders.may_list(),
                 db.execute("SELECT fullest FROM traders WHERE account = ?", (I,)).fetchone()[0]),
                (True, "buyer", True, True, False, 3)))
-traders.STATUS.update(fullest=25)
+traders.STATUS.update(tabs={"equip": 0, "use": 25, "etc": 0})
 traders.beat(log=lambda *a: None)
 checks.append(("full at 25: the server makes Brahma the buyer; this one is a seller and may list",
                (traders.role(), traders.no_store(), traders.may_list()), ("seller", False, True)))
@@ -243,7 +259,7 @@ go, cant = traders.split_whole([{"id": 1, "price": 300_000}, {"id": 2, "price": 
                                 {"id": 3, "price": 100_000}], 450_000)
 checks.append(("split_whole: orders our mesos cover whole, in turn; the rest whole for another account",
                ([o["id"] for o in go], [o["id"] for o in cant]), ([1, 3], [2])))
-traders.STATUS.update(fullest=3)
+traders.STATUS.update(tabs={"equip": 0, "use": 3, "etc": 0})
 traders.beat(log=lambda *a: None)
 beat(B, 60_000_000, fullest=25)   # (Brahma full: this account, with room, is the buyer)
 traders.beat(log=lambda *a: None)
