@@ -30,6 +30,11 @@ STATE_DIR = os.path.expanduser("~/.local/state/maplemarket")
 LOCAL = os.path.join(STATE_DIR, "vpn_exits.jsonl")
 BAD_FILE = os.path.join(STATE_DIR, "vpn_bad_exits.txt")   # (linux/vpn_netns.sh: the same path, under SUDO_USER's home)
 SERVER_BAD = os.path.join(STATE_DIR, "vpn_bad_exits_server.json")   # the server's list, as last fetched
+# Every exit any display had, on this PC (LOCAL) or any PC (the server's list, its last 30 days), one a line: a new
+# display's connect takes none of them (linux/vpn_netns.sh, with every other tunnel's own history on this PC; owner,
+# 2026-12-05: "make sure you choose a new vpn ip address when you make a new wayland sandbox vs the other ones or deleted
+# ones")
+USED_FILE = os.path.join(STATE_DIR, "vpn_used_exits.txt")
 _lock = threading.Lock()
 
 
@@ -84,23 +89,38 @@ def summary(events):
     return out
 
 
-def _server_bad():
+def _server_list(key):
     try:
         with open(SERVER_BAD, encoding="utf-8") as f:
-            return list(json.load(f).get("bad") or [])
-    except (OSError, ValueError):
+            return list(json.load(f).get(key) or [])
+    except (OSError, ValueError, AttributeError):
         return []
 
 
-def write_bad_file(events=None):
-    """BAD_FILE from this PC's record and the server's last list. The IPs written."""
-    ips = sorted(set(bad_from(_events() if events is None else events)) | set(_server_bad()))
+def _server_bad():
+    return _server_list("bad")
+
+
+def _write_lines(path, ips):
     os.makedirs(STATE_DIR, exist_ok=True)
-    tmp = BAD_FILE + ".tmp"
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("".join(ip + "\n" for ip in ips))
-    os.replace(tmp, BAD_FILE)
+    os.replace(tmp, path)
     return ips
+
+
+def write_bad_file(events=None):
+    """BAD_FILE from this PC's record and the server's last list (and USED_FILE with it). The IPs written."""
+    events = _events() if events is None else events
+    write_used_file(events)
+    return _write_lines(BAD_FILE, sorted(set(bad_from(events)) | set(_server_bad())))
+
+
+def write_used_file(events=None):
+    """USED_FILE: every exit in this PC's record and the server's last list of exits. The IPs written."""
+    events = _events() if events is None else events
+    return _write_lines(USED_FILE, sorted({e["ip"] for e in events if e.get("ip")} | set(_server_list("used"))))
 
 
 def _post(ev):
@@ -181,14 +201,17 @@ def refresh(timeout=5):
         return None
     os.makedirs(STATE_DIR, exist_ok=True)
     with open(SERVER_BAD, "w", encoding="utf-8") as f:
-        json.dump({"bad": [b["ip"] if isinstance(b, dict) else b for b in got.get("bad") or []], "at": time.time()}, f)
+        json.dump({"bad": [b["ip"] if isinstance(b, dict) else b for b in got.get("bad") or []],
+                   "used": [e["ip"] for e in got.get("exits") or [] if isinstance(e, dict) and e.get("ip")],
+                   "at": time.time()}, f)
     return write_bad_file()
 
 
 def main(argv):
     if argv[:1] == ["refresh"]:
         got = refresh()
-        print("the server didn't answer" if got is None else f"{len(got)} exits skipped: {BAD_FILE}")
+        print("the server didn't answer" if got is None else f"{len(got)} exits skipped: {BAD_FILE}; "
+              f"{len(write_used_file())} exits had by a display: {USED_FILE}")
         return 0
     evs = _events()
     bad = bad_from(evs)

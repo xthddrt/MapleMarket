@@ -20,6 +20,9 @@
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
 #                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace and its DNS file ("new" after it: accepted)
+#   sudo linux/vpn_netns.sh forget N            its tunnel down and its exit-history emptied: a new display's build exits (installer and
+#                                               launcher downloads, no account) aren't its account's, so its first start picks an exit
+#                                               no display ever had (used_ips; linux/new_display.sh at its end)
 #   sudo linux/vpn_netns.sh fetch N URL FILE    download URL through the tunnel, as the user (not root), into FILE: a display's own
 #                                               copy of Nexon's installer (linux/new_display.sh); exit 1 when the tunnel isn't up
 #   sudo linux/vpn_netns.sh take N OLD          move mm<OLD>'s Mysterium sign-in to mm<N> (OLD's tunnel taken down first), its
@@ -140,7 +143,7 @@ final_connect() {
             rc=0; myst_connect --ip-type residential --country "$cc" ${city:+--city "$city"} >/dev/null || rc=$?
             [ "$rc" = 9 ] && return 9
             [ "$rc" = 0 ] && ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
-            if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken"; then
+            if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken" && ! { strict_new && is_used "$ip"; }; then
                 mark_wg
                 if reaches; then
                     echo "$NS: none at the game's 100 ms: $cc $city ($ms ms when measured) again, try $tried: exit IP $ip" >&2
@@ -225,6 +228,20 @@ HIST=$CONF/exit-history
 BAD_FILE=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.local/state/maplemarket/vpn_bad_exits.txt
 BAD_SKIPS_MAX=4
 is_bad() { [ -n "${1:-}" ] && [ -s "$BAD_FILE" ] && grep -qxF "$1" "$BAD_FILE"; }
+# Exits another account had (owner, 2026-12-05: "make sure you choose a new vpn ip address when you make a new wayland sandbox
+# vs the other ones or deleted ones"): every other tunnel's history on this PC, a deleted display's too (its exit-history stays
+# in /root/mystvpn-mm<N> when the display is deleted or its sign-in taken), and every exit any display of any PC had
+# (vpn_quality.py's USED_FILE: this PC's record and the server's list). This tunnel's own history doesn't count: the same
+# account back on its own exit. A tunnel with no history yet (a new display, a new account) never takes one: a connect that
+# finds only those ends with none (the sandbox tries again); one with a history passes over up to USED_SKIPS_MAX.
+USED_FILE=$(dirname "$BAD_FILE")/vpn_used_exits.txt
+USED_SKIPS_MAX=4
+used_ips() {
+    { for h in /root/mystvpn-mm*/exit-history; do [ "$h" = "$HIST" ] || awk '{print $2}' "$h" 2>/dev/null; done
+      [ -s "$USED_FILE" ] && cat "$USED_FILE"; } | grep -vxF -f <({ awk '{print $2}' "$HIST" 2>/dev/null; echo none; }) | sort -u
+}
+is_used() { [ -n "${1:-}" ] && grep -qxF "$1" <<< "${USED:-}"; }
+strict_new() { [ ! -s "$HIST" ]; }   # (no exit of its own yet: never another account's)
 hist_ips() {   # newest first, each once, for country $1 and city $2 (city empty: any)
     [ -s "$HIST" ] || return 0
     tac "$HIST" | awk -v c="$1" -v city="$2" 'tolower($3) == tolower(c) && (city == "" || tolower($4) == tolower(city)) && !seen[$2]++ {print $2}'
@@ -307,7 +324,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          #  left :5 with no exit at 01:45: US washington's one IP refused 3 times while Mysterium answered 429 to the rest.
          #  Only an exit that reached nothing in this connect is passed over, below)
          taken=""
-         bad_skips=0
+         bad_skips=0; used_skips=0; USED=$(used_ips)
          best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0; ranked=""
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
              [ "$measured" -ge "$TRIES" ] || [ "$attempts" -ge "$ATTEMPTS_MAX" ] && break
@@ -315,7 +332,8 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              grep -qxiF "$pcc $pcity" <<< "$unavailable" && continue
              mine=$(hist_ips "$pcc" "$pcity")
              if [ "$k" -eq 1 ] && ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken" &&
-                ! { is_bad "$ip" && echo "$NS: its saved connection's exit IP $ip is unreliable (vpn_quality): a new one" >&2; }; then
+                ! { is_bad "$ip" && echo "$NS: its saved connection's exit IP $ip is unreliable (vpn_quality): a new one" >&2; } &&
+                ! { is_used "$ip" && echo "$NS: its saved connection's exit IP $ip was another account's: a new one" >&2; }; then
                  attempts=$((attempts + 1))
                  if reaches; then
                      measured=$((measured + 1))
@@ -350,6 +368,11 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              if is_bad "$ip" && [ "$bad_skips" -lt "$BAD_SKIPS_MAX" ]; then
                  echo "$NS: $pcc $pcity: exit IP $ip is unreliable (vpn_quality: it dropped soon after a start lately): the next" >&2
                  bad_skips=$((bad_skips + 1)); attempts=$((attempts - 1))
+                 taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
+             fi
+             if is_used "$ip" && { strict_new || [ "$used_skips" -lt "$USED_SKIPS_MAX" ]; }; then
+                 echo "$NS: $pcc $pcity: exit IP $ip was another account's (another display's, a deleted one's, or another PC's): the next" >&2
+                 used_skips=$((used_skips + 1)); attempts=$((attempts - 1))
                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
              fi
              measured=$((measured + 1)); cur=$ip
@@ -397,6 +420,9 @@ fetch) # (a display's own download through its own exit, never this PC's address
        # (as the user, not root: the file is theirs, and the kill switch lets only their programs out, through the tunnel)
        ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --init-groups \
            env -i HOME=/tmp PATH=/usr/bin:/bin curl -sS --fail -L --max-time 900 --retry 2 -A 'Mozilla/5.0' -o "$out" "$url" ;;
+forget) "$0" down "$N"
+        rm -f "$HIST"
+        echo "$NS: down, its exit-history emptied: its next connect takes an exit no display had" ;;
 take) OLD=${3:-}
       case "$OLD" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 take N OLD" >&2; exit 2 ;; esac
       [ "$OLD" != "$N" ] || { echo "usage: sudo $0 take N OLD (two different displays)" >&2; exit 2; }
@@ -408,5 +434,5 @@ take) OLD=${3:-}
       [ ! -d "$CONF/mystvpn" ] || mv "$CONF/mystvpn" "$CONF/mystvpn.old-$(date +%F-%H%M%S)"   # (a signed-out one's leftovers)
       mv "$FROM/mystvpn" "$CONF/"
       echo "mm$OLD's Mysterium sign-in moved to $NS (mm$OLD's exit-history left behind: the new account keeps none of its IPs)" ;;
-*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down|fetch|take <display 5-9> ..." >&2; exit 2 ;;
+*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down|forget|fetch|take <display 5-9> ..." >&2; exit 2 ;;
 esac
