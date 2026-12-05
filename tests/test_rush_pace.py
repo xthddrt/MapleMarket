@@ -143,7 +143,7 @@ for _ in range(30):
     events.clear()
     sr.press()
     holds.append(at("release") - at("press"))
-checks.append(("top speed: a press held 40 ms or more as before (the game misses shorter ones)", min(holds) >= 0.04, True))
+checks.append(("top speed: a press held 40 ms or more as before (the game misses shorter ones)", min(holds) >= 0.04 - 2e-4, True))   # (the log rounds to 0.1 ms)
 checks.append(("top speed: no calm pauses alone in a shop", buyer._alone(), False))
 buyer.after_buy_pause()
 checks.append(("the buying done: the runner's own pace back", (sr.TOP, sr.BUYER_PACE[0], sr.RUSH), (False, 1.075, False)))

@@ -97,6 +97,7 @@ try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const fmt = v => v == null ? "—" : Math.round(v).toLocaleString();
+const mil = v => v == null ? "—" : `${(v / 1e6).toFixed(1)}m`;   // (58.0m: owner, 2026-12-05)
 const secs = v => v == null ? "—" : v < 90 ? `${v.toFixed(1)} s` : v < 5400 ? `${(v / 60).toFixed(1)} min` : `${(v / 3600).toFixed(1)} h`;
 function when(ts) {
   if (!ts) return "—";
@@ -142,7 +143,7 @@ function render() {
     return `<div class="card acct"><h3><span class="dot" style="background:var(${a.live ? "--ok" : a.up ? "--warn" : "--bad"})"></span>${esc(a.account)}
       <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span>${a.sell_only ? ` <span class="v warn" style="font-size:11px">shop sell only</span>` : ""}</h3>
       <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
-      <span>Wealth</span><span><b>${fmt(a.mesos)}</b> mesos · <b>${h ? fmt(sellable(h).reduce((t, r) => t + (r.worth || 0), 0)) : "—"}</b> holdings</span>
+      <span>Wealth</span><span><b>${mil(a.mesos)}</b> mesos · <b>${h ? mil(sellable(h).reduce((t, r) => t + (r.worth || 0), 0)) : "—"}</b> holdings</span>
       <span>Slots full</span><span>${h ? slotLine(h) : "—"}</span>
       <span>Store</span><span>${!a.up ? `<span class="muted">— (the account is down)</span>` : !a.store_open ? `<span class="muted">closed</span>` : a.store_listed == null ? `open <span class="muted">(its listings not reported yet)</span>`
         : `<b${a.slots && a.store_listed >= a.slots ? ' style="color:var(--warn)"' : ""}>${a.store_listed}/${a.slots ?? "?"}</b> listed <span class="muted">(at its report)</span>`}</span>

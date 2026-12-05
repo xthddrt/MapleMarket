@@ -776,14 +776,14 @@ def to_ground_floor(hwnd, log=print):
     return change_floor(hwnd, FLOORS[0], log)
 
 
-WAIT_FLOOR = 1   # (FLOORS index) the no-store buyer waits on this floor, at its up portal (to_wait_spot)
+WAIT_FLOOR = 1   # (FLOORS index) the no-store buyer waits on this floor, where it lands (to_wait_spot)
 
 
 def to_wait_spot(hwnd, log=print):
     """Where the buyer with no store waits for orders (traders.no_store; owner, 2026-12-04: "brahma to just be at the fm
     room now not listed shop ... stay at the portal area of the second floor so where you go up a portal to second
-    floor"): in the Entrance, on floor WAIT_FLOOR (the owner's second floor) at its up portal, stacked over the ground's:
-    an order in this channel on a floor above is an Up away, on this floor a walk, on the ground a drop. An order in
+    floor"): in the Entrance, on floor WAIT_FLOOR (the owner's second floor), where it lands there (by its up portal when
+    it came up from the ground; since 2026-12-05 no walk to it). An order in
     another channel isn't helped: a channel change always puts us at the Entrance's spawn, x 627 in the air, falling to
     the ground (:6's recordings, 2026-12-04: 44 of 44, from any floor). Out of a room first (the store's room). An order
     that comes meanwhile ends the walk (WalkInterrupted). True there."""
@@ -799,16 +799,17 @@ def to_wait_spot(hwnd, log=print):
         if where != "entrance":
             return False
         pos = find_dot(hwnd)
-        spot = portal_dots(f"up{WAIT_FLOOR}")[0]
-        if pos is None or (pos[1] == FLOORS[WAIT_FLOOR] and abs(pos[0] - spot) <= 1.0):
+        # (on the floor: it stays where it landed, no walk to the portal; owner, 2026-12-05: "you just drop to or go to
+        #  second floor and you stay there the moment you get there. so if its portal up from first floor then you stay
+        #  at portal")
+        if pos is None or pos[1] == FLOORS[WAIT_FLOOR]:
             return pos is not None
-        log(f"=== the buyer waits on floor {WAIT_FLOOR} by its up portal")
+        log(f"=== the buyer waits on floor {WAIT_FLOOR}, where it lands")
         WALK_INTERRUPT = orders.pending
-        if pos[1] != FLOORS[WAIT_FLOOR] and not change_floor(hwnd, FLOORS[WAIT_FLOOR], log):
+        if not change_floor(hwnd, FLOORS[WAIT_FLOOR], log):
             return False
         pos = find_dot(hwnd)
-        return pos is not None and pos[1] == FLOORS[WAIT_FLOOR] and (abs(pos[0] - spot) <= 1.0
-                                                                       or walk_to_dot(hwnd, spot, log))
+        return pos is not None and pos[1] == FLOORS[WAIT_FLOOR]
     except WalkInterrupted:
         log("  a buy order came: the walk to the wait spot given up")
         return False
