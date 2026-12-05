@@ -316,6 +316,44 @@ def check_winuser(ident, env_users, profile_dirs, login):
     return not bad, (f"'{user}': USER inside and the prefix's profile" if not bad else "wrong: " + "; ".join(bad))
 
 
+def local_addrs(fib_trie_text):
+    """The IPv4 addresses a network namespace holds, from its /proc/<pid>/net/fib_trie ("|-- a.b.c.d" then "/32 host LOCAL")."""
+    out, last = [], None
+    for line in (fib_trie_text or "").splitlines():
+        m = re.match(r"\s*\|-- (\d+\.\d+\.\d+\.\d+)\s*$", line)
+        if m:
+            last = m.group(1)
+        elif "/32 host LOCAL" in line and last and last not in out:
+            out.append(last)
+    return out
+
+
+def check_lan(ident, addrs):
+    """The account's own LAN address (identity lan) is the sandbox's eth0 address, not pasta's 10.0.2.15 shared by every display
+    (what the launcher's WebRTC and Wine's adapter list say). SKIP for an identity made before 2026-12-05 (it keeps 10.0.2.15)."""
+    if not ident:
+        return None, "no identity.json read"
+    lan = ident.get("lan")
+    if not lan:
+        return None, "no own LAN address in this identity (made before it): 10.0.2.15 as before"
+    mine = [a for a in addrs if not a.startswith("127.")]
+    ok = mine == [lan["addr"]]
+    return ok, (f"{lan['addr']}: the sandbox's own address" if ok else f"wrong: the identity says {lan['addr']}, the sandbox has {', '.join(mine) or 'none'}")
+
+
+def check_screen(ident, dims):
+    """The account's own screen size (identity screen) is the display's now (xdpyinfo), set at the sandbox's start. SKIP for an
+    identity made before 2026-12-05 (it keeps whatever the display was started with, 1440x900)."""
+    if not ident:
+        return None, "no identity.json read"
+    want = ident.get("screen")
+    if not want:
+        return None, "no own screen size in this identity (made before it): the display's as started"
+    if not dims:
+        return None, "the display's size couldn't be read"
+    return dims == want, (f"{want}: the display's size" if dims == want else f"wrong: the identity says {want}, the display is {dims}")
+
+
 def check_cookies(state, host_zone):
     """state: what linux/sandbox_cookies.py wrote at the sandbox's start ({region, zone, jars, cache}), None for a sandbox from before it.
     The jars are read as they are now (a browser's later cookies count too)."""
@@ -458,6 +496,14 @@ def main(argv):
     results.append(("gpu", check_gpu(ident, sreg, si.gpu_name(log=lambda m: None))))
     results.append(("board", check_board(ident, si.cpu_era(), si.BOARDS_BY_ERA)))
     results.append(("winuser", check_winuser(ident, inside, (listdir(os.path.join(prefix, "drive_c", "users")) or []) if prefix else [], si.real_login())))
+    dims = ""
+    try:
+        dims = next(ln.split()[1] for ln in subprocess.run(["xdpyinfo", "-display", f":{disp}"], capture_output=True, text=True, timeout=10).stdout.splitlines()
+                    if "dimensions:" in ln)
+    except (StopIteration, IndexError, OSError, subprocess.SubprocessError):
+        pass
+    results.append(("lan", check_lan(ident, local_addrs((read(f"/proc/{init}/net/fib_trie", 1 << 20) or b"").decode(errors="replace")))))
+    results.append(("screen", check_screen(ident, dims)))
     results.append(("walls", check_walls(disp, os.path.expanduser(cfg["wine_prefix"]) if cfg.get("wine_prefix") else None)))
     rules = fence_rules(init)
     results.append(("fence", (None, "needs sudo -n nsenter") if rules is None else

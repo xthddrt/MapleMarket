@@ -181,6 +181,83 @@ checks.append(("sandbox.sh passwd: this uid's line named for the account, no rea
 checks.append(("sandbox.sh: USER and LOGNAME inside are the account's name when it has one",
                '--setenv USER "${WINUSER:-$USER}" --setenv LOGNAME "${WINUSER:-$USER}"' in src, True))
 
+
+# -- the screen size and the LAN address, one per account (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox to
+#    be unique?", "Yes, build it")
+import re  # noqa: E402
+lans = [si.new_lan() for _ in range(300)]
+checks.append(("new_lan: a home router's range, the router's .1, the host between .20 and .199, never pasta's 10.0.2.x",
+               (all(re.fullmatch(r"(192\.168\.\d+|10\.0\.0)\.\d+", x["addr"]) for x in lans),
+                all(x["gw"] == x["addr"].rsplit(".", 1)[0] + ".1" for x in lans),
+                all(20 <= int(x["addr"].rsplit(".", 1)[1]) < 200 for x in lans), any(x["addr"].startswith("10.0.2.") for x in lans),
+                len({x["addr"] for x in lans}) > 50), (True, True, True, False, True)))
+checks.append(("new_screen: one of Xwayland's modes the game's window fits in",
+               {si.new_screen() for _ in range(200)} <= set(si.SCREEN_SIZES) and len(si.SCREEN_SIZES) >= 4, True))
+ni = si.new_identity("lga1151a", set())
+checks.append(("a new identity has a screen and a LAN address", (ni["screen"] in si.SCREEN_SIZES, sorted(ni["lan"])), (True, ["addr", "gw"])))
+st2 = os.path.join(cfg, "maple-sandbox-11")
+pre2 = prefix("lanprefix")
+d2 = si.ensure(st2, "lan@example.com", pre2)
+i2 = json.load(open(os.path.join(d2, "identity.json")))
+checks.append(("ensure: the files sandbox.sh reads (screen, lan: 'addr gw', win_user), the same as the identity",
+               (open(os.path.join(d2, "screen")).read().strip() == i2["screen"], open(os.path.join(d2, "lan")).read().split() == [i2["lan"]["addr"], i2["lan"]["gw"]],
+                open(os.path.join(d2, "win_user")).read().strip() == i2["win_user"]), (True, True, True)))
+old2 = dict(i2)
+for k in ("screen", "lan"):
+    del i2[k]
+json.dump(i2, open(os.path.join(d2, "identity.json"), "w"))
+si.ensure(st2, "lan@example.com", pre2)
+checks.append(("an identity from before: no screen or lan made for it, no file (it keeps 1440x900 and 10.0.2.15)",
+               (os.path.exists(os.path.join(d2, "screen")), os.path.exists(os.path.join(d2, "lan")),
+                "screen" in json.load(open(os.path.join(d2, "identity.json")))), (False, False, False)))
+si.cpu_era, si.real_gpu = (lambda model=None: "lga1151a"), (lambda drm="/sys/class/drm": (0x8086, 0x1912))
+try:
+    si.rehardware(st2, "lan@example.com", pre2)
+finally:
+    si.cpu_era, si.real_gpu = real
+n2 = json.load(open(os.path.join(d2, "identity.json")))
+checks.append(("rehardware gives it a screen size and a LAN address, written to their files",
+               (n2["screen"] in si.SCREEN_SIZES, os.path.exists(os.path.join(d2, "lan")), open(os.path.join(d2, "screen")).read().strip() == n2["screen"]),
+               (True, True, True)))
+
+# -- sandbox.sh and packet_redirect.sh follow the identity's address: pasta's -a/-g/--dns-forward, resolv.conf, the fence's DNS address
+checks.append(("sandbox.sh: pasta gets the account's address, gateway and DNS forwarder; resolv.conf and the fence's env follow it",
+               ('-a "$LAN_ADDR" -n 24 -g "$LAN_GW"' in src, '--dns-forward "$LAN_DNS"' in src, "-a 10.0.2.15" in src,
+                src.count('MM_DNS_ADDR="$LAN_DNS"'), "nameserver %s" in src and '"$LAN_DNS" > "$STATE/resolv.conf"' in src,
+                src.index('read -r a g < "$ID/lan"') < src.index('"$LAN_DNS" > "$STATE/resolv.conf"') < src.index("pasta --config-net")),
+               (True, True, False, 2, True, True)))
+pr = open(os.path.join(ROOT, "linux", "packet_redirect.sh")).read()
+checks.append(("packet_redirect.sh: the DNS address from MM_DNS_ADDR (10.0.2.3 when none), in both rule sets, no other 10.0.2.3",
+               (pr.count("ip daddr $DNS accept"), pr.count("ip daddr != $DNS meta mark"), "<<'EOF' ||" in pr, "DNS=${MM_DNS_ADDR:-10.0.2.3}" in pr,
+                [ln for ln in pr.splitlines() if "10.0.2.3" in ln and not ln.startswith("#") and "DNS=" not in ln]), (1, 1, False, True, [])))
+
+
+def fence(dns):
+    """The fence's first rule set as nft would read it, rendered by bash as the script does (no nft run)."""
+    body = pr[pr.index("nft -f - <<EOF"):]
+    body = body[body.index("\n") + 1:body.index("\nEOF\n")]
+    out = subprocess.run(["bash", "-c", f'DNS={dns}\ncat <<EOF\n{body}\nEOF'], capture_output=True, text=True)
+    return out.stdout
+
+
+f1, f2 = fence("192.168.1.1"), fence("10.0.2.3")
+checks.append(("the fence: DNS address accepted before the private ranges are dropped; nothing else of 192.168/16 let through",
+               ("ip daddr 192.168.1.1 accept" in f1, f1.index("ip daddr 192.168.1.1 accept") < f1.index("192.168.0.0/16"), "ip daddr 10.0.2.3 accept" in f2,
+                "192.168.0.0/16" in f1 and "10.0.0.0/8" in f1), (True, True, True, True)))
+
+# -- the audit's lan and screen checks
+FIB = ("Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 0.0.0.0\n        /0 universe UNICAST\n     +-- 127.0.0.0/8 2 0 2\n        |-- 127.0.0.1\n"
+       "           /32 host LOCAL\n     +-- 192.168.1.0/24 2 0 2\n        |-- 192.168.1.37\n           /32 host LOCAL\n        |-- 192.168.1.255\n"
+       "           /32 link BROADCAST\nLocal:\n     |-- 192.168.1.37\n           /32 host LOCAL\n")
+checks.append(("audit local_addrs: the namespace's addresses from fib_trie, once each", sa.local_addrs(FIB), ["127.0.0.1", "192.168.1.37"]))
+lan_ident = {"lan": {"addr": "192.168.1.37", "gw": "192.168.1.1"}, "screen": "1600x900"}
+checks.append(("audit lan: its own address PASS; pasta's 10.0.2.15 FAIL; an old identity SKIP",
+               [sa.check_lan(lan_ident, ["127.0.0.1", "192.168.1.37"])[0], sa.check_lan(lan_ident, ["127.0.0.1", "10.0.2.15"])[0],
+                sa.check_lan({}, ["10.0.2.15"])[0] if False else sa.check_lan({"hw": {}}, ["10.0.2.15"])[0]], [True, False, None]))
+checks.append(("audit screen: the display at the identity's size PASS; another FAIL; an old identity SKIP; unreadable SKIP",
+               [sa.check_screen(lan_ident, "1600x900")[0], sa.check_screen(lan_ident, "1440x900")[0], sa.check_screen({"hw": {}}, "1440x900")[0],
+                sa.check_screen(lan_ident, "")[0]], [True, False, None, None]))
+
 # -- the audit's checks
 REG = ('[System\\\\ControlSet001\\\\Control\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}\\\\0000] 1\n'
        '"DriverDesc"="Intel(R) HD Graphics 530"\n"HardwareInformation.AdapterString"="Intel(R) HD Graphics 530"\n'

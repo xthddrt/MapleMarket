@@ -6,22 +6,25 @@
 # The fence (owner, 2026-11-16: "i want everything within the wayland to stay within wayland"): pasta passes any
 # address on, and the LAN was reachable from inside (the router's web page and DNS, a printer's 80/631/9100). Now only
 # the internet: private, shared, link-local, multicast and reserved IPv4 dropped, except pasta's DNS forwarder
-# (10.0.2.3) and anything on its own loopback interface: the redirect's 127.0.0.1, and its own address 10.0.2.15,
-# where the game's programs talk to each other (2026-11-16: dropped, PLAY showed "The game world is down for
+# (MM_DNS_ADDR, linux/sandbox.sh: the account's gateway address, 10.0.2.3 for an identity from before 2026-12-05) and anything
+# on its own loopback interface: the redirect's 127.0.0.1, and its own address (the account's own LAN address; 10.0.2.15
+# before), where the game's programs talk to each other (2026-11-16: dropped, PLAY showed "The game world is down for
 # maintenance"); IPv6 only on loopback. No fence, no sandbox.
 #
 # The redirect is added only once the proxy listens, and taken away when the proxy ends: a connection never meets a
 # proxy that isn't there. Its own connections carry mark 0x4d4d and aren't redirected. No sudo: the rules live in
 # this namespace only.
 MM=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+DNS=${MM_DNS_ADDR:-10.0.2.3}   # (pasta's DNS forwarder, the one private address let through; owner, 2026-12-05: one per account)
+case "$DNS" in *[!0-9.]*|"") echo "$(date '+%F %T') packet_redirect: MM_DNS_ADDR '$DNS' isn't an address: sandbox not started" >>"${MM:-.}/logs/packet_proxy.log"; exit 1 ;; esac
 PORT=18400
 LOG=$MM/logs/packet_proxy.log
-nft -f - <<'EOF' || { echo "$(date '+%F %T') packet_redirect: the LAN fence couldn't be set: sandbox not started" >>"$LOG"; exit 1; }
+nft -f - <<EOF || { echo "$(date '+%F %T') packet_redirect: the LAN fence couldn't be set: sandbox not started" >>"$LOG"; exit 1; }
 table ip mm_fence {
     set dropped { type ipv4_addr . inet_proto . inet_service; flags dynamic, timeout; timeout 1d; }
     chain out {
         type filter hook output priority 0; policy accept;
-        ip daddr 10.0.2.3 accept
+        ip daddr $DNS accept
         oifname "lo" accept
         ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } meta l4proto { tcp, udp } add @dropped { ip daddr . meta l4proto . th dport } drop
         ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } drop
@@ -79,7 +82,7 @@ if [ -z "${MM_NO_CS_CAPTURE:-}" ] && [ -x "$CS/.venv/bin/python" ]; then
 table ip mm_cs {
     chain nat_out {
         type nat hook output priority -110; policy accept;
-        oifname "eth0" ip daddr != 10.0.2.3 meta mark != 0x4353 meta mark != 0x4d4d meta l4proto tcp redirect to :$CS_PORT
+        oifname "eth0" ip daddr != $DNS meta mark != 0x4353 meta mark != 0x4d4d meta l4proto tcp redirect to :$CS_PORT
     }
     chain out {
         type filter hook output priority 0; policy accept;

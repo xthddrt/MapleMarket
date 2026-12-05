@@ -10,7 +10,7 @@
 # with -ac, were reachable until 2026-11-18), the Wine prefix, this display's Chrome folder, of the repo only
 # linux/nexon-launcher and linux/xdg-open (read-only; all of linux/ until 2026-11-22: this script names both accounts,
 # other files this PC's real time zone and province) and logs/xdg-open.log, the one nxl:// handler (read-only), /usr /etc /sys and the GPU read-only,
-# /opt with Wine and Chrome only, and the internet only, through pasta: its own interface, address (10.0.2.15) and MAC;
+# /opt with Wine and Chrome only, and the internet only, through pasta: its own interface, address (the account's own LAN address; 10.0.2.15 for an identity from before 2026-12-05) and MAC;
 # no route to this PC's localhost services or the LAN (linux/packet_redirect.sh's fence), no abstract sockets outside.
 # Not inside: the rest of the home folder (config.local.json and its token too), /run/user (D-Bus, keyring, SSH agent,
 # audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside; of /run/maple-sandbox only the request
@@ -121,6 +121,19 @@ if ! up; then
     # says it too. An identity made before has none: the PC's own login name, as before (its prefix's profile is under it).
     WINUSER=$(tr -d '\n' < "$ID/win_user" 2>/dev/null)
     getent passwd | awk -F: -v OFS=: -v me="$(id -un)" -v w="$WINUSER" 'w != "" && $1 == me {$1 = w} {$5=""; print}' > "$STATE/passwd"
+    # The account's own LAN address and screen size (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox to
+    # be unique?", "Yes, build it"; linux/sandbox_identity.py lan, screen): iovation's fingerprint in the launcher's browser reads the
+    # screen and the WebRTC addresses, which were 1440x900 and 10.0.2.15 (VirtualBox's and QEMU's NAT default) on every display.
+    # The gateway is also the DNS forwarder, as a home router is. An identity from before has neither: as it was.
+    LAN_ADDR=10.0.2.15; LAN_GW=10.0.2.2; LAN_DNS=10.0.2.3
+    if [ -s "$ID/lan" ] && read -r a g < "$ID/lan" && [ -n "${a:-}" ] && [ -n "${g:-}" ]; then LAN_ADDR=$a; LAN_GW=$g; LAN_DNS=$g; fi
+    case "$LAN_ADDR$LAN_GW" in *[!0-9.]*) echo "sandbox.sh: the LAN address in $ID/lan isn't an address" >&2; exit 1 ;; esac
+    printf 'nameserver %s\noptions timeout:1 attempts:4\n' "$LAN_DNS" > "$STATE/resolv.conf"
+    SCREEN=$(tr -d '\n' < "$ID/screen" 2>/dev/null)   # (xrandr -s: one of Xwayland's modes; nothing runs inside yet)
+    if [ -n "$SCREEN" ] && [ "$(xdpyinfo -display ":$N" 2>/dev/null | awk '/dimensions:/{print $2}')" != "$SCREEN" ]; then
+        DISPLAY=":$N" xrandr -s "$SCREEN" >> "$MM/logs/sandbox-$N.log" 2>&1 ||
+            echo "$(date '+%F %T') :$N couldn't be set to $SCREEN (xrandr): it stays as it is" >> "$MM/logs/sandbox-$N.log"
+    fi
     # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
     # Google Analytics left open for a display whose config says "analytics": true (owner, 2026-12-05, mini-5 :10: Nexon's
     # Create Your New Account answered "A system error has occurred. (Error 2024/1902)"; "unblock analytics for :10 and
@@ -309,15 +322,15 @@ if ! up; then
     printf '{"MetricsReportingEnabled": false, "UrlKeyedAnonymizedDataCollectionEnabled": false}\n' > "$STATE/chrome-policy.json"
     mapfile -d '' envv < <(env -0)   # (sudo clears the environment; packet_redirect.sh and the proxies need it)
     innet=(sudo -n ip netns exec "mm$N" setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups
-           env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")
-    [ "$VPN" = 0 ] && innet=(env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")   # (this PC's own network, as this user)
+           env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset" MM_DNS_ADDR="$LAN_DNS")
+    [ "$VPN" = 0 ] && innet=(env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset" MM_DNS_ADDR="$LAN_DNS")   # (this PC's own network, as this user)
     echo "$(date '+%F %T') sandbox for :$N $([ "$VPN" = 0 ] && echo "on this PC's own network (no VPN: vpn_netns false)" || echo "in mm$N (its own VPN)")" >> "$MM/logs/sandbox-$N.log"
     # (env -i bwrap: --clearenv below cleans what bwrap starts, not bwrap itself, the first process inside, and anything
     #  inside reads /proc/1/environ: it held all 104 variables of this script's starter, the real host name
     #  (SESSION_MANAGER) among them, the same in every sandbox of this PC; code review, 2026-11-22; the audit's `env`)
     # shellcheck disable=SC2016
-    MM_BOOT_OFFSET=$boot_offset setsid "${innet[@]}" pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 \
-        --dns-forward 10.0.2.3 \
+    MM_BOOT_OFFSET=$boot_offset setsid "${innet[@]}" pasta --config-net -q -I eth0 -a "$LAN_ADDR" -n 24 -g "$LAN_GW" \
+        --dns-forward "$LAN_DNS" \
         --ns-mac-addr "$(cat "$ID/mac")" -M "$(cat "$ID/gateway-mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
       "$MM/linux/packet_redirect.sh" \
       env -i "$(command -v bwrap)" --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
