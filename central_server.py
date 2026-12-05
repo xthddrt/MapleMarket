@@ -1955,7 +1955,10 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                            the two sharing :9's one Mysterium sign-in; owner: "create for me a new wayland profile", its PCs
     #                            tab name "mini-4.3", "have it as 4.3 in pc name")
     "mini-8-6": "mini-8.1",   # (mini-8 :6, built from nothing 2026-12-05 for lop928419 on :5's VPN sign-in, :5 shut down;
-    #                           owner: "set up a scraper for mini-8.1 for pc tab". mini-8-5, the old mini-8.1, retired)
+    #                           owner: "set up a scraper for mini-8.1 for pc tab")
+    "mini-8-5": "mini-8",   # (mini-8 :5, the old mini-8.1: mini-8's first scraper set, resting while :6 has the VPN sign-in;
+    #                         owner, 2026-12-05: "there should be two sets of scrapers for each mini pc ... don't be deleting
+    #                         names from the pc tab")
     "mini-6-2": "mini-6.1",   # (mini-6 :7, a scraper built from nothing 2026-12-05 on :5's Mysterium sign-in, one of the
     #                           two at a time; owner, via Mini-6: "save this as mini-6.1")
     "mini-10-6": "mini-10.1",   # (mini-10 :6, built from nothing 2026-12-05 on :5's Mysterium sign-in, :5 stopped; owner,
@@ -1983,10 +1986,10 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-6-1-buyer",   # (mini-6.1-buyer; owner, 2026-12-05: "remove the rows". richard-linux-5, removed with it
                #                     as work-1.2.1, is back as work-1.1: WORK's :5 plays again since 14:31 CST; owner, via
                #                     WORK: "this should be called work-1.1 for the pc uploads")
-               "mini-5-8",   # (mini-5, its chunkyliu168 account; owner, 2026-12-05: "remove the mini-5 ... row")
-               "mini-8-5"}   # (the old mini-8.1, everythingbread168: shut down 2026-12-05 16:12 CST, its VPN sign-in to mini-8 :6,
-               #               which is mini-8.1 now; owner: "use the same vpn ip address so you can shut down existing running
-               #               wayland")
+               "mini-5-8"}   # (mini-5, its chunkyliu168 account; owner, 2026-12-05: "remove the mini-5 ... row")
+#   (A PC's resting scraper set stays on the tab: each mini PC runs two sets, each home two sets of two, each work PC two;
+#    owner, 2026-12-05: "include all of those don't be deleting names from the pc tab". mini-8-5 was retired here at 16:26
+#    CST when it stopped for mini-8 :6, and is back.)
 #   PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
 #   down ones are never used anymore you can just remove those rows"; their logs are kept). linux-B: its :5 account
 #   (lucasleemewtwo, Google's recovery-phone checks) stopped; linux-B-6 (:6) took its place as mini-2 (owner, 2026-11-29:
