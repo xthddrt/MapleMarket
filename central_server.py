@@ -1063,6 +1063,10 @@ def _affords(t, cost):
 
 
 MAX_TRIES = 3          # an order opened again (release) this many times is done
+CLAIM_SLOW_S = 20      # a claimed order with no result this long after its claim goes to every other live account too, as a
+                       # race: the first there buys (owner, 2026-12-05: "if they don't see anythign ocnfirming in the room the
+                       # shop is gone or the item listed is sold within 20 seconds any buyers go for it so illusionist should
+                       # go for it"; order 1418: Brahma, stuck, held a 480k scroll 210 s while Illusionists stood idle)
 CLAIM_STALE_S = 600    # a claimed order with no result this long after its claim (its runner stopped mid-trip) is open again
 
 
@@ -1073,6 +1077,27 @@ def reopen_stale_claims(db):
                    "result = 'open again: its trip never reported (claimed ' || claimed_by || ')' WHERE status = 'claimed' "
                    "AND julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_STALE_S,)).rowcount
     return n
+
+
+def _slow_claims(db, account, live, max_age_s):
+    """The orders another live account claimed over CLAIM_SLOW_S ago with no result yet that `account` may race for now:
+    made in the last max_age_s, never claimed or raced by its machine, no kind it holds back, the most profitable one's
+    room (as much of it as its mesos cover: the room, else that order alone). [] for none."""
+    me = next((t for t in live if t["account"] == account), None)
+    if me is None:
+        return []
+    cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "claimed_by")
+    rows = [dict(zip(cols, r)) for r in db.execute(
+        f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'claimed' AND claimed_by != ? AND (for_account IS NULL "
+        "OR for_account = ?) AND julianday(claimed_at) < julianday('now') - ? / 86400.0 AND julianday(created_at) >= "
+        "julianday('now') - ? / 86400.0 ORDER BY id", (me["machine"], account, CLAIM_SLOW_S, max_age_s))]
+    rows = [r for r in rows if me["machine"] not in json.loads(r["raced_by"] or "[]")
+            and item_group(r["item_id"]) not in set(me["holds"] or [])]
+    if not rows:
+        return []
+    top = _most_profit(rows)
+    room = [r for r in rows if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+    return room if _affords(me, sum(order_cost(r) for r in room)) else [top] if _affords(me, order_cost(top)) else []
 
 
 def _goes_to(o, live, account):
@@ -1337,10 +1362,13 @@ def claim_orders(body):
                         db.commit()
                         cand = [r for r in cand if r["id"] not in set(stale)]
                     cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account)]
-                    if not cand:
-                        return {"orders": []}
-                    top = _most_profit(cand)
-                    ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+                    if cand:
+                        top = _most_profit(cand)
+                        ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+                    else:   # (nothing routed here: another account's claim with no result after CLAIM_SLOW_S, raced)
+                        ids = [r["id"] for r in _slow_claims(db, account, live, float(body.get("max_age_s") or 180))]
+                        if not ids:
+                            return {"orders": []}
                     rows = [dict(r) for r in db.execute(
                         f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY id", ids)]
                 else:
@@ -1355,7 +1383,7 @@ def claim_orders(body):
         finally:
             db.row_factory = None
         for r in rows:
-            raced = json.loads(r.get("raced_by") or "[]") + ([machine] if race else [])
+            raced = json.loads(r.get("raced_by") or "[]") + ([machine] if race or r["status"] == "claimed" else [])
             db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = COALESCE(claimed_by, ?), claimed_at = "
                        "COALESCE(claimed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), raced_by = ? WHERE id = ?",
                        (machine, json.dumps(raced) if raced else None, r["id"]))
@@ -3412,6 +3440,7 @@ class Handler(review_server.Handler):
             until = time.time() + hold
             while True:
                 gen = ORDERS_GEN[0]
+                claimed_out = False
                 db = _ops_ro()   # (the orders live in ops.db)
                 try:
                     if only:
@@ -3438,10 +3467,13 @@ class Handler(review_server.Handler):
                             f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
                             (account,) + (() if max_age is None else (float(max_age),)))], live)
                         n = sum(1 for r in rs if _goes_to(r, live, account))
+                        n += len(_slow_claims(db, account, live, float(max_age or 180))) if account else 0
                     # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
                     # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
                     # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
                     # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
+                    claimed_out = bool(live) and db.execute(
+                        "SELECT 1 FROM buy_orders WHERE status = 'claimed' LIMIT 1").fetchone() is not None
                     machine = (parse_qs(url.query).get("machine") or [None])[0]
                     if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
                         # (a buyer/seller account racing, traders.races: every open order counts for it, not only the
@@ -3462,8 +3494,10 @@ class Handler(review_server.Handler):
                 with ORDERS_CHANGED:
                     if n or time.time() >= until:
                         break
-                    if ORDERS_GEN[0] == gen:   # (nothing changed since the count: wait for a change)
-                        ORDERS_CHANGED.wait(until - time.time())
+                    if ORDERS_GEN[0] == gen:   # (nothing changed since the count: wait for a change; while a claim is
+                        #  out, looked at again every 2 s: one with no result turns raceable at CLAIM_SLOW_S, no change
+                        #  wakes the poll for that)
+                        ORDERS_CHANGED.wait(min(until - time.time(), 2.0) if claimed_out else until - time.time())
             return self.send({"open": n, "open_all": n_all, "oldest": oldest})
         if url.path in ("/api/pclog", "/api/pcshot", "/api/pcshot/file", "/api/notes"):   # pc_share.py
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
