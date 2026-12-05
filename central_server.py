@@ -3682,6 +3682,15 @@ def buyers_api(url):
             central = _central_ro()
             try:
                 table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
+                offer = q.get("offer", [None])[0]   # (a listing with no order: the trades table's "no order" rows)
+                if offer is not None:
+                    edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
+                    try:
+                        out = buyers.chart(db, central, review_server.FAIR, table, None, lambda i: i in _equip_ids(),
+                                           edge=edge, offer=offer)
+                    finally:
+                        edge.close()
+                    return out or {"error": "no such listing"}
                 oid = int(q.get("order", ["0"])[0])
                 out = buyers.chart(db, central, review_server.FAIR, table, oid, lambda i: i in _equip_ids())
                 if out is None:

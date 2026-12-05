@@ -520,59 +520,44 @@ def _offer(edge, key, iid, name, got, seller, each, qty, ch, room, at):
 
 
 def edge_view(edge, ops, hours, group_of, now=None):
-    """{by_kind: {kind: {ours: [units, profit], market: [...], left: [...]}}, unordered: every market sale the buy rule
-    would take that had no buy order of ours, newest first (owner, 2026-12-05: the trades table's "missed altogether"), since}."""
+    """{unordered: every listing the buy rule would take, first seen in the window, that had no buy order of ours, sold or
+    not, newest first, at its whole listing's profit; since}. The market is everything we would buy (owner, 2026-12-05:
+    "the market edge should be based on everything that we would buy"): the page adds these to our orders."""
     import buy_rule
     now = now or time.time()
     lo = iso(now - hours * 3600)
-    prof = lambda fair, each, units: round(buy_rule.list_profit(fair, each, units)) if fair else 0
-    by = {}
-
-    def add(kind, side, units, p):
-        cell = by.setdefault(kind or "other", {s: [0, 0] for s in ("ours", "market", "left")})[side]
-        cell[0] += units
-        cell[1] += p
-    mine = set()
-    for seller, iid, price, bundle, serial, fair, result in ops.execute(
-            "SELECT seller, item_id, price, bundle_size, serial, fair, result FROM buy_orders WHERE result LIKE "
-            "'bought%' AND julianday(done_at) >= julianday(?)", (lo,)):
-        each = price / max(bundle or 1, 1)
-        units = int(result.split()[1]) if len(result.split()) > 1 and result.split()[1].isdigit() else 1
-        mine.add(offer_key(seller, iid, each, serial))
-        add(group_of(iid), "ours", units, prof(fair, each, units))
     ordered = {offer_key(seller, iid, price / max(bundle or 1, 1), serial) for seller, iid, price, bundle, serial in ops.execute(
         "SELECT seller, item_id, price, bundle_size, serial FROM buy_orders WHERE julianday(created_at) >= julianday(?) - 1",
-        (lo,))}   # (an order made up to a day before the window, for a sale in it)
+        (lo,))}   # (an order made up to a day before the window, for a listing first seen in it)
     unordered = []
-    for key, iid, name, kind, seller, each, units, fair, ch, room, first, last, sold_at, sold_units in edge.execute(
-            "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, last_seen, sold_at, "
-            "sold_units FROM offers WHERE last_seen >= ? OR sold_at >= ?", (lo, lo)):
-        if key in mine:
+    for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at in edge.execute(
+            "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at FROM offers "
+            "WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
+        if key in ordered:
             continue
-        if sold_at and sold_at >= lo:
-            u = min(sold_units or units or 1, units or 1)
-            p = prof(fair, each, u)
-            add(kind, "market", u, p)
-            if key not in ordered:
-                unordered.append({"sold_at": sold_at, "first_seen": first, "item_id": iid, "name": name, "kind": kind,
-                                  "seller": seller, "each": each, "units": u, "fair": fair, "profit": p, "channel": ch,
-                                  "room": room})
-        elif not sold_at:
-            add(kind, "left", units or 1, prof(fair, each, units or 1))
-    unordered.sort(key=lambda r: r["sold_at"], reverse=True)
-    return {"by_kind": by, "unordered": unordered, "since": _meta(edge, "since")}
+        u = units or 1
+        unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
+                          "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room,
+                          "profit": round(buy_rule.list_profit(fair, each, u)) if fair else 0})
+    unordered.sort(key=lambda r: r["first_seen"], reverse=True)
+    return {"unordered": unordered, "since": _meta(edge, "since")}
 
 
 # ---------- an order's chart ----------
 
-def chart(ops, central, fair_dir, table, order_id, is_equip):
-    """GET /api/buyers/chart?order=: the last 7 days of the order's item: the fair line and its sales (no quote points;
-    equipment: only the copies with the same stats, and their fair now). {name, fair: [[t ms, fair]], sales: [[t ms,
-    each, units]], order: {at, price, fair}, note}."""
+def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=None):
+    """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows): the last 7
+    days of its item: the fair line and its sales (no quote points; equipment: only the copies with the same stats, and
+    their fair now). {name, fair: [[t ms, fair]], sales: [[t ms, each, units]], order: {at, price, fair}, note}."""
     import equip_feed
     import fair_item
-    o = ops.execute("SELECT item_id, item_name, price, bundle_size, fair, created_at, serial, seller FROM buy_orders "
-                    "WHERE id = ?", (int(order_id),)).fetchone()
+    if offer is not None:
+        r = edge.execute("SELECT item_id, name, each, fair, first_seen, seller, key FROM offers WHERE key = ?",
+                         (offer,)).fetchone()
+        o = r and (r[0], r[1], r[2], 1, r[3], r[4], r[6].rsplit("|", 1)[1], r[5])   # (its serial: the key's last part)
+    else:
+        o = ops.execute("SELECT item_id, item_name, price, bundle_size, fair, created_at, serial, seller FROM buy_orders "
+                        "WHERE id = ?", (int(order_id),)).fetchone()
     if o is None:
         return None
     iid, name, price, bundle, fair, at, serial, seller = o

@@ -37,6 +37,12 @@
   th.l, td.l { text-align: left; }
   td.wrap { white-space: normal; min-width: 220px; max-width: 420px; color: var(--muted); font-size: 12px; }
   th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
+  .chart svg { width: 100%; max-width: 900px; height: auto; display: block; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 4px 0 0; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin-right: 5px; }
+  .shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .shots img { height: 160px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .v { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
   .v.ok { color: var(--ok); border-color: var(--ok); } .v.warn { color: var(--warn); border-color: var(--warn); }
@@ -65,7 +71,7 @@
   <div class="card sum" id="sum"></div>
   <details class="card" id="edgeBox"><summary><div class="sum" id="edge"></div></summary>
   <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Our share of profit</th><th>Ours, units</th><th>Ours, profit</th><th>All market, units</th><th>All market, profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
-  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
+  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it; click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div></details>
@@ -92,7 +98,7 @@ let hours = 1, data = null, fetchedAt = 0;
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"],
   ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1], ["account", "Account", 1],
   ["where", "Ch / room"]];
-let sortBy = ["t", -1];
+let sortBy = ["t", -1], openRow = null;
 try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -154,21 +160,20 @@ function render() {
   $("sum").innerHTML = `<span><b>${o.length}</b> orders</span><span><b style="color:var(--ok)">${bought.length}</b> bought, expected profit <b>${fmt(bought.reduce((s, x) => s + (x.expected_profit || 0), 0))}</b></span>
     <span><b style="color:var(--bad)">${missedN}</b> missed, <b>${fmt(missedP)}</b> lost</span>
     <span class="muted">in the last ${W}</span>`;
-  const e = data.edge;
-  if (e) {
-    const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
-    rows.forEach(([, r]) => ["ours", "market", "left"].forEach(k => { all[k][0] += r[k][0]; all[k][1] += r[k][1]; }));
-    const share = r => r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—";
-    $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
-      <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.ours[1] + all.market[1])}</b> all market</span>
-      <span class="muted" title="profit the buy rule would take: ours against the whole market's (ours and what other buyers took)">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
-    const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${share(r)}</td><td>${fmt(r.ours[0])}</td>
-      <td>${fmt(r.ours[1])}</td><td>${fmt(r.ours[0] + r.market[0])}</td><td>${fmt(r.ours[1] + r.market[1])}</td></tr>`;
-    $("edgeKinds").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
-  } else {
-    $("edge").innerHTML = `<span class="muted">Market edge: not worked out yet (the server judges the listings every 10 minutes).</span>`;
-    $("edgeKinds").innerHTML = "";
-  }
+  // (the market edge from the trades table's own rows: every listing the buy rule would take, ours the ones we bought;
+  //  a bait relist isn't one. Owner, 2026-12-05: "the market edge should be based on everything that we would buy")
+  const byKind = {}, all = {ours: [0, 0], all: [0, 0]};
+  tradeRows().filter(r => r.verdict !== "relisted").forEach(r => {
+    const c = byKind[r.kind] = byKind[r.kind] || {ours: [0, 0], all: [0, 0]}, mine = r.verdict === "bought" || r.verdict === "bought_part";
+    [c, all].forEach(x => { x.all[0] += r.units || 0; x.all[1] += r.profit || 0; if (mine) { x.ours[0] += r.units || 0; x.ours[1] += r.profit || 0; } });
+  });
+  const share = r => r.all[1] > 0 ? (100 * r.ours[1] / r.all[1]).toFixed(1) + "%" : "—";
+  $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
+    <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.all[1])}</b> all market</span>
+    <span class="muted" title="profit of every listing the buy rule would take: the trades table's rows">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
+  const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${share(r)}</td><td>${fmt(r.ours[0])}</td>
+    <td>${fmt(r.ours[1])}</td><td>${fmt(r.all[0])}</td><td>${fmt(r.all[1])}</td></tr>`;
+  $("edgeKinds").innerHTML = Object.entries(byKind).sort((a, b) => b[1].all[1] - a[1].all[1]).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
   trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
@@ -186,30 +191,79 @@ function render() {
   $("flips").innerHTML = f.map(x => `<tr><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.held_h.toFixed(1)} h</td></tr>`).join("") +
     (f.length ? `<tr><td class="l" colspan="6"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="8">No sales matched to our buys in the last ${W}.</td></tr>`);
-  $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details.
-    Market edge and "no order" are sales the scrapers saw that the buy rule would take, at our list price after the fee.
+  $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
+    Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee.
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
+function tradeRows() {
+  const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
+    each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict,
+    account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · ")}));
+  const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
+    name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order",
+    account: "", ch: x.channel, room: x.room,
+    why: `${x.seller || "?"}'s shop: ${x.sold_at && x.sold_at === x.first_seen ? `sold before a scraper saw it listed (seen sold ${when(x.sold_at)})`
+      : `first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));
+  return o.concat(m);
+}
 function trades(W) {
-  const o = data.orders.map(x => ({t: x.created_at, name: x.item_name, kind: KINDS[x.kind] || x.kind || "", each: x.price / Math.max(x.bundle_size || 1, 1),
-    fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict, account: x.account || "",
-    ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · ")}));
-  const m = (data.edge ? data.edge.unordered : []).map(x => ({t: x.sold_at, name: x.name, kind: KINDS[x.kind] || x.kind || "", each: x.each,
-    fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order", account: "", ch: x.channel, room: x.room,
-    why: `${x.seller || "?"}'s shop, first seen ${when(x.first_seen)}, sold ${when(x.sold_at)}`}));
-  const rows = o.concat(m), [k, dir] = sortBy;
-  const val = r => k === "t" ? Date.parse(r.t) || 0 : k === "outcome" ? (VERDICT[r.verdict] || [r.verdict])[0] : k === "where" ? (r.ch ?? 99) * 100 + (r.room ?? 0)
-    : k === "order" ? r.order ?? -1 : r[k];
+  const rows = tradeRows(), [k, dir] = sortBy;
+  const val = r => k === "t" ? Date.parse(r.t) || 0 : k === "kind" ? KINDS[r.kind] || r.kind : k === "outcome" ? (VERDICT[r.verdict] || [r.verdict])[0]
+    : k === "where" ? (r.ch ?? 99) * 100 + (r.room ?? 0) : k === "order" ? r.order ?? -1 : r[k];
   rows.sort((a, b) => { const x = val(a), y = val(b);
     return dir * (x == null ? (y == null ? 0 : -1) : y == null ? 1 : typeof x === "string" ? x.localeCompare(y) : x - y); });
   $("tradesHead").innerHTML = TRADE_COLS.map(([c, t, l]) => `<th class="sort${l ? " l" : ""}" data-k="${c}">${t}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tradesHead").querySelectorAll("th").forEach(th => th.onclick = () => {
     const c = th.dataset.k; sortBy = [c, c === sortBy[0] ? -sortBy[1] : (c === "t" || c === "profit" ? -1 : 1)]; trades(W); });
-  $("trades").innerHTML = rows.map(r => `<tr><td class="l">${when(r.t)}</td><td class="l">${esc(r.name)}</td><td class="l muted">${esc(r.kind)}</td>
+  // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
+  //  click the item on the trades row and see the sales history for it")
+  $("trades").innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
-    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>`).join("")
+    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
+    (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">No trades in the last ${W}.</td></tr>`;
+  $("trades").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; openRow = openRow === r.id ? null : r.id; trades(W); });
+  const open = rows.find(r => r.id === openRow);
+  if (open) drawChart(open);
+}
+
+const charts = {};
+async function drawChart(r) {
+  const el = $("chart-open"), id = r.id;
+  if (!el) return;
+  let c = charts[id];
+  if (!c) {
+    try { c = charts[id] = await (await fetch(`/api/buyers/chart?${r.url}`)).json(); }
+    catch (e) { el.innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`; return; }
+  }
+  if (!$("chart-open") || openRow !== id) return;
+  if (c.error) { el.innerHTML = `<span class="err">${esc(c.error)}</span>`; return; }
+  const sh = c.shots || {}, src = n => `/api/buyers/shot?machine=${encodeURIComponent(sh.machine)}&name=${encodeURIComponent(n)}`;
+  const missed = r.order != null && !["bought", "bought_part", "waiting", "on_trip"].includes(r.verdict);
+  const shots = (sh.names || []).length ? `<div class="shots">${sh.names.map(n => `<a href="${src(n)}" target="_blank" title="${esc(n)}"><img src="${src(n)}" alt="${esc(n)}" loading="lazy"></a>`).join("")}</div>`
+    : missed ? `<div class="muted" style="margin-top:6px">No screenshots of this order (misses are shot from 2026-12-02 on, kept a week).</div>` : "";
+  const W = 900, H = 240, L = 70, R = 12, T = 12, B = 26, now = Date.now(), t0 = now - 7 * 864e5;
+  const pts = c.sales.filter(s => s[0] >= t0), fair = c.fair;
+  const vals = pts.map(s => s[1]).concat(fair.map(f => f[1]), [c.order.price, c.order.fair].filter(v => v));
+  if (!vals.length) { el.innerHTML = `<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>${shots}`; return; }
+  const sorted = vals.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  let lo = Math.min(q(0.02), c.order.price || Infinity), hi = Math.max(q(0.98), c.order.fair || 0);
+  const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
+  const x = t => L + (t - t0) / (now - t0) * (W - L - R), y = v => T + (1 - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * (H - T - B);
+  let line = "";
+  fair.forEach((f, i) => { const xx = x(Math.max(f[0], t0)); line += i ? ` H${xx.toFixed(1)} V${y(f[1]).toFixed(1)}` : `M${xx.toFixed(1)} ${y(f[1]).toFixed(1)}`; });
+  if (fair.length) line += ` H${x(now).toFixed(1)}`;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(k => lo + k * (hi - lo));
+  const days = Array.from({length: 8}, (_, k) => t0 + k * 864e5);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.name)}: fair and sales, 7 days">
+    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" fill="var(--muted)" font-size="11" text-anchor="end">${fmt(v)}</text>`).join("")}
+    ${days.map(t => `<text x="${x(t)}" y="${H - 8}" fill="var(--muted)" font-size="11" text-anchor="middle">${new Date(t).toLocaleDateString([], {month: "short", day: "numeric"})}</text>`).join("")}
+    ${pts.map(s => `<circle cx="${x(s[0]).toFixed(1)}" cy="${y(s[1]).toFixed(1)}" r="${pts.length > 200 ? 2.5 : 4}" fill="var(--sale)" stroke="var(--panel)" stroke-width="${pts.length > 200 ? 1 : 2}"><title>${when(s[0])}: ${fmt(s[1])} each × ${s[2]}</title></circle>`).join("")}
+    <path d="${line}" fill="none" stroke="var(--fair)" stroke-width="2"/>
+    <path d="M${x(c.order.at)} ${y(c.order.price) - 7} l7 7 l-7 7 l-7 -7 z" fill="var(--bad)" stroke="var(--panel)" stroke-width="2"><title>${r.order == null ? "the listing" : "our order"}: ${fmt(c.order.price)} each (fair then ${fmt(c.order.fair)})</title></path>
+  </svg><div class="legend"><span><i style="background:var(--fair)"></i>fair</span><span><i style="background:var(--sale);height:8px;width:8px;border-radius:50%"></i>sales (${pts.length})</span>
+  <span><i style="background:var(--bad);height:8px;width:8px;transform:rotate(45deg)"></i>${r.order == null ? "its price" : "our order's price"}</span><span>${esc(c.note || "")}</span></div>${shots}`;
 }
 
 async function load() {

@@ -177,8 +177,12 @@ for n, (seller, iid, ago_h) in enumerate([("Ordered", 7, 1), ("Nobody", 8, 2), (
                  (buyers.offer_key(seller, iid, 100 / 1, None), iid, f"Item {iid}", seller, sold, sold, sold))   # (each as edge_update: price / bundle)
 db.execute("INSERT INTO buy_orders (created_at, seller, item_id, item_name, price, bundle_size, units, status, result) "
            "VALUES (?, 'ordered', 7, 'Item 7', 100, 1, 1, 'done', 'gone')", (iso(nowt - 1.2 * H),))
+seen = iso(nowt - 3 * H)   # (a listing never seen sold: still one the buy rule would take; owner, 2026-12-05)
+edge.execute("INSERT INTO offers VALUES (?, 11, 'Item 11', 'etc', 'Up', 100, 4, 1000, 1, 2, ?, ?, NULL, NULL)",
+             (buyers.offer_key("Up", 11, 100 / 1, None), seen, seen))
 un = buyers.edge_view(edge, db, 24, lambda i: "etc", now=nowt)["unordered"]
-checks.append(("edge: the market's sales with no order of ours, all of them, newest first", [r["item_id"] for r in un], [9, 8]))
+checks.append(("edge: every listing the buy rule would take first seen in the window with no order of ours, sold or not, "
+               "newest first, at its whole listing", [(r["item_id"], r["units"]) for r in un], [(9, 1), (8, 1), (11, 4)]))
 
 # a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
