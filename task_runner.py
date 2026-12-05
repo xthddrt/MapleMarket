@@ -676,6 +676,7 @@ try:
                             own_store = own_store and not closed
                             trader_tick()
                             traders.beat_now()
+                    traders.TRIPS[0] += bool(closed)   # (config store_every: counted before the store's choice)
                     # (the buyer of two accounts, no buy order waiting: down to the Entrance's ground floor to wait, not
                     #  by the portal of the room it bought in; owner, 2026-12-02. The role asked of the server now: the
                     #  purchase just made may have made us the buyer. Not while the buyer keeps a store too,

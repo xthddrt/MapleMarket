@@ -217,7 +217,15 @@ def may_list():
 # order the server has, whoever else goes too (orders.py's race claim: each account once; central_server.claim_orders),
 # except a kind it holds back; the first there buys it.
 def no_store():
-    return bool(_cfg().get("no_store"))
+    c = _cfg()
+    n = c.get("store_every") or 0
+    return bool(c.get("no_store")) or (n > 1 and TRIPS[0] % n != 0)
+
+
+# STORE EVERY N ORDERS (owner, 2026-12-05: "buyer and seller but you only list shop every other buy order. so every 2
+# buy orders you list shop"): config "store_every": N: our store is set up at the start and after every Nth buy order's
+# trip; after the others, as no_store (no store, waiting by the up portal: room_mover.to_wait_spot). Read as needed.
+TRIPS = [0]   # buy-order trips this runner made (task_runner counts them)
 
 
 # THE BACKUP BUYER (owner, 2026-12-04: "lets have it where there is no race, brahma only goes for items that is nx or

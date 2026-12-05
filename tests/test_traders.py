@@ -551,6 +551,17 @@ checks.append(("config race_orders: the runner's poll and claim race; no_store: 
                (True, True, False, True)))
 cfg.pop("race_orders"), cfg.pop("no_store")
 checks.append(("without them: as before", (traders.races(), traders.no_store()), (False, False)))
+cfg["store_every"] = 2   # (owner, 2026-12-05: "every 2 buy orders you list shop")
+got = []
+for trips in range(5):
+    traders.TRIPS[0] = trips
+    got.append(traders.may_list())
+checks.append(("config store_every 2: our store at the start and after every 2nd trip only", got,
+               [True, False, True, False, True]))
+cfg.pop("store_every")
+traders.TRIPS[0] = 1
+checks.append(("without it: a store after every trip", traders.may_list(), True))
+traders.TRIPS[0] = 0
 
 # --- the backup buyer (owner, 2026-12-04: "lets have it where there is no race, brahma only goes for items that is nx or
 # above what illusionist can afford"): Brahma backup, in its store; Counterfeits (as Illusionists) top, no store, holds NX
