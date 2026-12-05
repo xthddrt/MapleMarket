@@ -1901,6 +1901,8 @@ def _mask(text):
 PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the owner's PC, its displays A, B, ...
     "linux4": "home-1.1-buyer", "linux": "home-1-B", "linux2": "home-1-C",   # (the buyers "-buyer", listed first: owner,
     #   2026-12-05, "home-1.1-buyer and home-2.1-buyer and home-2.2-buyer instead of home-1-A"; Brahma, Counterfeits, Illusionists)
+    "linux9": "home-1-E",   # (:9, built from nothing 2026-12-05 for a new account; owner: "set me up another wayland called
+    #                         home-1-E on this pc")
     "linux7": "home-1-D",   # (:7, built from nothing 2026-12-04 for a new account in Brahma's place; owner: "the pc tab name
     #                         it should have is home-1-D". linux3, the old home-1-D, stays retired)
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
