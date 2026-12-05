@@ -487,7 +487,7 @@ check("new_display.sh: the VPN sign-in and the installer's download checked befo
       nd.index("# -- 6. the launcher's prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; case" in nd[:nd.index("# -- 7.")]
       and nd.index('vpn fetch "$N"') < nd.index("# -- 7."), True)
 check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which every PC's sudo allows), no plain sudo test",
-      ('signed_in "$N"' in nd, 'signed_in) [ -d "$CONF/mystvpn" ] && echo yes || echo no ;;' in vn,
+      ('signed_in "$N"' in nd, 'signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;' in vn,
        [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, []))
 sb = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
 check("sandbox.sh, account_recover_mac.py, remove_display.sh: linux/vpn_netns.sh through sudo is the checkout's copy, else the PC's "
