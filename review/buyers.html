@@ -59,10 +59,9 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
+  <p class="muted" id="edge" style="margin:-6px 0 14px"></p>
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
-  <details class="sec" data-sec="edge"><summary>Market Edge</summary>
-  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Seen, not sold, units</th><th>Its profit</th></tr></thead><tbody id="edge"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
@@ -80,16 +79,16 @@ const VERDICT = {
   on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""], no_order: ["missed altogether: no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
 // (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
-//  window 3 h by default: "make default window 3h". A section or window the viewer picks is kept in the browser)
+//  window 1 h by default (owner, 2026-12-05; was 3 h). A section or window the viewer picks is kept in the browser)
 const OPEN_FIRST = {trades: true};
-let hours = 3, data = null, fetchedAt = 0;
+let hours = 1, data = null, fetchedAt = 0;
 // The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
 // (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left]
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"],
   ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1], ["account", "Account", 1],
   ["where", "Ch / room"]];
 let sortBy = ["t", -1];
-try { hours = +(localStorage.getItem("buyers.window") || 3) || 3; } catch (e) {}
+try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const fmt = v => v == null ? "—" : Math.round(v).toLocaleString();
@@ -154,14 +153,12 @@ function render() {
     <span class="muted">in the last ${W}</span>`;
   const e = data.edge;
   if (e) {
-    const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
-    rows.forEach(([, r]) => ["ours", "market", "left"].forEach(s => { all[s][0] += r[s][0]; all[s][1] += r[s][1]; }));
-    const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${fmt(r.ours[0])}</td><td>${fmt(r.ours[1])}</td>
-      <td>${fmt(r.market[0])}</td><td>${fmt(r.market[1])}</td><td>${r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—"}</td>
-      <td>${fmt(r.left[0])}</td><td>${fmt(r.left[1])}</td></tr>`;
-    $("edge").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
+    const all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
+    Object.values(e.by_kind).forEach(r => ["ours", "market", "left"].forEach(k => { all[k][0] += r[k][0]; all[k][1] += r[k][1]; }));
+    const tot = all.ours[1] + all.market[1];
+    $("edge").innerHTML = `Market edge: we took <b>${fmt(all.ours[1])}</b> of <b>${fmt(tot)}</b> profit the buy rule would take (${tot > 0 ? (100 * all.ours[1] / tot).toFixed(1) : "—"}%), the market <b>${fmt(all.market[1])}</b>; still up, not sold: ${fmt(all.left[1])}`;
   } else {
-    $("edge").innerHTML = `<tr><td class="l muted" colspan="8">Not worked out yet: the server judges the listings every 10 minutes.</td></tr>`;
+    $("edge").textContent = "Market edge: not worked out yet (the server judges the listings every 10 minutes).";
   }
   trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
