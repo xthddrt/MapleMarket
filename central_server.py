@@ -1000,6 +1000,11 @@ def _live_traders(db):
 
 
 NOBODY = ""   # (route_order: no live account may take it now: it waits unclaimed)
+
+
+def _held_by(db, account):
+    """The kinds this buyer/seller account holds back (its beat's holds; none: not a live one)."""
+    return set(next((t["holds"] for t in _live_traders(db) if t["account"] == account), []))
 _GROUPS = {"groups": None, "at": 0.0}
 
 
@@ -1261,7 +1266,8 @@ def claim_orders(body):
                 open_ = [dict(r) for r in db.execute(
                     "SELECT * FROM buy_orders WHERE status = 'open' OR (status = 'claimed' AND julianday(created_at) >= "
                     "julianday('now') - ? / 86400.0) ORDER BY id", (float(body.get("max_age_s") or 180),))]
-                open_ = [r for r in open_ if not taken(r) and mine(r)]
+                held = _held_by(db, account)   # (a buyer/seller account racing: never a kind it holds back)
+                open_ = [r for r in open_ if not taken(r) and mine(r) and item_group(r.get("item_id")) not in held]
                 if not open_:
                     return {"orders": []}
                 rows = [r for r in open_ if (r["channel"], r["room"]) == (open_[0]["channel"], open_[0]["room"])]
@@ -3334,11 +3340,17 @@ class Handler(review_server.Handler):
                     # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
                     machine = (parse_qs(url.query).get("machine") or [None])[0]
                     if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
-                        n += db.execute(
-                            f"SELECT COUNT(*) FROM buy_orders WHERE status = 'claimed' AND {mine} AND julianday(created_at) "
-                            ">= julianday('now') - ? / 86400.0 AND claimed_by != ? AND (raced_by IS NULL OR NOT EXISTS "
-                            "(SELECT 1 FROM json_each(raced_by) WHERE value = ?))",
-                            (account, float(max_age), machine, machine)).fetchone()[0]
+                        # (a buyer/seller account racing, traders.races: every open order counts for it, not only the
+                        #  ones routed to it, but never a kind it holds back; owner, 2026-12-04: "any order that comes
+                        #  brahma goes for it. and illusionist goes for it")
+                        held = _held_by(db, account) if live else set()
+                        rows = db.execute(
+                            f"SELECT item_id, status FROM buy_orders WHERE {mine} AND julianday(created_at) >= julianday('now') "
+                            "- ? / 86400.0 AND (status = 'open' OR (status = 'claimed' AND claimed_by != ? AND (raced_by IS "
+                            "NULL OR NOT EXISTS (SELECT 1 FROM json_each(raced_by) WHERE value = ?))))",
+                            (account, float(max_age), machine, machine)).fetchall()
+                        rows = [r for r in rows if not held or item_group(r[0]) not in held]
+                        n = (sum(1 for r in rows if r[1] == "open") if live else n) + sum(1 for r in rows if r[1] == "claimed")
                 except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
                     n, n_all, oldest = 0, 0, None
                 finally:

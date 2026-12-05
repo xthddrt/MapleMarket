@@ -205,9 +205,23 @@ def buyer_store():
 
 
 def may_list():
-    """Our store may stand: always while the buyer keeps one too (buyer_store), else not as the buyer of two or more
-    accounts."""
-    return buyer_store() or role() != "buyer"
+    """Our store may stand: never with no_store; always while the buyer keeps one too (buyer_store), else not as the
+    buyer of two or more accounts."""
+    return not no_store() and (buyer_store() or role() != "buyer")
+
+
+# NO STORE, AND THE RACE (owner, 2026-12-04: "i want brahma to just be at the fm room now not listed shop. so only
+# illusionist list shop. and any order that comes brahma goes for it. and illusionist goes for it. so illusionist has to
+# close shop to go for it"): config "no_store": true: no store of ours ever, and never logged out for holding nothing;
+# the runner waits in the Entrance (room_mover.to_wait_spot). Config "race_orders": true: this account goes for every
+# order the server has, whoever else goes too (orders.py's race claim: each account once; central_server.claim_orders),
+# except a kind it holds back; the first there buys it.
+def no_store():
+    return bool(_cfg().get("no_store"))
+
+
+def races():
+    return account() is not None and bool(_cfg().get("race_orders"))
 
 
 

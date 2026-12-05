@@ -476,6 +476,42 @@ src = open(os.path.join(ROOT, "task_runner.py"), encoding="utf-8").read()
 checks.append(("task_runner: out of the store told at the trip's close, the setup told around open_own",
                ('traders.STATUS["store_open"] = False' in src, 'traders.STATUS["store_setup"] = True' in src), (True, True)))
 
+# --- the race and no store (owner, 2026-12-04: "brahma to just be at the fm room now not listed shop ... any order that
+# comes brahma goes for it. and illusionist goes for it. so illusionist has to close shop to go for it")
+clear()
+beat(B, MB, 5_000_000, held=3, store_open=False)
+beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=True)
+
+
+def rpending(account, machine):
+    req = urllib.request.Request(f"{BASE}/api/orders/pending?account={account}&wait=0&max_age_s=3600&race=1&machine={machine}",
+                                 headers={"Authorization": "Bearer t0ken"})
+    return json.load(urllib.request.urlopen(req, timeout=10))["open"]
+
+
+def rclaim(account, machine):
+    return [o["id"] for o in cs.claim_orders({"machine": machine, "account": account, "race": True,
+                                              "max_age_s": 3600})["orders"]]
+
+
+s1, n1 = order(300_000, room=50, item_id=SCROLL), order(300_000, room=51, item_id=NX)
+checks.append(("race: every open order counts for each, but not a kind it holds back (Counterfeits: NX)",
+               (rpending(B, MB), rpending(C, MC)), (2, 1)))
+got_b = rclaim(B, MB)
+checks.append(("race: both take the same order, Counterfeits' store open or not; the NX one only Brahma",
+               (got_b, rclaim(C, MC), rpending(C, MC), rclaim(C, MC), rclaim(B, MB), rclaim(B, MB)), ([s1], [s1], 0, [], [n1], [])))
+cs.order_results({"machine": MB, "results": [{"id": s1, "result": "bought 1 at 300000"}]})
+cs.order_results({"machine": MC, "results": [{"id": s1, "result": "not bought: sold before the click"}]})
+checks.append(("race: the one that bought it counts, the other's miss after it doesn't replace it",
+               db.execute("SELECT result FROM buy_orders WHERE id = ?", (s1,)).fetchone()[0], "bought 1 at 300000"))
+drain()
+cfg.update(race_orders=True, no_store=True)
+checks.append(("config race_orders: the runner's poll and claim race; no_store: never a store of ours",
+               ("&race=1&machine=" in orders._for_me(), traders.races(), traders.may_list(), traders.no_store()),
+               (True, True, False, True)))
+cfg.pop("race_orders"), cfg.pop("no_store")
+checks.append(("without them: as before", (traders.races(), traders.no_store()), (False, False)))
+
 fails = 0
 for what, got, want in checks:
     ok = got == want

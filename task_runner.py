@@ -680,7 +680,10 @@ try:
                     #  by the portal of the room it bought in; owner, 2026-12-02. The role asked of the server now: the
                     #  purchase just made may have made us the buyer. Not while the buyer keeps a store too,
                     #  traders.buyer_store: it goes to its store)
-                    if (traders.account() and not traders.buyer_store() and traders.beat(print)
+                    if traders.account() and traders.no_store():
+                        if not orders.pending():   # (no store of ours: the Entrance's floor 1 by its up portal)
+                            room_mover.to_wait_spot(hwnd, print)
+                    elif (traders.account() and not traders.buyer_store() and traders.beat(print)
                             and traders.role() == "buyer" and not orders.pending()):
                         room_mover.to_ground_floor(hwnd, print)
                     if closed:   # (no trip: the store still stands, nothing to do again)
@@ -710,7 +713,7 @@ try:
                     #  shorten it". Not known from them: the screen's check as before)
                     in_game = room_mover.server_location() is not None or login.ensure_in_game(hwnd, print)
                     if (in_game and sr.find_anchor(sr.grab(hwnd)) is None
-                            and store.holds_nothing()):
+                            and store.holds_nothing() and not traders.no_store()):
                         # (owner, 2026-11-25: "lets just turn off the brahma accounts scraper logic when no items. lets
                         #  log out of that account but have it ready to be logged in when a buy order comes", "at the
                         #  login on the client step while idling"; it scraped while it held nothing for a morning
@@ -729,9 +732,21 @@ try:
                         #  list a shop"; it waits in the game for orders. Holding nothing it logs out above, as the
                         #  lone buyer does, saving its login hours: HOME-1's review. Looked at again in a minute: made the
                         #  seller, its store opens then)
+                        if traders.no_store() and not in_game:   # (no store, no logout: in the game to wait)
+                            in_game = login.ensure_in_game(hwnd, print)
+                        if traders.no_store() and in_game and sr.find_anchor(sr.grab(hwnd)) is not None:
+                            # (config no_store, traders.py: a store of ours standing from before is closed; owner,
+                            #  2026-12-04: "brahma to just be at the fm room now not listed shop")
+                            print("=== no store for this account (config no_store): our store closed"
+                                  + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
+                            store.close_inventory(hwnd)
+                            trader_tick()
+                            traders.beat_now()
                         import npc_trip
                         if npc_trip.owner_held():   # (the owner's npc_only copies: to the NPC even with no store of ours)
                             npc_trip.sell_held(hwnd, print)
+                        if traders.no_store() and in_game and not orders.pending():
+                            room_mover.to_wait_spot(hwnd, print)
                         next_store = time.time() + 60
                         continue
                     if in_game or login.ensure_in_game(hwnd, print):

@@ -1002,3 +1002,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    BLOCKED_SELLER_IDS lists it: the crawl never opens its shops (outcome "blocked", left out of the room's freshness
    count like full or being-set-up shops; one read before isn't kept as read), and the server refuses an order whose
    seller name was ever read under that number (a PC on older code). Its past scans stay in the data.
+89. **Brahma keeps no store and waits on floor 1; Brahma and Illusionists race for every order (2026-12-04)**: "right
+   now someone else is beating me to the orders ... i want brahma to just be at the fm room now not listed shop. so only
+   illusionist list shop. and any order that comes brahma goes for it. and illusionist goes for it. so illusionist has to
+   close shop to go for it ... i want brahma to actually stay at the portal area of the second floor". Config
+   "no_store": true (Brahma): no store of its own ever (one standing is closed), never logged out for holding nothing,
+   and it waits in the Entrance on floor 1 at its up portal (room_mover.to_wait_spot). Config "race_orders": true (both):
+   each goes for every order the server has (the race claim, each account once), except a kind it holds back
+   (Illusionists: NX); the first there buys it, a later miss never replaces the "bought". Measured first: a channel
+   change always puts the character at the Entrance's spawn, x 627, falling to the ground (44 of 44 on :6, from any
+   floor), so waiting on floor 1 saves the first portal only for orders in Brahma's own channel.

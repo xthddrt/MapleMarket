@@ -776,6 +776,46 @@ def to_ground_floor(hwnd, log=print):
     return change_floor(hwnd, FLOORS[0], log)
 
 
+WAIT_FLOOR = 1   # (FLOORS index) the no-store buyer waits on this floor, at its up portal (to_wait_spot)
+
+
+def to_wait_spot(hwnd, log=print):
+    """Where the buyer with no store waits for orders (traders.no_store; owner, 2026-12-04: "brahma to just be at the fm
+    room now not listed shop ... stay at the portal area of the second floor so where you go up a portal to second
+    floor"): in the Entrance, on floor WAIT_FLOOR (the owner's second floor) at its up portal, stacked over the ground's:
+    an order in this channel on a floor above is an Up away, on this floor a walk, on the ground a drop. An order in
+    another channel isn't helped: a channel change always puts us at the Entrance's spawn, x 627 in the air, falling to
+    the ground (:6's recordings, 2026-12-04: 44 of 44, from any floor). Out of a room first (the store's room). An order
+    that comes meanwhile ends the walk (WalkInterrupted). True there."""
+    global WALK_INTERRUPT
+    import orders
+    try:
+        where = server_location()
+        if isinstance(where, int):
+            log(f"=== the buyer waits in the Entrance: out of room {where}")
+            if not leave_room(hwnd, log):
+                return False
+            where = server_location()
+        if where != "entrance":
+            return False
+        pos = find_dot(hwnd)
+        spot = portal_dots(f"up{WAIT_FLOOR}")[0]
+        if pos is None or (pos[1] == FLOORS[WAIT_FLOOR] and abs(pos[0] - spot) <= 1.0):
+            return pos is not None
+        log(f"=== the buyer waits on floor {WAIT_FLOOR} by its up portal")
+        WALK_INTERRUPT = orders.pending
+        if pos[1] != FLOORS[WAIT_FLOOR] and not change_floor(hwnd, FLOORS[WAIT_FLOOR], log):
+            return False
+        pos = find_dot(hwnd)
+        return pos is not None and pos[1] == FLOORS[WAIT_FLOOR] and (abs(pos[0] - spot) <= 1.0
+                                                                       or walk_to_dot(hwnd, spot, log))
+    except WalkInterrupted:
+        log("  a buy order came: the walk to the wait spot given up")
+        return False
+    finally:
+        WALK_INTERRUPT = None
+
+
 UP_HERE_S = 2.0      # Up where we stand: for this long at most
 UP_AGAIN_S = 0.5     # ... pressed again after this long without our dot leaving the floor (an Up the game ignored)
 

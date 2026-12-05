@@ -210,7 +210,7 @@ def _for_me():
     from urllib.parse import quote
     a = money_swap.account() or traders.account()   # (a buyer/seller account: only the orders routed to it count)
     q = f"&account={quote(a)}" if a else ""
-    if money_swap.races_orders():
+    if money_swap.races_orders() or traders.races():
         q += f"&race=1&machine={quote(str(_cfg().get('machine') or ''))}"
     return q
 
@@ -249,7 +249,7 @@ def claim():
             import money_swap
             import traders
             r = sync_client.post(sync_client.load_config(), "/api/orders/claim",
-                                 {"machine": _cfg().get("machine"), "race": money_swap.races_orders(),
+                                 {"machine": _cfg().get("machine"), "race": money_swap.races_orders() or traders.races(),
                                   "max_age_s": max_age_s(), "account": money_swap.account() or traders.account() or None})
         except Exception as e:
             _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
