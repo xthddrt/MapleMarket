@@ -136,8 +136,8 @@ events.clear()
 t = clock[0]
 sr.click(None, 600, 300)
 first_move = next(t_ for t_, e in events if e[0] == "move")
-checks.append(("top speed: the look before the hand moves 0.7 of the trip's",
-               0.7 * sr.RUSH_LOOK_S[0] - 0.001 <= first_move - t <= 0.7 * sr.RUSH_LOOK_S[1] + 0.01, True))
+checks.append(("top speed: the look before the hand moves a quick person's, not shortened (owner, 2026-12-05)",
+               sr.RUSH_LOOK_S[0] - 0.001 <= first_move - t <= sr.RUSH_LOOK_S[1] + 0.01, True))
 holds = []
 for _ in range(30):
     events.clear()

@@ -49,7 +49,8 @@ sr.RUSH = True
 r = click_waits()
 # (RUSH: the fastest people's pace since 2026-11-30, tests/test_rush_pace.py: a look, a glide of 583 px ~0.32 s, a rest
 #  of 0.10-0.14 s; was the scraper's, under 0.5 s)
-checks.append(("...on the way to a purchase (RUSH): the fastest people's, ~0.55-0.85 s", 0.5 <= r <= 0.9, True))
+# (583 px takes longer since 2026-12-05's distance term in the glide, sr.rush_glide_s: ~0.39-0.53 s)
+checks.append(("...on the way to a purchase (RUSH): the fastest people's, ~0.65-1.0 s", 0.6 <= r <= 1.05, True))
 sr.RUSH = False
 sr._last_key[:] = [None, 0.0]
 slept.clear()

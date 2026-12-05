@@ -101,7 +101,7 @@ def on_channel(frame, anchor):
 def _key(vk):
     """Press a key held ~0.15 s: shorter taps were sometimes missed right after the game came to the front."""
     if sr.human():
-        time.sleep(random.uniform(*sr.HUMAN_LOOK_S) * sr.BUYER_PACE[0])
+        time.sleep(random.uniform(*sr.HUMAN_LOOK_S) * sr.press_pace())
     else:
         sr.react()   # (a buy trip: the menu or the map seen first, not Enter 0.13 s after Esc)
     sr.key_down(vk)

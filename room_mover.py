@@ -850,7 +850,7 @@ def _drop_floor(hwnd, to, timeout=2.0):
     sr.key_down("down")
     try:
         if sr.rush():   # (Down, then Shift: order 523 pressed both in the same millisecond)
-            time.sleep(random.uniform(*sr.RUSH_DROP_GAP_S) * sr.BUYER_PACE[0])
+            time.sleep(random.uniform(*sr.RUSH_DROP_GAP_S) * sr.press_pace())
         sr.press_key("shift")
         end = time.time() + timeout
         while time.time() < end:
@@ -1032,7 +1032,8 @@ RUSH_PASS = 1.5         # this far past the spot without getting through: stop (
 RUSH_UP_AFTER_S = 0.2   # no Up this soon after the rush starts
 RUSH_STAND = 1.5        # this close at the start: we're on the portal: no walk, the taps where we stand
 RUSH_TAPS = 3           # Ups of a rush at a room's portal
-RUSH_STAND_GAP_S = (0.14, 0.16)   # tap start to tap start, standing
+RUSH_STAND_GAP_S = (0.13, 0.19)   # tap start to tap start, standing (~6-7 a second, uneven; was 0.14-0.16, owner,
+#                                   2026-12-05: "slow everything to just what you said a quick person is")
 RUSH_UP_GAP_S = (0.06, 0.10)   # between two Ups of a rush: a quick person's taps (~7 a second), not one on every look (~20
                                # a second: 6 in 0.3 s where one took us in, 2026-11-29; owner: "reduce useless inputs");
                                # the portal's ~60 px zone takes ~0.37 s to walk through: 3-4 Ups in it
@@ -1073,7 +1074,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         for _ in range(RUSH_TAPS):
             t_tap = time.time()
             sr.key_down("up")
-            time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))) * (sr.TOP_PACE if sr.TOP else 1))
+            time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))   # (top speed: not shorter)
             sr.key_up("up")
             gap = random.uniform(*RUSH_STAND_GAP_S)
             while time.time() < t_tap + gap:
@@ -1131,10 +1132,9 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
                     len(ups) < RUSH_TAPS and time.time() - t_hold >= RUSH_UP_AFTER_S)):
                 ups.append(d[0])
                 sr.key_down("up")
-                time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06)))   # (was 0.03 s every tap)
-                           * (sr.TOP_PACE if sr.TOP else 1))
+                time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))   # (was 0.03 s every tap)
                 sr.key_up("up")
-                next_up = time.time() + random.uniform(*RUSH_UP_GAP_S) * (sr.TOP_PACE if sr.TOP else 1)
+                next_up = time.time() + random.uniform(*RUSH_UP_GAP_S)   # (~6-7 taps a second; top speed: not shorter)
     finally:
         sr.key_up(direction)
         sr.key_up("up")

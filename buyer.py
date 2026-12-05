@@ -1595,7 +1595,6 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
 
 
 RUSH_TRIES = 3          # a buy order's buy tried up to this often while the offer is still there and not confirmed bought
-RUSH_SETTLE_S = 0.08   # after a box is fully drawn, before its Enter
 RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)
 
 
@@ -1603,7 +1602,7 @@ def _rush_key(key):
     """A key as the scraper presses one (shop_reader.press_key: held 40-80 ms) and as long a gap after (owner,
     2026-11-24: the buy's inputs at the scraper's speeds; was 40 ms and 40 ms, fixed)."""
     sr.press_key(key)
-    time.sleep(random.uniform(0.04, 0.08) * sr.BUYER_PACE[0])
+    time.sleep(random.uniform(0.04, 0.08) * sr.press_pace())
 
 
 AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before leaving the room, once a trip's buying is
@@ -1875,7 +1874,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                 crop = now
                 break
             crop = now
-        time.sleep(RUSH_SETTLE_S * sr.BUYER_PACE[0])
+        time.sleep(random.uniform(*sr.RUSH_LOOK_S) * sr.press_pace())   # (the box seen before its Enter: was 0.08 s x pace)
         if calm[0]:
             calm[0] = _calm_pause(*(t * (QTY_PACE if quick[0] else CALM_SLOWER) for t in CALM_SETTLE_S))
             if not calm[0]:

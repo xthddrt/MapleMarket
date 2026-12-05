@@ -431,6 +431,14 @@ TOP = False
 TOP_PACE = 0.7
 
 
+def press_pace():
+    """BUYER_PACE for reactions and presses (a look, a hover, a key or button held, a double-click's gap): never under 1,
+    so top speed and QTY_PACE shorten only glides and waits, not these below a quick person's (owner, 2026-12-05: "slow
+    everything to just what you said a quick person is": a box's Enter 0.06 s after it showed, a look 0.10-0.15 s, keys
+    held 0.04-0.06 s, a double-click's gap 0.04-0.07 s, all at 0.7)."""
+    return max(1.0, BUYER_PACE[0])
+
+
 def rush():
     """On the way to a buy order's purchase (RUSH): the fastest people's pace."""
     return RUSH and not FAST
@@ -440,7 +448,7 @@ def react():
     """A buy trip's reaction to a new window or target (RUSH_LOOK_S); nothing otherwise (a person's pace looks before
     each click and key already, the scraper doesn't)."""
     if rush():
-        time.sleep(random.uniform(*RUSH_LOOK_S) * BUYER_PACE[0])
+        time.sleep(random.uniform(*RUSH_LOOK_S) * press_pace())
 
 
 def human():
@@ -520,10 +528,10 @@ def press_key(key):
     ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", or a letter/digit like "m")."""
     if human():
         again = _last_key[0] == key and time.time() - _last_key[1] < 0.6
-        time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)) * HUMAN_PACE[0] * BUYER_PACE[0])
+        time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)) * HUMAN_PACE[0] * press_pace())
     key_down(key)
     time.sleep((random.uniform(*HUMAN_KEY_S) * HUMAN_PACE[0] if human() else random.uniform(*RUSH_KEY_S) if rush()
-                else random.uniform(0.04, 0.08)) * BUYER_PACE[0])
+                else random.uniform(0.04, 0.08)) * press_pace())
     key_up(key)
     _last_key[:] = [key, time.time()]
 
@@ -579,7 +587,7 @@ def press():
     # 2026-11-12 15:05; at 40-90 ms the game missed whole double-clicks on a channel and on shops under load)
     nested = getattr(getattr(gio, "linux", None), "NESTED", False)
     hold = random.uniform(0.08, 0.13) if nested else FAST_PRESS_S if FAST else random.uniform(0.04, 0.09)
-    time.sleep(hold if FAST else hold * (1.0 if TOP else BUYER_PACE[0]))   # (TOP: the game's limit, not a person's)
+    time.sleep(hold if FAST else hold * press_pace())   # (never shorter at top speed: the game's limit, a person's too)
     gio.mouse_up()
 
 
@@ -600,7 +608,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     if human():
-        time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0] * BUYER_PACE[0])   # (a person sees the target, then moves)
+        time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0] * press_pace())   # (a person sees the target, then moves)
     elif not placed:
         react()   # (a buy trip: the target seen first; a placed point was looked at before the cursor went there)
     left, top, _, _ = client_rect(hwnd)
@@ -619,7 +627,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
     # (a placed point the cursor already rests on: its hover at HUMAN_PACE too, the game saw it there)
-    time.sleep(FAST_HOVER_S if FAST and not human() and not there else BUYER_PACE[0] * (
+    time.sleep(FAST_HOVER_S if FAST and not human() and not there else press_pace() * (
         human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
         else random.uniform(*RUSH_HOVER_S) if there and rush()
         else random.uniform(*PLACED_HOVER_S) if there else random.uniform(0.1, 0.14)))
@@ -632,7 +640,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(random.uniform(*FAST_GAP_S) if FAST else BUYER_PACE[0] * (random.uniform(*HUMAN_DOUBLE_S) if human()
+        time.sleep(random.uniform(*FAST_GAP_S) if FAST else press_pace() * (random.uniform(*HUMAN_DOUBLE_S) if human()
                    else random.uniform(0.06, 0.1)))
         if not FAST and random.random() < 0.4:
             # (a pixel's drift between the presses, at once: as a glide it added ~0.08 s to 40% of double-clicks;
