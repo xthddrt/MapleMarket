@@ -244,6 +244,10 @@ if not already_open:
                 print(f"   {e['name']}: the game won't list NX here until {time.strftime('%m-%d %H:%M', time.localtime(until))} "
                       f"(its first NX charge's wait): NX left out" + (f", {', '.join(dropped)} too" if dropped else ""),
                       flush=True)
+            elif store.FULL_SAID in why:   # (the store takes no more: the rest left for the next store, none retried)
+                print(f"   the store takes no more ({len(listed or []) + len(added)} in it): "
+                      f"{len(todo) + 1} left for the next store", flush=True)
+                todo = []
             elif store.UNTRADABLE_SAID in why:   # (the game won't take it: not again, nor in a later store this run; and
                 store.UNTRADABLE.add((e["item_id"], e["tab"], e["slot"]))   # never bought again, by any PC: nx_trade)
                 import nx_trade

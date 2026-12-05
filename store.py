@@ -1001,6 +1001,10 @@ UNTRADABLE_SAID = "unavailable to trade"
 # kept across runs in NX_WAIT_FILE (owner, 2026-12-02: "its still trying to list nx items ... fix it"; each opening
 # spent ~13 s twice on each NX piece)
 NX_CHARGE_SAID = "first NX charge"
+# The game's answer to an item put in a store that takes no more (its permit's slots full: a 12-slot Regular store taken
+# over as an 18-slot one, Brahma 2026-12-05 10:12, 5 listed + 7 added; every item after it, and its 2 retries, refused
+# for ~3 min): no more tried, the store opened with what it has
+FULL_SAID = "Not available in the current state"
 NX_WAIT_FILE = os.path.join(sr.ROOT, "logs", "nx_list_wait.json")
 _WAIT_UNITS = {"day": 86400, "hr": 3600, "hour": 3600, "min": 60}
 
