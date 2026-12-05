@@ -1928,7 +1928,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "linux-home-2-F": "home-2-C", "linux-home-2-G": "home-2-D",   # (HOME-2 :7 and :10, built 2026-12-05 for the owner's
     #   6-display plan; scrapers: "both of these accounts are scrapers so get them up and running and make sure pc tab has
     #   them logged as home-2-C and D". The old linux-home-2-C, also "home-2-C", stays hidden below)
-    "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.2.1",   # (WORK's :6, icbc; its :5, a new account
+    "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.1",   # (WORK's :6, icbc; its :5, a new account
     #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
     #   name work-1.2.1 and the existing runner here should be work-1.1.1")
     "mini-5-6": "mini-5.1",   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
@@ -1966,7 +1966,9 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-4-8",   # (mini-4.1: its account permanently blocked by Nexon 2026-12-03 13:29 local, :8 deleted for :9)
                "mini-5-6",   # (mini-5.1; owner, 2026-12-03: "you can remove 4.1 and 5.1 mini rows they are irrelevant now")
                "linux-home-2-C",   # (home-2-C; owner, 2026-12-03: "remove home-2-c row on pc tab")
-               "richard-linux-5", "mini-6-1-buyer",   # (work-1.2.1 and mini-6.1-buyer; owner, 2026-12-05: "remove the rows")
+               "mini-6-1-buyer",   # (mini-6.1-buyer; owner, 2026-12-05: "remove the rows". richard-linux-5, removed with it
+               #                     as work-1.2.1, is back as work-1.1: WORK's :5 plays again since 14:31 CST; owner, via
+               #                     WORK: "this should be called work-1.1 for the pc uploads")
                "mini-5-8"}   # (mini-5, its chunkyliu168 account; owner, 2026-12-05: "remove the mini-5 ... row")
 #   PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
 #   down ones are never used anymore you can just remove those rows"; their logs are kept). linux-B: its :5 account

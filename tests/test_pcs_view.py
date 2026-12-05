@@ -75,7 +75,8 @@ checks = [
      ["VPN drop", "VPN drop", "GPU hang", "stuck", "stuck", "runner gone", "other", None, None]),
     ("the buyers' names (owner, 2026-12-05), listed first by their -buyer; work-1.2.1 and mini-6.1-buyer off the tab",
      ([cs.PC_NAMES[m] for m in ("linux4", "linux-home-2-D", "linux-home-2-E")],
-      {"richard-linux-5", "mini-6-1-buyer"} <= cs.PCS_RETIRED),
+      {"mini-6-1-buyer"} <= cs.PCS_RETIRED and "richard-linux-5" not in cs.PCS_RETIRED
+      and cs.PC_NAMES["richard-linux-5"] == "work-1.1"),
      (["home-1.1-buyer", "home-2.1-buyer", "home-2.2-buyer"], True)),
 ]
 # an account a PC's log names is kept in pc_accounts.json: still there once that line is gone and the server restarts
