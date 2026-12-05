@@ -92,11 +92,27 @@ def fair_ok(item_fair, ref):
     return ref is not None and ref / FAIR_OFF <= item_fair <= ref * FAIR_OFF
 
 
-def judge(each, fair, units):
+EDGE = os.environ.get("MM_EDGE", "20")   # "20": 20%+ under fair (the first run); "scurve": at or under the item's own S-curve
+                                        # bid (owner, 2026-12-05: "instead of atleast 20% edge i want atleast the discount factor
+                                        # S curve required edge for that item")
+STACKABLE = {}                          # item id -> stacks (the game data's max stack over 1): which S-curve (main() fills it)
+
+
+def bid_share(iid, fair, equip):
+    """The share of fair the buy rule's S-curve bids for this item at this fair: equipment's (equip_feed.share, on the
+    copy's fair as its base: no sell chance or rival cap, see the README), the Etc curve for the owner's Etc items, the
+    stackable one for anything that stacks, the piece one (NX pieces) for the rest (buy_rule.s_share)."""
+    if equip:
+        return equip_feed.share(fair)
+    return buy_rule.s_share(STACKABLE.get(iid, True), fair, iid)
+
+
+def judge(each, fair, units, iid=None, equip=False):
     """(discount, expected profit of the slot, counted) by the owner's two conditions."""
     disc = 1 - each / fair
     profit = buy_rule.list_profit(fair, each, units)
-    return disc, profit, disc >= U.MIN_DISCOUNT and profit >= U.MIN_SLOT_PROFIT
+    edge_ok = disc >= U.MIN_DISCOUNT if EDGE == "20" else each <= bid_share(iid, fair, equip) * fair
+    return disc, profit, edge_ok and profit >= U.MIN_SLOT_PROFIT
 
 
 def fair_at(series, t_ms):
@@ -153,6 +169,8 @@ def main():
     except (OSError, ValueError, KeyError):
         dead = set()
     info = {int(i["key"]): i for i in table["items"] if i["key"].isdigit()}
+    for iid, it in info.items():   # (the feed's kind, as the live buyer takes it: "stackable", or a piece)
+        STACKABLE[iid] = it.get("kind") == "stackable"
     now_ms = table["meta"]["snapshot_ms"]
     since_ms = now_ms - U.DAYS * 86400 * 1000
     since_iso = datetime.fromtimestamp(since_ms / 1000).astimezone().isoformat(timespec="seconds")
@@ -217,7 +235,7 @@ def main():
                 unpriced[iid] += 1
                 unpriced[("mesos", iid)] += s["each"] * s["units"]
                 continue
-            disc, profit, ok = judge(s["each"], s["fair"], s["units"])
+            disc, profit, ok = judge(s["each"], s["fair"], s["units"], iid, equip)
             if not ok:
                 continue
             if not fair_ok(s["item_fair"], ref):
@@ -244,7 +262,7 @@ def main():
             fair = fair_at(line, o["first_ms"])
             if not units or not fair:
                 continue
-            disc, profit, ok = judge(o["each"], fair, units)
+            disc, profit, ok = judge(o["each"], fair, units, iid, False)
             if not ok:
                 continue
             if not fair_ok(fair, ref):   # (no sale of it in the window: nothing shows it sells at that fair)
@@ -284,11 +302,13 @@ def main():
     meta = {"snapshot_ms": now_ms, "since_ms": since_ms, "days": U.DAYS, "min_discount": U.MIN_DISCOUNT,
             "min_slot_profit": U.MIN_SLOT_PROFIT, "items_checked": dict(checked),
             "local_dbs": [os.path.basename(os.path.dirname(p)) for p in LOCAL_DBS]}
-    json.dump({"meta": meta, "rows": out, "left_out": lo, "unpriced": np_rows}, open(os.path.join(U.WORK, "results.json"), "w"))
+    meta["edge"] = EDGE
+    tag = "" if EDGE == "20" else f"_{EDGE}"
+    json.dump({"meta": meta, "rows": out, "left_out": lo, "unpriced": np_rows}, open(os.path.join(U.WORK, f"results{tag}.json"), "w"))
     cols = ["item_id", "name", "group", "reason", "fair_now", "total_profit", "resellable_profit", "seen_profit", "sold_slots",
             "sold_seen_slots", "sold_units", "sold_cost", "sold_profit", "quote_slots", "quote_units", "quote_cost", "quote_profit",
             "median_discount", "best", "market_slots_7d", "market_units_7d", "market_mesos_7d", "near_fair_units_7d"]
-    with open(os.path.join(U.WORK, "results.csv"), "w", newline="") as f:
+    with open(os.path.join(U.WORK, f"results{tag}.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, cols, extrasaction="ignore")
         w.writeheader()
         w.writerows(out)
@@ -313,7 +333,7 @@ def main():
     ecols = ["item_id", "name", "group", "reason", "fair_now", "total_profit", "resellable_profit", "seen_profit", "sold_slots",
              "sold_seen_slots", "quote_slots", "median_discount", "best", "market_units_7d", "near_fair_units_7d",
              "unpriced_sales", "unpriced_mesos"]
-    with open(os.path.join(U.WORK, "everything.csv"), "w", newline="") as f:
+    with open(os.path.join(U.WORK, f"everything{tag}.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, ecols, extrasaction="ignore")
         w.writeheader()
         for r in every:
