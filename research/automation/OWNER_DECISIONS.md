@@ -1012,3 +1012,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    (Illusionists: NX); the first there buys it, a later miss never replaces the "bought". Measured first: a channel
    change always puts the character at the Entrance's spawn, x 627, falling to the ground (44 of 44 on :6, from any
    floor), so waiting on floor 1 saves the first portal only for orders in Brahma's own channel.
+90. **The roles swapped: Illusionists waits in the FM, Brahma keeps the store; race buys credited to the buyer; a 1 h
+   Buyers window (2026-12-04)**: "i also want to switch now have illusionist as the standing in fm while brahma lists
+   items ... merge push deploy correct do everything else above too". Config: Brahma drops "no_store" (its store again,
+   closed for each race), Illusionists gets "no_store": true (its store closed, it waits on the Entrance's floor 1);
+   both keep "race_orders". A race's "bought" names the account that bought it (claimed_by; HOME-2's a4ec3bb, with
+   d6fc35a: an order handed back before the racer's purchase is credited too); order 1211 corrected by hand to Brahma.
+   The Buyers tab's windows: 1 h, 3 h (default), 6 h, 12 h, 24 h, 7 d.
