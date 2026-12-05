@@ -122,6 +122,8 @@ function slotLine(h) {
   };
   return TABS.map(part).filter(Boolean).join(" · ") + (h.store_slots ? ` · <span class="muted">store ${h.store_slots}</span>` : "");
 }
+// what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth
+const sellable = h => h.items.filter(r => r.paid != null && r.fair != null);
 const tag = v => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(t)}</span>`; };
 
 function windows() {
@@ -140,15 +142,10 @@ function render() {
     return `<div class="card acct"><h3><span class="dot" style="background:var(${a.live ? "--ok" : a.up ? "--warn" : "--bad"})"></span>${esc(a.account)}
       <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span>${a.sell_only ? ` <span class="v warn" style="font-size:11px">shop sell only</span>` : ""}</h3>
       <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
-      <span>Mesos</span><span>${fmt(a.mesos)}</span>
-      <span>Holdings</span><span>${h ? `${fmt(h.slots)} slots <span class="muted">(${fmt(h.units)} units)</span>, worth ${fmt(h.worth)} at fair <span class="muted">(as of ${when(h.taken_at)})</span>` : "—"}</span>
+      <span>Wealth</span><span><b>${fmt(a.mesos)}</b> mesos · <b>${h ? fmt(sellable(h).reduce((t, r) => t + (r.worth || 0), 0)) : "—"}</b> holdings</span>
       <span>Slots full</span><span>${h ? slotLine(h) : "—"}</span>
       <span>Store</span><span>${!a.up ? `<span class="muted">— (the account is down)</span>` : !a.store_open ? `<span class="muted">closed</span>` : a.store_listed == null ? `open <span class="muted">(its listings not reported yet)</span>`
         : `<b${a.slots && a.store_listed >= a.slots ? ' style="color:var(--warn)"' : ""}>${a.store_listed}/${a.slots ?? "?"}</b> listed <span class="muted">(at its report)</span>`}</span>
-      <span>Online, ${W}</span><span>${a.online_h.toFixed(1)} h <span class="muted">· ${a.online_24h.toFixed(1)} h in 24 h</span></span>
-      <span>Active, ${W}</span><span>${a.active_h.toFixed(2)} h <span class="muted">(real key / mouse input)</span></span>
-      <span>Orders, ${W}</span><span>${a.taken} taken · ${a.bought} bought · ${a.missed} missed</span>
-      <span>Realized, ${W}</span><span>${fmt(a.realized)} <span class="muted">on ${a.flips} sold</span></span>
       <span>Its report</span><span class="muted">${a.report_at ? `${ago(a.report_at)} ago` : "none yet"}</span></div></div>`;
   }).join("") : `<span class="muted">No buyer account has beaten in 7 days.</span>`;
   const o = data.orders, bought = o.filter(x => x.verdict === "bought" || x.verdict === "bought_part");
@@ -175,7 +172,7 @@ function render() {
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
     if (!h) return `<p class="muted">${esc(a.account)}: no inventory record yet.</p>`;
-    const items = h.items.filter(r => r.paid != null && r.fair != null), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
+    const items = sellable(h), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
     return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th title="hours it stood in our store since its oldest unit was bought">Listed</th></tr></thead><tbody>` +
