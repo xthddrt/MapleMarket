@@ -8,6 +8,7 @@
 #
 #   sudo linux/vpn_netns.sh up N                the namespace (again after a reboot or a Wi-Fi change; idempotent)
 #   sudo linux/vpn_netns.sh auth N              sign that namespace's mystvpn in (browser approval)
+#   sudo linux/vpn_netns.sh logout N            disconnect it and remove its sign-in (then `auth N`: another account)
 #   sudo linux/vpn_netns.sh connect N [CC [city]] connect it (residential; no CC: where its newest exit IP was); prefers an exit IP this tunnel's sandbox ran under before
 #                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up);
 #                                               only in VPN_COUNTRIES (below: Canada only since 2026-12-02)
@@ -26,7 +27,7 @@
 #                                               mm<N> is signed in already (one sign-in in two tunnels at once breaks both)
 set -eu
 cmd=${1:-}; N=${2:-}
-case "$N" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 up|auth|connect|status|check|down <N: display 5-9, or 1-99 for others> ..." >&2; exit 2 ;; esac
+case "$N" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 up|auth|logout|connect|status|check|down <N: display 5-9, or 1-99 for others> ..." >&2; exit 2 ;; esac
 NS=mm$N; H=mmv${N}h; I=mmv${N}n; NET=10.199.$N; CONF=/root/mystvpn-$NS
 USERID=${SUDO_UID:-1000}
 # (resolvconf, from wg-quick inside the namespace, reached this PC's systemd-resolved and set the tunnel's DNS on the
@@ -264,6 +265,8 @@ table inet mm_vpn_only {
 EOF
     echo "$NS up: $NET.2 via $DEV ($GW); uid $USERID only through its tunnel" ;;
 auth) myst auth ;;
+logout) myst logout ;;   # (disconnected and its sign-in removed: `auth N` signs it into another account; owner, 2026-12-04,
+                         #  a second plan: "so we dont hit the 10 limit")
 connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each runner gets a unique IP"; two of 11
          # tunnels had come out on the same Calgary address): one another mm* tunnel has, connect again.
          # Fast first (owner, 2026-11-29: "the vpn doesn't have to be just canada, anything canada or usa is fine ... all i
