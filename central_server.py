@@ -774,7 +774,7 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
-            holds TEXT, alt INTEGER, setup INTEGER, channel INTEGER);
+            holds TEXT, alt INTEGER, setup INTEGER, channel INTEGER, backup INTEGER);
     """)
     db.executescript(buyers.SCHEMA)   # (the Buyers tab: order verdicts, the buyer PCs' reports)
     tcols = [r[1] for r in db.execute("PRAGMA table_info(traders)")]
@@ -790,6 +790,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN setup INTEGER")   # (... and before the store setup's flag, 2026-12-03)
     if "channel" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN channel INTEGER")   # (... and before its channel, 2026-12-04)
+    if "backup" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN backup INTEGER")   # (... and before the backup buyer, 2026-12-04)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -984,7 +986,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "top", "holds", "alt", "setup", "channel")
+            "chosen_at", "top", "holds", "alt", "setup", "channel", "backup")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1112,6 +1114,7 @@ def route_room(orders, live, alt):
     kinds = {item_group(o.get("item_id")) for o in orders} - {None} if any(t["holds"] for t in live) else set()
     cost = sum(order_cost(o) for o in orders)
     can = [t for t in live if not kinds & set(t["holds"]) and _affords(t, cost)]
+    can = [t for t in can if not t.get("backup")] or can   # (a backup buyer: only a room no other account can take)
     if not can:
         return None
     hi = any((o.get("expected_profit") or 0) >= HIGH_PROFIT for o in orders)
@@ -1159,6 +1162,9 @@ def route_order(o, live):
     if o.get("room_to"):   # (its whole room's account: with_rooms, route_room)
         return o["room_to"]
     cost = order_cost(o)
+    able = [t for t in able if not t.get("backup") and _affords(t, cost)] or able   # (a backup buyer: only what the
+    #  others may not take or can't afford; owner, 2026-12-04: "brahma only goes for items that is nx or above what
+    #  illusionist can afford")
     if any(t.get("alt") for t in live):   # (the alternate priority, a room no one account can take whole: in turn)
         first = able[int(o.get("id") or 0) % len(able)]
     else:   # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
@@ -1208,21 +1214,22 @@ def trader_beat(body):
     num = lambda k: None if body.get(k) is None else int(body[k])
     with ops_lock:
         db = ops()
-        old = db.execute("SELECT mesos, available, machine, top, holds, alt, store_open, setup FROM traders WHERE account = ?",
-                         (account,)).fetchone()
+        old = db.execute("SELECT mesos, available, machine, top, holds, alt, store_open, setup, backup FROM traders WHERE "
+                         "account = ?", (account,)).fetchone()
         top, alt, setup = int(bool(body.get("top"))), int(bool(body.get("alt"))), int(bool(body.get("store_setup")))
+        backup = int(bool(body.get("backup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, top, "
-                   "holds, alt, setup, channel) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                   "?, ?) ON "
+                   "holds, alt, setup, channel, backup) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, "
+                   "?, ?, ?, ?, ?) ON "
                    "CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, top = excluded.top, holds = excluded.holds, alt = excluded.alt, "
-                   "setup = excluded.setup, channel = excluded.channel",
+                   "setup = excluded.setup, channel = excluded.channel, backup = excluded.backup",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    top, holds, alt, setup, num("channel")))
+                    top, holds, alt, setup, num("channel"), backup))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):
@@ -1234,7 +1241,7 @@ def trader_beat(body):
         state = trader_state(db, account)
     if (stale or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
             or bool(old[3]) != bool(top) or (old[4] or "[]") != holds or bool(old[5]) != bool(alt)
-            or bool(old[6]) != bool(body.get("store_open")) or bool(old[7]) != bool(setup)):
+            or bool(old[6]) != bool(body.get("store_open")) or bool(old[7]) != bool(setup) or bool(old[8]) != bool(backup)):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
 

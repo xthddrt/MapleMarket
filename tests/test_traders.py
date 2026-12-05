@@ -34,10 +34,10 @@ def order(price, units=1, bundle=1, room=5, **kw):
 
 
 def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=(), alt=False, store_open=False,
-         setup=False, channel=None):
+         setup=False, channel=None, backup=False):
     return cs.trader_beat({"account": account, "machine": machine, "mesos": mesos, "held": held, "available": available,
                            "in_game": True, "slots": slots, "store_open": store_open, "top": top, "holds": list(holds),
-                           "alt": alt, "store_setup": setup, "channel": channel})
+                           "alt": alt, "store_setup": setup, "channel": channel, "backup": backup})
 
 
 def pending(account):
@@ -551,6 +551,40 @@ checks.append(("config race_orders: the runner's poll and claim race; no_store: 
                (True, True, False, True)))
 cfg.pop("race_orders"), cfg.pop("no_store")
 checks.append(("without them: as before", (traders.races(), traders.no_store()), (False, False)))
+
+# --- the backup buyer (owner, 2026-12-04: "lets have it where there is no race, brahma only goes for items that is nx or
+# above what illusionist can afford"): Brahma backup, in its store; Counterfeits (as Illusionists) top, no store, holds NX
+clear()
+beat(B, MB, 50_000_000, held=3, store_open=True, backup=True)
+beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=False)
+b1 = order(300_000, room=60, item_id=SCROLL, expected_profit=20_000)        # cheap scroll: the other's
+b2 = order(400_000, room=61, item_id=NX, expected_profit=150_000)           # NX: the other holds it back
+b3 = order(3_000_000, room=62, item_id=SCROLL, expected_profit=500_000)     # over the other's 2M
+b4 = order(500_000, room=63, item_id=SCROLL, expected_profit=250_000)       # 100k+, the other free: the other's
+checks.append(("backup buyer: Brahma only an NX order and one over the other's mesos; the rest the other's",
+               (pending(B), pending(C), sorted(claim(B, MB) + claim(B, MB) + claim(B, MB)), sorted(claim(C, MC) + claim(C, MC))),
+               (2, 2, sorted([b2, b3]), sorted([b1, b4]))))
+drain()
+b5 = order(50_000, room=64, machine="scraper2")
+db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ? WHERE id = ?", (MC, b5))   # (the other on a trip)
+db.commit()
+b6 = order(500_000, room=65, item_id=SCROLL, expected_profit=250_000)
+checks.append(("backup buyer: a 100k+ order while the other is on a trip still waits for the other, never Brahma",
+               (pending(B), pending(C)), (0, 1)))
+drain()
+b7, b8 = order(1_500_000, room=66, item_id=SCROLL), order(1_000_000, room=66, item_id=SCROLL)
+checks.append(("backup buyer: a room of 2.5M the other can't cover whole: all of it Brahma's", (pending(B), pending(C)), (2, 0)))
+drain()
+clear()
+beat(B, MB, 50_000_000, held=3, store_open=True, backup=True)
+b9 = order(300_000, room=67, item_id=SCROLL)
+checks.append(("backup buyer alone live: it takes everything", (pending(B),), (1,)))
+drain()
+cfg["backup_buyer"] = True
+traders.beat(log=lambda *a: None)
+checks.append(("the runner's beat carries its config's backup_buyer",
+               db.execute("SELECT backup FROM traders WHERE account = ?", (C,)).fetchone(), (1,)))
+cfg.pop("backup_buyer")
 
 fails = 0
 for what, got, want in checks:

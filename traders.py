@@ -125,7 +125,7 @@ def beat(log=print):
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(),
             "top": bool(_cfg().get("top_buyer")), "alt": bool(_cfg().get("alternate_priority")), "holds": holds(),
-            "channel": _channel(), **STATUS}
+            "channel": _channel(), "backup": bool(_cfg().get("backup_buyer")), **STATUS}
     if sell_only():   # (shop sell only mode: can't take orders, so the server routes none here and doesn't count it live)
         body.update(available=False, note=sell_only_note())
     try:
@@ -218,6 +218,12 @@ def may_list():
 # except a kind it holds back; the first there buys it.
 def no_store():
     return bool(_cfg().get("no_store"))
+
+
+# THE BACKUP BUYER (owner, 2026-12-04: "lets have it where there is no race, brahma only goes for items that is nx or
+# above what illusionist can afford"): config "backup_buyer": true (its beat's "backup"): the server routes it an order
+# or a room only when no other live account may take that kind (hold_kinds) and afford it (central_server.route_room,
+# route_order); alone live, it takes everything as before.
 
 
 def races():

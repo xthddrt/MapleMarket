@@ -1019,3 +1019,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    both keep "race_orders". A race's "bought" names the account that bought it (claimed_by; HOME-2's a4ec3bb, with
    d6fc35a: an order handed back before the racer's purchase is credited too); order 1211 corrected by hand to Brahma.
    The Buyers tab's windows: 1 h, 3 h (default), 6 h, 12 h, 24 h, 7 d.
+91. **No race: Brahma is the backup buyer (2026-12-04)**: "lets have it where there is no race, brahma only goes for items
+   that is nx or above what illusionist can afford". Config "race_orders" off on both. Brahma: "backup_buyer": true (its
+   beat's "backup"): the server routes it a room or order only when no other live account may take the kind (Illusionists
+   holds NX) and afford it (central_server.route_room, route_order); alone live it takes everything. Strict: a 100k+ order
+   while Illusionists is on a trip waits for Illusionists, never Brahma (HIGH_PROFIT's "first there" doesn't reach a
+   backup). Brahma keeps its store; Illusionists keeps no store, top buyer, holds NX.
