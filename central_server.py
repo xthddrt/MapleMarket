@@ -3769,6 +3769,35 @@ def buyers_api(url):
                 central.close()
         hours = float(q.get("hours", ["12"])[0])
         hours = min(max(hours, 1.0), 24 * 7) if math.isfinite(hours) else 12.0
+    finally:
+        db.close()
+    return buyers_view(hours)
+
+
+_BUYERS = {}   # hours -> [made at, the Buyers tab's view]: served at once, made again in the background once BUYERS_FRESH_S
+BUYERS_FRESH_S = 15   # old (owner, 2026-12-05: "buyer tab still take a second a little lag to load"; ~0.1 s warm, more while
+_BUYERS_LOCK = threading.Lock()   # the server is busy: a load now never waits on the databases, as the PCs tab's)
+
+
+def buyers_view(hours):
+    """GET /api/buyers?hours=: the last copy for that window at once (made now the first time), made again in the
+    background when it's over BUYERS_FRESH_S old (one remake at a time)."""
+    got = _BUYERS.get(hours)
+    if got is None:
+        return _buyers_make(hours)
+    if time.time() - got[0] >= BUYERS_FRESH_S and _BUYERS_LOCK.acquire(blocking=False):
+        def again():
+            try:
+                _buyers_make(hours)
+            finally:
+                _BUYERS_LOCK.release()
+        threading.Thread(target=again, daemon=True).start()
+    return got[1]
+
+
+def _buyers_make(hours):
+    db = _ops_ro()
+    try:
         fairs = _feed_fair()
         out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of)
         out["edge"] = None
@@ -3780,9 +3809,10 @@ def buyers_api(url):
                 pass
             finally:
                 edge.close()
-        return out
     finally:
         db.close()
+    _BUYERS[hours] = [time.time(), out]
+    return out
 
 
 def edge_loop():
@@ -3839,6 +3869,7 @@ def main():
     threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
     threading.Thread(target=edge_loop, daemon=True).start()   # (the Buyers tab's market edge)
     threading.Thread(target=pcs_view, daemon=True).start()   # (the PCs tab's first build begun before anyone asks)
+    threading.Thread(target=buyers_view, args=(1.0,), daemon=True).start()   # (... and the Buyers tab's, its 1 h default)
     READY.set()
     print(f"central server ready ({time.time() - t0:.0f} s), data in {ROOT}", flush=True)
     serving.join()
