@@ -29,15 +29,21 @@ linux/pull_main.sh "$NESTED"
 # (an account Nexon blocked: no display, sandbox, VPN or game for it; account_block.py, owner 2026-12-05. Only its own
 #  "blocked" answer stops here: a python that can't run says nothing about the account)
 .venv/bin/python account_block.py check; [ $? -eq 3 ] && exit 3
+# (the account's own screen size, linux/sandbox_identity.py screen; owner, 2026-12-05: "everything we did in terms of unique wayland
+#  sandbox to be saved and implemented each time we create a brand new wayland". Started at it, so a window the desktop restores
+#  comes back to it, not to 1440x900; the sandbox's start sets it too, with xrandr)
+GEOM=$(python3 "$MM/linux/sandbox_identity.py" screen "$HOME/.config/maple-sandbox-${NESTED#:}" \
+    "$(python3 -c "import json; print(json.load(open('config.local.json')).get('google_account') or '')" 2>/dev/null)" 2>/dev/null)
+[[ "$GEOM" =~ ^[0-9]{3,4}x[0-9]{3,4}$ ]] || GEOM=1440x900
 display_up() {
     DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && return
-    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
+    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900 at least: room under the
     # 1366 x 768 game wherever Wine puts it: at 1400 x 820 it once sat at y 62, its bottom cut off, 2026-11-12 14:40)
     # -noreset: without it the server resets whenever its last X client leaves (between two games: every xdpyinfo,
     # xwininfo or scraper check), and each reset closes the desktop window and opens a new one, which GNOME puts on
     # top with the focus: the window "popping up" over the owner several times per restart (2026-11-12 19:11, traced
     # with WAYLAND_DEBUG). The desktop's own Xwayland runs with -noreset too.
-    WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac -noreset \
+    WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry "$GEOM" -decorate -ac -noreset \
         >>logs/xwayland.log 2>&1 < /dev/null &
     for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
 }

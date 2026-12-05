@@ -15,6 +15,7 @@ own too since 2026-12-05 (win_user: new identities; sandbox.sh gives it to every
 
     python3 linux/sandbox_identity.py save-marks STATE_DIR PREFIX  the prefix's marks saved to the folder of the account that ran
                                                                     last (linux/new_display.sh, before it sets a prefix aside)
+    python3 linux/sandbox_identity.py screen STATE_DIR ACCOUNT      the account's screen size (WxH) its display starts at
     python3 linux/sandbox_identity.py rehardware STATE_DIR ACCOUNT PREFIX [--force]
                                                                     an existing account's board, BIOS, graphics name, RAM, install
                                                                     date, Windows user name, screen size and LAN address made again for this PC (only on the
@@ -233,6 +234,22 @@ LAN_NETS = ("192.168.0", "192.168.1", "192.168.2", "192.168.50", "192.168.86", "
 
 def new_screen():
     return secrets.choice(SCREEN_SIZES)
+
+
+DEFAULT_SCREEN = "1440x900"   # (a display's size before 2026-12-05, and an account's with no identity yet or an identity from before)
+
+
+def screen_of(state, account):
+    """The account's own screen size as its display's X server should start (own_display.sh, account_recover_mac, new_display.sh):
+    a window restored by the desktop goes back to the size it was started with, which undid an xrandr at the sandbox's start
+    (mini-5 :10, 2026-12-05: 1680x1050 set at 11:06, 1440x900 again by 11:12 while the owner used the window; a scratch display
+    left alone kept its size). DEFAULT_SCREEN when the account has no identity, or one from before."""
+    try:
+        with open(os.path.join(state, "id", slug(account), "identity.json")) as f:
+            screen = json.load(f).get("screen") or ""
+    except (OSError, ValueError, AttributeError):
+        screen = ""
+    return screen if re.fullmatch(r"\d{3,4}x\d{3,4}", screen) else DEFAULT_SCREEN
 
 
 def new_lan():
@@ -854,6 +871,8 @@ if __name__ == "__main__":
         print(region(*sys.argv[2:]))
     elif len(sys.argv) == 4 and sys.argv[1] == "save-marks":
         print(save_markers(*sys.argv[2:]) or "")
+    elif len(sys.argv) == 4 and sys.argv[1] == "screen":
+        print(screen_of(*sys.argv[2:]))
     elif len(sys.argv) in (5, 6) and sys.argv[1] == "rehardware":
         print(rehardware(*sys.argv[2:5], force=sys.argv[5:] == ["--force"]))
     elif len(sys.argv) == 4:

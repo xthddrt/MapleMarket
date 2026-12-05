@@ -418,6 +418,16 @@ same schedule; one from a unit file stops the move. Another checkout's config pa
 made to name the new place, each change shown. Then its runner starts from `~/MapleMarket-N` (4.7), and the report has no
 `note ... the PC's own` line.
 
+**Made unique for a new account, by itself, at its display's first start** (owner, 2026-12-05: "i want everything we did in terms of
+unique wayland sandbox to be saved and implemented each time we create a brand new wayland"; `linux/sandbox_identity.py`, details in
+`linux/RUN_ON_OWN_DISPLAY.md`): its Windows user name (`C:\users\<name>`, the build's profile folder renamed to it), its screen size
+(the display's X server starts at it, and the sandbox sets it), its LAN address and router (pasta, DNS, the fence), a board, BIOS
+and install date of this PC's CPU generation, the graphics card's own Windows name, and its own machine-id, MAC, host name and
+MachineGuid; its first VPN exit is one no display on any PC ever had (`linux/vpn_netns.sh`, the build's own exits forgotten). An
+account that already has an identity keeps it on a new display (the same account looks like the same machine); `rehardware`
+redoes one on the owner's word. Check it once the sandbox runs: `python3 linux/sandbox_audit.py :N` (`winuser`, `screen`, `lan`,
+`board`, `gpu`, `walls`).
+
 ## 7. What is walled off
 
 **Each display's own, written by it, seen by no other:** its checkout `~/MapleMarket-N` (its `config.local.json` with its name

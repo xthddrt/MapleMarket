@@ -258,6 +258,58 @@ checks.append(("audit screen: the display at the identity's size PASS; another F
                [sa.check_screen(lan_ident, "1600x900")[0], sa.check_screen(lan_ident, "1440x900")[0], sa.check_screen({"hw": {}}, "1440x900")[0],
                 sa.check_screen(lan_ident, "")[0]], [True, False, None, None]))
 
+
+# -- the display's X server starts at the account's own size (a window the desktop restores goes back to its start size: mini-5 :10,
+#    2026-12-05, 1680x1050 set at 11:06 was 1440x900 again by 11:12): screen_of, own_display.sh, account_recover_mac, new_display.sh
+st3 = os.path.join(cfg, "maple-sandbox-12")
+for acct, screen in (("sized@example.com", "1920x1080"), ("old@example.com", None), ("bad@example.com", "huge")):
+    p3 = os.path.join(st3, "id", si.slug(acct))
+    os.makedirs(p3, exist_ok=True)
+    json.dump({"screen": screen} if screen else {"machine_id": "x"}, open(os.path.join(p3, "identity.json"), "w"))
+checks.append(("screen_of: the identity's size; an old identity, no identity or a bad value: 1440x900",
+               [si.screen_of(st3, a) for a in ("sized@example.com", "old@example.com", "nobody@example.com", "bad@example.com")],
+               ["1920x1080", "1440x900", "1440x900", "1440x900"]))
+od = open(os.path.join(ROOT, "linux", "own_display.sh")).read()
+lines = od.splitlines()
+a0 = next(i for i, ln in enumerate(lines) if ln.startswith("GEOM=$("))
+a1 = next(i for i, ln in enumerate(lines) if ln.startswith("[[ \"$GEOM\" =~"))
+snippet = "\n".join(lines[a0:a1 + 1])
+work = os.path.join(TMP, "own12")
+os.makedirs(work)
+
+
+def own_geom(account):
+    json.dump({"google_account": account}, open(os.path.join(work, "config.local.json"), "w"))
+    script = f'MM={ROOT}; NESTED=:12; HOME={os.path.dirname(cfg)}\n{snippet}\necho "$GEOM"'
+    return subprocess.run(["bash", "-c", script], cwd=work, capture_output=True, text=True).stdout.strip()
+
+
+os.rename(cfg, os.path.join(TMP, ".config")) if not os.path.exists(os.path.join(TMP, ".config")) else None
+cfg = os.path.join(TMP, ".config")
+checks.append(("own_display.sh: the X server's -geometry is the account's size, 1440x900 without one",
+               (own_geom("sized@example.com"), own_geom("old@example.com"), '-geometry "$GEOM"' in od, "-geometry 1440x900" in od),
+               ("1920x1080", "1440x900", True, False)))
+nd2 = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
+arm = open(os.path.join(ROOT, "account_recover_mac.py")).read()
+checks.append(("new_display.sh and account_recover_mac start it at the account's size too, no fixed 1440x900 left",
+               ('sandbox_identity.py" screen "$STATE"' in nd2, '"-geometry", _display_geometry(disp)' in arm,
+                '"-geometry", "1440x900"' in arm, "-geometry 1440x900" in nd2), (True, True, False, False)))
+try:
+    sys.path.insert(0, ROOT)
+    import account_recover_mac as arm_mod  # noqa: E402
+    import sync_client  # noqa: E402
+    saved_lc, saved_home = sync_client.load_config, os.environ.get("HOME")
+    sync_client.load_config = lambda: {"google_account": "sized@example.com"}
+    os.environ["HOME"] = TMP
+    try:
+        g = arm_mod._display_geometry(":12")
+    finally:
+        sync_client.load_config = saved_lc
+        os.environ["HOME"] = saved_home
+    checks.append(("account_recover_mac._display_geometry: the account's size", g, "1920x1080"))
+except ImportError as e:   # (cv2 and friends: run this file with the project's .venv)
+    checks.append(("account_recover_mac._display_geometry (needs the project's .venv)", str(e), ""))
+
 # -- the audit's checks
 REG = ('[System\\\\ControlSet001\\\\Control\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}\\\\0000] 1\n'
        '"DriverDesc"="Intel(R) HD Graphics 530"\n"HardwareInformation.AdapterString"="Intel(R) HD Graphics 530"\n'
