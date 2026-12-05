@@ -29,14 +29,14 @@ def scenario(stage, cmds, drifts, restart_ok=True):
         calls["drift_looks"].append(look)
         return answers.pop(0) if answers else None
 
-    def restart(why, force):
+    def restart(why, force, **_):   # (new_exit and what else the real one takes)
         calls["restarts"] += 1
         return restart_ok
 
     runs = iter(cmds)
     nf.drift, nf.restart, nf.display_env, nf.let_go = drift, restart, lambda: None, lambda: None
     real_run = nf.run_stage
-    nf.run_stage = lambda cmd: real_run(next(runs))
+    nf.run_stage = lambda cmd, watch=False: real_run(next(runs))   # (watch: the stall watch, not wanted here)
     sys.argv = ["new_to_fm.py", "CobbleCinder", "--from", stage]
     del log[:]
     t0 = time.time()
@@ -65,10 +65,14 @@ checks.append(("route, the exit moves: stopped, no restart, says to restart the 
 out, calls, _ = scenario("fm", [FAIL, OK], [None, D])
 checks.append(("fm fails by itself and the look finds a moved exit: restarted, fm again, finished",
                (out, calls["restarts"], True in calls["drift_looks"]), ("finished", 1, True)))
-# a stage that fails with no drift: stopped as before
-out, calls, _ = scenario("fm", [FAIL], [])
-checks.append(("fm fails, no drift: stopped as before, no restart",
-               (out, calls["restarts"]), ("stopped at fm; again from there: --from fm", 0)))
+# a stage that fails with no drift: fm (resumable) is restarted as stuck, STUCK_RESTARTS times, then stopped
+out, calls, _ = scenario("fm", [FAIL] * (nf.STUCK_RESTARTS + 1), [])
+checks.append((f"fm fails, no drift: {nf.STUCK_RESTARTS} stuck restarts, then stopped",
+               (out, calls["restarts"]), ("stopped at fm; again from there: --from fm", nf.STUCK_RESTARTS)))
+# ... route (not resumable) fails with no drift: stopped at once, no restart
+out, calls, _ = scenario("route", [FAIL], [])
+checks.append(("route fails, no drift: stopped, no restart", (out, calls["restarts"]),
+               ("stopped at route; again from there: --from route", 0)))
 # the exit keeps moving: at most DRIFT_RESTARTS restarts
 out, calls, _ = scenario("fm", [SLOW] * 5, [D] * 20)
 checks.append((f"the exit moves every time: {nf.DRIFT_RESTARTS} restarts, then stopped",
