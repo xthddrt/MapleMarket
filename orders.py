@@ -34,14 +34,10 @@ HOLD_S = 20               # while none wait, the server holds the poll up to thi
                           # (owner, 2026-11-25: "the fastest shortest reaction possible"; was a 0.5 s poll: up to 0.5 s
                           # late, ~0.25 s on average)
 ORDER_LOG = os.path.join(ROOT, "logs", "orders.jsonl")
-CLAIM_TIMEOUT_S = 30      # a claim's limit (was sync_client's 120 s). One the server takes after we gave up isn't lost
-                          # any more: the poll lists the orders it holds as ours, and one we never got is asked for
-                          # again (lost, claim's "recover"; owner, 2026-12-04, orders 1252 and 1253: a 2 min server
-                          # stall, the claim written at 120 s just as the runner gave up, the orders held as Counterfeits'
-                          # for 10 min with nobody going, both sold by then)
-CLAIM_OLD_TIMEOUT_S = 120 # ... while the server doesn't list them yet (its poll without "claimed": deployed before)
-_state = {"open": 0, "polling": False, "warned": None, "theirs": set(), "lists": False}
-_KNOWN = {"ids": None}    # the order ids this PC got from a claim (logs/orders.jsonl's "claimed", this run's too)
+CLAIM_TIMEOUT_S = 300     # a claim's answer waited for this long (was 120 s): a slow server still hands the orders over
+                          # (owner, 2026-12-04, orders 1252/1253: the claim written at 120 s just as the runner gave up,
+                          # held as ours for 10 min with nobody going; "the simplest fix with 80% of the results")
+_state = {"open": 0, "polling": False, "warned": None}
 WAKE = threading.Event()  # set while orders wait: the buy-order runner's idle loop wakes on it (wait)
 
 
@@ -102,40 +98,8 @@ def channel_retry_s():
 
 def _log(rec):
     os.makedirs(os.path.dirname(ORDER_LOG), exist_ok=True)
-    line = (json.dumps(dict(rec, logged_at=datetime.now().astimezone().isoformat(timespec="seconds"))) + "\n").encode()
-    with open(ORDER_LOG, "ab+") as f:
-        f.seek(0, 2)
-        if f.tell():   # (a line cut short by a kill has no newline: this one would join it and both be unreadable)
-            f.seek(-1, 2)
-            if f.read(1) != b"\n":
-                line = b"\n" + line
-        f.write(line)
-
-
-def known_ids():
-    """The order ids this PC has been given (its claims in logs/orders.jsonl, read once; each claim adds its own)."""
-    if _KNOWN["ids"] is None:
-        ids = set()
-        try:
-            with open(ORDER_LOG, encoding="utf-8") as f:
-                for line in f:
-                    if '"claimed"' not in line:
-                        continue
-                    try:
-                        ids.update(o["id"] for o in json.loads(line).get("claimed") or ())
-                    except (ValueError, KeyError, TypeError):   # (a line cut short by a kill)
-                        continue
-        except OSError:
-            pass
-        _KNOWN["ids"] = ids
-    return _KNOWN["ids"]
-
-
-def lost():
-    """Order ids the server holds as claimed by this PC that it never got (a claim's answer lost): the poll's "claimed"
-    less known_ids(). Asked for again by the next claim ("recover")."""
-    theirs = _state["theirs"]
-    return sorted(theirs - known_ids()) if theirs else []
+    with open(ORDER_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(dict(rec, logged_at=datetime.now().astimezone().isoformat(timespec="seconds"))) + "\n")
 
 
 def _warn(msg):
@@ -205,12 +169,8 @@ def start_polling():
         hold = 0 if first or _state["open"] else HOLD_S   # (orders waiting: asked every POLL_S, to see them go)
         for attempt in range(POLL_TRIES):
             try:
-                got = sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}&wait={hold}" + _for_me(),
-                                      timeout=POLL_TIMEOUT_S + hold)
-                n = int(got.get("open") or 0)   # (fresh ones only; ours too)
-                # (the orders the server holds as claimed by this PC, unreported: one we never got is lost())
-                _state["theirs"] = {int(i) for i in got.get("claimed") or ()}
-                _state["lists"] = "claimed" in got   # (a server that lists them: a late claim isn't lost)
+                n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}&wait={hold}" + _for_me(),
+                                        timeout=POLL_TIMEOUT_S + hold).get("open") or 0)   # (fresh ones only; ours too)
             except Exception as e:
                 last = e
                 time.sleep(POLL_RETRY_S)
@@ -218,7 +178,7 @@ def start_polling():
             if n and not _state["open"]:
                 _state["since"] = time.time()   # (when the poll first saw an order: the reaction is measured from it)
             _state["open"] = n
-            (WAKE.set if n or lost() else WAKE.clear)()
+            (WAKE.set if n else WAKE.clear)()
             if attempt:
                 print(f"      orders: the poll answered on try {attempt + 1} ({type(last).__name__}: {last})", flush=True)
             _state["warned"] = None
@@ -253,17 +213,15 @@ def _for_me():
     from urllib.parse import quote
     a = money_swap.account() or traders.account()   # (a buyer/seller account: only the orders routed to it count)
     q = f"&account={quote(a)}" if a else ""
-    # (&machine= always: the answer lists the orders claimed by this PC, lost())
-    q += f"&machine={quote(str(_cfg().get('machine') or ''))}"
     if money_swap.races_orders() or traders.races():
-        q += "&race=1"
+        q += f"&race=1&machine={quote(str(_cfg().get('machine') or ''))}"
     return q
 
 
 def pending():
     """True if orders are waiting (the money account only; with two money accounts, the one that takes the orders now:
     money_swap.serves_orders)."""
-    return (_state["open"] > 0 or bool(lost())) and is_money() and _serves()
+    return _state["open"] > 0 and is_money() and _serves()
 
 
 FORCE_SERVE = [False]   # (money_swap: both accounts shops, the richer serves the buy orders: its store closed meanwhile)
@@ -290,28 +248,17 @@ def claim():
     if not _serves():
         return []
     while True:
-        ids = lost()
         try:
             import money_swap
             import traders
-            body = {"machine": _cfg().get("machine"), "race": money_swap.races_orders() or traders.races(),
-                    "max_age_s": max_age_s(), "account": money_swap.account() or traders.account() or None}
-            if ids:   # (the server took these for us and the answer never came: given back first; HOME-1's review,
-                body["recover"] = ids   #  2026-12-04: only orders this PC never got, so never one it's on a trip for)
-            r = sync_client.post(sync_client.load_config(), "/api/orders/claim", body,
-                                 timeout=CLAIM_TIMEOUT_S if _state["lists"] else CLAIM_OLD_TIMEOUT_S)
+            r = sync_client.post(sync_client.load_config(), "/api/orders/claim",
+                                 {"machine": _cfg().get("machine"), "race": money_swap.races_orders() or traders.races(),
+                                  "max_age_s": max_age_s(), "account": money_swap.account() or traders.account() or None},
+                                 timeout=CLAIM_TIMEOUT_S)
         except Exception as e:
-            _warn(f"couldn't claim orders ({type(e).__name__}: {e}); any the server took for us come back by the poll")
+            _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
             return []
         got = r.get("orders") or []
-        if ids:
-            # (given back: off the list; another room's stay lost, asked for by the next claim. None given back
-            #  (opened again meanwhile, or a server that doesn't recover): all off, asked for once)
-            _state["theirs"] -= {o["id"] for o in got} if r.get("recovered") else set(ids)
-            if r.get("recovered"):
-                print(f"      orders: {', '.join(str(o['id']) for o in got)}: the server took them for us earlier "
-                      f"(its answer lost): ours now", flush=True)
-        known_ids().update(o["id"] for o in got)
         if not got:
             _state["open"] = 0   # (none to take: the idle loop waits again, not claiming over and over; the poll
             WAKE.clear()         #  tells the next one)

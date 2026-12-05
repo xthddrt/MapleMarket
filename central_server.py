@@ -1075,19 +1075,6 @@ def reopen_stale_claims(db):
     return n
 
 
-def claimed_by(db, machine):
-    """Order ids `machine` has claimed (or raced for) with no result yet, claimed under CLAIM_STALE_S ago: the poll lists
-    them (GET /api/orders/pending?machine=), so a runner that never got a claim's answer sees orders held as its own
-    and asks for them again (claim_orders' "recover"; owner, 2026-12-04, orders 1252 and 1253: a 2 min stall, the claim
-    written as Counterfeits gave up on it, the orders held 10 min with nobody going)."""
-    if not machine:
-        return []
-    return [i for (i,) in db.execute(
-        "SELECT id FROM buy_orders WHERE status = 'claimed' AND result IS NULL AND julianday(claimed_at) >= "
-        "julianday('now') - ? / 86400.0 AND (claimed_by = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(raced_by, "
-        "'[]')) WHERE value = ?)) ORDER BY id", (CLAIM_STALE_S, str(machine), str(machine)))]
-
-
 def _goes_to(o, live, account):
     """True if open order o goes to `account` now: route_order's (anyone's while fewer than two are live), and, one not
     handed to it (for_account), only while its last mesos cover it (owner, 2026-12-02: "if it is not acted upon by any
@@ -1300,23 +1287,10 @@ def claim_orders(body):
     race = bool(body.get("race"))
     account = body.get("account")   # (an order for one account, for_account, goes only to a claim naming it)
     mine = lambda r: r["for_account"] is None or r["for_account"] == account
-    # "recover": [ids] (orders.lost: ones the poll lists as claimed by this machine that it never got, its claim's answer
-    # lost): given back first, unchanged, while still its own and unreported; none of them: an ordinary claim
-    recover = [int(i) for i in body.get("recover") or () if isinstance(i, int) or str(i).isdigit()][:50]
     with ops_lock:
         db = ops()
         db.row_factory = sqlite3.Row
         try:
-            if recover and machine:
-                ours = set(claimed_by(db, machine))
-                back = [dict(r) for r in db.execute(
-                    f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(recover))}) ORDER BY id", recover)
-                    if r["id"] in ours]
-                # (one room a trip, as any claim: the first one's; another room's come with the next claim. HOME-1's
-                #  review: two lost claims in two rooms made one trip, and the second room's reported gone)
-                back = [r for r in back if (r["channel"], r["room"]) == (back[0]["channel"], back[0]["room"])] if back else []
-                if back:
-                    return {"orders": back, "recovered": True}
             if race:
                 taken = lambda r: machine == r["claimed_by"] or machine in json.loads(r["raced_by"] or "[]")
                 # (one another account took: only while young enough to chase, max_age_s; an open one always)
@@ -3375,7 +3349,6 @@ class Handler(review_server.Handler):
             # answer is held up to S seconds (at most 25) and given the moment an order comes (orders_changed)
             hold = min(25.0, max(0.0, float((parse_qs(url.query).get("wait") or [0])[0] or 0)))
             until = time.time() + hold
-            first = None   # (this machine's claimed orders when the hold began: one claimed since answers at once)
             while True:
                 gen = ORDERS_GEN[0]
                 db = _ops_ro()   # (the orders live in ops.db)
@@ -3409,7 +3382,6 @@ class Handler(review_server.Handler):
                     # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
                     # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
                     machine = (parse_qs(url.query).get("machine") or [None])[0]
-                    theirs = claimed_by(db, machine)   # (this machine's claimed, unreported: orders.lost)
                     if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
                         # (a buyer/seller account racing, traders.races: every open order counts for it, not only the
                         #  ones routed to it, but never a kind it holds back; owner, 2026-12-04: "any order that comes
@@ -3423,16 +3395,15 @@ class Handler(review_server.Handler):
                         rows = [r for r in rows if not held or item_group(r[0]) not in held]
                         n = (sum(1 for r in rows if r[1] == "open") if live else n) + sum(1 for r in rows if r[1] == "claimed")
                 except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
-                    n, n_all, oldest, theirs = 0, 0, None, []
+                    n, n_all, oldest = 0, 0, None
                 finally:
                     db.close()
-                first = set(theirs) if first is None else first
                 with ORDERS_CHANGED:
-                    if n or time.time() >= until or set(theirs) - first:
+                    if n or time.time() >= until:
                         break
                     if ORDERS_GEN[0] == gen:   # (nothing changed since the count: wait for a change)
                         ORDERS_CHANGED.wait(until - time.time())
-            return self.send({"open": n, "open_all": n_all, "oldest": oldest, "claimed": theirs})
+            return self.send({"open": n, "open_all": n_all, "oldest": oldest})
         if url.path in ("/api/pclog", "/api/pcshot", "/api/pcshot/file", "/api/notes"):   # pc_share.py
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
