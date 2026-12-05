@@ -78,6 +78,24 @@ checks = [
       {"richard-linux-5", "mini-6-1-buyer"} <= cs.PCS_RETIRED),
      (["home-1.1-buyer", "home-2.1-buyer", "home-2.2-buyer"], True)),
 ]
+# the first build after a start: one, whoever asks meanwhile waits for it (2026-12-05: 28 at once after a deploy)
+import threading  # noqa: E402
+import time  # noqa: E402
+made = []
+
+
+def slow_make():
+    made.append(1)
+    time.sleep(0.3)
+    cs._PCS[:] = [time.time(), {"pcs": []}]
+
+
+cs._pcs_make, cs._PCS[:] = slow_make, [0.0, None]
+ts = [threading.Thread(target=cs.pcs_view) for _ in range(5)]
+[t.start() for t in ts]
+[t.join() for t in ts]
+checks.append(("five pages at a cold start: one build, all answered from it", (len(made), cs.pcs_view()), (1, {"pcs": []})))
+
 bad = 0
 for name, got, want in checks:
     bad += got != want

@@ -2037,8 +2037,11 @@ def _first_since(db, table, col, ts, slack=5000):
 def pcs_view():
     """Each PC's liveness (owner, 2026-11-28: "one place where i can check who is live and who isn't"): the last copy at
     once, made again in the background when it's over a minute old (a cold read of the tables takes seconds)."""
-    if _PCS[1] is None:
-        return _pcs_make()
+    if _PCS[1] is None:   # (one first build, the others wait for it: after the 13:30 deploy on 2026-12-05 every page load
+        with _PCS_LOCK:   #  ran its own, 28 threads reading ~180 GB, and the tab was blank 6 min)
+            if _PCS[1] is None:
+                _pcs_make()
+        return _PCS[1]
     if time.time() - _PCS[0] >= 60 and _PCS_LOCK.acquire(blocking=False):
         def again():
             try:
@@ -3762,6 +3765,7 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
     threading.Thread(target=edge_loop, daemon=True).start()   # (the Buyers tab's market edge)
+    threading.Thread(target=pcs_view, daemon=True).start()   # (the PCs tab's first build begun before anyone asks)
     READY.set()
     print(f"central server ready ({time.time() - t0:.0f} s), data in {ROOT}", flush=True)
     serving.join()
