@@ -305,7 +305,9 @@ def claim():
             return []
         got = r.get("orders") or []
         if ids:
-            _state["theirs"] -= set(ids)   # (asked for once: none back if they were opened again meanwhile)
+            # (given back: off the list; another room's stay lost, asked for by the next claim. None given back
+            #  (opened again meanwhile, or a server that doesn't recover): all off, asked for once)
+            _state["theirs"] -= {o["id"] for o in got} if r.get("recovered") else set(ids)
             if r.get("recovered"):
                 print(f"      orders: {', '.join(str(o['id']) for o in got)}: the server took them for us earlier "
                       f"(its answer lost): ours now", flush=True)

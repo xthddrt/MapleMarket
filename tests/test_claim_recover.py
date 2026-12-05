@@ -97,6 +97,17 @@ checks.append(("a timed-out claim: none", orders.claim(), []))
 orders._state["theirs"] = {1301, 1302}   # (the server wrote it 2 min later: the next poll lists them)
 checks.append(("... the next poll lists them: lost, pending", (orders.lost(), orders.pending()), ([1301, 1302], True)))
 
+# two lost in two rooms: the server gives the first room's; the other stays lost, asked for by the next claim
+posts.clear()
+orders._state.update(open=0, theirs={1401, 1402})
+answer["claim"] = {"orders": [order(1401)], "recovered": True}
+checks.append(("two lost, two rooms: the first room's now", [o["id"] for o in orders.claim()], [1401]))
+checks.append(("... the other still lost, still pending", (orders.lost(), orders.pending()), ([1402], True)))
+answer["claim"] = {"orders": [order(1402)], "recovered": True}
+checks.append(("... the next claim asks for it and gets it", ([o["id"] for o in orders.claim()], posts[-1][1].get("recover")),
+               ([1402], [1402])))
+orders._state["theirs"] = {1301, 1302}
+
 # the server gave none back (opened again meanwhile, or an older server that only claims): asked once, not again
 posts.clear()
 answer["claim"] = {"orders": []}
@@ -140,6 +151,13 @@ if has_server:
                    ([o["id"] for o in r["orders"]], r.get("recovered")), ([1252, 1253], True)))
     st = {i: s for i, s in db.execute("SELECT id, status || ':' || COALESCE(claimed_by, '') FROM buy_orders")}
     checks.append(("... nothing changed by it", (st[1252], st[1254], st[1258]), ("claimed:linux-home-2-D", "claimed:linux4", "open:")))
+    db.execute("UPDATE buy_orders SET room = 9 WHERE id = 1257")   # (the race one in another room)
+    db.commit()
+    r = cs.claim_orders({"machine": "linux-home-2-D", "recover": [1252, 1257]})
+    checks.append(("server: lost ones in two rooms: the first one's room only (one trip a room)",
+                   [o["id"] for o in r["orders"]], [1252]))
+    r = cs.claim_orders({"machine": "linux-home-2-D", "recover": [1257]})
+    checks.append(("... the other room's with the next claim", [o["id"] for o in r["orders"]], [1257]))
     r = cs.claim_orders({"machine": "linux-home-2-D", "recover": [1254, 1255]})
     checks.append(("server: none of ours among them: an ordinary claim (the open one)",
                    ([o["id"] for o in r["orders"]], bool(r.get("recovered"))), ([1258], False)))

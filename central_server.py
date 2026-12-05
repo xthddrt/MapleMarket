@@ -1312,6 +1312,9 @@ def claim_orders(body):
                 back = [dict(r) for r in db.execute(
                     f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(recover))}) ORDER BY id", recover)
                     if r["id"] in ours]
+                # (one room a trip, as any claim: the first one's; another room's come with the next claim. HOME-1's
+                #  review: two lost claims in two rooms made one trip, and the second room's reported gone)
+                back = [r for r in back if (r["channel"], r["room"]) == (back[0]["channel"], back[0]["room"])] if back else []
                 if back:
                     return {"orders": back, "recovered": True}
             if race:
