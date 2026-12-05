@@ -1956,6 +1956,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                           as mini-8.1")
     "mini-9-5": "mini-9",   # (mini-9 :5, built from nothing 2026-12-04, scraper; owner: "make sure its uploading correctly to
     #                         pc tab ... as mini-9")
+    "mini-1-6": "mini-1.1",   # (mini-1 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
+    #                           taking 12 h turns; owner: "mini-1.1")
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
