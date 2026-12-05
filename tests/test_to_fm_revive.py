@@ -26,6 +26,7 @@ def run(died_on, revived_on):
     p.st, p.log = st, lambda s: did.append(("log", s))
     p.release_all = lambda: None
     p.wait = lambda s: None
+    p.npc_button = lambda which: None   # (no NPC box open: to_fm's close_npc_box has nothing to do)
 
     def click(point):   # (REVIVE IN TOWN)
         st.map, st.stats["hp"] = revived_on, 50

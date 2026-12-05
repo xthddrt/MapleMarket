@@ -66,6 +66,17 @@ AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "
                                   # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
 EGG = 2010002
 SOUTHPERRY = 60       # (its map in the packets): never a rest there, after a revive either (to_fm)
+SHIP_MESOS = 150      # Shanks's fare
+SNAIL_MAPS = (40, 41, 42)   # where the fare is earned (to_fm), wherever the character comes back to them
+# Back for the fare without it: a reconnect put the character in Southperry with ~0 mesos (the server's return map for
+# the island's hunting grounds) and Shanks had nothing to take (mini-9 :5, 2026-12-04: "stuck on map 60 (shanks)" three
+# times). Owner, 2026-12-04: "if it has too few mesos for shanks it should run back to the map in the portal to its left
+# and keep going until it reaches snails map and gets the 150 mesos ... or you can just go 1 map back and attack those
+# red and blue snails and shrooms". So: one map back first (map 50, by Southperry's west00), its mobs for up to
+# FARE_MINUTES; short of the fare there, on west (map 50's west00 -> map 42) to the snails.
+FARE_MAPS = (50,) + SNAIL_MAPS
+FARE_MINUTES = {50: 15}   # (elsewhere 40, as on map 40)
+BACK_TO_SNAILS = {60: "west00", 50: "west00"}
 HEAL_TOWN = 10000000   # Lith Harbor: the one rest (to REST_TOWN_UNTIL) on the way (Southperry: straight to Shanks; owner, 2026-11-28:
                        # "it should go to shanks asap ... healing should be done in lith harbor not southperry")
 ROPE_OFF_ABOVE = 50   # off a rope (a rope hop) from at least this far over the landing ledge
@@ -301,6 +312,28 @@ class State:
 TEMPLATES = os.path.join(KIT, "data", "templates")
 SEE_PX = 450           # the screen is read this far to each side of us (the rest from the packets)
 MOB_MATCH = 0.7
+# Our name tag's picture, checked: mini-9 :5's (2026-12-04) was cut from a chat line, 191 x 12 px, and "found us" in the
+# minimap's dark corner at 1.00; every look then said no mob was near, the screen's word overrode the packets' within
+# SEE_PX, and the fight stood among snails taking their hits (owner: "why is the screen vision not working on this pc",
+# "make sure the screenvision works on the pcs going forward"). A tag is 10-17 rows, a name of up to 12 letters wide,
+# white text on dark; and it stands where the camera puts us.
+TAG_W = (16, 130)      # a name tag's width (px): a cut outside it is something else (a chat line is wider)
+TAG_STRIP_PX = 10      # learn_tag reads the column this far each side of us: narrower than the shortest name's tag (4
+                       # letters, ~30 px), with room for the camera's few px off centre (6 on mini-9 :5)
+TAG_OFF_PX = 120       # our tag found this far from the camera's place for us (the packets' x): not us, that look
+TAG_RELEARN = 40       # looks in a row (~2 s) with the tag found away from us: it's a wrong picture, cut it again
+
+
+def tag_ok(t):
+    """Whether a picture can be our name tag: its size, some of it the text's pure white, most of it dark, and no row
+    nearly all white (text never is; a window's frame is: mini-9 :5's bad cut was the minimap's dark map over its
+    white bottom edge, 2026-12-04)."""
+    if t is None or t.ndim != 2:
+        return False
+    h, w = t.shape
+    white = t >= 245
+    return (10 <= h <= 17 and TAG_W[0] <= w <= TAG_W[1] and 0.04 <= float(white.mean()) <= 0.6
+            and float(white.mean(axis=1).max()) <= 0.6)
 
 
 class Vision:
@@ -314,6 +347,9 @@ class Vision:
         import numpy as np
         self.cv2, self.np, self.gio, self.sr = cv2, np, gio, sr
         self.tag = cv2.imread(os.path.join(TEMPLATES, f"tag_{name}.png"), cv2.IMREAD_GRAYSCALE)
+        if self.tag is not None and not tag_ok(self.tag):
+            self.tag = None   # (a wrong picture kept from an earlier cut: cut again, learn_tag)
+        self.off = 0      # looks in a row with the tag found away from where the camera puts us
         self.mobs = []
         for f in sorted(glob.glob(os.path.join(TEMPLATES, "*_*.png"))):
             if not os.path.basename(f).startswith("tag_"):
@@ -329,13 +365,15 @@ class Vision:
         holds the tag: 10-17 rows, nearly every pixel dark or white, some white (the text; dark hair has none)."""
         cv2, np = self.cv2, self.np
         st.poll()
-        if st.pos is None or st.map is None:
+        sx = self.camera_sx(st)
+        if sx is None:
             return False
-        info = terrain._image(st.map)["info"]
         hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
         g = cv2.cvtColor(self.gio.capture(hwnd, self.sr.client_rect(hwnd)), cv2.COLOR_BGR2GRAY)
-        sx = int(st.pos[0] - min(max(st.pos[0] - 683, info["VRLeft"]), info["VRRight"] - 1366))
-        strip = g[:700, max(0, sx - 25):sx + 25]
+        # (TAG_STRIP_PX each side of us: was 25, and a short name's tag is narrower than 50 px: "Mini9A"'s 44 px never
+        #  filled it, so no row under us passed and the minimap's edge was cut instead, mini-9 :5 2026-12-04; the
+        #  owner's earlier names, 10-14 letters, were wide enough)
+        strip = g[:700, max(0, sx - TAG_STRIP_PX):sx + TAG_STRIP_PX]
         # (the text is pure white, 255: a pale background, ~201 on the snail map, passed "> 200" and made the run too tall, 2026-11-28)
         ok = ((strip < 100) | (strip >= 245)).mean(axis=1) >= 0.9
         runs, cur = [], None
@@ -346,24 +384,40 @@ class Vision:
                 if 10 <= cur[1] - cur[0] + 1 <= 17 and (strip[cur[0]:cur[1] + 1] >= 245).mean() > 0.06:
                     runs.append(cur)
                 cur = None
-        if not runs:
-            return False
-        a, b = runs[-1]
-        row = g[a:b + 1, max(0, sx - 100):sx + 100]
-        good = (((row < 100) | (row >= 245)).mean(axis=0) >= 0.85)
-        c = min(max(sx - max(0, sx - 100), 0), len(good) - 1)
-        l, r = c, c
-        while l > 0 and good[l - 1]:
-            l -= 1
-        while r < len(good) - 1 and good[r + 1]:
-            r += 1
-        x0 = max(0, sx - 100) + l
-        self.tag = g[a:b + 1, x0:x0 + (r - l + 1)].copy()
-        cv2.imwrite(os.path.join(TEMPLATES, f"tag_{st.name}.png"), self.tag)
-        return True
+        # (the lowest run that is a name tag (tag_ok): a chat line under us is a run too, and wider, mini-9 :5 2026-12-04)
+        for a, b in reversed(runs):
+            row = g[a:b + 1, max(0, sx - 100):sx + 100]
+            good = (((row < 100) | (row >= 245)).mean(axis=0) >= 0.85)
+            c = min(max(sx - max(0, sx - 100), 0), len(good) - 1)
+            l, r = c, c
+            while l > 0 and good[l - 1]:
+                l -= 1
+            while r < len(good) - 1 and good[r + 1]:
+                r += 1
+            x0 = max(0, sx - 100) + l
+            cut = g[a:b + 1, x0:x0 + (r - l + 1)].copy()
+            if tag_ok(cut):
+                self.tag, self.off, self.at = cut, 0, None
+                cv2.imwrite(os.path.join(TEMPLATES, f"tag_{st.name}.png"), self.tag)
+                return True
+        return False
 
-    def look(self):
-        """(our screen x, [dx of each mob on our height, nearest first]) or (None, None)."""
+    def camera_sx(self, st, x=None):
+        """Our screen x where the camera puts us: it follows us and stops at the map's limits (VRLeft/VRRight), so
+        it's our map x minus clamp(x - 683, VRLeft, VRRight - 1366). None without a place or the map's limits."""
+        if x is None:
+            x = st.pos[0] if st.pos is not None else None
+        if x is None or st.map is None:
+            return None
+        info = terrain._image(st.map)["info"]
+        if "VRLeft" not in info or "VRRight" not in info:
+            return None
+        return int(x - min(max(x - 683, info["VRLeft"]), info["VRRight"] - 1366))
+
+    def look(self, expect_sx=None):
+        """(our screen x, [dx of each mob on our height, nearest first]) or (None, None): None also when our tag is
+        found more than TAG_OFF_PX from expect_sx (where the camera puts us, camera_sx): not us, so the screen has
+        nothing to say this look and the packets decide (counted in self.off: the fight cuts the tag again)."""
         cv2, np = self.cv2, self.np
         hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
         bgr = self.gio.capture(hwnd, self.sr.client_rect(hwnd))
@@ -384,6 +438,10 @@ class Vision:
             return None, None
         self.at = (x0 + bx, y0 + by)
         cx, feet = self.at[0] + self.tag.shape[1] // 2, self.at[1]
+        if expect_sx is not None and abs(cx - expect_sx) > TAG_OFF_PX:
+            self.at, self.off = None, self.off + 1
+            return None, None
+        self.off = 0
         bx0, bx1 = max(0, cx - SEE_PX), min(w, cx + SEE_PX)
         band = g[max(0, feet - 40):feet + 4, bx0:bx1]
         best_r = None
@@ -873,9 +931,10 @@ class Player:
         plan, plan_t, leg_t, leg_x0, jumped, settle = [], 0.0, 0.0, None, False, 0.0
         attack_t, none_since = None, None
         eyes = Vision(self.gio, self.sr, st.name)
+        self.hide_minimap()   # (before our tag is cut: at map 40's start the column under us runs through the minimap,
+        #                       whose bottom edge was cut as our tag on mini-9 :5, 2026-12-04)
         if eyes.tag is None:
             self.log(f"our name tag's picture: {'cut from the screen' if eyes.learn_tag(st) else 'NOT FOUND'}")
-        self.hide_minimap()
         seen_t, idle_t, learned_t, self.failed, backed_t, rope_t, tag_t = 0.0, 0.0, 0.0, {}, 0.0, None, 0.0
         swing_busy, swing_at, swing_seen, judged, self.swings, plan_target = 0.0, None, [], set(), [], None
         self.doing, seen_last, mine_last, last_judged, trail = "start", None, None, time.time(), []
@@ -947,7 +1006,10 @@ class Player:
                     tag_t = now
                     if eyes.learn_tag(st):
                         self.log("our name tag's picture: cut from the screen")
-                me_sx, seen = eyes.look()
+                me_sx, seen = eyes.look(eyes.camera_sx(st, x))
+                if eyes.off >= TAG_RELEARN:   # (the tag keeps turning up away from us: a wrong picture, cut again)
+                    self.log(f"our name tag's picture: found {eyes.off} looks in a row away from us: cutting it again")
+                    eyes.tag, eyes.off, tag_t = None, 0, 0.0
                 seen_last = seen
                 trail.append((now, tuple(int(d) for d in seen[:3]) if seen else None, self.attacking, self.facing))
                 if seen is not None and self.debug:   # (the packets' prediction next to the screen, for comparison)
@@ -1879,14 +1941,42 @@ class Player:
         self.log(f"not at {share:.0%} HP after {limit_s} s ({st.stats.get('hp')}/{top}): going on")
         return False
 
+    def close_npc_box(self, why=""):
+        """An NPC box left open stops every key: the Maple Administrator's controls guide came up again after a
+        reconnect in Southperry and the walk to Shanks went nowhere (mini-9 :5, 2026-12-04, owner: "theres a popup? ...
+        add that to new to fm logic for those popups"). OK, found from its END CHAT wherever the box stands (as
+        setup_character's controls guide); Esc when two clicks didn't close it. True when one was open and is closed."""
+        p = self.npc_button("ok")
+        if p is None:
+            return False
+        for attempt in range(3):
+            if attempt < 2:
+                self.click(p)
+            else:
+                self.tap("esc", 0.08)
+            self.wait(0.8)
+            q = self.npc_button("ok")
+            if q is None:
+                self.log(f"an NPC box was open{why}: closed ({'OK at %s' % (p,) if attempt < 2 else 'Esc'})")
+                return True
+            p = q
+        self.log(f"an NPC box is open{why}: neither OK nor Esc closed it")
+        return False
+
     def to_fm(self):
-        """From Snail Hunting Ground I (map 40) to the Free Market, the owner's route: 150 mesos from snails first."""
+        """From Snail Hunting Ground I (map 40) to the Free Market, the owner's route: 150 mesos from snails first.
+        An NPC box left open (a popup) is closed first, on every map. In Southperry without the fare (mesos known under
+        it, or Shanks's talk led nowhere with them unknown: a reconnect's login doesn't say them), back west for the
+        fare (FARE_MAPS): map 50's mobs first, then on west to the snails; the mesos then are the server's own (each
+        pick-up's stat change carries the total)."""
         st = self.st
         st.poll()
-        if st.map == 40 and st.stats.get("mesos", 0) < 150:
-            self.log(f"snails until 150 mesos (have {st.stats.get('mesos', 0)})")
-            if not self.fight(minutes=40, until_mesos=150):
+        self.close_npc_box(" at the start")
+        if st.map in SNAIL_MAPS and st.stats.get("mesos", 0) < SHIP_MESOS:   # (any of them: the owner may bring it to one)
+            self.log(f"snails on map {st.map} until 150 mesos (have {st.stats.get('mesos', 'unknown')})")
+            if not self.fight(minutes=40, until_mesos=SHIP_MESOS):
                 return "not enough mesos"
+        need_fare, fare_tried = False, set()
         route = {40: "east00", 41: "east00", 42: "east00", 50: "east01", 60: "shanks", 1010: "west00", 1000: "west00",
                  10000000: "east00",
                  10000010: "east00", 10000011: "east00", 10000012: "east00", 10000013: "east00", 10000020: "east00",
@@ -1910,7 +2000,27 @@ class Player:
                     self.log(f"died on map {old}: revived on map {st.map}")
                     self.heal_full()
                 continue
-            step = route.get(st.map)
+            self.close_npc_box(f" on map {st.map}")   # (a popup: the controls guide after a reconnect, 2026-12-04)
+            if st.map == SOUTHPERRY and st.stats.get("mesos", SHIP_MESOS) < SHIP_MESOS and not need_fare:
+                need_fare = True
+                self.log(f"Southperry with {st.stats['mesos']} mesos, the fare is {SHIP_MESOS}: back to the snails")
+            if need_fare and st.map in FARE_MAPS and st.map not in fare_tried:
+                fare_tried.add(st.map)
+                mins = FARE_MINUTES.get(st.map, 40)
+                self.log(f"the fare from map {st.map}'s mobs: until {SHIP_MESOS} mesos (have "
+                         f"{st.stats.get('mesos', 'unknown')}), up to {mins} min")
+                got = self.fight(minutes=mins, until_mesos=SHIP_MESOS)
+                st.poll()
+                if got or st.stats.get("mesos", 0) >= SHIP_MESOS:
+                    need_fare = False
+                    self.log(f"the fare: {st.stats.get('mesos')} mesos, on to Shanks")
+                elif st.stats.get("hp", 1) <= 0:
+                    continue   # (died: revived at the loop's top, then back for the fare from where it revives)
+                elif st.map not in BACK_TO_SNAILS:
+                    return "not enough mesos"
+                else:
+                    self.log(f"short of the fare on map {st.map} after {mins} min ({st.stats.get('mesos', 0)}): on west")
+            step = (BACK_TO_SNAILS.get(st.map) if need_fare else None) or route.get(st.map)
             if st.stats.get("ap") and step is not None and step != "die":   # (AP left over, on arriving in any map:
                 self.log(f"{st.stats['ap']} AP not spent: to HP")   # a level-up on the last kills before Shanks; owner,
                 self.level_up(st.stats.get("level"))       # 2026-11-28: "if you do add the points to hp")
@@ -1926,6 +2036,13 @@ class Player:
             if new is None:
                 if st.stats.get("hp", 1) <= 0:
                     continue   # (died on the way: revived at the loop's top)
+                if step == "shanks" and st.map == SOUTHPERRY and st.stats.get("mesos", 0) < SHIP_MESOS:
+                    # (no ship with the mesos unknown or short: once, back to earn the fare; with it known, stuck)
+                    self.close_npc_box(" after Shanks")
+                    self.log(f"Shanks: no ship with {st.stats.get('mesos', 'unknown')} mesos: back to the snails for "
+                             f"the fare")
+                    need_fare = True
+                    continue
                 return f"stuck on map {st.map} ({step})"
         return "too many steps"
 
