@@ -70,12 +70,20 @@ if _a0 is not None and not store.is_own_store(_f0, _a0):   # (another seller's s
     import room_crawler                                    #  2026-10-18 AMWF, faeQrow's "NX" taken for our store window)
     print("ANOTHER SELLER'S SHOP UP: leaving it" + ("" if room_crawler.leave_shop(hwnd) else " FAILED"), flush=True)
     time.sleep(0.5)
-listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
 # (an OPENED store, OPEN STORE greyed: nothing to fill or open; it counts as opened. Review H2/M1, 2026-10-12: a
-# "reopen" of a store that was open all along clicked the greyed OPEN STORE, saw no confirmation and stopped the shop)
-already_open = store_window is not None and store.store_opened(sr.grab(hwnd), store_window)
+# "reopen" of a store that was open all along clicked the greyed OPEN STORE, saw no confirmation and stopped the shop.
+# By the one look above, its list not scrolled through and read: nothing uses it then; owner, 2026-12-05: "everytime
+# you are in a shop and the buyer seller or just seller logic restarts, why do you always scroll up and down ...
+# shouldn't you already have all that data from the packets")
+already_open = _a0 is not None and store.store_opened(_f0, _a0)
+listed, store_window = ([], _a0) if already_open else store.store_all_rows(hwnd)   # (a store window up, not opened:
+if not already_open:                                                               #  filled again after a stop)
+    already_open = store_window is not None and store.store_opened(sr.grab(hwnd), store_window)
 if already_open:
-    print(f"STORE ALREADY OPEN: {len(listed)} listed; nothing to do", flush=True)
+    import packet_shop
+    _got = packet_shop.store_list(0)   # (the game server's last list of a store, when the recording still has it)
+    print("STORE ALREADY OPEN: " + (f"{len(_got)} listed (the game server's list)" if _got else f"{len(listed)} listed"
+                                    if listed else "its list not read") + "; nothing to do", flush=True)
     opened = True
 elif store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
