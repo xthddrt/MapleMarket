@@ -1032,3 +1032,16 @@ this file behind the live code); each cites the commit that carries the owner's 
    go-ahead (delete the file); Illusionists keeps no store anyway. The game's first-NX-charge wait only blocks selling:
    Counterfeits bought Slime Stick and White High Top inside it (2026-12-01 23:29), and the game refused both at listing
    (23:51, "3 days 19 hrs 50 min"); that wait ends about 2026-12-05 19:41 CST. Counterfeits' display (:8) stays closed.
+93. **Only buyer/seller displays use the home IP; every other display is on VPN, a new display being set up included
+   (2026-12-05)**: "ONLY BUYER SELLER WAYLANDS ARE HOME IP ADDRESS. and everything else is vpn. so get those 2 on vpn now
+   and make sure that is a known fact going forward for all waylands". It came after HOME-2 had built two new
+   buyer/seller displays (linux-home-2 :7 and :10, for a new account) with "vpn_netns": false, so their launchers and the
+   owner's sign-in ran on the PC's own line. Moved at 09:41 CST: "vpn_netns" removed from both configs, and each
+   launcher's sandbox started again in its own tunnel (mm7, mm10; Canadian residential exits). A display that isn't
+   running as a buyer/seller goes through its VPN, whatever its config says: a scraper, and a display being built, signed
+   in, or taken through new-to-fm. Only a running buyer/seller display (money_account, not scrape_only, home_line.py) may
+   use the PC's own line, and only when the owner says it moves there. Don't build a new display with "vpn_netns": false.
+   The Mysterium sign-ins move between displays (sudo linux/vpn_netns.sh take NEW OLD), and at most 2 tunnels are
+   connected on a PC at once; an idle tunnel is taken down (sudo linux/vpn_netns.sh down N: its sign-in stays). A tunnel
+   whose exit history is another account's (mm7's: the banned FastandFouri's, 2026-11-29/30) has that history set aside
+   before a new account uses it, since a connect prefers the tunnel's past IPs.
