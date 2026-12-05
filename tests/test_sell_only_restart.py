@@ -81,6 +81,13 @@ f.fresh = lambda: True
 ps.store_list = lambda since: None
 checks.append(("its list not known: no restart", store_policy.sell_only_restart(S0, now=S0 + 9999), (False, 0)))
 
+# every buyer/seller's store relists by this rule, not only in shop sell only mode (owner, 2026-12-05: "for brahma or any
+# buyer/seller ... just relist")
+src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "task_runner.py"), encoding="utf-8").read()
+checks.append(("the runner relists any buyer/seller's store by it, not only in sell only mode",
+               ("elif traders.sell_only():\n                        due, sold = store_policy.sell_only_restart" in src,
+                "due, sold = store_policy.sell_only_restart(store_since)" in src), (False, True)))
+
 bad = 0
 for name, g, want in checks:
     ok = g == want

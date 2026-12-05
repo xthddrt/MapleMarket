@@ -793,13 +793,15 @@ try:
                     if store_policy.store_gone(store_since, hwnd):   # (sold out: the game closes the store by itself)
                         print("=== our store is gone (sold out: the game closes it by itself): no store now", flush=True)
                         own_store, next_store = False, 0.0   # (anything else held goes into a new store at once)
-                    elif traders.sell_only():
+                    else:   # (every buyer/seller's store, not only shop sell only mode's; owner, 2026-12-05: "for
+                        #        brahma or any buyer/seller ... if more than 4 slots are sold out and its been more than 2
+                        #        min since anyone was last in the shop to just relist")
                         due, sold = store_policy.sell_only_restart(store_since)
                         if due:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD)
-                            print(f"=== shop sell only mode: {sold} of our store's slots sold and nobody in it for "
-                                  f"{store_policy.SELL_ONLY_EMPTY_S // 60} min: our store restarted", flush=True)
+                            print(f"=== {sold} of our store's slots sold and nobody in it for "
+                                  f"{store_policy.SELL_ONLY_EMPTY_S // 60} min: our store relisted", flush=True)
                             with open(os.path.join(ROOT, "store_reprice.txt"), "w", encoding="utf-8") as fh:
-                                fh.write(f"shop sell only mode: {sold} slots sold, nobody in it\n")
+                                fh.write(f"{sold} slots sold, nobody in it\n")
                 orders.wait(0.3)   # (or less: the moment the poll sees an order)
             except login.GameRestarted:
                 hwnd = login._game_window()
