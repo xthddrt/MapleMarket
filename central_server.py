@@ -3181,9 +3181,17 @@ def nx_trade_labels(db):
     return out
 
 
+READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
+READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
+EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
+         "/api/rooms/spots", "/api/traders/beat", "/api/traders")   # (ops.db's only: buy orders, claims, beats)
+
+
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
+        if path not in EARLY:
+            READY.wait()
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/rooms/spots", "/api/vpn/exits",
@@ -3260,6 +3268,8 @@ class Handler(review_server.Handler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path not in EARLY:
+            READY.wait()
         if url.path == "/api/reference":   # a new scraping PC's starting data (sync_client.py --bootstrap)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
@@ -3695,6 +3705,14 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     args = ap.parse_args()
     os.makedirs(IMAGES, exist_ok=True)
+    t0 = time.time()
+    # (answering first: buy orders, claims and beats use only ops.db, so a deploy doesn't hold them up the ~3 min the big
+    #  database takes to open; every other request waits for READY. Owner, 2026-12-05: "answer buy orders right away")
+    READY.clear()
+    httpd = ThreadingHTTPServer((args.host, args.port), Handler)
+    serving = threading.Thread(target=httpd.serve_forever, daemon=True)
+    serving.start()
+    print(f"central server on {args.host}:{args.port}: buy orders answered; the rest once the database is open", flush=True)
     DB = open_db()
     ensure_web_changes(DB)
     DB.commit()
@@ -3704,14 +3722,15 @@ def main():
     global MONEY, OPS
     MONEY = open_money_db(DB)
     threading.Thread(target=backfill_activity, daemon=True).start()   # (once: activity_meta 'backfilled')
-    OPS = open_ops_db(DB)   # (buy_orders, channel_claims: ops.db, copied from here the first time)
+    ops()   # (buy_orders, channel_claims: ops.db, copied from here the first time unless a request opened it first)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
     threading.Thread(target=edge_loop, daemon=True).start()   # (the Buyers tab's market edge)
-    print(f"central server on {args.host}:{args.port}, data in {ROOT}", flush=True)
-    ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
+    READY.set()
+    print(f"central server ready ({time.time() - t0:.0f} s), data in {ROOT}", flush=True)
+    serving.join()
 
 
 if __name__ == "__main__":
