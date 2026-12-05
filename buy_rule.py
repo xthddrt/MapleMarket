@@ -256,7 +256,13 @@ S_TOP = {True: 0.802, False: 1.2}          # each S's own top (its upper bound b
 # of the 122 stackable Etc items with 10+ sales, 2026-11-11 to 11-30 (299,847 sales, 44,139 offers, against the Fair
 # tab's fair just before each; lots under 10% of fair left out as errors: Mushroom Spore's fair read Mushmom Spore's).
 # 68% of fair on cheap items, 74% at 29,000, 80% (the cap) from about 100,000.
-S_CURVE_ETC = (0.7156, 69_004, 8.0)        # floor, half-way fair, steepness (the 2026-12-04 refit, above)
+# (Refit 2026-12-05 on the twelve items of the owner's Etc list (the seven of 11-30 and Black Crystal Ore, Piece of Ice,
+#  Arwen's Glass Shoe, Black Sack: Mano and Stumpy), every sale 11-11 to 12-05 and this PC's offers, 33,562 lots, by the
+#  same recipe under the 0.78 cap (research/scurve_refit/etc_refit12.py); owner: "this is fine implement this new S curve
+#  for ETC. and update the tabs on the website as well as our buy rules with it"; OWNER_DECISIONS 94. The bid is the cap,
+#  0.78 x fair, from about 3,000 (every item on the list); was 0.72 under ~50,000, then 0.78: 1.75% of the lots' mesos
+#  bought, 1.94% now (target 2%). Was, from 2026-12-04: (0.7156, 69,004, 8.0) top 1.2, the all-data refit on the seven.)
+S_CURVE_ETC = (0.226, 2_384, 1.219)        # floor, half-way fair, steepness (the 2026-12-05 refit on the twelve, above)
 S_TOP_ETC = 1.2
 
 

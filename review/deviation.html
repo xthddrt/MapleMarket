@@ -80,10 +80,10 @@
     <p class="muted" style="margin:0 0 10px">An offer is a buy when its price is at or under its <b>S-curve bid</b>: a share
       of fair that rises with fair, from its kind's floor for cheap items toward its top for dear ones, half-way between them
       at the half-way fair, and never over the <b>cap</b> (0.80 × our list price: 0.78 × fair). Stackables (scrolls), non-stackables (NX, stars)
-      and the owner's seven <b>Etc</b> items (Mushmom Spore, Ancient Scroll, Flaming Feather and the four crafting
-      catalysts) each have their own curve.
-      Under its kind's <b>minimum fair</b> (stackable and Etc 10,000, non-stackable 40,000) nothing is a buy, whatever the
-      price: not worth a trip.</p>
+      and the owner's twelve <b>Etc</b> items (Mushmom Spore, Ancient Scroll, Flaming Feather, the four crafting catalysts,
+      Black Crystal Ore, Piece of Ice, Arwen's Glass Shoe and the Mano and Stumpy Black Sacks) each have their own curve.
+      Under its kind's <b>minimum fair</b> (stackable and Etc 10,000, non-stackable 40,000; Black Crystal Ore at any fair)
+      nothing is a buy, whatever the price: not worth a trip.</p>
     <section class="rule" id="rule-curve">
       <div class="rfields">
         <label>Cap × fair (never over, both)<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
@@ -103,7 +103,8 @@
       <p class="rnote">Share of fair = the lower of the cap and floor + (top − floor) ÷ (1 + (half-way ÷ fair)<sup>steepness</sup>).
         Change any box to try it on these offers; <b>Refit</b> fits each kind's floor, top, half-way fair and steepness again
         on the newest data, for the curve under the cap in the box (the cheapest 2% of the mesos; owner, 2026-11-27). The
-        Etc curve isn't refit here: its boxes start at the live buyer's numbers (the 2% fit on the Etc items of 2026-11-30).</p>
+        Etc curve isn't refit here: its boxes start at the live buyer's numbers (the 2% fit on the twelve Etc items of
+        2026-12-05: the cap, 0.78 × fair, from about 3,000).</p>
     </section>
     <div class="rulefoot"><button class="btn" id="refit">Refit from the latest data</button>
       <button class="btn" id="reset">Back to the fitted numbers</button><span id="fitinfo" class="muted"></span></div>
@@ -146,7 +147,7 @@
     data and fit again (about 10 minutes); the page takes the new numbers when it's done. Details:
     research/optimize/DEVIATION_SCURVE.md.
     Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX, the
-    owner's seven Etc items), the stars and bullets (a set is one unit at its full price, whatever its charge) and any
+    owner's twelve Etc items), the stars and bullets (a set is one unit at its full price, whatever its charge) and any
     item the owner added, each only
     with 10+ known sales; one row per seller's listing at one price, the first time it was seen; no seller names.
     <b>Sold</b> (under Show): every sale of those items a visit saw in the same hours, listed before or not, one row a sale
@@ -162,7 +163,7 @@ const COLS = [
 // The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
 // of 2026-11-26 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
 const BUILTIN = {hi: 0.78, S: {lo: 0.0, top: 0.802, mid: 1453, g: 0.5485}, N: {lo: 0.7352, top: 1.2, mid: 766961, g: 8.0},
-                 E: {lo: 0.7156, top: 1.2, mid: 69004, g: 8.0}};   // (hi: the cap; E: the owner's Etc items; the all-data refit of 2026-12-04)
+                 E: {lo: 0.226, top: 1.2, mid: 2384, g: 1.219}};   // (hi: the cap; E: the owner's Etc items; the refit on the twelve of 2026-12-05)
 let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the built-in numbers)
 // The live buyer's S-curve (buy_rule.S_CURVE, OWNER_DECISIONS 56): the export's meta.live_curve, else these (the same
 // numbers on 2026-11-26). Its numbers change at the owner's request, not with a refit.
@@ -171,7 +172,10 @@ let LIVE_CURVE = BUILTIN;
 // nonstackables is 40k which is what it already is"): the export's meta.live_min (buy_rule.STACK_MIN_FAIR, the buyer's
 // PIECE_MIN_FAIR), else these. Both the S-curve's buys and the live buyer's keep to it.
 let LIVE_MIN = {S: 10000, N: 40000, E: 10000};
-const minFair = r => r.kind === "S" ? LIVE_MIN.S : r.kind === "E" ? LIVE_MIN.E ?? LIVE_MIN.S : LIVE_MIN.N;
+// The items bought at any fair (buy_rule.min_fair_ok: trade_items.ANY_FAIR, Black Crystal Ore; owner, 2026-12-05): the
+// export's meta.any_fair, by name
+let ANY_FAIR = new Set(["Black Crystal Ore"]);
+const minFair = r => ANY_FAIR.has(r.item) ? 0 : r.kind === "S" ? LIVE_MIN.S : r.kind === "E" ? LIVE_MIN.E ?? LIVE_MIN.S : LIVE_MIN.N;
 // The Etc curve (kind E): the refit doesn't fit it, so the boxes start at the live buyer's (an export before 2026-11-30:
 // none, the built-in numbers)
 const etcOf = C => C.E || LIVE_CURVE.E || BUILTIN.E;
@@ -331,6 +335,7 @@ Promise.all([fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(
   LIVE = {fee: m.fee ?? 0.03};
   if (m.live_curve) LIVE_CURVE = m.live_curve;
   if (m.live_min) LIVE_MIN = m.live_min;
+  if (m.any_fair) ANY_FAIR = new Set(m.any_fair);
   setCurve(FITTED);
   $("meta").innerHTML = `<b>${fmt(m.n)}</b> offers of the items we buy, seen ${esc(m.since.replace("T", " "))} to ` +
     `${esc(m.until.replace("T", " "))} (the last ${m.hours} h)` + (m.n_sold != null ? `, and <b>${fmt(m.n_sold)}</b> sales of them seen in those hours ` +

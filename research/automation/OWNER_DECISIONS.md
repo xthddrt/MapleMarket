@@ -1045,3 +1045,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    connected on a PC at once; an idle tunnel is taken down (sudo linux/vpn_netns.sh down N: its sign-in stays). A tunnel
    whose exit history is another account's (mm7's: the banned FastandFouri's, 2026-11-29/30) has that history set aside
    before a new account uses it, since a connect prefers the tunnel's past IPs.
+94. **The Etc S-curve refitted on the twelve items of the owner's Etc list (2026-12-05)**: "can you fit another S curve
+   now for ETC with all the included ETC items vs what it is. over all data", then, on the plot: "this is fine implement
+   this new S curve for ETC. and update the tabs on the website as well as our buy rules with it". buy_rule.S_CURVE_ETC
+   is (0.226, 2,384, 1.219), top 1.2 (was (0.7156, 69,004, 8.0), the 12-04 refit on the seven of 11-30): the same recipe
+   (the mesos-weighted 2% pinball loss of min(S, 0.78)) on the twelve (the seven, and Black Crystal Ore, Piece of Ice,
+   Arwen's Glass Shoe, Black Sack: Mano and Stumpy, added that morning), every sale 11-11 to 12-05 and HOME-2's offers,
+   33,562 lots (research/scurve_refit/etc_refit12.py; the plot: research/untraded_items/work/etc_scurve.png). The bid is
+   the cap, 0.78 x fair, from a fair of about 3,000, so at every item on the list; it was 0.72 under ~50,000. Bids up
+   on the four cheaper items only: Black Crystal Ore 2,366 -> 2,579, One-Handed Weapon Crafting Catalyst 22,940 ->
+   24,968, Piece of Ice 36,944 -> 38,571, Two-Handed 37,382 -> 38,915; 1.75% of the lots' mesos at or under the bid
+   before, 1.94% now (target 2%). The Deviation tab's built-in Etc curve and text follow, and it buys Black Crystal Ore
+   at any fair as the buyer does (buy_rule.min_fair_ok, trade_items.ANY_FAIR; the export's meta.any_fair).

@@ -1,6 +1,6 @@
 """The website's Deviation tab (owner, 2026-10-17: "add Quotes by deviation from fair as another tab"): every distinct
-offer of the items we buy (the owner's seven Etc items among them since 2026-11-30, kind "E", on their own S-curve), the
-rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
+offer of the items we buy (the owner's Etc items among them since 2026-11-30, twelve since 12-05, kind "E", on their
+own S-curve), the rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
 stars/bullet class of items so it will now include scrolls, nx and stars and bullets and others which i will add at my
 discretion") seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
 if bought and sold at our list price; and every sale of those items seen in the same hours, listed before or not
@@ -204,7 +204,8 @@ def build(db_path, hours=WINDOW_H):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56), the Etc items' too
             "live_curve": live_curve(),
-            "live_min": LIVE_MIN, "fee": mf["fee"]}   # (the page's what-if controls start from these)
+            "live_min": LIVE_MIN, "fee": mf["fee"],   # (the page's what-if controls start from these)
+            "any_fair": sorted(trade_items.ANY_FAIR.values())}   # (bought at any fair: buy_rule.min_fair_ok, 2026-12-05)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}
 
 
