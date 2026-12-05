@@ -308,13 +308,18 @@ if ! up; then
     # Location a browser kept from an earlier visit (OneTrust's cookie `geolocation=CA;SK`, this PC's real province, under an Ontario
     # exit; the launcher's cache had served the answer from before the VPN): out of both cookie jars and the launcher's cache
     # unless it is this exit's. A jar that can't be cleaned means no start (owner, 2026-11-22; linux/sandbox_cookies.py)
+    # Until the account has signed in once (logs/signed_in_exits.json): all the launcher's browser storage and caches, and
+    # iovation's cookies from every jar (owner, 2026-12-05: "always remove old launcher cache in any wayland if we have still
+    # not successfully signed in yet", "also clear all launcher tracking cookies or pretty much anything tracking the launcher does")
     jars=()
     for j in "$CHROME"/*/Cookies "$CHROME"/*/Network/Cookies "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Network/Cookies; do
         [ -f "$j" ] && jars+=(--jar "$j")
     done
     python3 "$MM/linux/sandbox_cookies.py" "$EXIT_REGION" "$TZN" "${jars[@]}" \
         --cache "$(ls -d "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Cache/Cache_Data 2>/dev/null | head -1)" \
-        --state "$STATE/exit-region.json" "${chromearg[@]}" >> "$MM/logs/sandbox-$N.log" 2>&1 || {
+        --state "$STATE/exit-region.json" "${chromearg[@]}" --account "$ACCOUNT" --signed "$MM/logs/signed_in_exits.json" \
+        --launcher "$(ls -d "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher 2>/dev/null | head -1)" \
+        >> "$MM/logs/sandbox-$N.log" 2>&1 || {
         echo "sandbox.sh: :$N holds another region than its exit's in a cookie jar or cache, and it couldn't be removed (linux/sandbox_cookies.py; logs/sandbox-$N.log)" >&2
         exit 1; }
     # Chrome inside: no usage statistics and no crash reports (they carried the real kernel, Ubuntu release, user name and

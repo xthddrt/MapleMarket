@@ -142,6 +142,63 @@ with tempfile.TemporaryDirectory() as d:
                    (list(ls["profile"]["info_cache"]), ls["profile"]["profiles_order"], ls["other"], sorted(os.listdir(cd))),
                    (["Profile 2"], ["Profile 2"], 1, ["Local State", "Profile 2"])))
 
+    # until the account has signed in once: the whole cache and iovation's cookies go at every start (owner, 2026-12-05)
+    def launcher_jar(name):
+        jar(p(name), [(".iesnare.com", "__cf_bm", "x", b""), ("mpsnare.iesnare.com", "io_token_7c6a", "x", b""),
+                      ("www.nexon.com", "fp_token_7c6a", "x", b""), (".nexon.com", "arenaSid", "x", b""),
+                      (H, "OptanonConsent", consent("CA;BC"), b"")])
+    signed = p("signed_in_exits.json")
+    json.dump({"old@example.invalid": {"1.2.3.4": "2026-12-01"}, "empty@example.invalid": {}}, open(signed, "w"))
+    checks.append(("signed in before: an account with a sign-in only; none, an empty entry, no file or no account: not",
+                   (sc.signed_in_before(signed, "old@example.invalid"), sc.signed_in_before(signed, "new@example.invalid"),
+                    sc.signed_in_before(signed, "empty@example.invalid"), sc.signed_in_before(p("nofile"), "old@example.invalid"),
+                    sc.signed_in_before(signed, "")), (True, False, False, False, False)))
+    for acct, name, cname, want_jar, want_cache in (
+            ("new@example.invalid", "jn", "cn", ["OptanonConsent", "arenaSid"], False),
+            ("old@example.invalid", "jo", "co", ["OptanonConsent", "__cf_bm", "arenaSid", "fp_token_7c6a", "io_token_7c6a"], True)):
+        launcher_jar(name)
+        cache(p(cname), {"country": "CA", "state": "BC"})   # (the exit's own region: kept by the region check alone)
+        sc.main(["CA;BC", "America/Los_Angeles", "--jar", p(name), "--cache", p(cname), "--account", acct, "--signed", signed])
+        checks.append((f"main, {acct.split('@')[0]} account: " + ("not signed in yet: cache and iovation's cookies removed, the rest kept"
+                       if not want_cache else "signed in before: cache and cookies kept"),
+                       (names(p(name)), os.path.exists(p(cname))), (want_jar, want_cache)))
+    launcher_jar("jx")
+    cache(p("cx"), {"country": "CA", "state": "BC"})
+    sc.main(["CA;BC", "America/Los_Angeles", "--jar", p("jx"), "--cache", p("cx")])
+    checks.append(("main without --signed: as before (nothing removed for the exit's own region)",
+                   (len(names(p("jx"))), os.path.exists(p("cx"))), (5, True)))
+
+    # --launcher: all its browser storage and caches go until the account has signed in; its settings and a game's download stay
+    def launcher_dir(name):
+        root = p(os.path.join(name, "drive_c", "users", "u", "AppData", "Roaming", "NexonLauncher"))
+        for d in ("Cache/Cache_Data", "Code Cache", "GPUCache", "Local Storage/leveldb", "Session Storage", "Network", "sentry",
+                  "WebStorage", "IndexedDB", "Dictionaries", "NexonLauncher/Downloads"):
+            os.makedirs(os.path.join(root, d), exist_ok=True)
+        for f in ("apps-settings.db", "installed-apps.db", "Preferences", "Local State", "window-state.json",
+                  "Local Storage/leveldb/000003.log", "sentry/scope_v2.json"):
+            open(os.path.join(root, f), "w").write("x")
+        launcher_jar(os.path.join(root, "Network", "Cookies"))
+        return root
+    kept = ["Dictionaries", "Local State", "NexonLauncher", "Preferences", "apps-settings.db", "installed-apps.db", "window-state.json"]
+    for acct, name, want in (("new@example.invalid", "pn", kept),
+                             ("old@example.invalid", "po", sorted(kept + ["Cache", "Code Cache", "GPUCache", "IndexedDB",
+                                                                         "Local Storage", "Network", "Session Storage",
+                                                                         "WebStorage", "sentry"]))):
+        root = launcher_dir(name)
+        sc.main(["CA;BC", "America/Los_Angeles", "--jar", os.path.join(root, "Network", "Cookies"),
+                 "--launcher", root, "--account", acct, "--signed", signed])
+        checks.append((f"launcher, {acct.split('@')[0]} account: " + ("not signed in yet: storage and caches gone, settings and download kept"
+                       if acct.startswith("new") else "signed in before: all kept"), sorted(os.listdir(root)), sorted(want)))
+    root = launcher_dir("pr")
+    saved_running = sc.launcher_running
+    sc.launcher_running = lambda d: True
+    try:
+        checks.append(("launcher running: nothing of its storage touched", sc.wipe_launcher(root), None))
+    finally:
+        sc.launcher_running = saved_running
+    checks.append(("launcher running: its folder as it was", "Network" in os.listdir(root), True))
+    checks.append(("launcher_running: no process of a made-up prefix", sc.launcher_running(root), False))
+
 fails = 0
 for name, got, want in checks:
     ok = got == want
