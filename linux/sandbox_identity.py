@@ -15,10 +15,9 @@ own too since 2026-12-05 (win_user: new identities; sandbox.sh gives it to every
 
     python3 linux/sandbox_identity.py save-marks STATE_DIR PREFIX  the prefix's marks saved to the folder of the account that ran
                                                                     last (linux/new_display.sh, before it sets a prefix aside)
-    python3 linux/sandbox_identity.py screen STATE_DIR ACCOUNT      the account's screen size (WxH) its display starts at
     python3 linux/sandbox_identity.py rehardware STATE_DIR ACCOUNT PREFIX [--force]
                                                                     an existing account's board, BIOS, graphics name, RAM, install
-                                                                    date, Windows user name, screen size and LAN address made again for this PC (only on the
+                                                                    date, Windows user name and LAN address made again for this PC (only on the
                                                                     owner's word; refused once the game has run in the prefix)
 
 Migration: the identity in use before this protocol (STATE/machine-id and STATE/mac, host name "maple", the prefix's
@@ -219,41 +218,15 @@ def new_win_user(taken=()):
     return secrets.choice(free) if free else secrets.choice(WIN_USERS) + str(secrets.randbelow(90) + 10)
 
 
-# The screen size and the LAN address the account's programs see, one per account (owner, 2026-12-05: "iovation can this be adjusted for
-# each wayland sandbox to be unique?", "Yes, build it"). Nexon's sign-up runs iovation's device fingerprint in the launcher's browser; it
-# reads the screen size and the WebRTC addresses among other things, and read the same on every display: 1440x900 (own_display.sh's
-# Xwayland) and 10.0.2.15, pasta's -a, the default of VirtualBox's and QEMU's NAT. Now a made-up pair per account, kept with the identity:
-#   screen: one of Xwayland's own modes (xrandr -s at the sandbox's start; the game's 1366x768 window fits in each), a size real
-#           desktops have;
-#   lan:    an address in a home router's usual range and the router's .1, which is also the DNS forwarder (a home router answers DNS
-#           there too); sandbox.sh gives them to pasta (-a, -g, --dns-forward), resolv.conf and packet_redirect.sh's fence.
-# Like the board, only identities made from now on (or rehardware): an account that has run keeps what it showed.
-# (Not 1680x1050 or 1920x1080 any more: the display's window with its title bar doesn't fit under the top bar of a 1920x1080 monitor,
-#  so the desktop maximized it and, once the monitor went away and back (a KVM switch), restored it to 3/4 of the screen: mini-7 :6,
-#  2026-12-05, built at 1920x1080, shrank to 1390x749, the game's window to 1366x727 and the channel clicks missed for 2 min. Both
-#  sizes left fit a 1080p monitor's free area; own_display.sh grows a display back when it ends up too small for the game anyway.)
-SCREEN_SIZES = ("1440x900", "1600x900")
+# The LAN address the account's programs see, one per account (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox
+# to be unique?", "Yes, build it"). Nexon's sign-up runs iovation's device fingerprint in the launcher's browser; it reads the WebRTC
+# addresses among other things, and read the same on every display: 10.0.2.15, pasta's -a, the default of VirtualBox's and QEMU's NAT.
+# Now a made-up one per account, kept with the identity: an address in a home router's usual range and the router's .1, which is also
+# the DNS forwarder (a home router answers DNS there too); sandbox.sh gives them to pasta (-a, -g, --dns-forward), resolv.conf and
+# packet_redirect.sh's fence. Like the board, only identities made from now on (or rehardware): an account that has run keeps what it
+# showed. (A screen size of its own too, from 2026-12-05 11:07 until the owner's "revert ... wayland window sizing thing" the same day:
+# every display 1440x900 again; an identity made in between keeps a "screen" nothing reads.)
 LAN_NETS = ("192.168.0", "192.168.1", "192.168.2", "192.168.50", "192.168.86", "10.0.0")
-
-
-def new_screen():
-    return secrets.choice(SCREEN_SIZES)
-
-
-DEFAULT_SCREEN = "1440x900"   # (a display's size before 2026-12-05, and an account's with no identity yet or an identity from before)
-
-
-def screen_of(state, account):
-    """The account's own screen size as its display's X server should start (own_display.sh, account_recover_mac, new_display.sh):
-    a window restored by the desktop goes back to the size it was started with, which undid an xrandr at the sandbox's start
-    (mini-5 :10, 2026-12-05: 1680x1050 set at 11:06, 1440x900 again by 11:12 while the owner used the window; a scratch display
-    left alone kept its size). DEFAULT_SCREEN when the account has no identity, or one from before."""
-    try:
-        with open(os.path.join(state, "id", slug(account), "identity.json")) as f:
-            screen = json.load(f).get("screen") or ""
-    except (OSError, ValueError, AttributeError):
-        screen = ""
-    return screen if re.fullmatch(r"\d{3,4}x\d{3,4}", screen) else DEFAULT_SCREEN
 
 
 def new_lan():
@@ -266,7 +239,6 @@ def new_identity(era=None, taken=()):
     era = cpu_era() if era is None else era
     return {
         "win_user": new_win_user(taken),
-        "screen": new_screen(),
         "lan": new_lan(),
         "machine_id": secrets.token_hex(16),
         "mac": "02:" + ":".join(f"{b:02x}" for b in secrets.token_bytes(5)),   # (locally administered, unicast)
@@ -716,11 +688,11 @@ def rehardware(state, account, prefix, force=False):
     if game_has_run(prefix) and not force:
         raise SystemExit(f"{account}: the game has run in {prefix}: the account has shown Nexon its old hardware (--force to make it again)")
     shutil.copy2(f, f + time.strftime(".before-rehardware-%Y%m%d-%H%M%S"))
-    for key in ("dmi", "hw", "install_date", "win_user", "screen", "lan"):
+    for key in ("dmi", "hw", "install_date", "win_user", "lan"):
         ident.pop(key, None)
     era = cpu_era()
     ident.update(dmi=new_dmi(era), hw=new_hw(), install_date=new_install_date(era),
-                 win_user=new_win_user(taken_win_users(state)), screen=new_screen(), lan=new_lan())
+                 win_user=new_win_user(taken_win_users(state)), lan=new_lan())
     with open(f + ".tmp", "w") as out:
         json.dump(ident, out, indent=1)
     os.replace(f + ".tmp", f)
@@ -784,13 +756,14 @@ def ensure(state, account, prefix):
             print(f"sandbox_identity: Windows user {ident['win_user']}: {said}", file=sys.stderr)
     elif os.path.exists(win_user_file):
         os.remove(win_user_file)
-    for key, fname, text in (("screen", "screen", lambda v: v), ("lan", "lan", lambda v: f"{v['addr']} {v['gw']}")):
-        path = os.path.join(d, fname)   # (sandbox.sh: xrandr -s, and pasta's address; none: 1440x900 and 10.0.2.15 as before)
-        if ident.get(key):
-            with open(path, "w") as out:
-                out.write(text(ident[key]) + "\n")
-        elif os.path.exists(path):
-            os.remove(path)
+    lan_file = os.path.join(d, "lan")   # (sandbox.sh: pasta's address; none: 10.0.2.15 as before)
+    if ident.get("lan"):
+        with open(lan_file, "w") as out:
+            out.write(f"{ident['lan']['addr']} {ident['lan']['gw']}\n")
+    elif os.path.exists(lan_file):
+        os.remove(lan_file)
+    if os.path.exists(os.path.join(d, "screen")):   # (the screen size's file of 2026-12-05, read by nothing since its revert)
+        os.remove(os.path.join(d, "screen"))
     for name, key in (("machine-id", "machine_id"), ("mac", "mac"), ("hostname", "hostname"), ("gateway-mac", "gateway_mac")):
         with open(os.path.join(d, name), "w") as out:
             out.write(ident[key] + ("\n" if name not in ("mac", "gateway-mac") else ""))
@@ -875,8 +848,6 @@ if __name__ == "__main__":
         print(region(*sys.argv[2:]))
     elif len(sys.argv) == 4 and sys.argv[1] == "save-marks":
         print(save_markers(*sys.argv[2:]) or "")
-    elif len(sys.argv) == 4 and sys.argv[1] == "screen":
-        print(screen_of(*sys.argv[2:]))
     elif len(sys.argv) in (5, 6) and sys.argv[1] == "rehardware":
         print(rehardware(*sys.argv[2:5], force=sys.argv[5:] == ["--force"]))
     elif len(sys.argv) == 4:

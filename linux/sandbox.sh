@@ -121,19 +121,15 @@ if ! up; then
     # says it too. An identity made before has none: the PC's own login name, as before (its prefix's profile is under it).
     WINUSER=$(tr -d '\n' < "$ID/win_user" 2>/dev/null)
     getent passwd | awk -F: -v OFS=: -v me="$(id -un)" -v w="$WINUSER" 'w != "" && $1 == me {$1 = w} {$5=""; print}' > "$STATE/passwd"
-    # The account's own LAN address and screen size (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox to
-    # be unique?", "Yes, build it"; linux/sandbox_identity.py lan, screen): iovation's fingerprint in the launcher's browser reads the
-    # screen and the WebRTC addresses, which were 1440x900 and 10.0.2.15 (VirtualBox's and QEMU's NAT default) on every display.
-    # The gateway is also the DNS forwarder, as a home router is. An identity from before has neither: as it was.
+    # The account's own LAN address (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox to be unique?",
+    # "Yes, build it"; linux/sandbox_identity.py lan): iovation's fingerprint in the launcher's browser reads the WebRTC addresses,
+    # which were 10.0.2.15 (VirtualBox's and QEMU's NAT default) on every display. The gateway is also the DNS forwarder, as a home
+    # router is. An identity from before has none: as it was. (Its own screen size too until the owner's "revert ... wayland window
+    # sizing thing", 2026-12-05: every display is 1440x900 again.)
     LAN_ADDR=10.0.2.15; LAN_GW=10.0.2.2; LAN_DNS=10.0.2.3
     if [ -s "$ID/lan" ] && read -r a g < "$ID/lan" && [ -n "${a:-}" ] && [ -n "${g:-}" ]; then LAN_ADDR=$a; LAN_GW=$g; LAN_DNS=$g; fi
     case "$LAN_ADDR$LAN_GW" in *[!0-9.]*) echo "sandbox.sh: the LAN address in $ID/lan isn't an address" >&2; exit 1 ;; esac
     printf 'nameserver %s\noptions timeout:1 attempts:4\n' "$LAN_DNS" > "$STATE/resolv.conf"
-    SCREEN=$(tr -d '\n' < "$ID/screen" 2>/dev/null)   # (xrandr -s: one of Xwayland's modes; nothing runs inside yet)
-    if [ -n "$SCREEN" ] && [ "$(xdpyinfo -display ":$N" 2>/dev/null | awk '/dimensions:/{print $2}')" != "$SCREEN" ]; then
-        DISPLAY=":$N" xrandr -s "$SCREEN" >> "$MM/logs/sandbox-$N.log" 2>&1 ||
-            echo "$(date '+%F %T') :$N couldn't be set to $SCREEN (xrandr): it stays as it is" >> "$MM/logs/sandbox-$N.log"
-    fi
     # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
     # Google Analytics left open for a display whose config says "analytics": true (owner, 2026-12-05, mini-5 :10: Nexon's
     # Create Your New Account answered "A system error has occurred. (Error 2024/1902)"; "unblock analytics for :10 and

@@ -317,18 +317,19 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   time (refused once the game has run in its prefix; its machine-id, MAC, host name and MachineGuid stay; the old file kept):
   `python3 linux/sandbox_identity.py rehardware ~/.config/maple-sandbox-N ACCOUNT ~/.wine-nexon-N`, with the sandbox stopped.
   `tests/test_sandbox_hw_story.py`.
-  **A screen size and a LAN address of its own (2026-12-05; owner: "iovation can this be adjusted for each wayland sandbox to be
+  **A LAN address of its own (2026-12-05; owner: "iovation can this be adjusted for each wayland sandbox to be
   unique?", "Yes, build it")**: Nexon's Create Your New Account sends iovation's device fingerprint, made in the launcher's browser (not
   in the game): it reads the canvas, WebGL and audio, the WebRTC addresses, cores, memory, screen size and fonts, none of the board,
   MAC, machine-id or Windows user, and every display here read the same: 1440x900 and pasta's 10.0.2.15 (VirtualBox's and QEMU's NAT
   default), the launcher drawn in software (`--disable-gpu`), the same fonts and Electron. Error 2024/1902 is that check refusing
-  (the launcher's `IOVATION_FAILED`; server code 20174). A new identity now has `screen` (one of 1440x900, 1600x900, 1680x1050,
-  1920x1080: Xwayland's own modes, set with `xrandr -s` at each sandbox start, before anything runs inside) and `lan` (an address
+  (the launcher's `IOVATION_FAILED`; server code 20174). A new identity now has `lan` (an address
   in a home router's usual range, 192.168.0/1/2/50/86 or 10.0.0, and the router's .1, which is also the DNS forwarder as a home
   router is): `sandbox.sh` gives them to pasta (`-a`, `-g`, `--dns-forward`), `resolv.conf`, and `packet_redirect.sh`'s fence (its
-  one accepted private address, `MM_DNS_ADDR`; the rest of the LAN ranges stay dropped). An identity from before has neither and
-  keeps 1440x900 and 10.0.2.15 (`rehardware` gives them). The audit's `lan` and `screen` compare them with the sandbox's eth0 address
-  and the display's size. Not changed, by design or for want of a safe way: the launcher's software WebGL and canvas, the fonts,
+  one accepted private address, `MM_DNS_ADDR`; the rest of the LAN ranges stay dropped). An identity from before has none and
+  keeps 10.0.2.15 (`rehardware` gives one). The audit's `lan` compares it with the sandbox's eth0 address. The screen size of its
+  own (one of 1440x900 to 1920x1080, set with `xrandr -s` at each sandbox start, and the X server started at it) was reverted the
+  same day on the owner's word ("revert ... wayland window sizing thing"): every display is 1440x900 again; an identity made in
+  between keeps a `screen` nothing reads. Not changed, by design or for want of a safe way: the launcher's software WebGL and canvas, the fonts,
   the cores (the anti-cheat reads them itself), and the browser's user agent (the launcher's own, as every player's).
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,

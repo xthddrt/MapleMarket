@@ -30,7 +30,6 @@ import re
 import os
 import shlex
 import subprocess
-import sys
 import time
 
 import cv2
@@ -580,18 +579,6 @@ def _own_display():
                 and os.environ.get("DISPLAY", "").startswith(":"))
 
 
-def _display_geometry(disp):
-    """The account's own screen size for its display's X server (linux/sandbox_identity.py screen_of; 1440x900 when it has none)."""
-    try:
-        sys.path.insert(0, os.path.join(ROOT, "linux"))
-        import sandbox_identity
-        import sync_client
-        account = sync_client.load_config().get("google_account") or ""
-        return sandbox_identity.screen_of(os.path.expanduser(f"~/.config/maple-sandbox-{disp.lstrip(':')}"), account)
-    except Exception:   # noqa: BLE001  (the size isn't worth not starting the display)
-        return "1440x900"
-
-
 def _display_keeper():
     """linux/own_display.sh's watch on this display is running (it opens the display again within 5 s): its pid in
     MM_DISPLAY_KEEPER, still a process of own_display.sh. None for a run started without it (new-to-fm, by hand)."""
@@ -638,7 +625,7 @@ def restart_everything(log, new_exit=False):
         env = dict(os.environ, WAYLAND_DISPLAY=os.environ.get("WAYLAND_DISPLAY") or "wayland-0")
         os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
         with open(os.path.join(ROOT, "logs", "xwayland.log"), "ab") as xlog:
-            subprocess.Popen(["setsid", "Xwayland", disp, "-geometry", _display_geometry(disp), "-decorate", "-ac", "-noreset"],
+            subprocess.Popen(["setsid", "Xwayland", disp, "-geometry", "1440x900", "-decorate", "-ac", "-noreset"],
                              stdout=xlog, stderr=xlog, stdin=subprocess.DEVNULL, env=env)
         end = time.time() + 30
         while time.time() < end and not up():

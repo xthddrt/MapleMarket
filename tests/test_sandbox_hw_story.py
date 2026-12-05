@@ -183,8 +183,8 @@ checks.append(("sandbox.sh: USER and LOGNAME inside are the account's name when 
                '--setenv USER "${WINUSER:-$USER}" --setenv LOGNAME "${WINUSER:-$USER}"' in src, True))
 
 
-# -- the screen size and the LAN address, one per account (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox to
-#    be unique?", "Yes, build it")
+# -- the LAN address, one per account (owner, 2026-12-05: "iovation can this be adjusted for each wayland sandbox to be unique?",
+#    "Yes, build it"). The screen size of its own was reverted the same day (owner: "revert ... wayland window sizing thing")
 import re  # noqa: E402
 lans = [si.new_lan() for _ in range(300)]
 checks.append(("new_lan: a home router's range, the router's .1, the host between .20 and .199, never pasta's 10.0.2.x",
@@ -192,35 +192,37 @@ checks.append(("new_lan: a home router's range, the router's .1, the host betwee
                 all(x["gw"] == x["addr"].rsplit(".", 1)[0] + ".1" for x in lans),
                 all(20 <= int(x["addr"].rsplit(".", 1)[1]) < 200 for x in lans), any(x["addr"].startswith("10.0.2.") for x in lans),
                 len({x["addr"] for x in lans}) > 50), (True, True, True, False, True)))
-checks.append(("new_screen: one of Xwayland's modes the game's window fits in, and the display's window under a 1080p monitor's top bar",
-               {si.new_screen() for _ in range(200)} <= set(si.SCREEN_SIZES) and len(si.SCREEN_SIZES) >= 2
-               and all(1374 <= int(s.split("x")[0]) <= 1600 and 800 <= int(s.split("x")[1]) <= 900 for s in si.SCREEN_SIZES), True))
 ni = si.new_identity("lga1151a", set())
-checks.append(("a new identity has a screen and a LAN address", (ni["screen"] in si.SCREEN_SIZES, sorted(ni["lan"])), (True, ["addr", "gw"])))
+checks.append(("a new identity has a LAN address and no screen size (every display 1440x900)", ("screen" in ni, sorted(ni["lan"])), (False, ["addr", "gw"])))
+checks.append(("no screen size left in sandbox_identity", [n for n in ("new_screen", "SCREEN_SIZES", "screen_of", "DEFAULT_SCREEN") if hasattr(si, n)], []))
 st2 = os.path.join(cfg, "maple-sandbox-11")
 pre2 = prefix("lanprefix")
 d2 = si.ensure(st2, "lan@example.com", pre2)
 i2 = json.load(open(os.path.join(d2, "identity.json")))
-checks.append(("ensure: the files sandbox.sh reads (screen, lan: 'addr gw', win_user), the same as the identity",
-               (open(os.path.join(d2, "screen")).read().strip() == i2["screen"], open(os.path.join(d2, "lan")).read().split() == [i2["lan"]["addr"], i2["lan"]["gw"]],
-                open(os.path.join(d2, "win_user")).read().strip() == i2["win_user"]), (True, True, True)))
-old2 = dict(i2)
-for k in ("screen", "lan"):
-    del i2[k]
+checks.append(("ensure: the files sandbox.sh reads (lan: 'addr gw', win_user), the same as the identity; no screen file",
+               (open(os.path.join(d2, "lan")).read().split() == [i2["lan"]["addr"], i2["lan"]["gw"]],
+                open(os.path.join(d2, "win_user")).read().strip() == i2["win_user"], os.path.exists(os.path.join(d2, "screen"))), (True, True, False)))
+# an identity made while screen sizes were given (2026-12-05 11:07 until their revert): its "screen" stays in identity.json, unread;
+# the screen file ensure() wrote then is taken away
+i2["screen"] = "1600x900"
+json.dump(i2, open(os.path.join(d2, "identity.json"), "w"))
+open(os.path.join(d2, "screen"), "w").write("1600x900\n")
+si.ensure(st2, "lan@example.com", pre2)
+checks.append(("an identity with a screen size from before the revert: its screen file removed, the identity as it was",
+               (os.path.exists(os.path.join(d2, "screen")), json.load(open(os.path.join(d2, "identity.json"))).get("screen")), (False, "1600x900")))
+del i2["lan"], i2["screen"]
 json.dump(i2, open(os.path.join(d2, "identity.json"), "w"))
 si.ensure(st2, "lan@example.com", pre2)
-checks.append(("an identity from before: no screen or lan made for it, no file (it keeps 1440x900 and 10.0.2.15)",
-               (os.path.exists(os.path.join(d2, "screen")), os.path.exists(os.path.join(d2, "lan")),
-                "screen" in json.load(open(os.path.join(d2, "identity.json")))), (False, False, False)))
+checks.append(("an identity from before: no lan made for it, no file (it keeps 10.0.2.15)",
+               (os.path.exists(os.path.join(d2, "lan")), "lan" in json.load(open(os.path.join(d2, "identity.json")))), (False, False)))
 si.cpu_era, si.real_gpu = (lambda model=None: "lga1151a"), (lambda drm="/sys/class/drm": (0x8086, 0x1912))
 try:
     si.rehardware(st2, "lan@example.com", pre2)
 finally:
     si.cpu_era, si.real_gpu = real
 n2 = json.load(open(os.path.join(d2, "identity.json")))
-checks.append(("rehardware gives it a screen size and a LAN address, written to their files",
-               (n2["screen"] in si.SCREEN_SIZES, os.path.exists(os.path.join(d2, "lan")), open(os.path.join(d2, "screen")).read().strip() == n2["screen"]),
-               (True, True, True)))
+checks.append(("rehardware gives it a LAN address, written to its file, and no screen size",
+               ("screen" in n2, os.path.exists(os.path.join(d2, "lan")), os.path.exists(os.path.join(d2, "screen"))), (False, True, False)))
 
 # -- sandbox.sh and packet_redirect.sh follow the identity's address: pasta's -a/-g/--dns-forward, resolv.conf, the fence's DNS address
 checks.append(("sandbox.sh: pasta gets the account's address, gateway and DNS forwarder; resolv.conf and the fence's env follow it",
@@ -270,70 +272,27 @@ if shutil.which("unshare") and shutil.which("nft"):
         checks.append(("the fence, loaded in a throwaway namespace: QUIC out refused at once; DNS to the gateway and other UDP not",
                        live.stdout.split(), ["refused", "passed", "passed"]))
 
-# -- the audit's lan and screen checks
+# -- the audit's lan check (its screen check went with the screen sizes)
 FIB = ("Main:\n  +-- 0.0.0.0/0 3 0 5\n     |-- 0.0.0.0\n        /0 universe UNICAST\n     +-- 127.0.0.0/8 2 0 2\n        |-- 127.0.0.1\n"
        "           /32 host LOCAL\n     +-- 192.168.1.0/24 2 0 2\n        |-- 192.168.1.37\n           /32 host LOCAL\n        |-- 192.168.1.255\n"
        "           /32 link BROADCAST\nLocal:\n     |-- 192.168.1.37\n           /32 host LOCAL\n")
 checks.append(("audit local_addrs: the namespace's addresses from fib_trie, once each", sa.local_addrs(FIB), ["127.0.0.1", "192.168.1.37"]))
-lan_ident = {"lan": {"addr": "192.168.1.37", "gw": "192.168.1.1"}, "screen": "1600x900"}
+lan_ident = {"lan": {"addr": "192.168.1.37", "gw": "192.168.1.1"}}
 checks.append(("audit lan: its own address PASS; pasta's 10.0.2.15 FAIL; an old identity SKIP",
                [sa.check_lan(lan_ident, ["127.0.0.1", "192.168.1.37"])[0], sa.check_lan(lan_ident, ["127.0.0.1", "10.0.2.15"])[0],
                 sa.check_lan({}, ["10.0.2.15"])[0] if False else sa.check_lan({"hw": {}}, ["10.0.2.15"])[0]], [True, False, None]))
-checks.append(("audit screen: the display at the identity's size PASS; another FAIL; an old identity SKIP; unreadable SKIP",
-               [sa.check_screen(lan_ident, "1600x900")[0], sa.check_screen(lan_ident, "1440x900")[0], sa.check_screen({"hw": {}}, "1440x900")[0],
-                sa.check_screen(lan_ident, "")[0]], [True, False, None, None]))
+checks.append(("audit: no screen check", hasattr(sa, "check_screen"), False))
 
 
-# -- the display's X server starts at the account's own size (a window the desktop restores goes back to its start size: mini-5 :10,
-#    2026-12-05, 1680x1050 set at 11:06 was 1440x900 again by 11:12): screen_of, own_display.sh, account_recover_mac, new_display.sh
-st3 = os.path.join(cfg, "maple-sandbox-12")
-for acct, screen in (("sized@example.com", "1920x1080"), ("old@example.com", None), ("bad@example.com", "huge")):
-    p3 = os.path.join(st3, "id", si.slug(acct))
-    os.makedirs(p3, exist_ok=True)
-    json.dump({"screen": screen} if screen else {"machine_id": "x"}, open(os.path.join(p3, "identity.json"), "w"))
-checks.append(("screen_of: the identity's size; an old identity, no identity or a bad value: 1440x900",
-               [si.screen_of(st3, a) for a in ("sized@example.com", "old@example.com", "nobody@example.com", "bad@example.com")],
-               ["1920x1080", "1440x900", "1440x900", "1440x900"]))
+# -- every display's X server starts at 1440x900 again, and the sandbox no longer resizes it (owner, 2026-12-05: "revert ... wayland
+#    window sizing thing")
 od = open(os.path.join(ROOT, "linux", "own_display.sh")).read()
-lines = od.splitlines()
-a0 = next(i for i, ln in enumerate(lines) if ln.startswith("GEOM=$("))
-a1 = next(i for i, ln in enumerate(lines) if ln.startswith("[[ \"$GEOM\" =~"))
-snippet = "\n".join(lines[a0:a1 + 1])
-work = os.path.join(TMP, "own12")
-os.makedirs(work)
-
-
-def own_geom(account):
-    json.dump({"google_account": account}, open(os.path.join(work, "config.local.json"), "w"))
-    script = f'MM={ROOT}; NESTED=:12; HOME={os.path.dirname(cfg)}\n{snippet}\necho "$GEOM"'
-    return subprocess.run(["bash", "-c", script], cwd=work, capture_output=True, text=True).stdout.strip()
-
-
-os.rename(cfg, os.path.join(TMP, ".config")) if not os.path.exists(os.path.join(TMP, ".config")) else None
-cfg = os.path.join(TMP, ".config")
-checks.append(("own_display.sh: the X server's -geometry is the account's size, 1440x900 without one",
-               (own_geom("sized@example.com"), own_geom("old@example.com"), '-geometry "$GEOM"' in od, "-geometry 1440x900" in od),
-               ("1920x1080", "1440x900", True, False)))
 nd2 = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
 arm = open(os.path.join(ROOT, "account_recover_mac.py")).read()
-checks.append(("new_display.sh and account_recover_mac start it at the account's size too, no fixed 1440x900 left",
-               ('sandbox_identity.py" screen "$STATE"' in nd2, '"-geometry", _display_geometry(disp)' in arm,
-                '"-geometry", "1440x900"' in arm, "-geometry 1440x900" in nd2), (True, True, False, False)))
-try:
-    sys.path.insert(0, ROOT)
-    import account_recover_mac as arm_mod  # noqa: E402
-    import sync_client  # noqa: E402
-    saved_lc, saved_home = sync_client.load_config, os.environ.get("HOME")
-    sync_client.load_config = lambda: {"google_account": "sized@example.com"}
-    os.environ["HOME"] = TMP
-    try:
-        g = arm_mod._display_geometry(":12")
-    finally:
-        sync_client.load_config = saved_lc
-        os.environ["HOME"] = saved_home
-    checks.append(("account_recover_mac._display_geometry: the account's size", g, "1920x1080"))
-except ImportError as e:   # (cv2 and friends: run this file with the project's .venv)
-    checks.append(("account_recover_mac._display_geometry (needs the project's .venv)", str(e), ""))
+checks.append(("own_display.sh, new_display.sh and account_recover_mac start the X server at 1440x900; nothing reads a screen size",
+               ("-geometry 1440x900" in od, "GEOM" in od, "-geometry 1440x900" in nd2, 'sandbox_identity.py" screen' in nd2,
+                '"-geometry", "1440x900"' in arm, "_display_geometry" in arm), (True, False, True, False, True, False)))
+checks.append(("sandbox.sh: no xrandr, no screen file read", ("xrandr" in src, '"$ID/screen"' in src), (False, False)))
 
 # -- the audit's checks
 REG = ('[System\\\\ControlSet001\\\\Control\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}\\\\0000] 1\n'

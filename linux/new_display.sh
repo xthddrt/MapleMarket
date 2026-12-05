@@ -298,7 +298,7 @@ fi
 build_display() {
     DISPLAY=:$N xdpyinfo >/dev/null 2>&1 && return 0
     systemd-run --user --scope -q --unit="mm$N-build-$(date +%H%M%S)" bash -c \
-        "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid nohup Xwayland :$N -geometry $(python3 "$HERE/sandbox_identity.py" screen "$STATE" "${ACCOUNT:-}" 2>/dev/null || echo 1440x900) -decorate -ac -noreset >> '$CHECKOUT/logs/xwayland.log' 2>&1 < /dev/null & disown"
+        "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid nohup Xwayland :$N -geometry 1440x900 -decorate -ac -noreset >> '$CHECKOUT/logs/xwayland.log' 2>&1 < /dev/null & disown"
     # (its socket file, not only its answer: the sandbox binds /tmp/.X11-unix/XN, and on Mini-5 2026-12-02 the first start
     #  found no such file yet: "bwrap: Can't find source path /tmp/.X11-unix/X7")
     for _ in $(seq 60); do DISPLAY=:$N xdpyinfo >/dev/null 2>&1 && [ -S "/tmp/.X11-unix/X$N" ] && return 0; sleep 1; done
@@ -403,6 +403,6 @@ cat <<EOF
    - the owner, in its window: Chrome's first-run terms, the Google sign-in ($(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('google_account') or 'its account')" "$CHECKOUT/config.local.json")), Nexon's account pages (MapleStory itself: the runner's first start downloads it)
    - a new account to the FM (new-to-fm/README.md), then the runner through the keeper with MM_DISPLAY=:$N
    - check it: MM_DISPLAY=:$N linux/setup_own_display.sh (in $CHECKOUT); once its sandbox runs, python3 linux/sandbox_audit.py :$N
-     there: its own Windows user, screen size, LAN address, board of this CPU's era and the card's own name (winuser, screen,
-     lan, board, gpu), all made for a new account at its first start, and an exit no display ever had
+     there: its own Windows user, LAN address, board of this CPU's era and the card's own name (winuser, lan, board, gpu),
+     all made for a new account at its first start, and an exit no display ever had
 EOF

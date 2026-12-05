@@ -29,21 +29,15 @@ linux/pull_main.sh "$NESTED"
 # (an account Nexon blocked: no display, sandbox, VPN or game for it; account_block.py, owner 2026-12-05. Only its own
 #  "blocked" answer stops here: a python that can't run says nothing about the account)
 .venv/bin/python account_block.py check; [ $? -eq 3 ] && exit 3
-# (the account's own screen size, linux/sandbox_identity.py screen; owner, 2026-12-05: "everything we did in terms of unique wayland
-#  sandbox to be saved and implemented each time we create a brand new wayland". Started at it, so a window the desktop restores
-#  comes back to it, not to 1440x900; the sandbox's start sets it too, with xrandr)
-GEOM=$(python3 "$MM/linux/sandbox_identity.py" screen "$HOME/.config/maple-sandbox-${NESTED#:}" \
-    "$(python3 -c "import json; print(json.load(open('config.local.json')).get('google_account') or '')" 2>/dev/null)" 2>/dev/null)
-[[ "$GEOM" =~ ^[0-9]{3,4}x[0-9]{3,4}$ ]] || GEOM=1440x900
 display_up() {
     DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && return
-    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900 at least: room under the
+    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
     # 1366 x 768 game wherever Wine puts it: at 1400 x 820 it once sat at y 62, its bottom cut off, 2026-11-12 14:40)
     # -noreset: without it the server resets whenever its last X client leaves (between two games: every xdpyinfo,
     # xwininfo or scraper check), and each reset closes the desktop window and opens a new one, which GNOME puts on
     # top with the focus: the window "popping up" over the owner several times per restart (2026-11-12 19:11, traced
     # with WAYLAND_DEBUG). The desktop's own Xwayland runs with -noreset too.
-    WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry "$GEOM" -decorate -ac -noreset \
+    WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac -noreset \
         >>logs/xwayland.log 2>&1 < /dev/null &
     for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
 }
@@ -55,8 +49,8 @@ display_up
 #  this command: a launcher started by itself (own_display.sh linux/nexon-launcher returns at once) had none.
 bstore_up() { setsid "$MM/.venv/bin/python" "$MM/linux/backing_store.py" "$NESTED" >/dev/null 2>&1 < /dev/null & }
 bstore_up
-# Grown back when the desktop shrank the display below the game's room (1366 x 768 and Wine's frame: 1374 x 800): to its own size,
-# else 1440x900, and the game's window back to 1366 x 768 (mini-7 :6, 2026-12-05: a 1920x1080 display on a 1920x1080 monitor
+# Grown back when the desktop shrank the display below the game's room (1366 x 768 and Wine's frame: 1374 x 800): to 1440x900
+# (every display's size again since the owner's "revert ... wayland window sizing thing", 2026-12-05), and the game's window back to 1366 x 768 (mini-7 :6, 2026-12-05: a 1920x1080 display on a 1920x1080 monitor
 # came back from a KVM switch at 1390x749, the game's window at 1366x727, and the login's channel clicks missed for 2 min)
 too_small() { local d; d=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
               [[ "$d" =~ ^([0-9]+)x([0-9]+)$ ]] && { [ "${BASH_REMATCH[1]}" -lt 1374 ] || [ "${BASH_REMATCH[2]}" -lt 800 ]; }; }
@@ -64,11 +58,8 @@ grow_back() {
     too_small || return 0
     [ $(( $(date +%s) - ${GREW_AT:-0} )) -ge 60 ] || return 0   # (once a minute at most: one the desktop won't let grow isn't
     GREW_AT=$(date +%s)                                         #  logged every 5 s)
-    local s was; was=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
-    for s in "$GEOM" 1440x900; do
-        DISPLAY=$NESTED xrandr -s "$s" >/dev/null 2>&1; sleep 2
-        too_small || break
-    done
+    local was; was=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
+    DISPLAY=$NESTED xrandr -s 1440x900 >/dev/null 2>&1; sleep 2
     echo "$(date '+%F %T') $NESTED was $was, too small for the game: now $(DISPLAY=$NESTED xdpyinfo 2>/dev/null |
         awk '/dimensions:/ {print $2; exit}')" >>logs/xwayland.log
     local w; for w in $(DISPLAY=$NESTED xdotool search --class maplestory.exe 2>/dev/null); do
