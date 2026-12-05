@@ -42,6 +42,9 @@ in_ns() {   # a command in the namespace with the no-op resolvconf
         exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" "$@" 9>&-   # (not connect's lock: nothing it starts keeps it)
 }
 myst() { in_ns env XDG_CONFIG_HOME="$CONF" mystvpn "$@"; }
+# (signed in: its token there, not just its folder: mm9's stood empty after a logout and read as signed in, so a new
+#  display's build didn't offer a stopped display's sign-in; 2026-12-05)
+TOKEN=credentials/access_token
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
 # (a wg-quick that failed half-way leaves its interface and catch-all routes: every request in the namespace, mystvpn's
 #  own too, then times out until it is removed; :6, 2026-11-26 07:43)
@@ -376,7 +379,7 @@ check) tunnel_up || exit 1
        [ -z "$cc_now" ] || allowed_cc "$cc_now" || { echo "$NS: its exit is in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES)" >&2; exit 1; }
        note_ip ;;
 allowed) allowed_cc "${3:-}" ;;
-signed_in) [ -d "$CONF/mystvpn" ] && echo yes || echo no ;;
+signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
 down) myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
@@ -398,10 +401,11 @@ take) OLD=${3:-}
       case "$OLD" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 take N OLD" >&2; exit 2 ;; esac
       [ "$OLD" != "$N" ] || { echo "usage: sudo $0 take N OLD (two different displays)" >&2; exit 2; }
       FROM=/root/mystvpn-mm$OLD
-      [ -d "$FROM/mystvpn" ] || { echo "mm$OLD has no Mysterium sign-in to move" >&2; exit 1; }
-      [ ! -d "$CONF/mystvpn" ] || { echo "$NS is signed in already: nothing moved" >&2; exit 1; }
+      [ -s "$FROM/mystvpn/$TOKEN" ] || { echo "mm$OLD has no Mysterium sign-in to move" >&2; exit 1; }
+      [ ! -s "$CONF/mystvpn/$TOKEN" ] || { echo "$NS is signed in already: nothing moved" >&2; exit 1; }
       "$0" down "$OLD"   # (its tunnel off first: one sign-in in two tunnels at once breaks both)
       mkdir -p "$CONF" && chmod 700 "$CONF"
+      [ ! -d "$CONF/mystvpn" ] || mv "$CONF/mystvpn" "$CONF/mystvpn.old-$(date +%F-%H%M%S)"   # (a signed-out one's leftovers)
       mv "$FROM/mystvpn" "$CONF/"
       echo "mm$OLD's Mysterium sign-in moved to $NS (mm$OLD's exit-history left behind: the new account keeps none of its IPs)" ;;
 *) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down|fetch|take <display 5-9> ..." >&2; exit 2 ;;
