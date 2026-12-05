@@ -101,7 +101,7 @@ st = cs.trader_beat({"account": "Counterfeits", "machine": "linux-home-2-D", "me
                      "in_game": True, "slots": 12, "store_open": True, "held": 7, "note": "shop sell only mode", "top": True})
 row = next(t for t in st["traders"] if t["account"] == "Counterfeits")
 checks.append(("server: the account in sell only mode kept with its note and store, not live; the other alone, buyer "
-               "and seller", (row["note"], row["store_open"], st["live"], st["roles"], st["you"], st["top"]),
+               "and seller", (row["note"], row["store_open"], st["live"], st["roles"], st["you"], st["buyer"]),
                ("shop sell only mode", 1, ["Brahma"], {"Brahma": "both"}, None, None)))
 o = {"item_id": 2040001, "price": 1_000, "units": 1, "bundle_size": 1}
 checks.append(("...an order: anyone's (one live), and this runner's poll says none (orders._serves)",

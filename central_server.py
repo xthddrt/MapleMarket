@@ -790,6 +790,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN setup INTEGER")   # (... and before the store setup's flag, 2026-12-03)
     if "channel" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN channel INTEGER")   # (... and before its channel, 2026-12-04)
+    if "fullest" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN fullest INTEGER")   # (... and before the buyer's swap by room, 2026-12-05)
     if "backup" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN backup INTEGER")   # (... and before the backup buyer, 2026-12-04)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
@@ -946,47 +948,32 @@ def _account_machine(account):
     return row[0] if row and row[0] else None
 
 
-# ---------- buyer/seller accounts (traders.py; owner, 2026-12-01) ----------
+# ---------- buyer/seller accounts (traders.py; owner, 2026-12-01; cut to this 2026-12-05) ----------
 # Every account that buys on orders and runs our store beats here (POST /api/traders/beat, every TRADER_BEAT_S and right
 # after each trip): its mesos (the game server's number), whether it can take an order now, its store's slots, how many
-# items it holds and whether its store is open. One live account is buyer and seller at once (as the lone buyer was).
-# With two or more, the buyer is whichever made the latest purchase ("whoever just made the next purchase is always the
-# buyer until switch"); every order goes to it while its mesos cover the WHOLE order, else whole to another live
-# account that can afford it (the fewest items held first), whose purchase makes it the buyer: the switch ("the buyer
-# keeps buying until they can't afford a buy order ... the server swaps the designations"). The buyer keeps no store
-# ("the buyer doesn't list a shop"); no items change hands between the accounts. Live: a beat within TRADER_LIVE_S
-# saying it can take orders (not out at its login limit). No live trader, or one: orders go to whoever claims them, as
-# before. Before either has bought, the one holding fewer items is made the buyer once (chosen_at) and stays it until a
-# purchase: not flipping as the seller's stock sells (HOME-1's review, 2026-12-01).
-# The top buyer (owner, 2026-12-01: "one is always the buyer if possible. which means every buy order they always check
-# if one of the accounts which you designate as top buyer has enough mesos. if it does it goes and buys and continues to
-# buy and the other account lists items. if it doesn't then the other account buys and stays buyer"): an account whose
-# config says "top_buyer" (its beat's "top"; Counterfeits, the owner's pick) gets every order its mesos cover whole,
-# whoever bought last; one it can't goes to another live account that can, which is the buyer (no store) until the top
-# buyer next buys. Before any purchase the top buyer is the buyer. No live top buyer: the switch above, as before.
-# Kinds held back (owner, 2026-12-01: "counterfeit account can get buy orders for everything except nx. but is still
-# priority. until i release that hold on nx buys"): an account's config "hold_kinds" (its beat's "holds", e.g. ["NX"],
-# trade_items.tradeable_ids' groups) are never routed to it, even alone; another live account takes them by the rules
-# above, and with none they wait unclaimed. Its roles and its priority for the other kinds stay as they are.
-# Rooms whole (owner, 2026-12-03: "a room should not split it should be always which ever account can buy all of it goes";
-# route_room): all of a room's open orders go to one account, one trip, of those that may take every kind there and afford
-# them all; none can: each order alone, as above. The alternate priority ("just alternate who is priority for each order"):
-# any live account whose config says "alternate_priority" (its beat's "alt") turns it on for all, over the top buyer: the
-# room goes to the account that would go soonest (_rank: out of its store, on a trip or just back, first, "so shop closing is
-# left to a minimum"; then idle in its store; then setting one up), ties in turn by the room's earliest order number. Both
-# buy and both keep their store between their own trips (role "both"). A room with an order worth HIGH_PROFIT or more, in
-# any mode ("whatever free account goes for it regardless of the other rules ... the account that can reach it first"):
-# the account out of its store and free first, then one idle in its store, then one busy (on a trip or setting up). The
-# runner tells the server when its store closes for a trip and while it sets one up (store_open, store_setup); a trip is
-# an order it has claimed.
+# items it holds, its fullest inventory tab and whether its store is open. Live: a beat within TRADER_LIVE_S saying it
+# can take orders. No live account, or one: orders go to whoever claims them (one account is buyer and seller at once).
+# Two or more (owner, 2026-12-05: "lets do this"):
+#   ONE BUYER, chosen here (no store, waiting in the Free Market); every other live account is a seller (keeps its store,
+#   buys too). The buyer stays it until it is full (FULL_AT slots used in a tab) or can't afford an order a seller can;
+#   then a seller with room (ROOM_AT or fewer) becomes the buyer and the old one sells (_swap_if_full, _swap_for_mesos;
+#   owner: "if an account has 25 or more items in any one slot it should automatically swap with a seller", "Slots and
+#   mesos"). No seller with room: no swap.
+#   1. A room's open orders go together to one account that can take them all (its mesos cover the room, a slot free,
+#      not tried before): the buyer first, else the seller with the most room (route_room).
+#   2. A room with an order worth HOT_PROFIT or more goes to every live account that can take it, at once: the first
+#      there buys (route_room's all, _hot_claims for one already claimed).
+#   3. An account that can't take an order after all (it reports so: release; or its trip never reports:
+#      reopen_stale_claims) isn't offered it again (_tried); the order is open for the others.
+#   A room no one account can take whole: each order alone, by the same rules.
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
 
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
-    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "top", "holds", "alt", "setup", "channel", "backup")
+    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
+            "holds", "setup", "channel", "fullest")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1001,7 +988,11 @@ def _live_traders(db):
     return out
 
 
-NOBODY = ""   # (route_order: no live account may take it now: it waits unclaimed)
+FULL_AT = 25       # the buyer with this many slots used in any one tab (of TAB_SLOTS) is full: a seller takes over
+ROOM_AT = 20       # ... one with this many or fewer in its fullest tab (its store's rows counted: they come back when it
+#                    closes), so the two don't swap back and forth at the line
+TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with one full takes no order
+HOT_PROFIT = 200_000   # a room with an order expected to make this much or more goes to every account that can take it
 
 
 def _held_by(db, account):
@@ -1013,7 +1004,7 @@ _GROUPS = {"groups": None, "at": 0.0}
 def item_group(item_id):
     """An item's group as trade_items.tradeable_ids gives it ("NX", "stat scroll", "stars", "etc"; None: another kind),
     from the main database's game_items, read again every 10 min. trade_items not here (a server deployed before it):
-    None, so no hold applies here (the runner holds them back itself, traders.held)."""
+    None."""
     if _GROUPS["groups"] is None or time.time() - _GROUPS["at"] > 600:
         groups = _GROUPS["groups"] or {}
         try:
@@ -1032,24 +1023,54 @@ def item_group(item_id):
         return None
 
 
-def _trader_buyer(live):
-    """The buyer of the live accounts: the latest purchase's (or the latest made buyer before any purchase, chosen_at);
-    none of either: the fewest items held, then the most mesos ("the one with less items should go and buy")."""
-    if not live:
+def _buyer(live):
+    """The buyer of two or more live accounts: the one made it last (chosen_at); None: fewer than two, or none made yet."""
+    marked = [t for t in live if t.get("chosen_at")] if len(live) >= 2 else []
+    return max(marked, key=lambda t: t["chosen_at"])["account"] if marked else None
+
+
+def _used(t):
+    return t.get("fullest") or 0
+
+
+def _roomiest(ts):
+    """Of these accounts, the one with the most room (its fullest tab the emptiest), then the most mesos."""
+    return min(ts, key=lambda t: (_used(t), -(t["mesos"] or 0), t["account"]))
+
+
+def _make_buyer(db, account):
+    db.execute("UPDATE traders SET chosen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account = ?", (account,))
+
+
+def _swap_if_full(db, live):
+    """The buyer full (FULL_AT in a tab), or none made yet: the seller with the most room (ROOM_AT or fewer; none made
+    yet: any) is the buyer from now. Its account, or None: no swap."""
+    if len(live) < 2:
         return None
-    latest = lambda t: max(t["last_bought_at"] or "", t.get("chosen_at") or "")
-    marked = [t for t in live if latest(t)]
-    if marked:
-        return max(marked, key=latest)["account"]
-    top = _top_trader(live)
-    if top is not None:   # (the top buyer is the buyer before any purchase)
-        return top["account"]
-    return min(live, key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"]))["account"]
+    buyer = _buyer(live)
+    if buyer is None:
+        to = _roomiest(live)
+    else:
+        if _used(next(t for t in live if t["account"] == buyer)) < FULL_AT:
+            return None
+        sellers = [t for t in live if t["account"] != buyer and _used(t) <= ROOM_AT]
+        if not sellers:
+            return None
+        to = _roomiest(sellers)
+    _make_buyer(db, to["account"])
+    return to["account"]
 
 
-def _top_trader(live):
-    """The live top buyer (its config's "top_buyer"; two marked: the first by name), or None."""
-    return next((t for t in live if t.get("top")), None)
+def _swap_for_mesos(db, live, account, cost):
+    """`account`, a seller with room, takes orders the buyer's mesos don't cover: it is the buyer from now. True: swapped."""
+    buyer = _buyer(live)
+    me = next((t for t in live if t["account"] == account), None)
+    if buyer is None or buyer == account or me is None or _used(me) > ROOM_AT:
+        return False
+    if _affords(next(t for t in live if t["account"] == buyer), cost):
+        return False
+    _make_buyer(db, account)
+    return True
 
 
 def order_cost(o):
@@ -1063,211 +1084,152 @@ def _affords(t, cost):
 
 
 MAX_TRIES = 3          # an order opened again (release) this many times is done
-# A room with an order worth HIGH_PROFIT or more, once claimed, goes to every other live buyer that can afford it too, at
-# once, as a race: the first there buys (owner, 2026-12-05: "remove the 20 second race logic. if there is a 100k+ order just
-# go directly for it no delays from anyone involved if they are a buyer who can afford it"; order 1459, 277k: Brahma, on
-# another trip when it came, waited 8 s more for the 20 s race; was CLAIM_SLOW_S = 20 for every claim since 9cdd247)
 CLAIM_STALE_S = 600    # a claimed order with no result this long after its claim (its runner stopped mid-trip) is open again
 
 
+def _tried(o):
+    """The machines an order isn't offered to again: they raced for it, or handed it back (release, a stale claim)."""
+    return set(json.loads(o.get("raced_by") or "[]")) | set(json.loads(o.get("passed_by") or "[]"))
+
+
+def _can_take(t, cost, tried=()):
+    return _affords(t, cost) and _used(t) < TAB_SLOTS and t["machine"] not in tried
+
+
 def reopen_stale_claims(db):
-    """Claimed orders with no result CLAIM_STALE_S after their claim: open again for any account (owner, 2026-12-02:
-    "acted on and not completed and is still active, then it just stays as an outstanding buy order"). The number."""
-    n = db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, claimed_at = NULL, for_account = NULL, "
-                   "result = 'open again: its trip never reported (claimed ' || claimed_by || ')' WHERE status = 'claimed' "
-                   "AND julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_STALE_S,)).rowcount
-    return n
+    """Claimed orders with no result CLAIM_STALE_S after their claim: open again for the other accounts (owner,
+    2026-12-02: "acted on and not completed and is still active, then it just stays as an outstanding buy order"; the
+    one whose trip never reported isn't offered it again, _tried). The number."""
+    rows = db.execute("SELECT id, claimed_by, passed_by FROM buy_orders WHERE status = 'claimed' AND julianday(claimed_at) "
+                      "< julianday('now') - ? / 86400.0", (CLAIM_STALE_S,)).fetchall()
+    for oid, by, passed in rows:
+        who = json.loads(passed or "[]") + ([by] if by else [])
+        db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, claimed_at = NULL, for_account = NULL, "
+                   "passed_by = ?, result = ? WHERE id = ?",
+                   (json.dumps(who), f"open again: its trip never reported (claimed {by})", oid))
+    return len(rows)
 
 
 def _hot_claims(db, account, live, max_age_s):
-    """The orders another live account has claimed, no result yet, in a room with a HIGH_PROFIT order, that `account` may
-    race for now: made in the last max_age_s, never claimed or raced by its machine, no kind it holds back, the most
-    profitable one's room (as much of it as its mesos cover: the room, else that order alone). [] for none."""
+    """The orders another live account has claimed, no result yet, in a room with a HOT_PROFIT order, that `account` may
+    race for now: made in the last max_age_s, never tried by its machine, the most profitable one's room (as much of it
+    as it can take: the room, else that order alone). [] for none."""
     me = next((t for t in live if t["account"] == account), None)
     if me is None:
         return []
-    cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "claimed_by")
+    cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "claimed_by",
+            "passed_by")
     rows = [dict(zip(cols, r)) for r in db.execute(
         f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'claimed' AND claimed_by != ? AND (for_account IS NULL "
         "OR for_account = ?) AND julianday(created_at) >= julianday('now') - ? / 86400.0 ORDER BY id",
         (me["machine"], account, max_age_s))]
-    hot = {(r["channel"], r["room"]) for r in rows if (r["expected_profit"] or 0) >= HIGH_PROFIT}
-    rows = [r for r in rows if (r["channel"], r["room"]) in hot and me["machine"] not in json.loads(r["raced_by"] or "[]")
-            and item_group(r["item_id"]) not in set(me["holds"] or [])]
+    hot = {(r["channel"], r["room"]) for r in rows if (r["expected_profit"] or 0) >= HOT_PROFIT}
+    rows = [r for r in rows if (r["channel"], r["room"]) in hot and me["machine"] not in _tried(r)]
     if not rows:
         return []
     top = _most_profit(rows)
     room = [r for r in rows if (r["channel"], r["room"]) == (top["channel"], top["room"])]
-    return room if _affords(me, sum(order_cost(r) for r in room)) else [top] if _affords(me, order_cost(top)) else []
+    return room if _can_take(me, sum(order_cost(r) for r in room)) else [top] if _can_take(me, order_cost(top)) else []
 
 
 def _goes_to(o, live, account):
-    """True if open order o goes to `account` now: route_order's (anyone's while fewer than two are live), and, one not
-    handed to it (for_account), only while its last mesos cover it (owner, 2026-12-02: "if it is not acted upon by any
-    account it stays as a buy order outstanding. any time any account either has the mesos or meets the criteria to
-    pursue it they should": an order nobody can afford waits open for the first that can, within its hour; was: it went
-    to someone anyway, who closed it "can't afford", order 788 20 s before Brahma was back from a restart)."""
+    """True if open order o goes to `account` now (route_order). Fewer than two live: anyone's, a live account's only
+    while its last mesos cover it (owner, 2026-12-02: an order nobody can afford waits open for the first that can)."""
     to = route_order(o, live)
-    if not (to == account and account is not None if to is not None else len(live) < 2):
-        return False
-    me = next((t for t in live if t["account"] == account), None)
-    return bool(o.get("for_account")) or me is None or _affords(me, order_cost(o))
+    if to is None:
+        me = next((t for t in live if t["account"] == account), None)
+        return me is None or _affords(me, order_cost(o))
+    return account is not None and account in to
 
 
-HIGH_PROFIT = 100_000   # a room with an order expected to make this much or more goes to the account that can get there
-                        # first, whatever the mode (owner, 2026-12-03: "whatever free account goes for it regardless of the
-                        # other rules"; the runner's buyer.TOP_PROFIT, its top speed, the same)
-
-
-def _rank(t, hi):
-    """How soon account t would go for a room, 0 first (route_room). A room with a HIGH_PROFIT order: out of its store
-    and free, then idle in its store, then busy (on a trip, or setting its store up). Any other: out of its store (on a
-    trip or just back: no store closes for it), then idle in its store, then setting one up (owner, 2026-12-03: "shop
-    closing is left to a minimum")."""
-    out = not t["store_open"] and not t.get("setup")
-    if hi:
-        return 0 if out and not t.get("trip") else 1 if t["store_open"] else 2
-    return 0 if out else 1 if t["store_open"] else 2
-
-
-def route_room(orders, live, alt):
-    """The one account all of a room's open orders go to (owner, 2026-12-03: "a room should not split it should be always
-    which ever account can buy all of it goes"), or None: no account can take them all (each order is routed alone).
-    The accounts that may take every kind there and afford the whole room; a room with a HIGH_PROFIT order (any mode) or
-    the alternate priority: the best _rank, ties to one already in the room's channel (owner, 2026-12-04, faster buys: a
-    channel change is ~4 s of the trip), then in turn by the room's earliest order number; else the top buyer, then the
-    buyer, then the fewest items held."""
-    kinds = {item_group(o.get("item_id")) for o in orders} - {None} if any(t["holds"] for t in live) else set()
+def route_room(orders, live):
+    """The accounts a room's open orders go to, together (rules 1 and 2 above): the buyer if it can take them all, else
+    the seller with the most room that can; a room with a HOT_PROFIT order: every account that can. Empty: no one account
+    can take it whole."""
     cost = sum(order_cost(o) for o in orders)
-    can = [t for t in live if not kinds & set(t["holds"]) and _affords(t, cost)]
-    can = [t for t in can if not t.get("backup")] or can   # (a backup buyer: only a room no other account can take)
+    tried = set().union(*(_tried(o) for o in orders))
+    can = [t for t in live if _can_take(t, cost, tried)]
     if not can:
-        return None
-    hi = any((o.get("expected_profit") or 0) >= HIGH_PROFIT for o in orders)
-    if hi or alt:
-        best = min(_rank(t, hi) for t in can)
-        tied = [t for t in can if _rank(t, hi) == best]
-        tied = [t for t in tied if t.get("channel") == orders[0].get("channel")] or tied
-        return tied[min(o["id"] for o in orders) % len(tied)]["account"]
-    buyer = _trader_buyer(live)
-    first = _top_trader(can) or next((t for t in can if t["account"] == buyer), None)
-    return (first or min(can, key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"])))["account"]
+        return set()
+    if any((o.get("expected_profit") or 0) >= HOT_PROFIT for o in orders):
+        return {t["account"] for t in can}
+    buyer = _buyer(live)
+    return {(next((t for t in can if t["account"] == buyer), None) or _roomiest(can))["account"]}
 
 
 def with_rooms(db, rows, live):
-    """rows, each with "room_to": the account its whole room goes to (route_room over every open order there not handed
-    to one account), or None; the live accounts marked "trip" while an order they claimed is out. Two or more live."""
+    """rows, each with "room_to": the accounts its whole room goes to (route_room over every open order there not handed
+    to one account); empty: no one account can take the room (each order alone, route_order). Two or more live."""
     if len(live) < 2:
         return rows
-    on_trip = {m for (m,) in db.execute("SELECT DISTINCT claimed_by FROM buy_orders WHERE status = 'claimed'")}
-    for t in live:
-        t["trip"] = t["machine"] in on_trip
-    cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit")
+    cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "passed_by")
     rooms = {}
     for r in db.execute(f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND for_account IS NULL"):
         o = dict(zip(cols, r))
         rooms.setdefault((o["channel"], o["room"]), []).append(o)
-    alt = any(t.get("alt") for t in live)
-    to = {k: route_room(v, live, alt) for k, v in rooms.items()}
+    to = {k: route_room(v, live) for k, v in rooms.items()}
     for o in rows:
         o["room_to"] = to.get((o.get("channel"), o.get("room")))
     return rows
 
 
 def route_order(o, live):
-    """The account an open order goes to now; None: anyone's (fewer than two live traders, none holding its kind back);
-    NOBODY: every live one holds its kind back (it waits). An order handed to one account (for_account) stays its."""
+    """The accounts an open order goes to now (a set); None: anyone's (fewer than two live). One handed to an account
+    (for_account) stays its; its whole room's accounts (with_rooms); a room nobody takes whole: this order alone."""
     if o.get("for_account"):
-        return o["for_account"]
-    kind = item_group(o.get("item_id")) if any(t["holds"] for t in live) else None
-    able = [t for t in live if not kind or kind not in t["holds"]]
-    if not able:
-        return NOBODY
+        return {o["for_account"]}
     if len(live) < 2:
         return None
-    if o.get("room_to"):   # (its whole room's account: with_rooms, route_room)
-        return o["room_to"]
-    cost = order_cost(o)
-    able = [t for t in able if not t.get("backup") and _affords(t, cost)] or able   # (a backup buyer: only what the
-    #  others may not take or can't afford; owner, 2026-12-04: "brahma only goes for items that is nx or above what
-    #  illusionist can afford")
-    if any(t.get("alt") for t in live):   # (the alternate priority, a room no one account can take whole: in turn)
-        first = able[int(o.get("id") or 0) % len(able)]
-    else:   # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
-        buyer = _trader_buyer(live)
-        first = _top_trader(able) or next((t for t in able if t["account"] == buyer), None)
-    if first is not None and _affords(first, cost):
-        return first["account"]
-    can = sorted((t for t in able if t is not first and _affords(t, cost)),
-                 key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"]))
-    if can:
-        return can[0]["account"]
-    return (first or able[0])["account"]   # (nobody can: it goes on and reports it can't afford it)
+    return o.get("room_to") or route_room([o], live)
 
 
 def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
-    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "note", "top", "holds", "alt", "setup")
+    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
+            "note", "setup", "fullest")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
         rows = []
-    for t in rows:
-        try:
-            t["holds"] = json.loads(t["holds"] or "[]")
-        except (TypeError, ValueError):
-            t["holds"] = []
     live = _live_traders(db)
-    buyer = _trader_buyer(live)
-    alt = len(live) >= 2 and any(t.get("alt") for t in live)
-    roles = {t["account"]: ("both" if len(live) == 1 or alt else "buyer" if t["account"] == buyer else "seller") for t in live}
-    top = _top_trader(live) if len(live) >= 2 and not alt else None
-    return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer if len(live) >= 2 and not alt else None,
-            "roles": roles, "you": roles.get(account), "live_s": TRADER_LIVE_S,
-            "mode": None if len(live) < 2 else "alternate" if alt else "top" if top else "switch",
-            "top": top["account"] if top else None}
+    buyer = _buyer(live)
+    roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
+    return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer, "roles": roles,
+            "you": roles.get(account), "live_s": TRADER_LIVE_S, "mode": None if len(live) < 2 else "auto",
+            "full_at": FULL_AT, "room_at": ROOM_AT}
 
 
 def trader_beat(body):
-    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "note", "top"} ->
-    trader_state for that account. Open orders are told again when what routes them changed (mesos, can take orders,
-    top buyer)."""
+    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "fullest", "note"} ->
+    trader_state for that account. The buyer swapped when it's full (_swap_if_full). Open orders are told again when
+    what routes them changed (mesos, can take orders, its room, the buyer)."""
     account, machine = str(body.get("account") or ""), str(body.get("machine") or "")
     if not account or not machine:
         raise ValueError("a trader's beat needs its account and machine")
     num = lambda k: None if body.get(k) is None else int(body[k])
     with ops_lock:
         db = ops()
-        old = db.execute("SELECT mesos, available, machine, top, holds, alt, store_open, setup, backup FROM traders WHERE "
-                         "account = ?", (account,)).fetchone()
-        top, alt, setup = int(bool(body.get("top"))), int(bool(body.get("alt"))), int(bool(body.get("store_setup")))
-        backup = int(bool(body.get("backup")))
-        holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))
-        db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, top, "
-                   "holds, alt, setup, channel, backup) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, "
-                   "?, ?, ?, ?, ?) ON "
-                   "CONFLICT(account) "
+        old = db.execute("SELECT mesos, available, store_open, setup, fullest FROM traders WHERE account = ?",
+                         (account,)).fetchone()
+        setup = int(bool(body.get("store_setup")))
+        holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
+        db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
+                   "holds, setup, channel, fullest) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, "
+                   "?, ?, ?, ?) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
-                   "held = excluded.held, note = excluded.note, top = excluded.top, holds = excluded.holds, alt = excluded.alt, "
-                   "setup = excluded.setup, channel = excluded.channel, backup = excluded.backup",
+                   "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
+                   "channel = excluded.channel, fullest = excluded.fullest",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    top, holds, alt, setup, num("channel"), backup))
+                    holds, setup, num("channel"), num("fullest")))
         stale = reopen_stale_claims(db)
-        live = _live_traders(db)
-        if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):
-            # (two live and neither marked yet: the buyer (the top buyer, else by fewest items), made once and kept until a
-            #  purchase)
-            db.execute("UPDATE traders SET chosen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account = ?",
-                       (_trader_buyer(live),))
+        swapped = _swap_if_full(db, _live_traders(db))
         db.commit()
         state = trader_state(db, account)
-    if (stale or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
-            or bool(old[3]) != bool(top) or (old[4] or "[]") != holds or bool(old[5]) != bool(alt)
-            or bool(old[6]) != bool(body.get("store_open")) or bool(old[7]) != bool(setup) or bool(old[8]) != bool(backup)):
+    if (stale or swapped or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
+            or bool(old[2]) != bool(body.get("store_open")) or bool(old[3]) != bool(setup) or old[4] != num("fullest")):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
 
@@ -1293,14 +1255,6 @@ def _credit_buyer(db, oid, machine):
     try:
         db.execute("DELETE FROM order_verdicts WHERE order_id = ? AND machine IS NOT ?", (oid, machine))
     except sqlite3.OperationalError:   # (no verdicts table yet)
-        pass
-
-
-def _trader_bought(db, machine):
-    """A purchase by `machine` (an order's "bought" result): its account is the buyer from now (_trader_buyer)."""
-    try:
-        db.execute("UPDATE traders SET last_bought_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE machine = ?", (machine,))
-    except sqlite3.OperationalError:
         pass
 
 
@@ -1342,28 +1296,16 @@ def claim_orders(body):
                 db.row_factory = sqlite3.Row
                 if live:
                     # (buyer/seller accounts live: only the orders that go to this one now, route_order (anyone's, None,
-                    #  when fewer than two are live; never a kind it holds back); with two or more, a claim naming no
-                    #  account, or one not live, gets none of them. Only the columns routing needs read first: an order
-                    #  nobody may take waits open)
+                    #  when fewer than two are live); with two or more, a claim naming no account, or one not live,
+                    #  gets none of them. Only the columns routing needs read first: an order nobody can take waits open)
                     cols = ("id", "channel", "room", "for_account", "price", "bundle_size", "units", "item_id", "age_s",
-                            "expected_profit")
+                            "expected_profit", "raced_by", "passed_by")
                     cand = [dict(zip(cols, r)) for r in db.execute(
                         "SELECT id, channel, room, for_account, price, bundle_size, units, item_id, (julianday('now') - "
-                        "julianday(created_at)) * 86400.0, expected_profit FROM buy_orders WHERE status = 'open' AND "
-                        "(for_account IS NULL OR for_account = ?) ORDER BY id", (account,))]
-                    # (an order no live account may take (its kind held back by all of them), older than the claimer's
-                    #  max_age_s: closed here, so no backlog waits for an account that comes back later, which would then
-                    #  report them stale one room at a time while fresh orders wait; HOME-1's review, 2026-12-01)
-                    limit = float(body.get("max_age_s") or 3600)
-                    stale = [r["id"] for r in cand if r["age_s"] > limit and route_order(r, live) == NOBODY]
-                    if stale:
-                        db.execute(f"UPDATE buy_orders SET status = 'done', result = 'skipped: no live account takes "
-                                   f"its kind (the owner''s hold)', done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE "
-                                   f"id IN ({', '.join('?' * len(stale))})", stale)
-                        db.commit()
-                        cand = [r for r in cand if r["id"] not in set(stale)]
+                        "julianday(created_at)) * 86400.0, expected_profit, raced_by, passed_by FROM buy_orders WHERE "
+                        "status = 'open' AND (for_account IS NULL OR for_account = ?) ORDER BY id", (account,))]
                     cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account)]
-                    # (a room with a HIGH_PROFIT order another account claimed: raced at once when it pays more than
+                    # (a room with a HOT_PROFIT order another account claimed: raced at once when it pays more than
                     #  what's routed here, _hot_claims)
                     hot = _hot_claims(db, account, live, float(body.get("max_age_s") or 180))
                     profit = lambda rs: max((r.get("expected_profit") or 0) for r in rs)
@@ -1371,7 +1313,10 @@ def claim_orders(body):
                         ids = [r["id"] for r in hot]
                     elif cand:
                         top = _most_profit(cand)
-                        ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+                        room = [r for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+                        ids = [r["id"] for r in room]
+                        # (the buyer's mesos don't cover them and ours do: we are the buyer from now)
+                        _swap_for_mesos(db, live, account, sum(order_cost(r) for r in room))
                     else:
                         return {"orders": []}
                     rows = [dict(r) for r in db.execute(
@@ -1453,7 +1398,6 @@ def order_results(body):
                            "'now') WHERE id = ?", (new, int(r["id"])))
                 if new.startswith("bought") and machine:
                     _credit_buyer(db, int(r["id"]), machine)
-                    _trader_bought(db, machine)   # (its account is the buyer now: the latest purchase's)
             db.commit()
         except Exception:
             db.rollback()
@@ -3479,7 +3423,8 @@ class Handler(review_server.Handler):
                         # (buyer/seller accounts live: only the orders that go to this account now count for it,
                         #  route_order: the seller's poll stays quiet while the buyer can afford them, and nobody's for
                         #  a kind it holds back)
-                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id", "channel", "room")
+                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id", "channel", "room",
+                                "expected_profit", "raced_by", "passed_by")
                         age = "" if max_age is None else (" AND julianday(COALESCE(seen_at, created_at)) >= julianday('now') - "
                                                           "? / 86400.0")   # (its hour from its last sighting)
                         rs = with_rooms(db, [dict(zip(cols, r)) for r in db.execute(
@@ -3493,7 +3438,7 @@ class Handler(review_server.Handler):
                     # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
                     machine = (parse_qs(url.query).get("machine") or [None])[0]
                     if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
-                        # (a buyer/seller account racing, traders.races: every open order counts for it, not only the
+                        # (the old two-money-account race, money_swap: every open order counts for it, not only the
                         #  ones routed to it, but never a kind it holds back; owner, 2026-12-04: "any order that comes
                         #  brahma goes for it. and illusionist goes for it")
                         held = _held_by(db, account) if live else set()

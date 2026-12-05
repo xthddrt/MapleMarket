@@ -1,4 +1,4 @@
-"""A room with an order worth HIGH_PROFIT or more, once claimed, goes to every other live buyer that can afford it too, at
+"""A room with an order worth HOT_PROFIT (200k) or more, once claimed, goes to every other live buyer that can afford it too, at
 once, as a race; the first there buys (owner, 2026-12-05: "remove the 20 second race logic. if there is a 100k+ order just
 go directly for it no delays from anyone involved if they are a buyer who can afford it"). Any other room: the claimer's
 alone. The server's claim and pending count against a temp database and a server on 127.0.0.1. No game.
@@ -94,13 +94,13 @@ cs.order_results({"results": [{"id": o3, "result": "not seen: the shop or the of
 checks.append(("the racer bought it: credited to it, the claimer's later 'not seen' doesn't replace it",
                (row(o3)[0], row(o3)[1], row(o3)[3]), ("done", other[1], "bought 1 at 480000")))
 
-# a room with no high-profit order: the claimer's alone, however long
+# a room with no 200k+ order: the claimer's alone, however long
 reset()
 o4 = order(50_000, profit=40_000)
 got = claim(B, MB) or claim(I, MI)
 age_claim([o4], 60)
 racer = I if row(o4)[1] == MB else B
-checks.append(("a room under 100k claimed 60 s ago: never raced", (pending(racer), claim(racer, MI if racer == I else MB)),
+checks.append(("a room under 200k claimed 60 s ago: never raced", (pending(racer), claim(racer, MI if racer == I else MB)),
                (0, [])))
 
 # a high-profit room the other's mesos don't cover: not its
@@ -112,7 +112,7 @@ checks.append(("Illusionists' mesos don't cover it: not raced", (pending(I), cla
 
 # a high-profit room raced over a lower one routed to the racer
 reset()
-o6 = order(300_000, room=4, profit=150_000)
+o6 = order(300_000, room=4, profit=250_000)
 claim(B, MB)
 o7 = order(20_000, room=5, profit=8_000)
 db.execute("UPDATE buy_orders SET for_account = ? WHERE id = ?", (I, o7))
@@ -122,12 +122,12 @@ checks.append(("... then its own", claim(I, MI), [o7]))
 
 # a claim done: nothing to race; an old one (past max_age_s): not chased
 reset()
-o8 = order(400_000, profit=150_000)
+o8 = order(400_000, profit=250_000)
 claim(B, MB)
 cs.order_results({"results": [{"id": o8, "result": "bought 1 at 400000"}], "machine": MB})
 checks.append(("a high-profit claim done: nothing to race", (pending(I), claim(I, MI)), (0, [])))
 reset()
-o9 = order(400_000, profit=150_000)
+o9 = order(400_000, profit=250_000)
 claim(B, MB)
 db.execute("UPDATE buy_orders SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-400 seconds') WHERE id = ?", (o9,))
 db.commit()

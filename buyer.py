@@ -1613,7 +1613,7 @@ AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before lea
 TOP_PROFIT = 0         # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP): every
                        # order since 2026-12-04 (owner: "as fast as what is reasonably humanly possible. with some human
                        # variance. we have been losing alot of orders due to our speed"; was 100,000 from 2026-12-03, as
-                       # central_server.HIGH_PROFIT still is for the routing)
+                       # central_server.HOT_PROFIT is the routing's own)
 _PACE = [None]         # the runner's own pace while TOP is on
 
 
