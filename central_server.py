@@ -1960,6 +1960,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                           two at a time; owner, via Mini-6: "save this as mini-6.1")
     "mini-10-6": "mini-10.1",   # (mini-10 :6, built from nothing 2026-12-05 on :5's Mysterium sign-in, :5 stopped; owner,
     #                             via Mini-10: "mini-10.1")
+    "mini-9-6": "mini-9.1",   # (mini-9 :6, a new scraper 2026-12-05 on :5's Mysterium sign-in, :5 stopped and kept; owner,
+    #                           via Mini-9: "mini-9.1")
     "mini-9-5": "mini-9",   # (mini-9 :5, built from nothing 2026-12-04, scraper; owner: "make sure its uploading correctly to
     #                         pc tab ... as mini-9")
     "mini-1-6": "mini-1.1",   # (mini-1 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
