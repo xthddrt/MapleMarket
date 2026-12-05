@@ -1430,8 +1430,8 @@ CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has star
 LEFT_S = 5 * 60          # a channel another PC held LEFT_MIN_S or more and left this recently is taken too: its crawls may
 LEFT_MIN_S = 60          # not be in the coverage yet (uploads 15-80 s) (2026-11-25 12:05-12:17 CST, uploads held up: channels 39, 30 and 6
                          # were each scraped twice, by linux3 and richard-linux-6). Held under LEFT_MIN_S: not scraped there.
-RECENT_CRAWLS = 20000    # claim_channel reads only this many newest crawls (~8 h at 2026-12-05's ~2,400 an hour): ACTIVE_S's
-                         # are among them (0.03 s, where all crawls took 1-2 s)
+RECENT_CRAWLS = 5000     # claim_channel reads only this many newest crawls (~2 h at 2026-12-05's ~2,400 an hour; owner: "lets
+                         # do 5000"): ACTIVE_S's ~120 are among them, late uploads too (0.03 s, where all crawls took 1-2 s)
 # (a claim still in force: young, or its PC crawling there since: live_claims)
 def _ops_ro():
     """A read-only connection to the ops database (for the readers; created first if it isn't there yet)."""
