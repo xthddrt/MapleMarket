@@ -39,7 +39,8 @@ CLAIM_TIMEOUT_S = 30      # a claim's limit (was sync_client's 120 s). One the s
                           # again (lost, claim's "recover"; owner, 2026-12-04, orders 1252 and 1253: a 2 min server
                           # stall, the claim written at 120 s just as the runner gave up, the orders held as Counterfeits'
                           # for 10 min with nobody going, both sold by then)
-_state = {"open": 0, "polling": False, "warned": None, "theirs": set()}
+CLAIM_OLD_TIMEOUT_S = 120 # ... while the server doesn't list them yet (its poll without "claimed": deployed before)
+_state = {"open": 0, "polling": False, "warned": None, "theirs": set(), "lists": False}
 _KNOWN = {"ids": None}    # the order ids this PC got from a claim (logs/orders.jsonl's "claimed", this run's too)
 WAKE = threading.Event()  # set while orders wait: the buy-order runner's idle loop wakes on it (wait)
 
@@ -209,6 +210,7 @@ def start_polling():
                 n = int(got.get("open") or 0)   # (fresh ones only; ours too)
                 # (the orders the server holds as claimed by this PC, unreported: one we never got is lost())
                 _state["theirs"] = {int(i) for i in got.get("claimed") or ()}
+                _state["lists"] = "claimed" in got   # (a server that lists them: a late claim isn't lost)
             except Exception as e:
                 last = e
                 time.sleep(POLL_RETRY_S)
@@ -296,7 +298,8 @@ def claim():
                     "max_age_s": max_age_s(), "account": money_swap.account() or traders.account() or None}
             if ids:   # (the server took these for us and the answer never came: given back first; HOME-1's review,
                 body["recover"] = ids   #  2026-12-04: only orders this PC never got, so never one it's on a trip for)
-            r = sync_client.post(sync_client.load_config(), "/api/orders/claim", body, timeout=CLAIM_TIMEOUT_S)
+            r = sync_client.post(sync_client.load_config(), "/api/orders/claim", body,
+                                 timeout=CLAIM_TIMEOUT_S if _state["lists"] else CLAIM_OLD_TIMEOUT_S)
         except Exception as e:
             _warn(f"couldn't claim orders ({type(e).__name__}: {e}); any the server took for us come back by the poll")
             return []

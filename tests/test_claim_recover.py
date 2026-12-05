@@ -62,7 +62,13 @@ checks.append(("... racing: race=1 too, machine once", (orders._for_me().count("
 traders.races = lambda: False
 
 # the poll says the server holds 1252, 1253 and 901 as ours: 901 we have (a trip on it), the other two we never got
-orders._state.update(open=0, theirs={1252, 1253, 901})
+posts_old = []
+answer["claim"] = {"orders": []}
+orders._state.update(open=1, theirs=set(), lists=False)
+orders.claim()
+checks.append(("a server that doesn't list them yet: the claim waits 120 s as before", [t for _, _, t in posts], [120]))
+posts.clear()
+orders._state.update(open=0, theirs={1252, 1253, 901}, lists=True)
 checks.append(("lost: held as ours, never given to us", orders.lost(), [1252, 1253]))
 checks.append(("... so an order waits for us (the idle loop claims)", orders.pending(), True))
 
