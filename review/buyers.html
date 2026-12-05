@@ -64,7 +64,7 @@
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
   <details class="card" id="edgeBox"><summary class="sum" id="edge"></summary>
-  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Still up, units</th><th>Its profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
+  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Others', units</th><th>Others', profit</th><th>Our share of profit</th><th>Still up, units</th><th>Its profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
@@ -161,9 +161,9 @@ function render() {
     const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
     rows.forEach(([, r]) => ["ours", "market", "left"].forEach(k => { all[k][0] += r[k][0]; all[k][1] += r[k][1]; }));
     const share = r => r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—";
-    $("edge").innerHTML = `<span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b style="color:var(--bad)">${fmt(all.market[1])}</b> the market's</span>
-      <span><b>${share(all)}</b> our share</span><span><b>${fmt(all.left[1])}</b> still up, not sold</span>
-      <span class="muted" title="profit the buy rule would take, ours against the market's">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
+    $("edge").innerHTML = `<span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b style="color:var(--bad)">${fmt(all.market[1])}</b> others took</span>
+      <span><b>${share(all)}</b> our share of ${fmt(all.ours[1] + all.market[1])}</span><span><b>${fmt(all.left[1])}</b> still up, not sold</span>
+      <span class="muted" title="profit the buy rule would take: ours against what other buyers took">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
     const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${fmt(r.ours[0])}</td><td>${fmt(r.ours[1])}</td>
       <td>${fmt(r.market[0])}</td><td>${fmt(r.market[1])}</td><td>${share(r)}</td><td>${fmt(r.left[0])}</td><td>${fmt(r.left[1])}</td></tr>`;
     $("edgeKinds").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
@@ -188,13 +188,9 @@ function render() {
   $("flips").innerHTML = f.map(x => `<tr><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.held_h.toFixed(1)} h</td></tr>`).join("") +
     (f.length ? `<tr><td class="l" colspan="6"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="8">No sales matched to our buys in the last ${W}.</td></tr>`);
-  $("note").innerHTML = `Verdicts come from each buyer PC's own packet recording (buyer_report.py, every 5 min): <b>sold before we got there</b> = the item's slot was already sold when the shop opened for us;
-    <b>sold while we were inside</b> = it was up when we came in and someone else's buy took it; <b>relisted</b> = the same item was there at another price (the bait trick);
-    <b>shop gone</b> = we got to the room and the seller's shop didn't open.
-    Hover an outcome for its details. Active = seconds with real keyboard or mouse input, 10 s gaps joined. An account's dot: green takes buy orders; amber is up but takes none (shop sell only mode, or its login limit near); red is down.
-    Holdings, Fair: equipment at each copy's own value (the buy rule's fair for its stats when bought; dotted underline), everything else the item's fair.
-    Holdings: only what we bought to sell. Listed = the hours an item stood in our store since its oldest unit was bought (each store opening's list, until it closed, sold out or logged out). Trades, missed altogether: a sale the scrapers saw that the buy rule would take, with no buy order of ours. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
-    profit as if sold at our list price (1% under fair, after the 3% fee). A listing that came and sold between two scraper visits is never seen.`;
+  $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details.
+    Market edge and "missed altogether" are sales the scrapers saw that the buy rule would take, at our list price after the fee.
+    Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
 function trades(W) {
