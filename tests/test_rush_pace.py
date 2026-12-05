@@ -107,11 +107,11 @@ shift = next(t_ for t_, e in events if e == ("down", "shift"))
 checks.append(("a trip's drop: Shift 25-60 ms after Down (order 523: the same millisecond)",
                sr.RUSH_DROP_GAP_S[0] <= shift - down <= sr.RUSH_DROP_GAP_S[1] + 0.001, True))
 
-# the scraper (no RUSH, not the buy-order runner): as before
+# the scraper (no RUSH, not the buy-order runner): the trip's curve x SCRAPER_GLIDE (owner, 2026-12-05)
 sr.RUSH, sr.HUMAN = False, False
-base = min(sr.GLIDE_MAX_S, sr.GLIDE_MIN_S + 580 / sr.GLIDE_PX_PER_S)
+base = sr.rush_glide_s(580) * sr.SCRAPER_GLIDE
 got = [glide_s(580) for _ in range(20)]
-checks.append(("the scraper's glide of 580 px: its own formula, unchanged",
+checks.append(("the scraper's glide of 580 px: the trip's curve x SCRAPER_GLIDE",
                all(0.85 * base - 0.02 <= x <= 1.15 * base + 0.02 for x in got), True))
 events.clear()
 t = clock[0]

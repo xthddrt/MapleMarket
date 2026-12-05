@@ -39,10 +39,11 @@ def click_waits():
 scraper = (glide(500), glide(100))
 sr.HUMAN = True
 human = (glide(500), glide(100))
-checks.append(("a 500 px glide: the scraper's ~0.15-0.21 s, a person's ~0.35-0.48 s",
-               (0.15 <= scraper[0] <= 0.21, 0.35 <= human[0] <= 0.48), (True, True)))
-checks.append(("a 100 px glide: the scraper's ~0.09-0.12 s, a person's ~0.21-0.31 s",
-               (0.08 <= scraper[1] <= 0.12, 0.21 <= human[1] <= 0.31), (True, True)))
+# (both on the one distance curve since 2026-12-05, sr.rush_glide_s: the scraper's x SCRAPER_GLIDE, a person's x HUMAN_GLIDE)
+checks.append(("a 500 px glide: the scraper's ~0.16-0.21 s, a person's ~0.37-0.49 s",
+               (0.15 <= scraper[0] <= 0.22, 0.35 <= human[0] <= 0.5), (True, True)))
+checks.append(("a 100 px glide: the scraper's ~0.08-0.11 s, a person's ~0.19-0.26 s",
+               (0.08 <= scraper[1] <= 0.12, 0.18 <= human[1] <= 0.27), (True, True)))
 c = click_waits()
 checks.append(("a click at a person's pace: look + glide + rest on it, ~0.6-1.05 s", 0.55 <= c <= 1.1, True))
 sr.RUSH = True

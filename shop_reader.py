@@ -372,9 +372,11 @@ def bring_to_front(hwnd):
         raise RuntimeError("Couldn't bring the game window to the front")
 
 
-GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.081, 0.286, 4900   # a glide's duration: min + distance / speed, capped
-# (owner, 2026-11-15: "move roughly 35% faster" (0.074, 0.26, 5400: every glide's time / 1.35; was 0.1, 0.35, 4000), then
-#  "roughly 10% slower than what it does now. its moving just a little too fast": x 1.1)
+SCRAPER_GLIDE = 0.43   # the scraper's glide: the one distance curve every glide follows (rush_glide_s) times this, chosen to
+# keep its time: 100 px 0.09-0.12 s, 300 px 0.13-0.17 s, 600 px 0.17-0.23 s, 900 px 0.21-0.28 s, 1,400 px 0.27-0.36 s
+# (owner, 2026-12-05: "all gliders should have their speed distance adjusted to match. but try not to slow the entire
+# operations down"). Was 0.081 s + distance / 4900 px/s capped at 0.286 s (2026-11-15: "move roughly 35% faster", then
+# "roughly 10% slower"): about the same up to 900 px, but no longer for anything past ~1,000 px
 FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to humanize the mouse"): the cursor jumps
                # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders set it until
                # 2026-11-24; owner then: "i want it humanized in terms of input speed": nothing sets it now)
@@ -386,8 +388,10 @@ HUMAN = False   # the buy-order runner (task_runner --orders-only): a person's t
 RUSH = False    # on the way to a buy order's purchase (room_mover._serve_orders, until buyer.after_buy_pause): the scraper's
 # (owner, 2026-11-25 later: "make the humanized speed a little faster ... faster for just everything else not the buy
 #  process": every HUMAN_ time ~25% shorter than ced167c's, the buy's RUSH as it was)
-HUMAN_GLIDE = (0.08, 0.07, 0.6)  # a person's glide (Fitts): 0.08 s + 0.07 s per bit of log2(distance / 20 px + 1), capped:
-                                 # 100 px ~0.26 s, 500 px ~0.41 s (the scraper's: 0.10 and 0.18 s)
+HUMAN_GLIDE = 1.0   # a person's glide: the distance curve every glide follows (rush_glide_s) times this: 100 px ~0.22 s,
+#                     300 px ~0.35 s, 600 px ~0.47 s, 900 px ~0.57 s (owner, 2026-12-05: "all gliders should have their speed
+#                     distance adjusted to match"; was 0.08 s + 0.07 s per bit of log2(distance / 20 px + 1), capped at 0.6 s:
+#                     the same up to ~400 px, then barely longer however far)
 HUMAN_LOOK_S = (0.12, 0.3)       # before a click or a new key: seeing and deciding (the scraper: none)
 HUMAN_HOVER_S = (0.09, 0.18)     # the cursor resting on its point before the press (the scraper: 0.10-0.14, placed 0.01)
 HUMAN_KEY_S = (0.06, 0.1)        # a key held (the scraper: 0.04-0.08)
@@ -485,10 +489,10 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     if dist < 1:
         return
     if duration is None and human():
-        duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1)) * HUMAN_PACE[0]
+        duration = rush_glide_s(dist) * HUMAN_GLIDE * HUMAN_PACE[0]
     elif duration is None and rush():
         duration = rush_glide_s(dist)
-    duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15) * BUYER_PACE[0]
+    duration = (duration or rush_glide_s(dist) * SCRAPER_GLIDE) * random.uniform(0.85, 1.15) * BUYER_PACE[0]
     # Bend the path by pushing control points off the straight line: one to one side; a person's (human) two, each to
     # either side (an arc or an S), and the speed's peak early or late (skew), the same time taken (owner, 2026-11-27)
     side = lambda f, b: (sx + dx * f - dy / dist * b, sy + dy * f + dx / dist * b)   # noqa: E731
