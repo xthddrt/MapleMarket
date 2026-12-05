@@ -518,6 +518,7 @@ try:
         # (this account's store permit, owner 2026-12-01: "its 18 for brahma and 12 for counterfeits"; config store_slots)
         store.SLOTS = store_policy.SLOTS = traders.slots()
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
+        RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rule looked at this often: store_policy.sell_only_restart)
         last_trader, next_close = 0.0, 0.0
 
         sell_mode = [None]   # (shop sell only mode as last logged: traders.sell_only)
@@ -793,15 +794,18 @@ try:
                     if store_policy.store_gone(store_since, hwnd):   # (sold out: the game closes the store by itself)
                         print("=== our store is gone (sold out: the game closes it by itself): no store now", flush=True)
                         own_store, next_store = False, 0.0   # (anything else held goes into a new store at once)
-                    else:   # (every buyer/seller's store, not only shop sell only mode's; owner, 2026-12-05: "for
-                        #        brahma or any buyer/seller ... if more than 4 slots are sold out and its been more than 2
-                        #        min since anyone was last in the shop to just relist")
-                        due, sold = store_policy.sell_only_restart(store_since)
-                        if due:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD)
-                            print(f"=== {sold} of our store's slots sold and nobody in it for "
-                                  f"{store_policy.SELL_ONLY_EMPTY_S // 60} min: our store relisted", flush=True)
-                            with open(os.path.join(ROOT, "store_reprice.txt"), "w", encoding="utf-8") as fh:
-                                fh.write(f"{sold} slots sold, nobody in it\n")
+                elif own_store and time.time() - last_relist_look >= RELIST_LOOK_S:
+                    # (every buyer/seller's store, not only shop sell only mode's; owner, 2026-12-05: "for brahma or any
+                    #  buyer/seller ... if more than 4 slots are sold out and its been more than 2 min [1 since] since
+                    #  anyone was last in the shop to just relist". Its own look every RELIST_LOOK_S, packets only: in
+                    #  the 10-s sales look it came up to 10 s late)
+                    last_relist_look = time.time()
+                    due, sold = store_policy.sell_only_restart(store_since)
+                    if due:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD)
+                        print(f"=== {sold} of our store's slots sold and nobody in it for "
+                              f"{store_policy.SELL_ONLY_EMPTY_S} s: our store relisted", flush=True)
+                        with open(os.path.join(ROOT, "store_reprice.txt"), "w", encoding="utf-8") as fh:
+                            fh.write(f"{sold} slots sold, nobody in it\n")
                 orders.wait(0.3)   # (or less: the moment the poll sees an order)
             except login.GameRestarted:
                 hwnd = login._game_window()

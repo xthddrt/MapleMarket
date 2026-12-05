@@ -58,8 +58,8 @@ checks.append(("both left: empty since the last left", ps.store_empty_since(S0),
 checks.append(("a store set up after that: empty since it was", ps.store_empty_since(S0 + 100), S0 + 100))
 
 sold[0] = 5
-checks.append(("5 sold, nobody for 119 s: not yet", store_policy.sell_only_restart(S0, now=S0 + 15 + 119), (False, 5)))
-checks.append(("5 sold, nobody for 120 s: restart", store_policy.sell_only_restart(S0, now=S0 + 15 + 120), (True, 5)))
+checks.append(("5 sold, nobody for 59 s: not yet", store_policy.sell_only_restart(S0, now=S0 + 15 + 59), (False, 5)))
+checks.append(("5 sold, nobody for 60 s: restart", store_policy.sell_only_restart(S0, now=S0 + 15 + 60), (True, 5)))
 sold[0] = 4
 checks.append(("4 sold (not more than 4): no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 4)))
 sold[0] = 9
@@ -67,7 +67,7 @@ f._take(msg(sec(500), members("xWave")))
 checks.append(("9 sold, someone in it: no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 9)))
 f._take(msg(sec(510), left(1)))
 checks.append(("... they left 10 s ago: not yet", store_policy.sell_only_restart(S0, now=S0 + 520), (False, 9)))
-checks.append(("... 2 min after: restart", store_policy.sell_only_restart(S0, now=S0 + 630), (True, 9)))
+checks.append(("... 1 min after: restart", store_policy.sell_only_restart(S0, now=S0 + 570), (True, 9)))
 f.visitors = None
 f._take(msg(sec(700), members("xWave")[:60]))
 checks.append(("a member list that doesn't read: not known, no restart",

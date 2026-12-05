@@ -337,7 +337,8 @@ def profile(sale):
 
 SELL_ONLY_SOLD = 4        # shop sell only mode: more of our store's slots than this sold out (6 until the owner's
                           # "lets set it to 4 instead of 6", 2026-12-05)...
-SELL_ONLY_EMPTY_S = 120   # ...and nobody in it this long: our store closed and opened again (owner, 2026-12-05: "without
+SELL_ONLY_EMPTY_S = 60    # ...and nobody in it this long (120 until the owner's "cut it to 1minute", 2026-12-05): our store
+                          # closed and opened again (owner, 2026-12-05: "without
                           # doing any mouse or keyboard or any input, i want you to have a tracker with packet data during
                           # the selling only logic where if more than 6 slots of the 12 has been sold and no one is in the
                           # shop for 2 min or more, you restart the shop")
