@@ -1239,6 +1239,27 @@ def trader_beat(body):
     return state
 
 
+def _credit_buyer(db, oid, machine):
+    """A "bought" result from `machine`: the order is that machine's (claimed_by), whoever claimed it first. In a race
+    the first claim and the purchase can be different accounts, and every reader names the order's account and PC from
+    claimed_by (the Buyers tab, buyer_report's todo, the PCs tab, an order's shots). Order 1211, 2026-12-04 19:38 CST:
+    Illusionists claimed it first, Brahma raced and bought it, and the tab said Illusionists bought it (owner: "how did
+    illusionist get the last buy order faster than brahma?"). The first claimer stays in raced_by (it went too; each
+    account once still holds), and a verdict another PC wrote for the order is dropped, so the buyer's report judges
+    the purchase from its own recording."""
+    row = db.execute("SELECT claimed_by, raced_by FROM buy_orders WHERE id = ?", (oid,)).fetchone()
+    if not row or not row[0] or row[0] == machine:
+        return
+    raced = json.loads(row[1] or "[]")   # (a racing claim lists itself there already, the first claimer's too)
+    if row[0] not in raced:
+        raced.append(row[0])
+    db.execute("UPDATE buy_orders SET claimed_by = ?, raced_by = ? WHERE id = ?", (machine, json.dumps(raced), oid))
+    try:
+        db.execute("DELETE FROM order_verdicts WHERE order_id = ? AND machine IS NOT ?", (oid, machine))
+    except sqlite3.OperationalError:   # (no verdicts table yet)
+        pass
+
+
 def _trader_bought(db, machine):
     """A purchase by `machine` (an order's "bought" result): its account is the buyer from now (_trader_buyer)."""
     try:
@@ -1377,6 +1398,7 @@ def order_results(body):
                 db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
                            "'now') WHERE id = ?", (new, int(r["id"])))
                 if new.startswith("bought") and machine:
+                    _credit_buyer(db, int(r["id"]), machine)
                     _trader_bought(db, machine)   # (its account is the buyer now: the latest purchase's)
             db.commit()
         except Exception:

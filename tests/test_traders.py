@@ -504,6 +504,37 @@ cs.order_results({"machine": MB, "results": [{"id": s1, "result": "bought 1 at 3
 cs.order_results({"machine": MC, "results": [{"id": s1, "result": "not bought: sold before the click"}]})
 checks.append(("race: the one that bought it counts, the other's miss after it doesn't replace it",
                db.execute("SELECT result FROM buy_orders WHERE id = ?", (s1,)).fetchone()[0], "bought 1 at 300000"))
+# ... won by the account that claimed second (order 1211, 2026-12-04: Illusionists claimed first, Brahma raced and bought
+# it, and the Buyers tab said Illusionists bought it): credited to the buyer, the first claimer kept in raced_by, a
+# verdict the other PC wrote for it dropped; the miss arriving before or after the purchase alike
+import buyers   # noqa: E402
+for miss_first in (False, True):
+    s = order(300_000, room=52 + miss_first, item_id=SCROLL)
+    took = (rclaim(C, MC), rclaim(B, MB))
+    db.execute("INSERT OR REPLACE INTO order_verdicts (order_id, machine, verdict, at) VALUES (?, ?, 'gone', '2026-12-05T01:38:20Z')", (s, MC))
+    db.commit()
+    got = [{"machine": MB, "results": [{"id": s, "result": "bought 1 at 300000"}]},
+           {"machine": MC, "results": [{"id": s, "result": "not seen: the shop or the offer wasn't there"}]}]
+    for body in (got[::-1] if miss_first else got):
+        cs.order_results(body)
+    row = db.execute("SELECT claimed_by, raced_by, result FROM buy_orders WHERE id = ?", (s,)).fetchone()
+    shown = next(o["account"] for o in buyers.view(db, 24, lambda i: None, lambda i: None)["orders"] if o["id"] == s)
+    verdicts = db.execute("SELECT count(*) FROM order_verdicts WHERE order_id = ?", (s,)).fetchone()[0]
+    checks.append((f"race won by the second to claim (the other's miss "
+                   f"{'first' if miss_first else 'after'}): credited to the buyer, both still in raced_by, the other's verdict gone",
+                   (took, row[0], sorted(json.loads(row[1])), row[2], shown, verdicts),
+                   (([s], [s]), MB, sorted([MB, MC]), "bought 1 at 300000", B, 0)))
+# ... won by the first to claim: as before, the racer kept in raced_by, the buyer's own verdict kept
+s = order(300_000, room=54, item_id=SCROLL)
+took = (rclaim(B, MB), rclaim(C, MC))
+db.execute("INSERT OR REPLACE INTO order_verdicts (order_id, machine, verdict, at) VALUES (?, ?, 'bought', '2026-12-05T01:38:20Z')", (s, MB))
+db.commit()
+cs.order_results({"machine": MB, "results": [{"id": s, "result": "bought 1 at 300000"}]})
+row = db.execute("SELECT claimed_by, raced_by FROM buy_orders WHERE id = ?", (s,)).fetchone()
+checks.append(("race won by the first to claim: unchanged, its own verdict kept",
+               (took, row[0], sorted(json.loads(row[1])), db.execute("SELECT verdict FROM order_verdicts WHERE order_id = ?",
+                                                                     (s,)).fetchone()[0]),
+               (([s], [s]), MB, sorted([MB, MC]), "bought")))
 drain()
 cfg.update(race_orders=True, no_store=True)
 checks.append(("config race_orders: the runner's poll and claim race; no_store: never a store of ours",
