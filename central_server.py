@@ -1114,7 +1114,11 @@ def _order_tab(o):
     """The inventory tab an order's item goes into, of those with TAB_SLOTS slots (Equip, Use, Etc); None: another (NX:
     Deco), or not known."""
     try:
-        return TAB_OF_KIND.get(_group_of(int(o.get("item_id"))))
+        iid = int(o.get("item_id"))
+        g = _group_of(iid)
+        if g == "etc":   # (the owner's chosen items: Etc ones and, since 2026-12-05, two Black Sacks of the Use tab)
+            return {2: "use", 4: "etc"}.get(iid // 1_000_000)
+        return TAB_OF_KIND.get(g)
     except (TypeError, ValueError, sqlite3.Error):
         return None
 

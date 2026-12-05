@@ -245,7 +245,7 @@ def order_units(order):
         return 0, f"a piece with fair {row['fair'] or 0:,.0f}, under {PIECE_MIN_FAIR:,}: not worth a trip"
     each = order["price"] / order["bundle_size"]
     stackable = row["kind"] == "stackable"
-    if stackable and (row.get("fair") or 0) < buy_rule.STACK_MIN_FAIR:   # (said plainly: a PC on older code sent it)
+    if not buy_rule.min_fair_ok(stackable, row.get("fair"), order.get("item_id")):   # (said plainly: a PC on older code sent it)
         return 0, f"a stackable with fair {row['fair'] or 0:,.0f}, under {buy_rule.STACK_MIN_FAIR:,}: not worth a trip"
     fair = buy_rule.trigger_fair(row)   # (a new NX item's is cut: buy_rule.NEW_NX_CUT)
     lot = int(order.get("units") or order["bundle_size"])

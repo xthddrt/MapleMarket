@@ -342,6 +342,18 @@ def trigger_fair(row, now_ms=None):
     return row["fair"] * new_nx_share(row.get("first_seen_ms"), now_ms or time.time() * 1000)
 
 
+def min_fair_ok(stackable, fair, item_id=None):
+    """True when the item's fair is enough to buy at all: a piece always (its own minimum is the buyer's, PIECE_MIN_FAIR),
+    a stackable at STACK_MIN_FAIR or more, an item of trade_items.ANY_FAIR at any fair (owner, 2026-12-05: Black Crystal
+    Ore, fair ~3,300, "make sure its integrated properly"; the 15,000 an offer must bring, MIN_PROFIT, decides)."""
+    import trade_items
+    try:
+        any_fair = item_id is not None and int(item_id) in trade_items.ANY_FAIR
+    except (TypeError, ValueError):
+        any_fair = False
+    return not stackable or (fair or 0) >= STACK_MIN_FAIR or any_fair
+
+
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
     """True if one unit at this price is a buy: at or under the S-curve's bid (item_id: the Etc curve for an item of
     trade_items.ETC_IDS), a stackable only at a fair of STACK_MIN_FAIR or more (USE_S_CURVE). Without it: the factors when
@@ -349,7 +361,7 @@ def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
     more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge)."""
     if USE_S_CURVE:
         return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair, item_id) * fair
-                    and (not stackable or fair >= STACK_MIN_FAIR))
+                    and min_fair_ok(stackable, fair, item_id))
     if sigma_buy(fair, price, sigma) or ratio_buy(fair, price):
         return True
     if USE_FACTORS and (mf or {}).get("factors"):
@@ -365,7 +377,7 @@ def limit_price(mf, stackable, fair, M, name=None, item_id=None):
     item of trade_items.ETC_IDS), 0 for a stackable under STACK_MIN_FAIR (USE_S_CURVE); else with the
     factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit."""
     if USE_S_CURVE:
-        return (s_share(stackable, fair, item_id) * fair if fair and fair > 0 and (not stackable or fair >= STACK_MIN_FAIR)
+        return (s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id)
                 else 0.0)
     if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")

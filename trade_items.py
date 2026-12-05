@@ -4,7 +4,8 @@
        (52 kinds x Lesser / Intermediate / Greater / Chaos, Pet Equip Speed / Jump included: 208 items);
     2. NX items: every tradeable item the game marks NX (is_cash): NX clothing, accessories and weapons, NX use items
        (coupons, AP / SP Reset Scrolls, ...), pets and pet equipment; not hair, face or skin styles (not items);
-    3. throwing stars and bullets (2026-11-19); 4. seven Etc items the owner chose (ETC_IDS, 2026-11-30).
+    3. throwing stars and bullets (2026-11-19); 4. the Etc and Use items the owner chose (ETC_IDS: seven 2026-11-30, five
+       more 2026-12-05).
 
 Equipment isn't traded (owner: "equipment trading is a losing action"; by its own rule since 2026-11-21: equip_feed.py),
 nor anything else. Every PC still scrapes and
@@ -38,9 +39,18 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 #    Catalyst. So only those items are traded and included, everything else isn't"): stackables, bought on the Etc
 #    S-curve (buy_rule.S_CURVE_ETC), listed in our store like a scroll. On the buy list (buy_ids, tradeable_ids(etc=True))
 #    only: the fair model's groups and the scroll / NX curve refit (tradeable_ids()) leave them out as before.
+#    Five more (owner, 2026-12-05: "lets add these items into our list of tradable items. make sure its integrated
+#    properly", from research/untraded_items: the untraded items with the most expected profit at their S-curve bid):
+#    Black Crystal Ore, Piece of Ice, Arwen's Glass Shoe (Etc) and Black Sack: Mano, Black Sack: Stumpy (Use tab items,
+#    stackable, on the same Etc curve). Black Crystal Ore's fair (~3,300) is under a stackable's 10,000 minimum: it alone
+#    isn't held to it (ANY_FAIR, buy_rule.min_fair_ok), the 15,000 profit an offer must bring decides; the others keep
+#    the minimum, as the seven have since 2026-11-30.
 ETC_IDS = {4000048: "Mushmom Spore", 4001007: "Ancient Scroll", 4130003: "Scroll Crafting Catalyst",
            4130002: "Armor Crafting Catalyst", 4001008: "Flaming Feather", 4130001: "Two-Handed Weapon Crafting Catalyst",
-           4130000: "One-Handed Weapon Crafting Catalyst"}
+           4130000: "One-Handed Weapon Crafting Catalyst",
+           4020008: "Black Crystal Ore", 4003004: "Piece of Ice", 4001000: "Arwen's Glass Shoe",
+           2100010: "Black Sack: Mano", 2100011: "Black Sack: Stumpy"}
+ANY_FAIR = {4020008: "Black Crystal Ore"}   # (bought at any fair: no stackable minimum; see above)
 HOLD_IDS = {}   # (owner, 2026-11-19: "lets remove all items from hold list. right now there will be no hold list logic";
                 #  was White Label Ring 1112100, Angel Halo, Black Cat Beanie, White Choco Bunny, Starlight Heart Scepter,
                 #  Ink-and-Wash Thought Bubble Ring, Soft Chocolate Fondue Scepter, Ink-and-Wash Painting Name Tag Ring, Sky

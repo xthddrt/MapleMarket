@@ -202,6 +202,17 @@ def price(group, seller, serial, now_ms=None):
             "value": v, "N": N, "chance": chance, "base": base, "fair_used": base, "bid": bid}
 
 
+# The base copy of these items (the game's own stats, every upgrade slot left) is bought at any list fair, under MIN_FAIR
+# too; their other copies only at MIN_FAIR or more, as any equipment (owner, 2026-12-05: "for the two equipments, it is
+# the base versions and any versions that has fair of 60k or higher"; research/untraded_items: busy items, 2,297 and 2,710
+# sales a week, whose base copies list at ~55k and ~62k). Their game data: Pansy Earrings 3 CD, 35 MDEF, 5 MP, 5 slots;
+# Blue Sauna Robe 1 STR / DEX / INT / LUK, 10 HP, 10 MP, 75 WDEF, 10 slots (tests/test_added_items_2026_12_05.py checks it).
+BASE_ANY_FAIR = {
+    1032012: key_of({"CD": 3, "MDEF": 35, "MP": 5}, 5),                                              # Pansy Earrings
+    1050010: key_of({"DEX": 1, "HP": 10, "INT": 1, "LUK": 1, "MP": 10, "STR": 1, "WDEF": 75}, 10),   # Blue Sauna Robe
+}
+
+
 def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
     """(buy?, why, the price dict or None) for one equipment copy offered at price_each (now_ms: now, for a test). An
     excluded item (equip_excluded.json) never: no price dict either, as for a copy the table doesn't price (the buyer's
@@ -217,7 +228,7 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
     p = price(group, seller, serial, now_ms)
     if p is None:
         return False, "fewer than 3 identical sales by other sellers", None
-    if p["sell"] < MIN_FAIR:
+    if p["sell"] < MIN_FAIR and BASE_ANY_FAIR.get(int(item_id)) != key:   # (the owner's base copies: at any fair)
         return False, f"our list fair {p['sell']:,.0f} under {MIN_FAIR:,}", p
     if price_each > p["bid"]:
         return False, (f"over the bid {p['bid']:,.0f} (our list fair {p['sell']:,.0f}, chance {p['chance']:.2f} on {p['N']:.1f} "

@@ -30,7 +30,9 @@ def check(name, got, want):
 
 
 NAMES = ["Mushmom Spore", "Ancient Scroll", "Scroll Crafting Catalyst", "Armor Crafting Catalyst", "Flaming Feather",
-         "Two-Handed Weapon Crafting Catalyst", "One-Handed Weapon Crafting Catalyst"]
+         "Two-Handed Weapon Crafting Catalyst", "One-Handed Weapon Crafting Catalyst",
+         "Black Crystal Ore", "Piece of Ice", "Arwen's Glass Shoe"]   # (the last three: owner, 2026-12-05)
+USE_NAMES = ["Black Sack: Mano", "Black Sack: Stumpy"]   # (owner, 2026-12-05: two Use items on the same list)
 SPORE, ONE_H, ORE, SCROLL = 4000048, 4130000, 4010001, 2040001   # (Iron Ore: an Etc item not on the list)
 DB = os.path.join(ROOT, "market.db")
 if not os.path.exists(DB) or not os.path.getsize(DB):   # (a fresh worktree: this PC's main checkout's)
@@ -39,12 +41,13 @@ db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
 
 # ---- the list: exactly the seven, by the game's own names; on the buy list, not in the fair model's groups
 game = {i: (n, c) for i, n, c in db.execute("SELECT item_id, name, category FROM game_items")}
-check("ETC_IDS: the owner's seven, each the game's Etc item of that name",
-      sorted((game[i][0], game[i][1]) for i in TI.ETC_IDS), sorted((n, "Etc") for n in NAMES))
+check("ETC_IDS: the owner's ten Etc items and two Use items, each the game's item of that name",
+      sorted((game[i][0], game[i][1]) for i in TI.ETC_IDS), sorted([(n, "Etc") for n in NAMES] + [(n, "Use") for n in USE_NAMES]))
 check("... and its names are the game's", all(TI.ETC_IDS[i] == game[i][0] for i in TI.ETC_IDS), True)
 buy = TI.buy_ids(db)
-check("buy_ids: the seven, as 'etc'", {i: buy.get(i) for i in TI.ETC_IDS}, {i: "etc" for i in TI.ETC_IDS})
-check("... and no other Etc item", sorted(i for i in buy if game.get(i, (None, None))[1] == "Etc"), sorted(TI.ETC_IDS))
+check("buy_ids: all of them, as 'etc'", {i: buy.get(i) for i in TI.ETC_IDS}, {i: "etc" for i in TI.ETC_IDS})
+check("... and no other Etc item", sorted(i for i in buy if game.get(i, (None, None))[1] == "Etc"),
+      sorted(i for i in TI.ETC_IDS if game[i][1] == "Etc"))
 check("tradeable_ids() (the fair model's groups, the scroll / NX refit): without them, as before",
       [i for i in TI.ETC_IDS if i in TI.tradeable_ids(db)], [])
 check("tradeable_ids(etc=True): with them (the store's names, its buy tally)",
