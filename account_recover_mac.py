@@ -120,6 +120,21 @@ def _cfg():
         return {}
 
 
+def _account():
+    """config.local.json's google_account, else, on a display of its own (MM_CHROME_DIR), the one account its Chrome is
+    signed in to (:7 was built without one and sat ~1 h at the launcher's Google sign-in after its VPN exit moved,
+    2026-12-05)."""
+    acc = _cfg().get("google_account")
+    if acc or not os.environ.get("MM_CHROME_DIR"):
+        return acc
+    try:
+        with open(os.path.join(CHROME_DIR, "Local State"), encoding="utf-8") as f:
+            names = [p.get("user_name") for p in json.load(f)["profile"]["info_cache"].values() if p.get("user_name")]
+    except (OSError, ValueError, KeyError, AttributeError):
+        return None
+    return names[0] if len(names) == 1 else None
+
+
 def _letters(text):
     return "".join(c for c in (text or "").lower() if c.isalnum())
 
@@ -1539,7 +1554,7 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
     restart_everything) after the game and launcher are closed, before the launcher opens (login.drop_in_a_row: the
     game's connection dropping again and again). new_exit: with fresh, the VPN tunnel taken down on the way, so the
     sandbox's start connects a new exit."""
-    account = _cfg().get("google_account")   # (None: fine while the launcher stays signed in; see sign_in_with_google)
+    account = _account()   # (None: fine while the launcher stays signed in; see sign_in_with_google)
     # (no game open: always started again through the launcher, no guard, as account_recover's 0703342; owner,
     # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
     # stops a restart loop on an open game; the login loop's rounds already space the tries half an hour apart)
