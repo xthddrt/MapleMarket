@@ -96,6 +96,9 @@ beat(B, 60_000_000, fullest=12, store_open=True)
 st = beat(I, 2_000_000, fullest=3)
 checks.append(("two live, none made yet: the one with the most room is the buyer, the other a seller",
                (st["buyer"], st["roles"], st["you"], st["mode"]), (I, {B: "seller", I: "buyer"}, "buyer", "auto")))
+checks.append(("... the swap kept with its time and why (the Buyers tab)",
+               (st["swap"]["to"], bool(st["swap"]["at"]), st["swap"]["why"]),
+               (I, True, "first pick: Illusionists has the most room (3 slots in its fullest tab)")))
 
 # rule 1: a room whole to the buyer while it can take it
 a1, a2 = order(300_000), order(500_000)
@@ -108,6 +111,8 @@ orders_off()
 b1, b2 = order(1_500_000, room=7), order(900_000, room=7)
 checks.append(("a room over the buyer's mesos: whole to the seller, never split", (pending(I), pending(B)), (0, 2)))
 checks.append(("... and the seller that takes it is the buyer from then (it has room)", (claim(B), buyer()), ([b1, b2], B)))
+checks.append(("... why: the buyer couldn't afford it", cs.trader_state(db)["swap"]["why"],
+               "Illusionists couldn't afford an order of 2,400,000 (2,000,000 mesos); Brahma took it"))
 orders_off()
 checks.append(("the roles told on the next beats", (beat(B, 57_000_000, fullest=12)["you"], beat(I, 2_000_000, fullest=3)["you"]),
                ("buyer", "seller")))
@@ -124,6 +129,8 @@ checks.append(("the buyer at 25, the seller at 21 (over 20): no swap", buyer(), 
 st = beat(I, 2_000_000, fullest=20)
 beat(B, 57_000_000, fullest=25)
 checks.append(("the buyer at 25, the seller at 20: the seller is the buyer now", buyer(), I))
+checks.append(("... why: the buyer was full", cs.trader_state(db)["swap"]["why"],
+               "Brahma was full (25 slots in a tab); Illusionists had room (20)"))
 d1 = order(100_000)
 checks.append(("... and an order both can afford is its", (pending(I), pending(B)), (1, 0)))
 orders_off()

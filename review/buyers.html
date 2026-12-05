@@ -133,6 +133,13 @@ function slotLine(h) {
 }
 // what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth
 const sellable = h => h.items.filter(r => r.paid != null && r.fair != null);
+// An account's role by the server (buyer: no store; seller: its store, buys too), and the last swap: when and why (owner,
+// 2026-12-05: "if they are designated as buyer or seller. and the time of last swap and why")
+function role(a) {
+  const r = a.role === "both" ? "buyer and seller" : a.role || (a.sell_only ? "seller only" : "—");
+  const sw = data.swap, since = sw && sw.at && (a.role === "buyer" || a.role === "seller");
+  return `<b>${esc(r)}</b>` + (since ? ` <span class="muted">· last swap ${when(sw.at)}: ${esc(sw.why || "no reason recorded")}</span>` : "");
+}
 const tag = v => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(t)}</span>`; };
 
 function windows() {
@@ -151,6 +158,7 @@ function render() {
     return `<div class="card acct"><h3><span class="dot" style="background:var(${a.live ? "--ok" : a.up ? "--warn" : "--bad"})"></span>${esc(a.account)}
       <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span>${a.sell_only ? ` <span class="v warn" style="font-size:11px">shop sell only</span>` : ""}</h3>
       <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
+      <span>Role</span><span>${role(a)}</span>
       <span>Wealth</span><span><b>${mil(a.mesos)}</b> mesos · <b>${h ? mil(sellable(h).reduce((t, r) => t + (r.worth || 0), 0)) : "—"}</b> holdings</span>
       <span>Slots full</span><span>${h ? slotLine(h) : "—"}</span>
       <span>Store</span><span>${!a.up ? `<span class="muted">— (the account is down)</span>` : !a.store_open ? `<span class="muted">closed</span>` : a.store_listed == null ? `open <span class="muted">(its listings not reported yet)</span>`

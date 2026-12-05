@@ -792,6 +792,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN channel INTEGER")   # (... and before its channel, 2026-12-04)
     if "fullest" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN fullest INTEGER")   # (... and before the buyer's swap by room, 2026-12-05)
+    if "chosen_why" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN chosen_why TEXT")   # (... and why the buyer was made it)
     if "tabs" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN tabs TEXT")   # (... and its slots used by tab, the same day)
     if "backup" not in tcols:
@@ -1047,8 +1049,11 @@ def _roomiest(ts):
     return min(ts, key=lambda t: (_used(t), -(t["mesos"] or 0), t["account"]))
 
 
-def _make_buyer(db, account):
-    db.execute("UPDATE traders SET chosen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account = ?", (account,))
+def _make_buyer(db, account, why):
+    """`account` is the buyer from now; when and why kept for the Buyers tab (owner, 2026-12-05: "the time of last swap
+    and why")."""
+    db.execute("UPDATE traders SET chosen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), chosen_why = ? WHERE account = ?",
+               (why[:200], account))
 
 
 def _swap_if_full(db, live):
@@ -1059,14 +1064,17 @@ def _swap_if_full(db, live):
     buyer = _buyer(live)
     if buyer is None:
         to = _roomiest(live)
+        why = f"first pick: {to['account']} has the most room ({_used(to)} slots in its fullest tab)"
     else:
-        if _used(next(t for t in live if t["account"] == buyer)) < FULL_AT:
+        used = _used(next(t for t in live if t["account"] == buyer))
+        if used < FULL_AT:
             return None
         sellers = [t for t in live if t["account"] != buyer and _used(t) <= ROOM_AT]
         if not sellers:
             return None
         to = _roomiest(sellers)
-    _make_buyer(db, to["account"])
+        why = f"{buyer} was full ({used} slots in a tab); {to['account']} had room ({_used(to)})"
+    _make_buyer(db, to["account"], why)
     return to["account"]
 
 
@@ -1076,9 +1084,10 @@ def _swap_for_mesos(db, live, account, cost):
     me = next((t for t in live if t["account"] == account), None)
     if buyer is None or buyer == account or me is None or _used(me) > ROOM_AT:
         return False
-    if _affords(next(t for t in live if t["account"] == buyer), cost):
+    b = next(t for t in live if t["account"] == buyer)
+    if _affords(b, cost):
         return False
-    _make_buyer(db, account)
+    _make_buyer(db, account, f"{buyer} couldn't afford an order of {cost:,} ({b['mesos'] or 0:,} mesos); {account} took it")
     return True
 
 
@@ -1212,7 +1221,7 @@ def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "note", "setup", "fullest")
+            "note", "setup", "fullest", "chosen_why")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
@@ -1220,9 +1229,11 @@ def trader_state(db, account=None):
     live = _live_traders(db)
     buyer = _buyer(live)
     roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
+    made = next((t for t in rows if t["account"] == buyer), None)   # (the last swap: when the buyer was made it, and why)
     return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer, "roles": roles,
             "you": roles.get(account), "live_s": TRADER_LIVE_S, "mode": None if len(live) < 2 else "auto",
-            "full_at": FULL_AT, "room_at": ROOM_AT}
+            "full_at": FULL_AT, "room_at": ROOM_AT,
+            "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}
 
 
 def trader_beat(body):
@@ -3745,6 +3756,10 @@ def buyers_api(url):
         hours = min(max(hours, 1.0), 24 * 7) if math.isfinite(hours) else 12.0
         fairs = _feed_fair()
         out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of)
+        st = trader_state(db)   # (each account's role now and the last swap: owner, 2026-12-05, "if they are designated
+        for a in out["accounts"]:   # as buyer or seller. and the time of last swap and why")
+            a["role"] = st["roles"].get(a["account"])
+        out["swap"] = st["swap"]
         out["edge"] = None
         if os.path.exists(EDGE_DB_PATH):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
