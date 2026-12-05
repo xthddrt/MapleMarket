@@ -335,7 +335,8 @@ def profile(sale):
             "seen_at": datetime.fromtimestamp(seen / 1e9).astimezone().isoformat(timespec="seconds") if seen else None}
 
 
-SELL_ONLY_SOLD = 6        # shop sell only mode: more of our store's slots than this sold out...
+SELL_ONLY_SOLD = 4        # shop sell only mode: more of our store's slots than this sold out (6 until the owner's
+                          # "lets set it to 4 instead of 6", 2026-12-05)...
 SELL_ONLY_EMPTY_S = 120   # ...and nobody in it this long: our store closed and opened again (owner, 2026-12-05: "without
                           # doing any mouse or keyboard or any input, i want you to have a tracker with packet data during
                           # the selling only logic where if more than 6 slots of the 12 has been sold and no one is in the
@@ -347,7 +348,8 @@ def sell_only_restart(since, now=None):
     its list's rows with nothing left (packet_shop.store_list, sent whole at every sale) and nobody in it
     (store_empty_since). Not due when either isn't known."""
     import packet_shop
-    rows = packet_shop.store_list(since) or []
+    rows = packet_shop.store_list(0) or []   # (the newest list: ours, no shop visited in this mode; so a runner
+                                              #  restarted with the store open counts what sold before it too)
     sold = sum(1 for _, units, _ in rows if units == 0)
     empty = packet_shop.store_empty_since(since)
     now = time.time() if now is None else now

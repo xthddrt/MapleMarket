@@ -1,6 +1,6 @@
 """Shop sell only mode's restart (owner, 2026-12-05: "without doing any mouse or keyboard or any input, i want you to
 have a tracker with packet data during the selling only logic where if more than 6 slots of the 12 has been sold and no
-one is in the shop for 2 min or more, you restart the shop"): who is in our store by the game server's member messages
+one is in the shop for 2 min or more, you restart the shop"; then "lets set it to 4 instead of 6"): who is in our store by the game server's member messages
 (a list as someone comes in: slot 0 ours, 1-3 visitors; one's slot as they leave; :8's store 2026-12-05 06:19-06:20),
 and the slots sold by its list (stubbed here). Made-up messages in the 2026-11-24 build's numbers. No game.
 
@@ -57,11 +57,11 @@ f._take(msg(sec(15), left(2)))
 checks.append(("both left: empty since the last left", ps.store_empty_since(S0), S0 + 15))
 checks.append(("a store set up after that: empty since it was", ps.store_empty_since(S0 + 100), S0 + 100))
 
-sold[0] = 7
-checks.append(("7 sold, nobody for 119 s: not yet", store_policy.sell_only_restart(S0, now=S0 + 15 + 119), (False, 7)))
-checks.append(("7 sold, nobody for 120 s: restart", store_policy.sell_only_restart(S0, now=S0 + 15 + 120), (True, 7)))
-sold[0] = 6
-checks.append(("6 sold (not more than 6): no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 6)))
+sold[0] = 5
+checks.append(("5 sold, nobody for 119 s: not yet", store_policy.sell_only_restart(S0, now=S0 + 15 + 119), (False, 5)))
+checks.append(("5 sold, nobody for 120 s: restart", store_policy.sell_only_restart(S0, now=S0 + 15 + 120), (True, 5)))
+sold[0] = 4
+checks.append(("4 sold (not more than 4): no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 4)))
 sold[0] = 9
 f._take(msg(sec(500), members("xWave")))
 checks.append(("9 sold, someone in it: no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 9)))
