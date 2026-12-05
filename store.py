@@ -735,13 +735,16 @@ def _copy_key(copy):
 
 def server_permit_slot():
     """The store permit's Cash tab slot by the game server's data (packet_shop.inventory_now), or None: not known this
-    way, or past the tab's first page (then found by its icon, as before)."""
+    way, or past the tab's first page (then found by its icon, as before). Two held: a booth's (the Pink, 18 slots)
+    before a Regular one's (12; owner, 2026-12-05: "i have bought a pink shop permit which allows for 18 items ... start
+    listing items with that one instead of the 12 items one"; the icon look can't tell them apart: 0.98 and 1.0)."""
     try:
         import packet_shop
         cash = (packet_shop.inventory_now() or {}).get("cash", {})
     except Exception:   # noqa: BLE001  (the screen then)
         return None
-    slot = next((pos - 1 for pos, (iid, _) in sorted(cash.items()) if iid in PERMIT_IDS), None)
+    slot = next((pos - 1 for pos, (iid, _) in sorted(cash.items(), key=lambda kv: (kv[1][0] not in
+                 packet_shop.BOOTH_PERMITS, kv[0])) if iid in PERMIT_IDS), None)
     return slot if slot is not None and slot < COLS * ROWS else None
 
 
