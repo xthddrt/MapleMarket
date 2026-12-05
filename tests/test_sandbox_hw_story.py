@@ -103,7 +103,20 @@ def prefix(name, users=("mini-5", "Public"), played=False):
 
 
 p = prefix("fresh")
+app = os.path.join(p, "drive_c", "users", "mini-5", "AppData", "NexonLauncher")
+os.makedirs(app)
+open(os.path.join(app, "apps-settings.db"), "w").write(
+    '{\r\n    "downloadPath": "C:\\\\users\\\\mini-5\\\\AppData\\\\Roaming\\\\Downloads",\r\n    "other": "C:\\\\users\\\\mini-50"\r\n}')
+open(os.path.join(app, "LOG"), "w").write("Reusing MANIFEST C:\\users\\mini-5\\AppData\\x/MANIFEST\nC:/users/mini-5/y\n")
+open(os.path.join(app, "000003.log"), "wb").write(b"\0\x01C:\\users\\mini-5\\AppData")   # (binary: left)
 said = si.adopt_win_user(p, "liam")
+app = os.path.join(p, "drive_c", "users", "liam", "AppData", "NexonLauncher")
+checks.append(("... and the profile's text files: the launcher's JSON and Chromium's LOG name the new path, a binary file and a "
+               "lookalike left",
+               (open(os.path.join(app, "apps-settings.db")).read().count("users\\\\liam\\\\"), "mini-50" in open(os.path.join(app, "apps-settings.db")).read(),
+                open(os.path.join(app, "LOG")).read().count("users\\liam\\") + open(os.path.join(app, "LOG")).read().count("users/liam/"),
+                b"mini-5" in open(os.path.join(app, "000003.log"), "rb").read(), "2 file(s)" in said),
+               (1, True, 2, True, True)))
 text = open(os.path.join(p, "user.reg")).read() + open(os.path.join(p, "system.reg")).read() + open(os.path.join(p, "userdef.reg")).read()
 checks.append(("a fresh prefix: the profile folder renamed, every registry path of it changed, a lookalike name left",
                (sorted(os.listdir(os.path.join(p, "drive_c", "users"))), "users\\\\mini-5\\\\" in text, '"C:\\\\users\\\\mini-5"' in text,

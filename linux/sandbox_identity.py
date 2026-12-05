@@ -623,7 +623,40 @@ def adopt_win_user(prefix, user):
                 with open(path + ".tmp", "w", encoding="utf-8", errors="surrogateescape") as out:
                     out.write(new)
                 os.replace(path + ".tmp", path)
-    return f"profile folder '{old}' renamed, its paths in the registry changed"
+    files = rewrite_profile_files(os.path.join(users, user), old, user)
+    return f"profile folder '{old}' renamed, its paths in the registry changed" + (f" and in {files} file(s) of it" if files else "")
+
+
+PROFILE_TEXT_MAX = 2 << 20   # (text files bigger than this aren't settings)
+
+
+def rewrite_profile_files(profile, old, new):
+    """Text files under a renamed profile that name its old path, as Windows (C:\\users\\old\\), JSON (C:\\\\users\\\\old) or
+    with slashes, made to name the new one (mini-5 :10, 2026-12-05: the launcher, run before its profile was renamed, kept its
+    download folder in apps-settings.db as C:\\users\\mini-5\\...\\Downloads, and Chromium's LOG files the old path). Binary files
+    (a NUL byte) and big ones are left. Returns how many files changed."""
+    pat = re.compile(r"(users(?:\\\\|\\|/))" + re.escape(old) + r'(?=[\\/"]|$)', re.I | re.M)
+    changed = 0
+    for top, _dirs, names in os.walk(profile):
+        for name in names:
+            path = os.path.join(top, name)
+            try:
+                if os.path.islink(path) or os.path.getsize(path) > PROFILE_TEXT_MAX:
+                    continue
+                with open(path, "rb") as f:
+                    data = f.read()
+                if b"\0" in data or old.encode().lower() not in data.lower():
+                    continue
+                text = data.decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            new_text = pat.sub(lambda m: m.group(1) + new, text)
+            if new_text != text:
+                with open(path + ".tmp", "wb") as out:
+                    out.write(new_text.encode("utf-8"))
+                os.replace(path + ".tmp", path)
+                changed += 1
+    return changed
 
 
 def rehardware(state, account, prefix, force=False):
