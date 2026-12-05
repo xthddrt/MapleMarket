@@ -196,7 +196,7 @@ checks.append(("...open by default: trades only (owner, 2026-12-02: \"auto hide 
                ("const OPEN_FIRST = {trades: true};" in page and "d.open === first ? localStorage.removeItem(key)" in page
                 and "let hours = 1," in page and '<span class="star">*</span>' not in page,
                 "localStorage.setItem(key, d.open" in page,
-                page.count("<details") == 3, "<h2" in page), (True, True, True, False)))
+                page.count("<details class=\"sec\"") == 3, "<h2" in page), (True, True, True, False)))
 checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
                (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
                (True, True, True)))

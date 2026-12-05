@@ -46,6 +46,10 @@
   /* each section opens and closes (owner, 2026-12-02: "all of these should be togglable ... by default toggled off except
      for buy orders and holdings"); what was last chosen is kept in the browser */
   details.sec { margin: 22px 0 0; }
+  /* the market edge: a card like the orders' summary, its breakdown by kind a click away (owner, 2026-12-05) */
+  #edgeBox { padding: 0; } #edgeBox > summary { list-style: none; cursor: pointer; padding: 12px 14px; }
+  #edgeBox > summary::-webkit-details-marker { display: none; }
+  #edgeBox .tbl { margin: 0 14px 14px; }
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
 </style>
@@ -59,7 +63,8 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <p class="muted" id="edge" style="margin:-6px 0 14px"></p>
+  <details class="card" id="edgeBox"><summary class="sum" id="edge"></summary>
+  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Still up, units</th><th>Its profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
@@ -153,12 +158,18 @@ function render() {
     <span class="muted">in the last ${W}</span>`;
   const e = data.edge;
   if (e) {
-    const all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
-    Object.values(e.by_kind).forEach(r => ["ours", "market", "left"].forEach(k => { all[k][0] += r[k][0]; all[k][1] += r[k][1]; }));
-    const tot = all.ours[1] + all.market[1];
-    $("edge").innerHTML = `Market edge: we took <b>${fmt(all.ours[1])}</b> of <b>${fmt(tot)}</b> profit the buy rule would take (${tot > 0 ? (100 * all.ours[1] / tot).toFixed(1) : "—"}%), the market <b>${fmt(all.market[1])}</b>; still up, not sold: ${fmt(all.left[1])}`;
+    const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
+    rows.forEach(([, r]) => ["ours", "market", "left"].forEach(k => { all[k][0] += r[k][0]; all[k][1] += r[k][1]; }));
+    const share = r => r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—";
+    $("edge").innerHTML = `<span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b style="color:var(--bad)">${fmt(all.market[1])}</b> the market's</span>
+      <span><b>${share(all)}</b> our share</span><span><b>${fmt(all.left[1])}</b> still up, not sold</span>
+      <span class="muted" title="profit the buy rule would take, ours against the market's">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
+    const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${fmt(r.ours[0])}</td><td>${fmt(r.ours[1])}</td>
+      <td>${fmt(r.market[0])}</td><td>${fmt(r.market[1])}</td><td>${share(r)}</td><td>${fmt(r.left[0])}</td><td>${fmt(r.left[1])}</td></tr>`;
+    $("edgeKinds").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
   } else {
-    $("edge").textContent = "Market edge: not worked out yet (the server judges the listings every 10 minutes).";
+    $("edge").innerHTML = `<span class="muted">Market edge: not worked out yet (the server judges the listings every 10 minutes).</span>`;
+    $("edgeKinds").innerHTML = "";
   }
   trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
@@ -226,6 +237,7 @@ document.querySelectorAll("details.sec").forEach(d => {
   d.addEventListener("toggle", () => { try { d.open === first ? localStorage.removeItem(key) : localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 });
 $("again").onclick = load;
+$("edgeBox").addEventListener("toggle", render);
 load(); setInterval(load, 30 * 60 * 1000); setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 30 min`), 30000);
 </script>
 </body>
