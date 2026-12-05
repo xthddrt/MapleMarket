@@ -36,25 +36,18 @@
   th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); position: sticky; top: 0; }
   th.l, td.l { text-align: left; }
   td.wrap { white-space: normal; min-width: 220px; max-width: 420px; color: var(--muted); font-size: 12px; }
-  tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
+  th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .v { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
   .v.ok { color: var(--ok); border-color: var(--ok); } .v.warn { color: var(--warn); border-color: var(--warn); }
   .v.bad { color: var(--bad); border-color: var(--bad); } .v.info { color: var(--sign); border-color: var(--sign); }
-  .old { color: var(--bad); font-weight: 600; }
   .err { color: var(--bad); }
-  .chart svg { width: 100%; max-width: 900px; height: auto; display: block; }
-  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 4px 0 0; flex-wrap: wrap; }
-  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin-right: 5px; }
   details summary { cursor: pointer; color: var(--muted); }
   /* each section opens and closes (owner, 2026-12-02: "all of these should be togglable ... by default toggled off except
      for buy orders and holdings"); what was last chosen is kept in the browser */
   details.sec { margin: 22px 0 0; }
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
-  .star { color: var(--muted); }
-  .shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  .shots img { height: 160px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
 </style>
 </head>
 <body>
@@ -66,18 +59,14 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <details class="sec" data-sec="orders"><summary>Buy orders <span class="hint">click a row for its item's last 7 days and, for a miss, its screenshots</span></summary>
-  <div class="tbl"><table><thead><tr><th class="l">Order</th><th class="l">Account</th><th class="l">Item</th><th>Price</th><th>Fair</th><th>Exp. profit</th><th class="l">Verdict</th><th class="l">What the packets show</th><th>Seen → order</th><th>Order → in shop</th><th>Order → bought</th><th class="l">Result (the buyer's)</th></tr></thead><tbody id="orders"></tbody></table></div></details>
-  <details class="sec" data-sec="edge"><summary>Market edge: what the buy rule would take, ours against the market's</summary>
+  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
+  <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
+  <details class="sec" data-sec="edge"><summary>Market Edge</summary>
   <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Seen, not sold, units</th><th>Its profit</th></tr></thead><tbody id="edge"></tbody></table></div></details>
-  <details class="sec" data-sec="missed"><summary>Missed orders by reason</summary>
-  <div class="tbl"><table><thead><tr><th class="l">Reason (from the buyer's packets)</th><th>Orders</th><th>Expected profit lost</th></tr></thead><tbody id="missed"></tbody></table></div></details>
-  <details class="sec" data-sec="top"><summary>The market's biggest trades we missed</summary>
-  <div class="tbl"><table><thead><tr><th class="l">Sold (seen)</th><th class="l">Item</th><th class="l">Kind</th><th>Price each</th><th>Fair</th><th>Units</th><th>Profit at our list price</th><th class="l">Seller</th><th>Ch / room</th><th class="l">First seen</th></tr></thead><tbody id="top"></tbody></table></div></details>
-  <details class="sec" data-sec="holds"><summary>Holdings</summary>
-  <div id="holds"></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div></details>
+  <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
+  <div id="holds"></div></details>
   <p class="muted" id="note"></p>
 </main>
 <script>
@@ -88,12 +77,18 @@ const VERDICT = {
   gone: ["taken off before we got there", "warn"], no_shop: ["shop gone when we got there", "warn"], full: ["shop full", "warn"],
   not_bought_inside: ["up, but we didn't get it", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
-  on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""]};
+  on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""], no_order: ["missed altogether: no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
-// (the sections open by default: Buy orders only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
+// (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
 //  window 3 h by default: "make default window 3h". A section or window the viewer picks is kept in the browser)
-const OPEN_FIRST = {orders: true};
-let hours = 3, data = null, fetchedAt = 0, openChart = null;
+const OPEN_FIRST = {trades: true};
+let hours = 3, data = null, fetchedAt = 0;
+// The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
+// (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left]
+const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"],
+  ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1], ["account", "Account", 1],
+  ["where", "Ch / room"]];
+let sortBy = ["t", -1];
 try { hours = +(localStorage.getItem("buyers.window") || 3) || 3; } catch (e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -157,8 +152,6 @@ function render() {
   $("sum").innerHTML = `<span><b>${o.length}</b> orders</span><span><b style="color:var(--ok)">${bought.length}</b> bought, expected profit <b>${fmt(bought.reduce((s, x) => s + (x.expected_profit || 0), 0))}</b></span>
     <span><b style="color:var(--bad)">${missedN}</b> missed, <b>${fmt(missedP)}</b> lost</span>
     <span class="muted">in the last ${W}</span>`;
-  $("missed").innerHTML = Object.entries(data.missed).sort((a, b) => b[1][1] - a[1][1]).map(([v, [n, p]]) =>
-    `<tr><td class="l">${tag(v)}</td><td>${n}</td><td>${fmt(p)}</td></tr>`).join("") || `<tr><td class="l muted" colspan="3">None missed.</td></tr>`;
   const e = data.edge;
   if (e) {
     const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
@@ -167,34 +160,20 @@ function render() {
       <td>${fmt(r.market[0])}</td><td>${fmt(r.market[1])}</td><td>${r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—"}</td>
       <td>${fmt(r.left[0])}</td><td>${fmt(r.left[1])}</td></tr>`;
     $("edge").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
-    $("top").innerHTML = e.top.map(t => `<tr><td class="l">${when(t.sold_at)}</td><td class="l">${esc(t.name)}</td><td class="l">${esc(KINDS[t.kind] || t.kind)}</td>
-      <td>${fmt(t.each)}</td><td>${fmt(t.fair)}</td><td>${fmt(t.units)}</td><td><b>${fmt(t.profit)}</b></td><td class="l">${esc(t.seller)}</td>
-      <td>${t.channel ?? "—"} / ${t.room ?? "—"}</td><td class="l muted">${when(t.first_seen)}</td></tr>`).join("") || `<tr><td class="l muted" colspan="10">None.</td></tr>`;
   } else {
     $("edge").innerHTML = `<tr><td class="l muted" colspan="8">Not worked out yet: the server judges the listings every 10 minutes.</td></tr>`;
-    $("top").innerHTML = "";
   }
-  $("orders").innerHTML = o.map(x => {
-    const det = [x.detail, x.verdict === "sold_before" && x.others && !x.detail ? `in the shop: ${x.others.join(", ")}` : null].filter(Boolean).join("; ");
-    return `<tr class="click" data-id="${x.id}"><td class="l">${when(x.created_at)} <span class="muted">#${x.id}</span></td><td class="l">${esc(x.account || "—")}</td>
-      <td class="l">${esc(x.item_name)} <span class="muted">${esc(KINDS[x.kind] || x.kind || "")}${x.units > 1 ? ` · ×${x.units}` : ""}</span></td>
-      <td>${fmt(x.price)}</td><td>${fmt(x.fair)}</td><td>${fmt(x.expected_profit)}</td><td class="l">${tag(x.verdict)}</td>
-      <td class="wrap">${esc(det)}</td><td>${secs(x.delay_s)}</td><td>${secs(x.to_shop_s)}</td><td>${secs(x.to_bought_s)}</td>
-      <td class="wrap">${esc(x.result || x.status)}</td></tr>` + (openChart === x.id ? `<tr><td colspan="12" class="chart" id="chart-${x.id}"><span class="muted">Loading…</span></td></tr>` : "");
-  }).join("") || `<tr><td class="l muted" colspan="12">No orders in the last ${W}.</td></tr>`;
-  document.querySelectorAll("#orders tr.click").forEach(r => r.onclick = () => toggleChart(+r.dataset.id));
-  if (openChart) drawChart(openChart);
+  trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
     if (!h) return `<p class="muted">${esc(a.account)}: no inventory record yet.</p>`;
-    const listed = r => r.listed_h == null ? "—" : `${r.listed_h.toFixed(1)} h` + (r.listed_partial ? ""
-      : r.held_h > 0 ? ` <span class="muted">(${Math.round(100 * Math.min(1, r.listed_h / r.held_h))}%)</span>` : "");
+    const items = h.items.filter(r => r.paid != null && r.fair != null), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th><th title="hours it stood in our store since its oldest unit was bought (share of the time held)">Listed</th></tr></thead><tbody>` +
-      h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
-        <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td><td>${listed(r)}</td></tr>`).join("") +
-      `<tr><td class="l"><b>Total</b></td><td class="l muted">${slotLine(h)}</td><td><b>${fmt(h.slots)}</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td><td></td></tr></tbody></table></div>` +
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th title="hours it stood in our store since its oldest unit was bought">Listed</th></tr></thead><tbody>` +
+      items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
+        <td>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
+      `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
   }).join("");
   const f = data.flips;
@@ -203,50 +182,32 @@ function render() {
     (f.length ? `<tr><td class="l" colspan="6"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="8">No sales matched to our buys in the last ${W}.</td></tr>`);
   $("note").innerHTML = `Verdicts come from each buyer PC's own packet recording (buyer_report.py, every 5 min): <b>sold before we got there</b> = the item's slot was already sold when the shop opened for us;
     <b>sold while we were inside</b> = it was up when we came in and someone else's buy took it; <b>relisted</b> = the same item was there at another price (the bait trick);
-    <b>shop gone</b> = we got to the room and the seller's shop didn't open. Seen → order: the scraper's sighting to the order; order → in shop / bought: from the order.
-    Active = seconds with real keyboard or mouse input, 10 s gaps joined. An account's dot: green takes buy orders; amber is up but takes none (shop sell only mode, or its login limit near); red is down.
+    <b>shop gone</b> = we got to the room and the seller's shop didn't open.
+    Hover an outcome for its details. Active = seconds with real keyboard or mouse input, 10 s gaps joined. An account's dot: green takes buy orders; amber is up but takes none (shop sell only mode, or its login limit near); red is down.
     Holdings, Fair: equipment at each copy's own value (the buy rule's fair for its stats when bought; dotted underline), everything else the item's fair.
-    Holdings, Listed = the hours an item stood in our store since its oldest unit was bought (each store opening's list, until it closed, sold out or logged out), and that as a share of the time held. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
+    Holdings: only what we bought to sell. Listed = the hours an item stood in our store since its oldest unit was bought (each store opening's list, until it closed, sold out or logged out). Trades, missed altogether: a sale the scrapers saw that the buy rule would take, with no buy order of ours. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
     profit as if sold at our list price (1% under fair, after the 3% fee). A listing that came and sold between two scraper visits is never seen.`;
 }
 
-async function toggleChart(id) { openChart = openChart === id ? null : id; render(); }
-const charts = {};
-async function drawChart(id) {
-  const el = $(`chart-${id}`);
-  if (!el) return;
-  let c = charts[id];
-  if (!c) {
-    try { c = charts[id] = await (await fetch(`/api/buyers/chart?order=${id}`)).json(); }
-    catch (e) { el.innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`; return; }
-  }
-  if (!$(`chart-${id}`)) return;
-  if (c.error) { el.innerHTML = `<span class="err">${esc(c.error)}</span>`; return; }
-  const sh = c.shots || {}, src = n => `/api/buyers/shot?machine=${encodeURIComponent(sh.machine)}&name=${encodeURIComponent(n)}`;
-  const o = data.orders.find(x => x.id === id), missed = o && !["bought", "bought_part", "waiting", "on_trip"].includes(o.verdict);
-  const shots = (sh.names || []).length ? `<div class="shots">${sh.names.map(n => `<a href="${src(n)}" target="_blank" title="${esc(n)}"><img src="${src(n)}" alt="${esc(n)}" loading="lazy"></a>`).join("")}</div>`
-    : missed ? `<div class="muted" style="margin-top:6px">No screenshots of this order (misses are shot from 2026-12-02 on, kept a week).</div>` : "";
-  const W = 900, H = 240, L = 70, R = 12, T = 12, B = 26, now = Date.now(), t0 = now - 7 * 864e5;
-  const pts = c.sales.filter(s => s[0] >= t0), fair = c.fair;
-  const vals = pts.map(s => s[1]).concat(fair.map(f => f[1]), [c.order.price, c.order.fair].filter(v => v));
-  if (!vals.length) { el.innerHTML = `<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>${shots}`; return; }
-  const sorted = vals.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  let lo = Math.min(q(0.02), c.order.price || Infinity), hi = Math.max(q(0.98), c.order.fair || 0);
-  const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
-  const x = t => L + (t - t0) / (now - t0) * (W - L - R), y = v => T + (1 - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * (H - T - B);
-  let line = "";
-  fair.forEach((f, i) => { const xx = x(Math.max(f[0], t0)); line += i ? ` H${xx.toFixed(1)} V${y(f[1]).toFixed(1)}` : `M${xx.toFixed(1)} ${y(f[1]).toFixed(1)}`; });
-  if (fair.length) line += ` H${x(now).toFixed(1)}`;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map(k => lo + k * (hi - lo));
-  const days = Array.from({length: 8}, (_, k) => t0 + k * 864e5);
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.name)}: fair and sales, 7 days">
-    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" fill="var(--muted)" font-size="11" text-anchor="end">${fmt(v)}</text>`).join("")}
-    ${days.map(t => `<text x="${x(t)}" y="${H - 8}" fill="var(--muted)" font-size="11" text-anchor="middle">${new Date(t).toLocaleDateString([], {month: "short", day: "numeric"})}</text>`).join("")}
-    ${pts.map(s => `<circle cx="${x(s[0]).toFixed(1)}" cy="${y(s[1]).toFixed(1)}" r="${pts.length > 200 ? 2.5 : 4}" fill="var(--sale)" stroke="var(--panel)" stroke-width="${pts.length > 200 ? 1 : 2}"><title>${when(s[0])}: ${fmt(s[1])} each × ${s[2]}</title></circle>`).join("")}
-    <path d="${line}" fill="none" stroke="var(--fair)" stroke-width="2"/>
-    <path d="M${x(c.order.at)} ${y(c.order.price) - 7} l7 7 l-7 7 l-7 -7 z" fill="var(--bad)" stroke="var(--panel)" stroke-width="2"><title>our order: ${fmt(c.order.price)} each (fair then ${fmt(c.order.fair)})</title></path>
-  </svg><div class="legend"><span><i style="background:var(--fair)"></i>fair</span><span><i style="background:var(--sale);height:8px;width:8px;border-radius:50%"></i>sales (${pts.length})</span>
-  <span><i style="background:var(--bad);height:8px;width:8px;transform:rotate(45deg)"></i>our order's price</span><span>${esc(c.note || "")}</span></div>${shots}`;
+function trades(W) {
+  const o = data.orders.map(x => ({t: x.created_at, name: x.item_name, kind: KINDS[x.kind] || x.kind || "", each: x.price / Math.max(x.bundle_size || 1, 1),
+    fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict, account: x.account || "",
+    ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · ")}));
+  const m = (data.edge ? data.edge.unordered : []).map(x => ({t: x.sold_at, name: x.name, kind: KINDS[x.kind] || x.kind || "", each: x.each,
+    fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order", account: "", ch: x.channel, room: x.room,
+    why: `${x.seller || "?"}'s shop, first seen ${when(x.first_seen)}, sold ${when(x.sold_at)}`}));
+  const rows = o.concat(m), [k, dir] = sortBy;
+  const val = r => k === "t" ? Date.parse(r.t) || 0 : k === "outcome" ? (VERDICT[r.verdict] || [r.verdict])[0] : k === "where" ? (r.ch ?? 99) * 100 + (r.room ?? 0)
+    : k === "order" ? r.order ?? -1 : r[k];
+  rows.sort((a, b) => { const x = val(a), y = val(b);
+    return dir * (x == null ? (y == null ? 0 : -1) : y == null ? 1 : typeof x === "string" ? x.localeCompare(y) : x - y); });
+  $("tradesHead").innerHTML = TRADE_COLS.map(([c, t, l]) => `<th class="sort${l ? " l" : ""}" data-k="${c}">${t}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
+  $("tradesHead").querySelectorAll("th").forEach(th => th.onclick = () => {
+    const c = th.dataset.k; sortBy = [c, c === sortBy[0] ? -sortBy[1] : (c === "t" || c === "profit" ? -1 : 1)]; trades(W); });
+  $("trades").innerHTML = rows.map(r => `<tr><td class="l">${when(r.t)}</td><td class="l">${esc(r.name)}</td><td class="l muted">${esc(r.kind)}</td>
+    <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
+    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>`).join("")
+    || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">No trades in the last ${W}.</td></tr>`;
 }
 
 async function load() {

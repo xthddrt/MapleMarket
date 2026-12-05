@@ -13,6 +13,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+import time
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -165,6 +166,20 @@ checks.append(("report kept with its listed spans; the view's holdings use them"
                (kept.get("listed"), kept.get("listed_since"), hb["listed_since"], [(r["name"], r["listed_h"]) for r in hb["items"]]),
                ([[8, "Scroll B", T0, T0 + 2 * H]], T0, iso(T0), [("Scroll B", 2.0)])))
 
+# the trades table's "missed altogether" (owner, 2026-12-05): every market sale in the window with no buy order of ours,
+# newest first; one an order went for (missed or bought) is that order's row, not this list's
+edge = sqlite3.connect(":memory:")
+edge.executescript(buyers.EDGE_SCHEMA)
+nowt = time.time()
+for n, (seller, iid, ago_h) in enumerate([("Ordered", 7, 1), ("Nobody", 8, 2), ("Nobody", 9, 0.5), ("Old", 10, 30)]):
+    sold = iso(nowt - ago_h * H)
+    edge.execute("INSERT INTO offers VALUES (?, ?, ?, 'etc', ?, 100, 1, 1000, 1, 2, ?, ?, ?, 1)",
+                 (buyers.offer_key(seller, iid, 100 / 1, None), iid, f"Item {iid}", seller, sold, sold, sold))   # (each as edge_update: price / bundle)
+db.execute("INSERT INTO buy_orders (created_at, seller, item_id, item_name, price, bundle_size, units, status, result) "
+           "VALUES (?, 'ordered', 7, 'Item 7', 100, 1, 1, 'done', 'gone')", (iso(nowt - 1.2 * H),))
+un = buyers.edge_view(edge, db, 24, lambda i: "etc", now=nowt)["unordered"]
+checks.append(("edge: the market's sales with no order of ours, all of them, newest first", [r["item_id"] for r in un], [9, 8]))
+
 # a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
 checks.append(("a 1 h window: the page offers it first, and the view answers for it",
@@ -175,13 +190,13 @@ checks.append(("a 1 h window: the page offers it first, and the view answers for
 page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
 secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
 checks.append(("page: sections in order, each a toggle",
-               [k for k, _ in secs], ["orders", "edge", "missed", "top", "holds", "flips"]))
-checks.append(("...open by default: buy orders only (owner, 2026-12-02: \"auto hide holdings tab\"); a choice kept only "
+               [k for k, _ in secs], ["trades", "edge", "flips", "holds"]))   # (owner, 2026-12-05: trades on top, holdings last)
+checks.append(("...open by default: trades only (owner, 2026-12-02: \"auto hide holdings tab\"); a choice kept only "
                "when it differs; the window 3 h by default; no star on Listed",
-               ("const OPEN_FIRST = {orders: true};" in page and "d.open === first ? localStorage.removeItem(key)" in page
+               ("const OPEN_FIRST = {trades: true};" in page and "d.open === first ? localStorage.removeItem(key)" in page
                 and "let hours = 3," in page and '<span class="star">*</span>' not in page,
                 "localStorage.setItem(key, d.open" in page,
-                page.count("<details") == 6, "<h2" in page), (True, True, True, False)))
+                page.count("<details") == 4, "<h2" in page), (True, True, True, False)))
 checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
                (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
                (True, True, True)))

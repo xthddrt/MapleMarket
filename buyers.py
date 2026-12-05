@@ -520,7 +520,8 @@ def _offer(edge, key, iid, name, got, seller, each, qty, ch, room, at):
 
 
 def edge_view(edge, ops, hours, group_of, now=None):
-    """{by_kind: {kind: {ours: [units, profit], market: [...], left: [...]}}, top: the market's biggest [...], since}."""
+    """{by_kind: {kind: {ours: [units, profit], market: [...], left: [...]}}, unordered: every market sale the buy rule
+    would take that had no buy order of ours, newest first (owner, 2026-12-05: the trades table's "missed altogether"), since}."""
     import buy_rule
     now = now or time.time()
     lo = iso(now - hours * 3600)
@@ -539,7 +540,10 @@ def edge_view(edge, ops, hours, group_of, now=None):
         units = int(result.split()[1]) if len(result.split()) > 1 and result.split()[1].isdigit() else 1
         mine.add(offer_key(seller, iid, each, serial))
         add(group_of(iid), "ours", units, prof(fair, each, units))
-    top = []
+    ordered = {offer_key(seller, iid, price / max(bundle or 1, 1), serial) for seller, iid, price, bundle, serial in ops.execute(
+        "SELECT seller, item_id, price, bundle_size, serial FROM buy_orders WHERE julianday(created_at) >= julianday(?) - 1",
+        (lo,))}   # (an order made up to a day before the window, for a sale in it)
+    unordered = []
     for key, iid, name, kind, seller, each, units, fair, ch, room, first, last, sold_at, sold_units in edge.execute(
             "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, last_seen, sold_at, "
             "sold_units FROM offers WHERE last_seen >= ? OR sold_at >= ?", (lo, lo)):
@@ -549,12 +553,14 @@ def edge_view(edge, ops, hours, group_of, now=None):
             u = min(sold_units or units or 1, units or 1)
             p = prof(fair, each, u)
             add(kind, "market", u, p)
-            top.append({"sold_at": sold_at, "first_seen": first, "item_id": iid, "name": name, "kind": kind,
-                        "seller": seller, "each": each, "units": u, "fair": fair, "profit": p, "channel": ch, "room": room})
+            if key not in ordered:
+                unordered.append({"sold_at": sold_at, "first_seen": first, "item_id": iid, "name": name, "kind": kind,
+                                  "seller": seller, "each": each, "units": u, "fair": fair, "profit": p, "channel": ch,
+                                  "room": room})
         elif not sold_at:
             add(kind, "left", units or 1, prof(fair, each, units or 1))
-    top.sort(key=lambda r: -r["profit"])
-    return {"by_kind": by, "top": top[:30], "since": _meta(edge, "since")}
+    unordered.sort(key=lambda r: r["sold_at"], reverse=True)
+    return {"by_kind": by, "unordered": unordered, "since": _meta(edge, "since")}
 
 
 # ---------- an order's chart ----------
