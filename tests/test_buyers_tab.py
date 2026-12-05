@@ -165,6 +165,12 @@ checks.append(("report kept with its listed spans; the view's holdings use them"
                (kept.get("listed"), kept.get("listed_since"), hb["listed_since"], [(r["name"], r["listed_h"]) for r in hb["items"]]),
                ([[8, "Scroll B", T0, T0 + 2 * H]], T0, iso(T0), [("Scroll B", 2.0)])))
 
+# a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
+v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
+checks.append(("a 1 h window: the page offers it first, and the view answers for it",
+               ('const WINDOWS = [[1, "1 h"], [3, "3 h"]' in open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read(),
+                isinstance(v1.get("orders"), list), len(v1["orders"]) <= len(v["orders"])), (True, True, True)))
+
 # the page: the sections in the owner's order, each a toggle, only buy orders and holdings open the first time
 page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
 secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
