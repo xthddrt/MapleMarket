@@ -228,7 +228,11 @@ def new_win_user(taken=()):
 #   lan:    an address in a home router's usual range and the router's .1, which is also the DNS forwarder (a home router answers DNS
 #           there too); sandbox.sh gives them to pasta (-a, -g, --dns-forward), resolv.conf and packet_redirect.sh's fence.
 # Like the board, only identities made from now on (or rehardware): an account that has run keeps what it showed.
-SCREEN_SIZES = ("1440x900", "1600x900", "1680x1050", "1920x1080")
+# (Not 1680x1050 or 1920x1080 any more: the display's window with its title bar doesn't fit under the top bar of a 1920x1080 monitor,
+#  so the desktop maximized it and, once the monitor went away and back (a KVM switch), restored it to 3/4 of the screen: mini-7 :6,
+#  2026-12-05, built at 1920x1080, shrank to 1390x749, the game's window to 1366x727 and the channel clicks missed for 2 min. Both
+#  sizes left fit a 1080p monitor's free area; own_display.sh grows a display back when it ends up too small for the game anyway.)
+SCREEN_SIZES = ("1440x900", "1600x900")
 LAN_NETS = ("192.168.0", "192.168.1", "192.168.2", "192.168.50", "192.168.86", "10.0.0")
 
 
