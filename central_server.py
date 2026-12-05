@@ -1957,6 +1957,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                         its rows are that account's)
     "mini-4-9": "mini-4.2",   # (mini-4 :9, built from nothing 2026-12-03 for a new account after :8's was blocked; owner: "on pc
     #                           tab this will be mini 4.2")
+    "mini-4-10": "mini-4.3",   # (mini-4 :10, built from nothing 2026-12-05 for a second account that takes 12 h turns with :9's,
+    #                            the two sharing :9's one Mysterium sign-in; owner: "create for me a new wayland profile", its PCs
+    #                            tab name "mini-4.3", "have it as 4.3 in pc name")
     "mini-8-5": "mini-8.1",   # (mini-8 :5, built from nothing 2026-12-04, BreadBkr168, its runner from 17:00; owner: "yes add it
     #                           as mini-8.1")
     "mini-9-5": "mini-9",   # (mini-9 :5, built from nothing 2026-12-04, scraper; owner: "make sure its uploading correctly to
