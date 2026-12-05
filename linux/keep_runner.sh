@@ -9,7 +9,8 @@
 # the one the sandbox started under) and is still so a minute later, or one that reaches nothing on DEAD_LOOKS looks in a
 # row: the runner, the sandbox and the display restarted at once, past the RESTART_GAP_S wait, a dead one onto a new exit (a
 # moved exit not counted as a restart that didn't help; a dead one counted, so a VPN that stays down ends in giving up). Not after a stop on purpose
-# (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
+# (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. Nor for an account
+# Nexon blocked (account_block.py; the login saw its box): the keeper ends at its next look. At the end the runner is left running.
 #
 #   systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
 #     'cd <this folder> && MM_DISPLAY=:6 setsid nohup linux/keep_runner.sh 12 >/dev/null 2>&1 </dev/null & disown'
@@ -132,6 +133,9 @@ else:
     sys.exit(1)
 PY
 }
+blocked() {   # Nexon blocked this checkout's account (account_block.py: the login saw its box): says so, else nothing
+  local out; out=$(.venv/bin/python account_block.py check 2>/dev/null); [ $? -eq 3 ] && echo "$out"
+}
 worked() {   # a room read since the last restart: a crawl log of a runner started after it ("Done: ..." per room)
   local since f t
   since=$(date -d "@$last" '+%Y%m%d%H%M%S')
@@ -149,6 +153,14 @@ say "watching $D until $(date -d @$END '+%F %T')"
 before=""; runner_up || before=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
 rooms=""; room_at=$(date +%s)   # (the newest crawl log and its rooms read, and when that last changed)
 while [ "$(date +%s)" -lt "$END" ]; do
+  # (mini-5 :8, 2026-12-05 03:29-05:58: Nexon blocked the account, and 7 restarts in 2.5 h each signed in and logged in
+  #  again under the box before the keeper gave up. Owner: "why didn't you restart sooner ... see if you can improve
+  #  restart logic"; then "Stop on block box": a blocked account gets no restart at all)
+  b=$(blocked)
+  if [ -n "$b" ]; then
+    runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
+    say "$b: not started again; the keeper ends"; exit 0
+  fi
   sleep 60
   why=""; display=""; drift=""; newexit=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)

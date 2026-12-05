@@ -10,6 +10,7 @@ import time
 
 import cv2
 
+import account_block
 import shop_reader as sr
 
 LOGIN_CHANNEL = 18
@@ -276,6 +277,33 @@ class GameRestarted(Exception):
     starts its next turn (task_runner) instead of going on with the old window."""
 
 
+class AccountBlocked(BaseException):
+    """Nexon blocked this account (its box over the login screen; account_block.py): nothing more is tried. A
+    BaseException, as SystemExit is: every retry on the way (ensure_in_game, restart_client, the runner's passes) catches
+    Exception, and none of them can help here (mini-5 :8, 2026-12-05: 7 restarts in 2.5 h)."""
+
+
+def _blocked(hwnd, frame, text, log=print):
+    """The blocked box seen: the screen saved, the mark written, one alert; AccountBlocked raised. Nothing clicked (its
+    OK closes the game; the box stays for the owner to see)."""
+    path = sr.capture_path("failed", what="blocked_login")   # (a login screen: pc_share never uploads it)
+    try:
+        cv2.imwrite(path, frame)
+    except Exception:   # noqa: BLE001  (the mark and the alert matter more)
+        path = None
+    mark = account_block.note(text, path)
+    why = account_block.why(mark)
+    log(f"=== login: the game says this account has been {mark['kind'] or ''}{' ' if mark['kind'] else ''}blocked "
+        f"by Nexon; screenshot: {path}")
+    log(f"=== {why}: no more logins, restarts or sign-ins for it; this runner ends, its keeper too")
+    try:
+        import money_swap
+        money_swap._alert(f"{money_swap.account() or 'this PC'}: {why}", kind="account_blocked")
+    except Exception:   # noqa: BLE001
+        pass
+    raise AccountBlocked(why)
+
+
 TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15: "after 5
 WAIT_AFTER_TRIES_S = 30 * 60   # tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
 # ... but 30 min only when the round saw maintenance (its popup, or the launcher saying so: maintenance.seen); any other
@@ -480,7 +508,12 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     while time.time() < deadline:
         frame = sr.grab(hwnd)
         ws = words(frame)
-        if connection_lost(" ".join(w for w, _, _ in ws)):
+        text = " ".join(w for w, _, _ in ws)
+        if account_block.says_blocked(text):
+            # (Nexon's "This ID has been permanently blocked" box over the login screen: first, as no click can help;
+            #  mini-5 :8, 2026-12-05 03:32-05:56, Login clicked under it every 10-15 s)
+            _blocked(hwnd, frame, text, log)
+        if connection_lost(text):
             # (the owner, 2026-11-15: click OK and sign in again, or restart through the launcher: OK first, as it's
             # quick; the box back again means the login itself fails (a passport already used?): a fresh sign-in)
             again, box = box, True
@@ -504,7 +537,7 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
             time.sleep(POLL_S)
             continue
         box = False
-        if says_unverified(" ".join(w for w, _, _ in ws)):
+        if says_unverified(text):
             log("  login: the game says this account has not been verified")
             new = restart_client("the account isn't verified", log)
             if new is None:

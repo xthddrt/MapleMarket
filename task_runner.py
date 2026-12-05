@@ -193,6 +193,12 @@ _threading.Thread(target=_hang_watch, name="hang watch", daemon=True).start()
 faulthandler.enable(file=log)   # (a real crash, e.g. an access violation, still says where it was)
 print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" (by the {os.environ['MM_STARTED_BY']})"
                                                         if os.environ.get("MM_STARTED_BY") else ""))
+import account_block   # noqa: E402  (an account Nexon blocked: nothing run for it; owner, 2026-12-05)
+_blocked_mark = account_block.current()
+if _blocked_mark is not None:
+    print(f"=== {account_block.why(_blocked_mark)}: not started; delete that file to start it anyway", flush=True)
+    print(f"FINISHED {datetime.now():%Y-%m-%d %H:%M:%S}", flush=True)
+    sys.exit(account_block.BLOCKED_EXIT)
 try:
     # The process's settings for a long scrape. Windows: scheduled tasks start at below-normal priority, and
     # while the game is in front Windows also puts them in power-saving "efficiency mode", which made OCR about
@@ -825,6 +831,10 @@ try:
         room_crawler.main(args)
 except Exception:
     traceback.print_exc()
+except BaseException as _e:   # (login.AccountBlocked: Nexon blocked the account; no pass, fix or restart can help)
+    if type(_e).__name__ != "AccountBlocked":
+        raise
+    print(f"=== {_e}: this runner ends (account_block.py)", flush=True)
 try:
     if sync_client.configured():
         p = (globals().get("SYNC_PROC") or [None])[0]
