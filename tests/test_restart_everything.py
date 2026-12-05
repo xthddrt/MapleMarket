@@ -107,11 +107,16 @@ try:
         rc = (0 if next(ups, True) else 1) if cmd[0] == "xdpyinfo" else 0
         return types.SimpleNamespace(stdout="", returncode=rc)
     subprocess.run = fake_run
+    # (its display started for real only through Popen: faked too, with the X reconnect; else every run of the suite
+    #  opened a real Xwayland :5 window on the PC's desktop, owner 2026-12-05: "why is wayland 5 constantly popping up")
+    saved_popen, subprocess.Popen = subprocess.Popen, lambda *a, **k: ran.append(a[0][1] if a and len(a[0]) > 1 else None)
+    saved_reconnect, gio.linux.reconnect = gio.linux.reconnect, lambda *a, **k: None
     saved_sleep, arm.time.sleep = arm.time.sleep, lambda s: None
     try:
         ok = arm.restart_everything(lambda m: None)
     finally:
         arm.time.sleep = saved_sleep
+        subprocess.Popen, gio.linux.reconnect = saved_popen, saved_reconnect
         gio.linux.NESTED = saved_nested
     checks.append(("restart_everything: the sandbox stopped, then the display ended, and back",
                    (ok, [c for c in ran if c][:2]), (True, ["/x/linux/sandbox.sh", "pkill"])))
