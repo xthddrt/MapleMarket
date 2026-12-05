@@ -270,17 +270,10 @@ async function drawChart(r) {
 }
 
 async function load() {
-  // (the last copy of this window shown at once, then the server's: owner, 2026-12-05, "buyer tab still take a second a
-  //  little lag to load"; the browser's own copy, per window)
-  const key = `buyers.data.${hours}`;
-  if (!data || data.hours !== hours) {
-    try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c && c.data) { data = c.data; fetchedAt = c.at; render(); } } catch (e) {}
-  }
   try {
     const r = await fetch(`/api/buyers?hours=${hours}`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     data = await r.json(); fetchedAt = Date.now(); render();
-    try { localStorage.setItem(key, JSON.stringify({at: fetchedAt, data})); } catch (e) {}
   } catch (e) {
     $("accts").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
   }

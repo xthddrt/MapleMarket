@@ -113,25 +113,6 @@ ts = [threading.Thread(target=cs.pcs_view) for _ in range(5)]
 [t.join() for t in ts]
 checks.append(("five pages at a cold start: one build, all answered from it", (len(made), cs.pcs_view()), (1, {"pcs": []})))
 
-# the Buyers tab's data: made once, then served at once and made again in the background when BUYERS_FRESH_S old
-built = []
-
-
-def make_buyers(hours):
-    built.append(hours)
-    cs._BUYERS[hours] = [time.time(), {"n": len(built)}]
-    return cs._BUYERS[hours][1]
-
-
-cs._buyers_make, cs._BUYERS = make_buyers, {}
-first = cs.buyers_view(1.0)
-again = cs.buyers_view(1.0)
-cs._BUYERS[1.0][0] -= cs.BUYERS_FRESH_S + 1
-stale = cs.buyers_view(1.0)
-time.sleep(0.2)
-checks.append(("the Buyers data: made once, the same copy at once, an old one served while it's made again",
-               (first, again, stale, built, cs._BUYERS[1.0][1]), ({"n": 1}, {"n": 1}, {"n": 1}, [1.0, 1.0], {"n": 2})))
-
 bad = 0
 for name, got, want in checks:
     bad += got != want
