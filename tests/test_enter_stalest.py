@@ -1,6 +1,7 @@
-"""room_mover.enter_stalest: after each channel, the stalest channel is tried 3 times, the 2nd stalest twice, every other
-once, in order, until one lets us in (owner, 2026-11-15); a server refusal isn't a stuck client; a channel another PC
-holds is passed over. Offline: the game and the server are faked.
+"""room_mover.enter_stalest: after each channel, the channel the server hands us is entered; one that refuses entry is
+tried CHANNEL_TRIES times, then the next in the server's line is asked for (the channel queue, owner 2026-12-05; before
+it the stalest 8 times, the 2nd twice, the rest once); a server refusal isn't a stuck client. Offline: the game and the
+server are faked.
 
     python tests/test_enter_stalest.py      ends with FAILURES: n
 """
@@ -28,20 +29,25 @@ def fake_game(lets_in, refusal=True, unanswered=False):
 
 
 quiet = lambda *a: None
+N = rm.CHANNEL_TRIES
+wait, rm.NONE_FREE_WAIT_S = rm.NONE_FREE_WAIT_S, 0
 try:
     rm.to_entrance = lambda hwnd: True
-    rm.claim_channel = lambda order, **kw: (order[0], None)
+    asked = []
+    rm.claim_channel = lambda order, **kw: asked.append((order[:], kw.get("scraped"))) or (order[0], None)
     fake_game({3})
-    checks.append(("1 and 4 full: 1 TRIES_BY_RANK[0] times, 4 twice, then 3 (once is enough)",
-                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet), tried[:]), ((3, False, 0), [1] * rm.TRIES_BY_RANK[0] + [4, 4, 3])))
-    tried.clear()
-    fake_game({16})
-    checks.append(("1, 4, 3 full: the rest once each, in order",
-                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet)[0], tried[:]), (16, [1] * rm.TRIES_BY_RANK[0] + [4, 4, 3, 16])))
+    checks.append(("1 and 4 full: each tried CHANNEL_TRIES times, then the next in line asked for, 3 lets us in",
+                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet, scraped=9), tried[:]), ((3, False, 0), [1] * N + [4] * N + [3])))
+    checks.append(("...each ask leaves out the channels that refused; the channel scraped is told once, with the first",
+                   asked[:], [([1, 4, 3, 16], 9), ([4, 3, 16], None), ([3, 16], None)]))
     tried.clear()
     fake_game({1})
-    checks.append(("the stalest lets us in at once: no other tried",
+    checks.append(("the server's channel lets us in at once: no other tried",
                    (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (1, [1])))
+    tried.clear()
+    fake_game(set())
+    checks.append(("every channel refusing: each tried in its turn, then none",
+                   (rm.enter_stalest(None, [1, 4], log=quiet)[:2], tried[:]), ((None, False), [1] * N + [4] * N)))
     tried.clear()
     fake_game(set(), refusal=False)
     checks.append(("changes failing without a refusal: stuck after STUCK_CHANNELS",
@@ -68,18 +74,17 @@ try:
     tried.clear()
     fake_game({4})
     rm.claim_channel = lambda order, **kw: (4, None) if 1 in order else (order[0], None)
-    checks.append(("1 is another PC's: passed over; 4 is then the stalest, tried first",
+    checks.append(("1 is another PC's: the server hands out 4, entered",
                    (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (4, [4])))
     tried.clear()
     fake_game({3})
     rm.claim_channel = lambda order, **kw: (None, "URLError: down")
-    # (unclaimed, the 5 stalest are shuffled first (unclaimed_order, 2026-11-24; its own checks: test_channel_claims):
-    #  left as they are here, so the order of tries is known. Was flaky since the shuffle came: 5 runs in 6 failed)
-    shuffle, rm.unclaimed_order = rm.unclaimed_order, list
-    late, rm.late_claim = rm.late_claim, lambda ch, log=print: None
-    checks.append(("the server down: tried unclaimed, same order",
-                   (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (3, [1] * rm.TRIES_BY_RANK[0] + [4, 4, 3])))
-    rm.unclaimed_order, rm.late_claim = shuffle, late
+    # (unclaimed: the line of the server's last answer walked alone, walk_line; its own checks: test_channel_queue)
+    late, rm.late_claim = rm.late_claim, lambda ch, log=print, scraped=None: None
+    rm.LINE[0] = ([1, 4, 3], 1)
+    checks.append(("the server down: the last line walked, each channel tried in its turn",
+                   (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (3, [1] * N + [4] * N + [3])))
+    rm.late_claim, rm.LINE[0] = late, None
     tried.clear()
     rm.claim_channel = lambda order, **kw: (None, "every channel is taken by another PC ([1, 4, 3])")
     checks.append(("every channel taken: none tried", (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]),
@@ -88,12 +93,13 @@ try:
     fake_game({4})
     asked = []
     rm.claim_channel = lambda order, **kw: asked.append(order[:]) or (order[0], None)
-    checks.append(("a claim made in the background (first_claim): not asked again; 1 another PC's, 4 tried",
+    checks.append(("a claim made in the background (first_claim): not asked again, its channel entered",
                    (rm.enter_stalest(None, [1, 4, 3], log=quiet, first_claim=(4, None))[0], tried[:], asked),
-                   (4, [4], [[4, 3]])))
+                   (4, [4], [])))
 finally:
     channel.change_channel, rm.to_entrance, rm.claim_channel, rm._vpn_dead_now = saved
     channel.LAST_UNANSWERED = False
+    rm.NONE_FREE_WAIT_S = wait
 
 bad = 0
 for name, got, want in checks:

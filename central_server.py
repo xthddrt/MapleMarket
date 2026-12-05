@@ -756,7 +756,7 @@ def open_ops_db(main=None):
             claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT, raced_by TEXT, passed_by TEXT, for_account TEXT);
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
         CREATE TABLE IF NOT EXISTS channel_claims (machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS channel_left (machine TEXT NOT NULL, channel INTEGER NOT NULL, left_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS channel_line (channel INTEGER PRIMARY KEY, taken_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS inventory (
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, taken_at TEXT NOT NULL, reason TEXT,
             mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
@@ -1447,20 +1447,24 @@ def order_results(body):
     return {"done": len(body["results"]) - len(passed), "passed": passed}
 
 
-CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~11 min, longer with buy trips), or until
-                         # it claims its next channel: a PC that stopped can't hold a channel for longer
-ACTIVE_S = 3 * 60        # a channel another PC started a room crawl in this recently is taken too (a PC whose claim failed)
-# (was 10 min and LEFT_S 30, LEFT_MIN_S 3: made for 2-3 PCs taking ~11 min a channel. With 10 PCs taking ~2 min a channel
-#  (2026-11-28) 35 of the 40 channels were taken at any moment, so each PC went round its own ~5 channels, 6 min old, and
-#  left the others' at 12-18 min; owner: "Yes, change it": a channel is another PC's only while it holds it)
+# THE CHANNEL QUEUE (owner, 2026-12-05: "way too many rules"; "i want it simple and correct and addresses the main edge
+# cases"). Five rules, the server's in claim_channel, the runner's in room_mover.enter_stalest:
+#   1. the channels stand in one line, ordered by when each was last taken by a PC that then scraped it (channel_line);
+#   2. a PC asking gets the first channel in line that no other PC is in;
+#   3. a PC is in its channel until it asks for the next; one gone quiet CLAIM_IDLE_S is no longer in it (live_claims);
+#   4. a channel moves to the back of the line only once scraped: refused or abandoned, it keeps its place;
+#   5. a channel that refuses entry is tried room_mover.CHANNEL_TRIES times, then the next in line is asked for.
+# The server silent: each PC walks the line of its last answer by itself (room_mover.walk_line).
+# (Before it: a 5-minute "left" wall, a 3-minute "active" rule and each runner's own stalest-first order. With 13 PCs the
+#  wall and the claims took 38-40 of the 40 channels, 46% of passes were a PC back on its own channel, and no room could
+#  be fresher than ~7 min however many PCs scraped: 6 h of 2026-12-05. Simulated with those passes: equal at 13 PCs,
+#  the queue ahead from 16, where the wall left 18% of asks with no channel free.)
+CLAIM_S = 30 * 60        # a PC's channel claim lasts this long at most, or until it claims its next channel
 CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has started a crawl in that channel since (owner,
                          # 2026-10-12: a runner stopped right after claiming kept channel 1, the stalest, for 30 min)
-LEFT_S = 5 * 60          # a channel another PC held LEFT_MIN_S or more and left this recently is taken too: its crawls may
-LEFT_MIN_S = 60          # not be in the coverage yet (uploads 15-80 s) (2026-11-25 12:05-12:17 CST, uploads held up: channels 39, 30 and 6
-                         # were each scraped twice, by linux3 and richard-linux-6). Held under LEFT_MIN_S: not scraped there.
-RECENT_CRAWLS = 5000     # claim_channel reads only this many newest crawls (~2 h at 2026-12-05's ~2,400 an hour; owner: "lets
-                         # do 5000"): ACTIVE_S's ~120 are among them, late uploads too (0.03 s, where all crawls took 1-2 s)
-# (a claim still in force: young, or its PC crawling there since: live_claims)
+LEFT_MIN_S = 60          # a runner from before the queue doesn't say whether it scraped the channel it leaves: in it
+                         # this long, it did (under: refused, never scraped)
+ACTIVE_S = 3 * 60        # /api/coverage's "active" channels, for runners from before the queue (their busy channels)
 def _ops_ro():
     """A read-only connection to the ops database (for the readers; created first if it isn't there yet)."""
     ops()
@@ -1532,45 +1536,47 @@ def known_shops(db, channel, pairs, hours):
 
 
 def claim_channel(body):
-    """--next oldest (room_mover.pick_oldest; owner, 2026-10-11: two PCs must never scrape one channel at once):
-    {"machine": name, "candidates": [channels, stalest first]} -> {"channel": the first candidate no other PC holds
-    (claimed within CLAIM_S, a room crawl started there within ACTIVE_S, or left within LEFT_S), now this PC's claim; None if all are
-    taken, "taken": [...]}. One request at a time (write_lock): two PCs asking at the same moment get different
-    channels."""
+    """The channel queue's one request (the rules above; owner, 2026-10-11: two PCs must never scrape one channel at
+    once): {"machine": name, "candidates": [the channels it may take], "scraped": the channel it has just scraped, or
+    None (refused, or just started)} -> {"channel": the first candidate in line no other PC is in, now this PC's claim
+    (None: every one is another PC's), "taken": [the others' channels], "line": the candidates in line (the others'
+    by when they took them, the one handed out last), "n": the PCs scraping now}. One request at a time (ops_lock):
+    two PCs asking at the same moment get different channels. A runner from before the queue sends no "scraped": the
+    channel it leaves counts as scraped after LEFT_MIN_S in it; and its candidates' order (stalest first) only breaks
+    ties and places the channels never taken (the line's start, the day the queue came)."""
     machine = str(body.get("machine") or "")
     cands = [int(c) for c in body.get("candidates") or []]
     if not machine or not cands:
         raise ValueError("a claim needs the machine and its candidate channels")
-    # (read before ops_lock, and only the newest crawls: it scanned all ~475k crawls, 1.5 s on a quiet disk and far longer on
-    #  a busy one (central.db 5.9 GB, the server 1.9 GB of memory), holding ops_lock all the while: every beat, order claim
-    #  and channel claim queued behind it. 2026-12-05 04:57-04:59Z: a 2-minute stall, orders 1252 and 1253 claimed after
-    #  their runner had given up. A crawl started within ACTIVE_S was uploaded since, so it is among the newest rows)
-    central = _central_ro()
-    try:
-        active = {r[0] for r in central.execute(
-            "SELECT DISTINCT c.channel FROM crawls c CROSS JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
-            "WHERE c.id > (SELECT max(id) FROM crawls) - ? AND o.machine != ? AND c.channel IS NOT NULL "
-            "AND julianday(c.started_at) >= julianday('now') - ? / 86400.0", (RECENT_CRAWLS, machine, ACTIVE_S))}
-    finally:
-        central.close()
     with ops_lock:
         db = ops()
         db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
-        taken = {ch for ch, m, _ in live_claims(db) if m != machine}
-        db.execute("DELETE FROM channel_left WHERE julianday(left_at) < julianday('now') - ? / 86400.0", (LEFT_S,))
-        taken |= {r[0] for r in db.execute("SELECT channel FROM channel_left WHERE machine != ?", (machine,))}
-        taken |= active
-        pick = next((c for c in cands if c not in taken), None)
+        live = live_claims(db)
+        mine = db.execute("SELECT channel, COALESCE(first_at, claimed_at), (julianday('now') - julianday("
+                          "COALESCE(first_at, claimed_at))) * 86400.0 FROM channel_claims WHERE machine = ?",
+                          (machine,)).fetchone()
+        if "scraped" in body:
+            done = int(body["scraped"]) if body["scraped"] is not None else None
+        else:
+            done = mine[0] if mine and mine[2] >= LEFT_MIN_S else None
+        if done is not None:
+            # (rule 4: to the back of the line, at the time it was taken; one scraped with no claim of it here, the
+            #  server silent then: now)
+            db.execute(f"INSERT INTO channel_line (channel, taken_at) VALUES (?, COALESCE(?, {UTC_NOW})) "
+                       "ON CONFLICT(channel) DO UPDATE SET taken_at = excluded.taken_at",
+                       (done, mine[1] if mine and mine[0] == done else None))
+        held = {ch: at for ch, m, at in live if m != machine}
+        line = dict(db.execute("SELECT channel, taken_at FROM channel_line"))
+        place = {c: i for i, c in reversed(list(enumerate(cands)))}
+        pick = min((c for c in cands if c not in held), key=lambda c: (line.get(c, ""), place[c]), default=None)
         if pick is not None:
-            db.execute("INSERT INTO channel_left (machine, channel, left_at) SELECT machine, channel, "
-                       "strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM channel_claims WHERE machine = ? AND channel != ? AND "
-                       "(julianday('now') - julianday(claimed_at)) * 86400.0 >= ?", (machine, pick, LEFT_MIN_S))
             db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) VALUES "
                        f"(?, ?, {UTC_NOW}, {UTC_NOW}) ON CONFLICT(machine) DO UPDATE SET claimed_at = excluded.claimed_at, "
                        "first_at = CASE WHEN channel = excluded.channel THEN COALESCE(first_at, claimed_at) "
                        "ELSE excluded.first_at END, channel = excluded.channel", (machine, pick))
         db.commit()
-    return {"channel": pick, "taken": sorted(taken)}
+    order = sorted(dict.fromkeys(cands), key=lambda c: ("~" if c == pick else held.get(c) or line.get(c, ""), place[c]))
+    return {"channel": pick, "taken": sorted(held), "line": order, "n": len({m for _, m, _ in live} | {machine})}
 
 
 # ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
@@ -3421,7 +3427,7 @@ class Handler(review_server.Handler):
                     "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
                     "WHERE julianday(c.started_at) >= julianday('now') - ? / 86400.0 GROUP BY c.channel, o.machine",
-                    (ACTIVE_S,)).fetchall()   # (ACTIVE_S: a PC on code with the 10-min room_mover.BUSY_S gets the same busy as the new)
+                    (ACTIVE_S,)).fetchall()   # (for runners from before the channel queue: their busy channels)
                 try:   # each PC's claimed channel (claim_channel) counts as active too (claims in ops.db)
                     odb = _ops_ro()
                     try:

@@ -66,65 +66,14 @@ check("the server out of reach: this PC's own crawls only, said so", (sorted(rm.
                                                                      len(msgs)), ([1], 1))
 sync_client.configured, sync_client.get, sync_client.load_config = saved
 
-# A channel whose every room was crawled completely in the last ROOM_FRESH_MIN is never picked, by the background pick
-# during the last room (_pick_next) or any other (channel_order; owner, 2026-12-04: "make it every room crawled in the
-# last 1 minute never triggers background pick": entered, every room was skipped, an empty sweep and a pick again,
-# channel 39 three times at 18:34 on mini-4.2, 47 s)
-rm.ROOM_FRESH_MIN = 1.0
-rm._QUIET[0] = 0.0   # (the server "out of reach" above marked it quiet: its coverage wouldn't be asked)
-import tempfile  # noqa: E402
-picks_path = os.path.join(tempfile.mkdtemp(), "market.db")   # (a file: _pick_next opens its own connection, sr.open_db)
-picks = sqlite3.connect(picks_path)
-for sql in ("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, channel INTEGER, room INTEGER, "
-            "shops_found INTEGER, shops_logged INTEGER, shops_known INTEGER, shops_failed INTEGER, finished_all INTEGER, "
-            "channel_confirmed INTEGER)",
-            "CREATE TABLE crawl_shops (crawl_id INTEGER, x INTEGER, y INTEGER, outcome TEXT, scan_id INTEGER)"):
-    picks.execute(sql)
-
-
-def crawled(ch, room, minutes_ago, complete=1):
-    picks.execute("INSERT INTO crawls (started_at, finished_at, channel, room, shops_found, shops_logged, shops_failed, "
-                  "finished_all) VALUES (?, ?, ?, ?, 20, 20, 0, ?)", (iso(minutes_ago + 1), iso(minutes_ago), ch, room, complete))
-
-
-for r in (1, 2, 3):
-    crawled(5, r, 0.5)                    # ch5: every room by this PC 30 s ago
-crawled(6, 1, 0.5)                        # ch6: rooms 1-2 by this PC, room 3 by another PC (the server's coverage)
-crawled(6, 2, 0.5)
-crawled(7, 1, 0.5)                        # ch7: room 3 3 min ago: due
-crawled(7, 2, 0.5)
-crawled(7, 3, 3)
-for r in (1, 2, 3):
-    crawled(8, r, 0.5, complete=0)        # ch8: visits cut short (not complete): due
-picks.commit()
-cov = {"rooms": [[6, 3, iso(0.5), None], [9, 1, iso(20), None]], "active": []}
-saved = (sync_client.configured, sync_client.get, sync_client.load_config)
-sync_client.configured, sync_client.load_config = (lambda: True), (lambda: {"machine": "me"})
-sync_client.get = lambda cfg, path, timeout=15: cov
-rm._COVERAGE[1] = None
-lines = []
-order = rm.channel_order([5, 6, 7, 8, 9], [1, 2, 3], db=picks, log=lines.append)
-check("channels 5 (this PC) and 6 (this PC and another) with every room crawled in the last minute: not in the order; "
-      "7 (a room 3 min ago), 8 (visits cut short) and 9 are", sorted(order), [7, 8, 9])
-check("...said so", any("channels 5, 6: every room crawled completely in the last 1 min: not picked" in ln for ln in lines),
-      True)
+# The next channel's claim, made in the background as the last room starts (_pick_next): the channels left this pass,
+# and the channel being scraped told to the server
 claimed = []
-saved_claim, rm.claim_channel = rm.claim_channel, lambda order, **kw: (claimed.append(list(order)) or (order[0], None))
-saved_open, rm.sr.open_db = rm.sr.open_db, lambda: sqlite3.connect(picks_path)
-order, claim, lines = rm._pick_next([5, 6, 7, 8, 9], [1, 2, 3], set())
-check("the background pick (during the last room): neither in its order nor asked of the server",
-      (sorted(order), sorted(claimed[0]), claim[0] in (7, 8, 9)), ([7, 8, 9], [7, 8, 9], True))
-check("...and with every channel's rooms crawled in the last minute: no order, nothing claimed",
-      (rm._pick_next([5, 6], [1, 2, 3], set())[:2], len(claimed)), (([], None), 1))
-picks.execute("UPDATE crawls SET finished_at = ? WHERE channel = 5", (iso(4),))
-picks.commit()
-check("a minute on (its rooms 4 min old): channel 5 is picked again",
-      5 in rm.channel_order([5, 6], [1, 2, 3], db=picks, log=lambda *a: None), True)
-rm.ROOM_FRESH_MIN = 0.0
-check("ROOM_FRESH_MIN 0 (monitor-filter's full audit): no channel left out",
-      sorted(rm.channel_order([5, 6, 7], [1, 2, 3], db=picks, log=lambda *a: None)), [5, 6, 7])
-rm.claim_channel, rm.sr.open_db = saved_claim, saved_open
-sync_client.configured, sync_client.get, sync_client.load_config = saved
+saved_claim, rm.claim_channel = rm.claim_channel, lambda order, **kw: (claimed.append((list(order), kw)) or (order[0], None))
+check("the background claim: the channels not refused this pass, the channel scraped told",
+      (rm._pick_next([5, 6, 7, 8], {6}, 5), claimed), ((5, None), [([5, 7, 8], {"scraped": 5})]))
+check("...no channel left: nothing asked", (rm._pick_next([5, 6], {5, 6}, 5), len(claimed)), (None, 1))
+rm.claim_channel = saved_claim
 
 bad = 0
 for name, got, want in checks:

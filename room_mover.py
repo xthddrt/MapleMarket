@@ -2881,20 +2881,15 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
 
 # A crawl refreshes its room only when it read most of the room's shops (owner, 2026-10-14: rooms left part way, for a
 # buy order, a disconnect or a stop, were counted fresh and stayed stale unseen; 107 finished crawls in 2 days had read
-# under 60% of their shops, e.g. 0 of 20 when left for an order); a channel is as stale as its 3rd-stalest room, or a room
-# left 20 min behind the rest. The rule is channel_age's, shared with central_server's /api/coverage and its PCs tab.
-FRESH_SHARE = channel_age.FRESH_SHARE
-STALE_ROOMS = channel_age.STALE_ROOMS
-LAGGING_ROOM_S = channel_age.LAGGING_ROOM_S
-LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms crawled this recently are skipped in its pass
+# under 60% of their shops, e.g. 0 of 20 when left for an order). The rule is channel_age's, shared with central_server's
+# /api/coverage and its PCs tab.
 # (shops read before and not opened again count as read; shops still full at the end (crawl_shops outcome 'full': no PC
 # can get in) are left out of the room's count: owner 2026-11-16, channel 21 room 18 stayed 28 h stale on 1 full shop of 3)
 FRESH_SQL = channel_age.fresh_sql()   # (an empty visit cut short is not fresh: channel_age.fresh_sql)
 ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
 #                      None: no channel reached (an error, a refusal)
 ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 1))   # a room crawled completely this recently in the same
-# channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run), and a channel
-# whose every room was is never picked (channel_order, ALL_FRESH)
+# channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
 # (1 min since 2026-12-04, was 5; owner: "make it every room crawled in the last 1 minute never triggers background
 #  pick": with the fleet every channel's rooms were ~6 min old, and 56 of mini-4.2's 294 channel changes that day found
 #  every room crawled within 5 min, an empty sweep and a pick again, e.g. channel 39 three times at 18:34, 47 s)
@@ -3198,10 +3193,6 @@ def coverage(cfg, log=None):
     return _COVERAGE[1]
 
 
-BUSY_S = 3 * 60   # a channel another PC started a room crawl in this recently is being scraped: not picked (central_server
-#                   ACTIVE_S; was 10 min, made for 2-3 PCs: with 10 each PC went round its own ~5 channels, owner 2026-11-28)
-
-
 def _jd(text):
     """An ISO timestamp as epoch seconds (crawls are stored with their UTC offset; one without is this PC's local
     time), or None."""
@@ -3213,178 +3204,59 @@ def _jd(text):
     return t.timestamp()
 
 
-def channel_ages(channels, rooms, db=None, log=print):
-    """{channel: (when its STALE_ROOMS-th stalest room of `rooms` was last crawled by any PC, busy)} for the --next
-    oldest order (a channel is as stale as its 3rd-stalest room: 3 or more stale rooms make it stale):
-    the server's /api/coverage (every PC's crawls; a channel another PC started a crawl in within BUSY_S is busy)
-    merged with this PC's own crawls (its last minutes may not be uploaded yet). A room never crawled counts as 0."""
-    import sync_client
-    last, busy, now = {}, set(), time.time()
-    done = set()   # (channel, room): crawled completely in the last ROOM_FRESH_MIN by any PC (recently_crawled's rule)
-    me = None
-    try:
-        if sync_client.configured():
-            try:
-                cfg = sync_client.load_config()
-            except SystemExit as e:   # (config.local.json incomplete: load_config exits; not a reason to stop scraping)
-                raise RuntimeError(f"config.local.json: {e}") from None
-            me = cfg.get("machine")
-            cov = coverage(cfg, log)
-            for ch, room, at, _machine in cov.get("rooms", []):
-                t = _jd(at)
-                if t is not None:
-                    last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
-                    if t >= now - ROOM_FRESH_MIN * 60:
-                        done.add((int(ch), int(room)))
-            for ch, machine, at in cov.get("active", []):
-                t = _jd(at)
-                if machine != me and t is not None and now - t <= BUSY_S:
-                    busy.add(int(ch))
-    except Exception as e:   # (an older server without /api/coverage, or no network: this PC's own crawls only)
-        log(f"  channel order: the server's coverage couldn't be read ({type(e).__name__}: {e}); using this PC's crawls")
-    con = db or sr.open_db()
-    own = con.execute(   # (any finished crawl: a room with a full shop never reads "most of its shops" (FRESH_SQL),
-        # so its channel stayed 'never' and was picked again and again, channel 29 room 6 eleven times in a row,
-        # 2026-11-12 02:28-02:32; for the order a visit is a visit, the room list still skips only fresh rooms)
-        "SELECT channel, room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(finished_at))) FROM crawls "
-        # (but not an empty visit cut short, as channel_age.fresh_sql: that PC's own copy would keep the room fresh for it)
-        "WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_at IS NOT NULL "
-        "AND NOT (COALESCE(shops_found, 0) = 0 AND finished_all IS 0) "
-        "AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
-    try:
-        done.update((int(ch), int(room)) for ch, room in con.execute(
-            f"SELECT DISTINCT channel, room FROM crawls WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_all = 1 "
-            f"AND {FRESH_SQL} AND channel_confirmed IS NOT 0 AND julianday(finished_at) >= julianday('now') - ? / 1440.0",
-            (ROOM_FRESH_MIN,)))
-    except sqlite3.Error as e:   # (a database without the crawl_shops table: no channel counts as all fresh)
-        log(f"  (this PC's complete crawls of the last {ROOM_FRESH_MIN:g} min couldn't be read: {e})")
-    if db is None:
-        con.close()
-    for ch, room, at in own:
-        t = _jd(at)
-        if t is not None:
-            last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
-    out = {}
-    for ch in channels:
-        ts = sorted(last.get((ch, r), 0.0) for r in rooms)
-        # (for ties: rooms never crawled, and the newest crawl of any room; see pick_oldest)
-        TIE_DETAIL[ch] = (sum(1 for t in ts if not t), ts[-1] if ts else 0.0)
-        at, lagging = channel_age.age(ts)   # (the STALE_ROOMS-th oldest room's last fresh crawl, or a room left behind)
-        if lagging:
-            # (owner, 2026-10-16, "A": a room left LAGGING_ROOM_S behind the rest makes the channel as stale as it (rooms
-            # 2-3 come last in a pass, a cut pass misses them, and with only two stale the channel looked fresh: ch12
-            # r2-3 11 h old, the rest 7 h); the pass then crawls only the rooms left behind (LAGGING), not all 11 again)
-            nth = ts[min(STALE_ROOMS, len(ts)) - 1]
-            LAGGING[ch] = (time.time() - nth) / 60 + 1
-        else:
-            LAGGING.pop(ch, None)
-        if ROOM_FRESH_MIN > 0 and rooms and all((ch, r) in done for r in rooms):
-            ALL_FRESH.add(ch)
-        else:
-            ALL_FRESH.discard(ch)
-        out[ch] = (at, ch in busy)
-    return out
+CHANNEL_TRIES = 10   # a channel that refuses entry (full or busy) is tried this many times, then the next in the server's
+#                      line is asked for (owner, 2026-12-05: "right now i think we try it 8 times. i'm inclined to increase
+#                      that to 10": 120 goes at the full channels 1, 3, 4 and 5 in 3.6 h, 82 in at once, 34 after 1-7
+#                      refusals, 4 given up at 8; before the queue: the stalest 8 times, the 2nd twice, the rest once).
+#                      While tried it is ours on the server, so another PC asking gets the next in line; given up, it
+#                      keeps its place and the next free PC tries it (owner, 2026-11-15: "the most stale channel should
+#                      always be tried after each full channel scrape": channel 1, full, went 9 h unscraped)
+NONE_FREE_WAIT_S = 5   # every channel another PC's: this long before the next ask (it was asked again at once: mini-4-10
+#                        23 times and mini-7-6 14 in a burst as they started, 2026-12-05 19:39-19:45 UTC)
 
 
-TIE_DETAIL = {}   # channel -> (rooms never crawled, newest crawl of any room), from channel_ages
-ALL_FRESH = set()   # channels whose every room was crawled completely in the last ROOM_FRESH_MIN, from channel_ages:
-#                     never picked (channel_order; owner, 2026-12-04: "make it every room crawled in the last 1 minute
-#                     never triggers background pick")
-
-
-TRIES_BY_RANK = (8, 2)   # --next oldest, after each channel: the stalest channel tried 8 times (owner, 2026-12-04: "try 8
-                         # times instead of 5": channel 1, full, refused 23 of 26 tries on :5/:6; 2026-11-28: 5, was 3:
-                         # channel 1 let 4 in of 121 tries in an hour), the 2nd stalest twice, every
-                         # other once, in order, until one lets us in (owner, 2026-11-15: "the most stale channel should
-                         # always be tried after each full channel scrape"; was: a refused channel twice, then once more
-                         # at the end of the pass, ~3 h later: channel 1, full, went 9 h unscraped)
-
-
-def channel_order(channels, rooms, skip=(), db=None, log=print):
-    """--next oldest (owner, 2026-10-11): `channels` (not in skip), the one whose STALE_ROOMS-th stalest room was
-    crawled longest ago by any PC first; channels another PC is scraping now last, unless every channel is; ties: more
-    rooms never crawled, then the oldest newest crawl, then at random (owner, 2026-11-12: "correctly choosing the most
-    oldest channel"; 2026-11-11: with all 'never' the lowest-numbered won every time). A channel whose every room was
-    crawled completely in the last ROOM_FRESH_MIN is left out (ALL_FRESH). [] if nothing is left."""
-    ages = channel_ages([c for c in channels if c not in skip], rooms, db, log)
-    fresh = sorted(c for c in ages if c in ALL_FRESH)
-    if fresh:
-        # (entered, it would be an empty sweep and a pick again: the room filter skips every room, recently_crawled)
-        log(f"  channel{'s' if len(fresh) > 1 else ''} {', '.join(map(str, fresh))}: every room crawled completely in "
-            f"the last {ROOM_FRESH_MIN:g} min: not picked")
-        ages = {c: a for c, a in ages.items() if c not in ALL_FRESH}
-    if not ages:
-        return []
-    some_free = not all(a[1] for a in ages.values())
-    # (no preference for the channel we're on: a room with a full shop never counts as fresh, so with every channel
-    # 'never' the current one won every tie and the run kept redoing its rooms; owner, 2026-11-11: "choose a
-    # different channel each time")
-    tie = {c: (-TIE_DETAIL.get(c, (0, 0.0))[0], TIE_DETAIL.get(c, (0, 0.0))[1], random.random()) for c in ages}
-    order = sorted(ages, key=lambda c: (ages[c][1] and some_free, ages[c][0], tie[c]))
-    now = time.time()
-    shown = ", ".join(f"{c}: {('%.1f h' % ((now - ages[c][0]) / 3600)) if ages[c][0] else 'never'}"
-                      f"{' (busy)' if ages[c][1] else ''}" for c in order)
-    log(f"  channel order: oldest first; {STALE_ROOMS}rd-stalest room per channel: {shown}")
-    return order
-
-
-def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
-    """The stalest channel (channel_order), as the server hands it out (claim_channel), or None."""
-    order = channel_order(channels, rooms, skip, db, log)
-    if not order:
-        return None
-    # The server hands the channel out (claim_channel; owner, 2026-10-11: two PCs must never scrape one channel at once):
-    # it sees every PC's claim the moment it's made, where the coverage above sees another PC's channel only after its
-    # next upload (15-80 s): two PCs finishing a channel in that window both took the same stalest one.
-    claimed, why = claim_channel(order)
-    pick = unclaimed_order(order)[0] if claimed is None else claimed
-    log(f"  next: channel {pick}" + (" (claimed on the server)" if claimed is not None
-                                     else f" (NOT claimed on the server: {why}; another PC may take it too)"))
-    return pick
-
-
-def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
-    """--next oldest, after each channel: change to the first channel of `order` (stalest first) that lets us in, the
-    stalest tried TRIES_BY_RANK[0] times, the next TRIES_BY_RANK[1], every other once; a channel another PC holds
-    (claim_channel) is passed over. The game must be in the Entrance. first_claim: the background pick's claim (one
-    that failed is asked once more, CLAIM_REASK_S). A channel entered unclaimed is claimed in the background
-    (late_claim). Returns (channel or None, stuck, failed_in_a_row): stuck when STUCK_CHANNELS changes in a row failed
-    other than by the server's refusal."""
+def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None, scraped=None):
+    """--next oldest, after each channel: change to the channel the server hands us of `order` (the channels we may
+    take): the first in its line that no other PC is in (central_server.claim_channel, the channel queue). One that
+    refuses entry is tried CHANNEL_TRIES times, then the next in line is asked for (it keeps its place there). The
+    game must be in the Entrance. first_claim: the claim made in the background during the last room (one that failed
+    is asked once more, CLAIM_REASK_S). scraped: the channel just scraped, told to the server until it has answered
+    (it goes to the back of the line). The server silent: the line of its last answer walked alone (walk_line), and
+    the channel entered claimed in the background (late_claim). Every channel another PC's: None after
+    NONE_FREE_WAIT_S. Returns (channel or None, stuck, failed_in_a_row): stuck when STUCK_CHANNELS changes in a row
+    failed other than by the server's refusal."""
     import channel
-    rank, warned = 0, False
-    order = list(order)   # (reordered in place below when unclaimed: the loop reads the new order)
-    for i, cand in enumerate(order):
-        if i == 0 and first_claim and first_claim[0] is not None:
-            claimed, why = first_claim
-        elif i == 0 and first_claim:
+    cands, claim, first = list(order), first_claim, True
+    while cands:
+        if claim is None:
+            claim = claim_channel(cands, scraped=scraped)
+        elif claim[0] is None:
             # (the claim made during the last room failed: asked once more now, briefly, before going unclaimed. The
             #  server stalls for a minute at times (2026-12-02, at :57-:59 every hour) and answers again within
             #  seconds: at 03:58 richard-linux-6's claim timed out, it took channel 5 unclaimed, and mini-5-6's claim
             #  got channel 5 8 s later; at 04:58 linux-home-2 and linux-home-2-B in channel 36 the same way)
-            claimed, why = claim_channel(order, wait=CLAIM_REASK_S, tries=1)
-        else:
-            claimed, why = claim_channel(order[i:])
-        if claimed is None and why.startswith("every channel is taken"):
-            log(f"  {why}")
+            claim = claim_channel(cands, wait=CLAIM_REASK_S, tries=1, scraped=scraped)
+        cand, why = claim
+        if cand is None and why.startswith("every channel is taken"):
+            log(f"  {why}; asking again in {NONE_FREE_WAIT_S} s")
+            time.sleep(NONE_FREE_WAIT_S)
             return None, False, failed_in_a_row
-        if claimed is not None and claimed != cand:
-            continue   # (another PC holds it now: the server handed out a later one, tried in its turn)
-        if claimed is None and not warned:
-            warned = True
-            if i == 0:
-                order[:] = unclaimed_order(order)
-                cand = order[0]
-            log(f"  (channels NOT claimed on the server: {why}; another PC may take the same one; channel {cand} of "
-                f"the {UNCLAIMED_SPREAD} stalest at random)")
-        tries = TRIES_BY_RANK[rank] if rank < len(TRIES_BY_RANK) else 1
-        rank += 1
-        log(f"  channel {cand}: up to {tries} {'try' if tries == 1 else 'tries'}")
-        for attempt in range(tries):
-            if (rank > 1 or attempt > 0) and not to_entrance(hwnd):
+        if cand is None:
+            cand = walk_line(cands)
+            log(f"  (channels NOT claimed on the server: {why}; channel {cand}, the next in its last line; another PC "
+                "may take the same one)")
+        elif cand not in cands:   # (not one we asked for: asked again)
+            claim, first = None, False
+            continue
+        else:
+            scraped = None   # (the server has it)
+        log(f"  channel {cand}: up to {CHANNEL_TRIES} tries")
+        for attempt in range(CHANNEL_TRIES):
+            if (not first or attempt > 0) and not to_entrance(hwnd):
                 failed_in_a_row += 1
             elif channel.change_channel(hwnd, cand):
-                if claimed is None:
-                    late_claim(cand, log)
+                if claim[0] is None:
+                    late_claim(cand, log, scraped)
                 return cand, False, 0
             elif channel.MISMATCHES:
                 return None, False, failed_in_a_row
@@ -3394,7 +3266,9 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
                     return None, True, failed_in_a_row
             if failed_in_a_row >= STUCK_CHANNELS:
                 return None, True, failed_in_a_row
-        log(f"  couldn't change to channel {cand} ({tries} {'try' if tries == 1 else 'tries'}); the next stalest")
+        log(f"  couldn't change to channel {cand} ({CHANNEL_TRIES} tries); the next in line")
+        cands.remove(cand)
+        claim, first = None, False
     return None, False, failed_in_a_row
 
 
@@ -3417,16 +3291,27 @@ def _vpn_dead_now(log):
 CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed (twice: claim_channel)
 CLAIM_REASK_S = 5   # the background pick's claim failed: asked once more at the channel change, this long (enter_stalest)
 LATE_CLAIM_WAIT_S = 30   # a channel entered unclaimed is claimed in the background, waiting this long for the server
-UNCLAIMED_SPREAD = 5   # unclaimed, a channel of this many stalest at random (owner, 2026-11-24: physics11rz (linux2) and
-                       # remathrepa (richard-linux) in one channel: linux2's claim timed out on the overloaded server, which
-                       # had handed it 32, and it took the stalest, 3, which richard-linux had claimed the same second)
+LINE = [None]   # the server's last answer: (the channels in its line, the one it handed us last; the PCs scraping)
 
 
-def unclaimed_order(order):
-    """`order` with its UNCLAIMED_SPREAD stalest shuffled: a PC whose claim failed rarely takes the channel another PC
-    just claimed (the same stalest: every PC sees the same coverage)."""
-    head = list(order[:UNCLAIMED_SPREAD])
-    return random.sample(head, len(head)) + list(order[UNCLAIMED_SPREAD:])
+def walk_line(cands):
+    """The server silent: the next channel by ourselves, from the line of its last answer: the one that would be first
+    on our turn, each other PC having taken one since (the line turned by the number of PCs scraping, or the next
+    number up with no factor in common with the line's length: every PC then comes by every channel, so a PC that
+    stops leaves none unvisited). Every PC walks the same line, a step apart. No line yet (just started, the server
+    silent): `cands` at random.
+    (Simulated with the passes of 2026-12-05, 13 PCs, the server away 2 h: a channel's data 5.5 min old on average
+     against 7.7 for what it replaces, a random one of the 5 stalest by the last coverage seen; 13% of passes begun in
+     a channel another PC was in against 26%; no channel ever left out, 2 PCs stopping included. Repeating one's own
+     last lap, or a fixed share of the channels each, left up to 10 channels out for the whole 2 h.)"""
+    line, n = LINE[0] or (random.sample(list(cands), len(cands)), 1)
+    step = next(k for k in range(max(n, 1), max(n, 1) + len(line)) if math.gcd(k, len(line)) == 1) % len(line)
+    for _ in line:
+        line = line[step:] + line[:step]
+        if line[-1] in cands:
+            LINE[0] = (line, n)
+            return line[-1]
+    return random.choice(list(cands))
 
 
 LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
@@ -3434,24 +3319,24 @@ LOGGED_OUT = [False]      # the lone buyer waits for buy orders out of the game,
 LOG_IN = [None]           # login.logout): LOG_IN[0](channel) brings it back in, only once an order needs its trip
 
 
-def _pick_next(channels, rooms, skip):
-    """channel_order and the first claim, for a thread (its own database connection): (order, (claimed, why), the
-    lines it logged)."""
-    lines = []
-    order = channel_order(channels, rooms, skip=skip, db=None, log=lines.append)
-    return order, (claim_channel(order) if order else None), lines
+def _pick_next(channels, skip, scraped):
+    """The next channel's claim, for a thread (made as the last room starts: ~0.7 s of server round trip off the
+    switch; owner, 2026-11-24): (claimed, why), or None with no channel left to ask for."""
+    order = [c for c in channels if c not in skip]
+    return claim_channel(order, scraped=scraped) if order else None
 
 
 _PICKER = concurrent.futures.ThreadPoolExecutor(1)
 _LATE = concurrent.futures.ThreadPoolExecutor(1)
 
 
-def late_claim(ch, log=print):
+def late_claim(ch, log=print, scraped=None):
     """A channel entered unclaimed (the server didn't answer in time) claimed in the background, so the other PCs pass
     it over once the server answers again, and a claim the slow server made for this PC on another channel is moved
-    here (one claim per PC). Said in `log` either way: claimed after all, or another PC holds it."""
+    here (one claim per PC). scraped: the channel scraped before it, not told yet. Said in `log` either way: claimed
+    after all, or another PC holds it."""
     def run():
-        claimed, why = claim_channel([ch], wait=LATE_CLAIM_WAIT_S, tries=1)
+        claimed, why = claim_channel([ch], wait=LATE_CLAIM_WAIT_S, tries=1, scraped=scraped, keep_line=False)
         if claimed == ch:
             log(f"  channel {ch}: claimed on the server after all (late)")
         elif claimed is None and why.startswith("every channel is taken"):
@@ -3462,10 +3347,12 @@ def late_claim(ch, log=print):
         return None
 
 
-def claim_channel(order, wait=None, tries=2):
-    """(channel, None) claimed on the server for this PC from `order` (stalest first), or (None, why not). The first try
-    waits `wait` seconds (CLAIM_WAIT_S), the second CLAIM_REASK_S at most. Within SERVER_QUIET_S of a timeout, and no
-    `wait` given: one try of CLAIM_REASK_S (a given wait, e.g. late_claim's in the background, is kept)."""
+def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
+    """(channel, None) claimed on the server for this PC from `order` (the channels it may take: the first in the
+    server's line no other PC is in), or (None, why not). scraped: the channel just scraped (to the back of the line).
+    The server's line is kept for walk_line (not a late claim's, of one channel). The first try waits `wait` seconds
+    (CLAIM_WAIT_S), the second CLAIM_REASK_S at most. Within SERVER_QUIET_S of a timeout, and no `wait` given: one try
+    of CLAIM_REASK_S (a given wait, e.g. late_claim's in the background, is kept)."""
     import sync_client
     if wait is None and server_quiet() is not None:
         wait, tries = CLAIM_REASK_S, 1
@@ -3478,7 +3365,7 @@ def claim_channel(order, wait=None, tries=2):
         # catch-up. Up to CLAIM_WAIT_S, then on unclaimed (owner, 2026-10-15: AMWF stood still 90 s at a channel's
         # start, "somethings wrong here. fix it"; was 60 s + 30 s): an overlap with another PC costs less, and the
         # coverage's busy channels are left out of the pick anyway)
-        body = {"machine": cfg.get("machine"), "candidates": list(order)}
+        body = {"machine": cfg.get("machine"), "candidates": list(order), "scraped": scraped}
         try:
             r = sync_client.post(cfg, "/api/channels/claim", body, timeout=wait)
         except Exception as e:   # (a slow server may have made the claim all the same: asked again, briefly, it
@@ -3492,6 +3379,8 @@ def claim_channel(order, wait=None, tries=2):
         _server_failed(e)
         return None, f"{type(e).__name__}: {e}"
     _QUIET[0] = 0.0
+    if keep_line and r.get("line"):
+        LINE[0] = ([int(c) for c in r["line"]], int(r.get("n") or 1))
     if r.get("channel") is None:
         return None, f"every channel is taken by another PC ({r.get('taken')})"
     return int(r["channel"]), None
@@ -3523,7 +3412,8 @@ def _main(argv=None):
     ap.add_argument("--no-crawl", action="store_true", help="only move between rooms (testing the mover)")
     ap.add_argument("--next", choices=("list", "oldest"), default="list",
                     help="list: the --channel channels in order (and --rotate); oldest: after each channel, the "
-                         "--channel channel whose stalest room any PC crawled longest ago (as many channels a pass)")
+                         "--channel channel the server hands out: the one taken longest ago that no other PC is in "
+                         "(as many channels a pass)")
     ap.add_argument("--rotate", type=int, default=0,
                     help="start this many channels into the --channel list (wrapping); task_runner's passes "
                          "each start one channel later")
@@ -3583,11 +3473,12 @@ def _main(argv=None):
     oldest = args.next == "oldest" and bool(channels)
     refused = set()   # (oldest: channels with no room that could be entered, out for the rest of the pass)
     if oldest and args.no_crawl:
-        raise SystemExit("--next oldest needs crawls to order by: not with --no-crawl")
+        raise SystemExit("--next oldest tells the server each channel it scraped: not with --no-crawl")
     swept = set()     # (the channels swept this pass: for the log only; owner 2026-10-17, no repeat restriction)
     failed_in_a_row = 0   # channels in a row we couldn't change to: STUCK_CHANNELS -> the client restarted
     if oldest:
-        queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
+        queue = ["pick"] * len(channels)   # each: the channel the server hands out at that moment (enter_stalest)
+    scraped = None   # (oldest: the channel just scraped, told to the server with the next ask)
     n = 0
     nxt = [None]   # the next channel's pick being made in the background (LAST_ROOM_HOOK)
     while queue:
@@ -3598,37 +3489,24 @@ def _main(argv=None):
             #  room's entry, ~6 s and minutes when channels are full; no trip back: the pass changes channel anyway)
             serve_orders(hwnd, stay=True)
         if oldest and ch == "pick":
-            # (no repeat restriction: the stalest unclaimed channel every time, even one this PC swept earlier in the
-            # pass; owner, 2026-10-17: "i think we should just remove channel repeat restriction": an audit of 12 h
-            # found 8 picks 1 h+ fresher than the stalest channel, skipped as already swept this pass. A refused channel is
-            # tried again after the very next channel: enter_stalest, TRIES_BY_RANK; owner, 2026-11-15.)
-            order, first_claim = None, None
-            if nxt[0] is not None:   # (picked and claimed while the last channel's last room was crawled: ~0.7 s of
-                # server round trips off the switch; owner, 2026-11-24: "the switch take slightly longer than needed")
+            # (no repeat restriction: the server's channel every time, even one this PC swept earlier in the pass;
+            # owner, 2026-10-17: "i think we should just remove channel repeat restriction". A refused channel keeps
+            # its place in the server's line: tried again by the next free PC; owner, 2026-11-15.)
+            order = [c for c in channels if c not in refused]
+            first_claim = None
+            if nxt[0] is not None:   # (claimed while the last channel's last room was crawled: ~0.7 s of server
+                # round trip off the switch; owner, 2026-11-24: "the switch take slightly longer than needed")
                 try:
-                    order, first_claim, lines = nxt[0].result()
-                    for line in lines:
-                        print(line)
-                    order = [c for c in order if c not in refused] or None
-                    if order is None or (first_claim and first_claim[0] is not None and first_claim[0] not in order):
+                    first_claim = nxt[0].result()
+                    if first_claim and first_claim[0] is not None and first_claim[0] not in order:
                         first_claim = None
                 except Exception as e:   # noqa: BLE001  (asked again here, as before)
-                    print(f"  the next channel's pick in the background failed ({type(e).__name__}: {e})")
-                    order, first_claim = None, None
+                    print(f"  the next channel's claim in the background failed ({type(e).__name__}: {e})")
                 nxt[0] = None
-            if order is None:
-                order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
             if not order:
-                if any(c in ALL_FRESH for c in channels if c not in refused):
-                    # (every channel left had every room crawled in the last ROOM_FRESH_MIN: nothing due, the pass
-                    #  ends; task_runner waits a minute when the whole pass found nothing due, not a quick failure)
-                    print(f"  every channel left had every room crawled in the last {ROOM_FRESH_MIN:g} min: this pass "
-                          "ends", flush=True)
-                    ROOMS_TODO[0] = ROOMS_TODO[0] or 0
-                    break
                 continue   # (every channel had no room to enter this pass)
             n += 1
-            print(f"=== {n}/{len(channels)}: the stalest channel that lets us in, {time.strftime('%Y-%m-%d %H:%M:%S')}",
+            print(f"=== {n}/{len(channels)}: the next channel in line that lets us in, {time.strftime('%Y-%m-%d %H:%M:%S')}",
                   flush=True)
             if not to_entrance(hwnd):
                 print("Couldn't get to the Entrance; stopping")
@@ -3636,7 +3514,10 @@ def _main(argv=None):
                 import login   # (stuck: the client restarted, owner 2026-10-14; GameRestarted ends the pass)
                 login.restart_or_stop("couldn't get to the Entrance", print)
                 break
-            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row, first_claim=first_claim)
+            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row, first_claim=first_claim,
+                                                       scraped=scraped)
+            if ch is not None:
+                scraped = None   # (no channel entered: told again with the next ask, the server may not have it)
             if channel.MISMATCHES:
                 print("A channel read didn't match what the data was labelled with; stopping")
                 problems.append("channel mismatch: see the channel_log table")
@@ -3651,7 +3532,7 @@ def _main(argv=None):
                 failed_in_a_row = 0
                 continue
             if ch is None:
-                print("No channel let us in this time; trying again in order")
+                print("No channel let us in this time; asking again")
                 problems.append("a round with no channel to change to")
                 continue
             failed_in_a_row = 0
@@ -3729,19 +3610,19 @@ def _main(argv=None):
         if crawl is not None:
             # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
             # minutes (a run restarted, or the store opened and closed, part way through a channel) isn't done again
-            window = max(ROOM_FRESH_MIN, LAGGING.get(on, 0))   # (a channel picked for rooms left behind: only those)
-            fresh = recently_crawled(db, on, window)
+            fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
             todo = [r for r in rooms if r not in fresh]
             if fresh & set(rooms):
-                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {window:.0f} min: not again"
-                      + (" (the channel was picked for the rooms left behind)" if window > ROOM_FRESH_MIN else ""))
+                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN:.0f} min: "
+                      "not again")
         ROOMS_TODO[0] = (ROOMS_TODO[0] or 0) + len(todo)
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         if oldest:
-            LAST_ROOM_HOOK[0] = lambda: nxt.__setitem__(0, _PICKER.submit(
-                _pick_next, channels, rooms, set(refused)))
+            LAST_ROOM_HOOK[0] = lambda: nxt.__setitem__(0, _PICKER.submit(_pick_next, channels, set(refused), on))
         skipped = sweep(hwnd, todo, crawl)
         LAST_ROOM_HOOK[0] = None
+        if oldest and skipped is not None:
+            scraped = on   # (a sweep stopped part-way isn't told: the channel keeps its place in the server's line)
         swept.update({on, ch} - {None})   # (for the log only: a swept channel can be picked again when it's the stalest)
         if oldest and skipped is not None and todo and set(todo) <= set(skipped):
             # (no room of it could be entered: its rooms stay the stalest, so without this it's picked again and again;

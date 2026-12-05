@@ -441,6 +441,12 @@ multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair pr
   another's channel only after its next upload, 15-80 s, and two PCs finishing a channel in that window both took the
   same one). Until the server is deployed with it, the crawl log says `(NOT claimed on the server: ...)` and the PCs
   fall back to the coverage alone. Tests: `tests/test_channel_claims.py`.
+  **Since 2026-12-05 the server keeps the channels in one line** (the channel queue; owner: "i want it simple and
+  correct and addresses the main edge cases"): ordered by when each was last taken by a PC that then scraped it; a PC
+  asking gets the first in line no other PC is in; a channel that refused entry (tried 10 times) or was abandoned keeps
+  its place; the server silent, each PC walks the line of its last answer by itself (`room_mover.walk_line`). The
+  runner's own stalest-first order, the 5-minute "left" wall and the 3-minute "active" rule are gone. Rules:
+  `central_server.py` above `CLAIM_S`. Tests: `tests/test_channel_queue.py`, `tests/test_enter_stalest.py`.
 
 **desk2** (the money account): done by desk2's Claude (config set: `money_account` true, `buy_live` true). Nothing to do
 there; it starts serving orders once the server below is deployed and its scraper is running.
@@ -454,7 +460,7 @@ there; it starts serving orders once the server below is deployed and its scrape
    `python deploy/push_server.py --host maplestory-market.com`, **again** if it was deployed before the channel claims (commit
    "Channel claims"). Check from any PC: `.venv\Scripts\python tests/test_channel_claims.py` -> `FAILURES: 0` (offline),
    then on the live server `.venv\Scripts\python -c "import sync_client as s; c=s.load_config(); print(s.get(c, '/api/coverage')['active'])"`
-   works, and a scraper's crawl log shows `next: channel N (claimed on the server)`.
+   works, and a scraper's crawl log shows `channel N: up to 10 tries` with no `NOT claimed on the server` line before it.
 4. **This PC sends orders, doesn't buy**: in `config.local.json` (never print it: it holds the upload token) set
    `"send_buy_orders": true` and `"buy_live": false`, e.g.
    `.venv\Scripts\python -c "import json; p='config.local.json'; c=json.load(open(p)); c.update(send_buy_orders=True, buy_live=False); json.dump(c, open(p, 'w'), indent=2)"`.
@@ -472,7 +478,7 @@ there; it starts serving orders once the server below is deployed and its scrape
 portal_dots note; the Mac's own counts are in `templates/portal_dots_mac.json`). 2. Tests as desk1's step 2, with
 `.venv/bin/python`. 3. `config.local.json`: `"send_buy_orders": true`, `"buy_live": false` (as desk1's step 4, with
 `.venv/bin/python`). 4. Start again from Terminal: `.venv/bin/python task_runner.py --mover --channel 1-20 --next oldest --repeat`
-(all 18, stalest first, like the others). 5. Check as desk1's step 6, and that the crawl log says `(claimed on the server)`.
+(all 18, stalest first, like the others). 5. Check as desk1's step 6, and that the crawl log has no `NOT claimed on the server` line.
 
 **Test order (owner, 2026-10-11 night):** off by default (owner: only the logic we set up buys): the money account takes
 a test order as one only with `"accept_test_orders": true` in its config (else it's an ordinary order, under every pricing
