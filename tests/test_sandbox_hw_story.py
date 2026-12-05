@@ -192,8 +192,9 @@ checks.append(("new_lan: a home router's range, the router's .1, the host betwee
                 all(x["gw"] == x["addr"].rsplit(".", 1)[0] + ".1" for x in lans),
                 all(20 <= int(x["addr"].rsplit(".", 1)[1]) < 200 for x in lans), any(x["addr"].startswith("10.0.2.") for x in lans),
                 len({x["addr"] for x in lans}) > 50), (True, True, True, False, True)))
-checks.append(("new_screen: one of Xwayland's modes the game's window fits in",
-               {si.new_screen() for _ in range(200)} <= set(si.SCREEN_SIZES) and len(si.SCREEN_SIZES) >= 4, True))
+checks.append(("new_screen: one of Xwayland's modes the game's window fits in, and the display's window under a 1080p monitor's top bar",
+               {si.new_screen() for _ in range(200)} <= set(si.SCREEN_SIZES) and len(si.SCREEN_SIZES) >= 2
+               and all(1374 <= int(s.split("x")[0]) <= 1600 and 800 <= int(s.split("x")[1]) <= 900 for s in si.SCREEN_SIZES), True))
 ni = si.new_identity("lga1151a", set())
 checks.append(("a new identity has a screen and a LAN address", (ni["screen"] in si.SCREEN_SIZES, sorted(ni["lan"])), (True, ["addr", "gw"])))
 st2 = os.path.join(cfg, "maple-sandbox-11")

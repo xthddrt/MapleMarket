@@ -55,9 +55,31 @@ display_up
 #  this command: a launcher started by itself (own_display.sh linux/nexon-launcher returns at once) had none.
 bstore_up() { setsid "$MM/.venv/bin/python" "$MM/linux/backing_store.py" "$NESTED" >/dev/null 2>&1 < /dev/null & }
 bstore_up
+# Grown back when the desktop shrank the display below the game's room (1366 x 768 and Wine's frame: 1374 x 800): to its own size,
+# else 1440x900, and the game's window back to 1366 x 768 (mini-7 :6, 2026-12-05: a 1920x1080 display on a 1920x1080 monitor
+# came back from a KVM switch at 1390x749, the game's window at 1366x727, and the login's channel clicks missed for 2 min)
+too_small() { local d; d=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
+              [[ "$d" =~ ^([0-9]+)x([0-9]+)$ ]] && { [ "${BASH_REMATCH[1]}" -lt 1374 ] || [ "${BASH_REMATCH[2]}" -lt 800 ]; }; }
+grow_back() {
+    too_small || return 0
+    [ $(( $(date +%s) - ${GREW_AT:-0} )) -ge 60 ] || return 0   # (once a minute at most: one the desktop won't let grow isn't
+    GREW_AT=$(date +%s)                                         #  logged every 5 s)
+    local s was; was=$(DISPLAY=$NESTED xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}')
+    for s in "$GEOM" 1440x900; do
+        DISPLAY=$NESTED xrandr -s "$s" >/dev/null 2>&1; sleep 2
+        too_small || break
+    done
+    echo "$(date '+%F %T') $NESTED was $was, too small for the game: now $(DISPLAY=$NESTED xdpyinfo 2>/dev/null |
+        awk '/dimensions:/ {print $2; exit}')" >>logs/xwayland.log
+    local w; for w in $(DISPLAY=$NESTED xdotool search --class maplestory.exe 2>/dev/null); do
+        DISPLAY=$NESTED xwininfo -id "$w" 2>/dev/null | awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w == 1366 && h > 0 && h < 768)}' &&
+            DISPLAY=$NESTED xdotool windowsize "$w" 1366 768 2>/dev/null
+    done
+}
 ( while sleep 5; do
       DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 ||
           { echo "$(date '+%F %T') $NESTED was gone: opened again" >>logs/xwayland.log; display_up; bstore_up; }
+      grow_back
   done ) &
 KEEPER=$!
 trap 'kill $KEEPER 2>/dev/null' EXIT
