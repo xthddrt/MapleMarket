@@ -64,6 +64,15 @@ checks = [
     ("... a FINISHED line at 10:10 ends the run there (a minute), 10:20 starts again",
      cs.uptime_spans({600: False, 610: True, 620: False}, 10**6), [[36000, 36660], [37200, 37380]]),
     ("... not past now", cs.uptime_spans({600: False}, 36060), [[36000, 36060]]),
+    ("restarts by cause (owner, 2026-12-05): the keeper's VPN, GPU, stuck and gone; a person's start none",
+     [cs.restart_cause(f"Started 2026-12-05 05:33:13 (by the keeper: {w})") for w in (
+         "the VPN exit has reached nothing for 3 looks and the runner hasn't restarted for it",
+         "the VPN exit moved (1.2.x.x -> 3.4.x.x) and the runner hasn't restarted for it",
+         "Xwayland :5 (pid 12) had a GPU hang and draws only black",
+         "no room read for 21 min, the runner busy at something else (its log moving)", "crawl log x quiet for 41 min",
+         "runner not running", "something new")]
+     + [cs.restart_cause("Started 2026-12-05 06:11:38 (by the owner: restart on b43193e)"), cs.restart_cause("Started 2026-12-05 06:11:38")],
+     ["VPN drop", "VPN drop", "GPU hang", "stuck", "stuck", "runner gone", "other", None, None]),
     ("the buyers' names (owner, 2026-12-05), listed first by their -buyer; work-1.2.1 and mini-6.1-buyer off the tab",
      ([cs.PC_NAMES[m] for m in ("linux4", "linux-home-2-D", "linux-home-2-E")],
       {"richard-linux-5", "mini-6-1-buyer"} <= cs.PCS_RETIRED),

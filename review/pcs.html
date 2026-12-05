@@ -44,7 +44,6 @@
   .up .d i.g1 { background: #0e4429; } .up .d i.g2 { background: #006d32; } .up .d i.g3 { background: #26a641; }
   .up .d i.g4 { background: #39d353; } .up .d i.fut { background: none; box-shadow: inset 0 0 0 1px var(--line); }
   .up .hrs { display: flex; gap: 3px; color: var(--muted); font-weight: 400; } .up .hrs span { flex: 0 0 12px; overflow: visible; }
-  .up tr.all td { padding-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -57,8 +56,8 @@
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="card up" id="up"></div>
   <div class="tbl"><table>
-    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">Status</th><th>Last log line</th><th class="l">Doing (its last log line)</th>
-      <th>Last room visit</th><th>Shops read, 1 h</th><th>Active, 12 h</th><th>Active, 24 h</th><th>Restarts, 12 h</th><th>Last buy order</th></tr></thead>
+    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">Status</th><th>Last room visit</th><th>Shops read, 1 h</th>
+      <th>Active, 24 h</th><th class="l">Restarts, 6 h</th><th>Last restart</th><th>Last log line</th><th class="l">Doing (its last log line)</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <p class="muted" id="note"></p>
@@ -72,6 +71,11 @@ function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from th
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`;
 }
 const hrs = v => v == null ? "—" : `${v.toFixed(1)} h`;
+// (owner, 2026-12-05: "restarts with explanation if it is just mysterium vpn drop or something else known"): the unplanned
+// ones by their keeper's cause (central_server.restart_cause), then every start
+const restarts = p => !p.starts_6h ? "—" : (p.keeper_6h ? `<b style="color:var(--bad)">${p.keeper_6h} unplanned</b>: ` +
+  Object.entries(p.causes_6h || {}).sort((a, b) => b[1] - a[1]).map(([c, k]) => `${esc(c)}${k > 1 ? ` ×${k}` : ""}`).join(", ") : "0 unplanned") +
+  ` <span class="muted">· ${p.starts_6h} in all</span>`;
 function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length;
@@ -86,11 +90,12 @@ function render() {
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td>
     <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status === "signin" ? "needs sign-in" : p.status}</td>
-    <td>${ago(p.log_at)}</td><td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : esc(p.line)}</td><td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${p.busy_12h != null ? `${p.busy_12h}% <span class="muted">busy</span>` : hrs(p.active_12h)}</td><td>${p.busy_24h != null ? `${p.busy_24h}% <span class="muted">busy</span>` : hrs(p.active_24h)}</td><td>${p.starts_12h ? `${p.keeper_12h ? `<b style="color:var(--bad)">${p.keeper_12h} unplanned</b>` : "0 unplanned"} <span class="muted">· ${p.starts_12h} in all</span>` : "—"}</td>
-    <td>${p.order_at ? `<b>${ago(p.order_at)}</b> ago` : "—"}${p.orders_24h ? ` <span class="muted">· ${p.orders_24h} in 24 h</span>` : ""}</td></tr>`).join("");
+    <td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${p.busy_24h != null ? `${p.busy_24h}% <span class="muted">busy</span>` : hrs(p.active_24h)}</td>
+    <td class="l">${restarts(p)}</td><td>${p.last_start ? `${ago(p.last_start)} ago` : `<span class="muted">over 24 h</span>`}</td>
+    <td>${ago(p.log_at)}</td><td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : esc(p.line)}</td></tr>`).join("");
   document.getElementById("note").textContent = `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page), shown however recent its log is, until it's back in the game. Live: a log line in the last ${data.live_s / 60} min (up to ` +
     `${data.waiting_s / 60} min while its last line says it waits for buy orders in its store, or a sale from it); quiet: in the last ` +
-    `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again (gone, stuck, a GPU hang), in all = every start (deploys too); shops read count the scraping only.`;
+    `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again, by cause (VPN drop: its VPN exit moved or reached nothing; GPU hang; stuck: no room read; runner gone: crashed or stopped), in all = every start (deploys too); shops read count the scraping only.`;
 }
 function renderHeld() {   // the price refresh never builds from the start on its own: what waits for the owner's call
   const h = data.held, box = document.getElementById("held");
@@ -140,18 +145,16 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
   const hm = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
   const buyer = p => p.name.endsWith("-buyer");   // (the buyers on top: owner, 2026-12-05)
-  const pcs = [...data.pcs].sort((x, y) => (buyer(y) - buyer(x)) || x.name.localeCompare(y.name)), n = pcs.length;
+  const pcs = [...data.pcs].sort((x, y) => (buyer(y) - buyer(x)) || x.name.localeCompare(y.name));
   const row = (name, cls, liveOf, tip, total) => `<tr class="${cls}"><td class="l"><b>${esc(name)}</b></td>` +
     blocks.map(day => `<td><div class="d">${day.map(([a, b]) => {
       if (a >= now) return `<i class="fut"></i>`;
       const span = Math.min(b, now) - a, l = liveOf(a, b), f = l / span;
       return `<i class="${upLevel(f)}" title="${esc(name)} · ${new Date(a).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})} ${t(a)}–${t(Math.min(b, now))} · ${tip(l, span, f)}"></i>`;
     }).join("")}</div></td>`).join("") + `<td class="muted">${total}</td></tr>`;
-  const from = blocks[0][0][0], whole = now - from;
-  const all = (a, b) => pcs.reduce((s, p) => s + live(p.uptime || [], a, b), 0) / Math.max(1, n);
+  const from = now - 86400000;   // (the Live column: the last 24 h; owner, 2026-12-05)
   document.getElementById("up").innerHTML = `<div class="muted" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was live (a log line or a room visit, quiet gaps up to 30 min included); grey: not live. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
-    `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Live</th></tr></thead><tbody>` +
-    row("All PCs", "all", all, (l, span) => `on average ${(l / span * n).toFixed(1)} of ${n} PCs live`, `${(all(from, now) / whole * n).toFixed(1)} of ${n} on avg`) +
+    `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Live, 24 h</th></tr></thead><tbody>` +
     pcs.map(p => row(p.name, "", (a, b) => live(p.uptime || [], a, b), (l, span, f) => `live ${hm(l)} of ${hm(span)} (${Math.round(100 * f)}%)`,
                      `${(live(p.uptime || [], from, now) / 3600000).toFixed(1)} h`)).join("") + `</tbody></table>`;
 }

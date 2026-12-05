@@ -2148,10 +2148,22 @@ def refresh_held():
         return None
 
 
+def restart_cause(line):
+    """A runner's start line's cause, as the PCs tab names it (owner, 2026-12-05: "restarts with explanation if it is just
+    mysterium vpn drop or something else known"): None for a planned start (a person's, a deploy), else its keeper's why."""
+    m = re.search(r"\(by the keeper: (.*)\)\s*$", line)
+    if not m:
+        return None
+    why = m.group(1)
+    return ("VPN drop" if "VPN exit" in why else "GPU hang" if "GPU hang" in why
+            else "stuck" if "no room read" in why or "quiet for" in why
+            else "runner gone" if why.startswith("runner not running") else "other")
+
+
 def _pcs_make():
     """The PCs view: each PC's last log line (pc_share.py streams every PC's log, the buyer's too) and when, its last
-    room visit and the share of the last 12 / 24 h it was visiting rooms (crawls), the shops it read in the last hour
-    (scans), its runner's starts in 12 h and the buy orders it took in 24 h. PCs heard from in the last 7 days."""
+    room visit and the share of the last 24 h it was visiting rooms (crawls), the shops it read in the last hour
+    (scans), its runner's starts in 6 h (and its last in 24 h) and the buy orders it took in 24 h. PCs heard from in the last 7 days."""
     now = datetime.now(timezone.utc)
     week, hour, day = (now - timedelta(days=7)).strftime(_TS), now - timedelta(hours=1), (now - timedelta(days=1)).strftime(_TS)
     db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
@@ -2161,7 +2173,8 @@ def _pcs_make():
             at, line = db.execute("SELECT at, line FROM pc_log WHERE id = ?", (last_id,)).fetchone()
             if at >= week and machine not in PCS_RETIRED:
                 pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "line": _mask(line),
-                                "room_at": None, "visits_1h": 0, "starts_12h": 0, "keeper_12h": 0, "orders_24h": 0, "order_at": None}
+                                "room_at": None, "visits_1h": 0, "starts_6h": 0, "keeper_6h": 0, "causes_6h": {},
+                                "last_start": None, "orders_24h": 0, "order_at": None}
         # (buy orders taken in 24 h, and when the last one was done: owner, 2026-11-30, "it should give time of last buy
         #  order done. like say 5m or 10min")
         odb = _ops_ro()
@@ -2174,13 +2187,22 @@ def _pcs_make():
             odb.close()
         # (restarts: each run of a PC's runner begins its log with "Started <date> <time>"; owner, 2026-11-28: "how many
         #  restarts in last 12 hours")
-        half = (now - timedelta(hours=12)).strftime(_TS)
-        # (unplanned: started again by its keeper, "Started ... (by the keeper: why)"; the rest by a person: a deploy)
-        for machine, n, keeper in db.execute(
-                "SELECT machine, count(*), sum(line LIKE '%(by the keeper:%') FROM pc_log WHERE id >= ? AND at >= ? AND "
-                "line LIKE 'Started 20%' GROUP BY machine", (_first_since(db, "pc_log", "at", half), half)):
-            if machine in pcs:
-                pcs[machine].update(starts_12h=n, keeper_12h=keeper or 0)
+        half = (now - timedelta(hours=6)).strftime(_TS)   # (restarts in 6 h, was 12: owner, 2026-12-05)
+        # (unplanned: started again by its keeper, "Started ... (by the keeper: why)", each named by its cause; the rest by
+        #  a person: a deploy. The last start of 24 h: owner, 2026-12-05, "time of last restart how many hours ago")
+        for machine, at, line in db.execute(
+                "SELECT machine, at, line FROM pc_log WHERE id >= ? AND at >= ? AND line LIKE 'Started 20%'",
+                (_first_since(db, "pc_log", "at", day), day)):
+            p = pcs.get(machine)
+            if p is None:
+                continue
+            p["last_start"] = max(p["last_start"] or "", at)
+            if at >= half:
+                p["starts_6h"] += 1
+                cause = restart_cause(line)
+                if cause:
+                    p["keeper_6h"] += 1
+                    p["causes_6h"][cause] = p["causes_6h"].get(cause, 0) + 1
         stale = channel_staleness(fresh_rooms(db), now, now - timedelta(days=3))
         accounts = pc_accounts(db)
         for p in pcs.values():
@@ -2208,12 +2230,10 @@ def _pcs_make():
                 lines.setdefault(machine, []).append((datetime.fromisoformat(at.replace("Z", "+00:00")), line))
             for machine, got in lines.items():
                 got.sort(key=lambda x: x[0])
-                pcs[machine]["busy_12h"] = round(100 * pc_busy_s(got, now - timedelta(hours=12), now) / 43200)
                 pcs[machine]["busy_24h"] = round(100 * pc_busy_s(got, now - timedelta(hours=24), now) / 86400)
         for machine, p in pcs.items():
             got = slots.get(machine, set())
-            n12, n24 = 12 * 3600 // PCS_SLOT_S, 24 * 3600 // PCS_SLOT_S
-            p["active_12h"] = round(len([k for k in got if k < n12]) * PCS_SLOT_S / 3600, 1) if got else None   # (hours)
+            n24 = 24 * 3600 // PCS_SLOT_S   # (hours)
             p["active_24h"] = round(len([k for k in got if k < n24]) * PCS_SLOT_S / 3600, 1) if got else None
         top = db.execute("SELECT max(id) FROM scans").fetchone()[0] or 0
         for machine, at in db.execute("SELECT machine, scanned_at FROM scans WHERE id > ?", (top - 40000,)):
