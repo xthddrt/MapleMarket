@@ -437,8 +437,10 @@ beat(B, MB, 5_000_000, held=3, alt=True, store_open=False)
 beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=True)
 g1 = order(300_000, room=41, expected_profit=150_000)
 g2 = order(300_000, room=42, expected_profit=20_000)
-checks.append(("Brahma on a trip, Counterfeits idle in its store: the 150k-profit room to Counterfeits, a 20k one to Brahma",
-               ([o["id"] for o in cs.claim_orders({"machine": MC, "account": C})["orders"]], pending(B)), ([g1], 1)))
+checks.append(("Brahma on a trip, Counterfeits idle in its store: the 150k-profit room to Counterfeits; Brahma has its 20k one "
+               "and, once Counterfeits claimed it, the 150k room to race at once (owner, 2026-12-05: \"if there is a 100k+ "
+               "order just go directly for it\")",
+               ([o["id"] for o in cs.claim_orders({"machine": MC, "account": C})["orders"]], pending(B)), ([g1], 2)))
 drain()
 beat(B, MB, 5_000_000, held=3, alt=True, store_open=True)
 beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=True)
