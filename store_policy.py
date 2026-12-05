@@ -335,6 +335,25 @@ def profile(sale):
             "seen_at": datetime.fromtimestamp(seen / 1e9).astimezone().isoformat(timespec="seconds") if seen else None}
 
 
+SELL_ONLY_SOLD = 6        # shop sell only mode: more of our store's slots than this sold out...
+SELL_ONLY_EMPTY_S = 120   # ...and nobody in it this long: our store closed and opened again (owner, 2026-12-05: "without
+                          # doing any mouse or keyboard or any input, i want you to have a tracker with packet data during
+                          # the selling only logic where if more than 6 slots of the 12 has been sold and no one is in the
+                          # shop for 2 min or more, you restart the shop")
+
+
+def sell_only_restart(since, now=None):
+    """(due, slots sold): our store (set up at `since`) to be closed and opened again, by the game server's data only:
+    its list's rows with nothing left (packet_shop.store_list, sent whole at every sale) and nobody in it
+    (store_empty_since). Not due when either isn't known."""
+    import packet_shop
+    rows = packet_shop.store_list(since) or []
+    sold = sum(1 for _, units, _ in rows if units == 0)
+    empty = packet_shop.store_empty_since(since)
+    now = time.time() if now is None else now
+    return sold > SELL_ONLY_SOLD and empty is not None and now - empty >= SELL_ONLY_EMPTY_S, sold
+
+
 def store_gone(since, hwnd):
     """True when our own store, set up since `since`, no longer stands: the game closes a store by itself once every
     row is sold (owner, 2026-11-25: "when you are sold out the store automatically exits ... so you don't think your in

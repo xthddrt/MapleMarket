@@ -708,6 +708,8 @@ class Feed:
         self.entered = None        # (time_ns, others in it) of the last shop we entered: shop_people less its owner
                                    # and us; None others: not read
         self.joins = []            # someone coming into the shop we're in (mini_room_member action 0), time_ns
+        self.visitors = None       # (time_ns, how many are in the shop we're in besides its slot 0 (in ours: the
+                                   # visitors) by its member list, less one at each leaving; None: not read)
         self.people = {}           # name -> what the game said about that player (person: buyer profiles)
         self.refusals = []         # the server's refusal of a visit (the mini-room result, action 2, result not 0; no
                                    # item list follows): (time_ns, code); FULL is "the room is full"
@@ -919,10 +921,15 @@ class Feed:
             self.joins.append(t)   # (action 0, the member list: someone came into the shop we're in; s-shops.md)
             del self.joins[:-50]
             try:
-                for name, p in shop_members(body).items():
+                members = shop_members(body)
+                for name, p in members.items():
                     self._note_person(name, p, t)
+                self.visitors = (t, len(members) - 1)
             except Unknown:
-                pass
+                self.visitors = (t, None)
+        elif op == "mini_room_member" and len(body) >= 10 and struct.unpack_from("<I", body, 2)[0] == 3:
+            n = (self.visitors or (t, 0))[1]   # (action 3, u32 its slot: one left; :8's store 2026-12-05 06:19-06:20)
+            self.visitors = (t, None if n is None else max(0, n - 1))
         elif op == "shop_item_list":
             # (the newest list, a visited shop's or our own store's: the server sends ours whole again after each item
             #  put in; u32 0 after the opcode: with u32 1 it is another message, 24 bytes when a store is set up)
@@ -1102,6 +1109,19 @@ def store_sold():
         return f.sold_list[0], parse_sold(f.sold_list[1])
     except (Unknown, struct.error, IndexError):
         return None
+
+
+def store_empty_since(since):
+    """Since when (time.time()) our own store, set up at `since`, has had nobody in it, by the game server's member
+    messages (a list as someone comes in, its slot as one leaves); None while someone is in it, or not known (no fresh
+    recording, a list that doesn't read)."""
+    f = FEED
+    if f is None or not f.fresh():
+        return None
+    f.poll()
+    if f.visitors is None or f.visitors[0] < since * 1e9:
+        return since
+    return f.visitors[0] / 1e9 if f.visitors[1] == 0 else None
 
 
 def store_list(since):
