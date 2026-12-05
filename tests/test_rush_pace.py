@@ -54,8 +54,8 @@ def at(kind):
 
 
 sr.RUSH, sr.HUMAN = True, True
-for dist, want in ((100, 0.20), (300, 0.27), (580, 0.32)):
-    base = min(sr.RUSH_GLIDE[2], sr.RUSH_GLIDE[0] + sr.RUSH_GLIDE[1] * math.log2(dist / 20 + 1))
+for dist, want in ((100, 0.22), (300, 0.35), (580, 0.46)):   # (the distance term since 2026-12-05)
+    base = sr.rush_glide_s(dist)
     got = [glide_s(dist) for _ in range(40)]
     checks.append((f"a trip's glide of {dist} px: ~{want} s (0.85-1.15 of it), never the scraper's",
                    (round(base, 2), all(0.85 * base - 0.02 <= x <= 1.15 * base + 0.02 for x in got)), (want, True)))
@@ -127,9 +127,9 @@ checks.append(("no trip (its buying done): the runner's own pace", (buyer.top_sp
 checks.append(("any order, even one of no known profit: top speed, every input x 0.7 (owner, 2026-12-04)",
                (buyer.top_speed([{"expected_profit": 5_000}, {"expected_profit": None}]), sr.TOP, sr.BUYER_PACE[0]),
                (True, True, 0.7)))
-base = min(sr.RUSH_GLIDE[2], sr.RUSH_GLIDE[0] + sr.RUSH_GLIDE[1] * math.log2(580 / 20 + 1))
+base = sr.rush_glide_s(580)
 got = [glide_s(580) for _ in range(40)]
-checks.append(("top speed: a glide of 580 px in 0.7 of the trip's (0.22 s, not 0.32)",
+checks.append(("top speed: a glide of 580 px in 0.7 of the trip's (0.32 s, not 0.46)",
                all(0.7 * 0.85 * base - 0.02 <= x <= 0.7 * 1.15 * base + 0.02 for x in got), True))
 pos[0] = [100, 100]
 events.clear()

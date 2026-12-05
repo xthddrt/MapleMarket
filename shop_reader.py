@@ -405,8 +405,16 @@ _last_key = [None, 0.0]
 # peak), the channel's double-click 0.18 s after Enter (its glide begun 1 ms after it, before the window showed), the row
 # glide 6 ms after the shop's double-click, a 5-15 ms rest on a placed point, Down and Shift in the same millisecond, Up
 # held 32-49 ms. Every one of these times BUYER_PACE, as the rest of the buy-order runner's inputs.
-RUSH_GLIDE = (0.07, 0.05, 0.45)   # 0.07 s + 0.05 s per bit of log2(distance / 20 px + 1), capped: 100 px 0.20 s,
-                                  # 300 px 0.27 s, 580 px 0.32 s (~2,800 px/s at peak); was the scraper's (0.24 s)
+RUSH_GLIDE = (0.07, 0.05, 0.8, 4000)   # 0.07 s + 0.05 s per bit of log2(distance / 20 px + 1) + distance / 4000 px/s,
+# capped: 100 px 0.22 s, 300 px 0.35 s, 600 px 0.47 s, 900 px 0.57 s (times BUYER_PACE: 0.7 at top speed). The last term
+# since 2026-12-05 (owner: "farther distances should take longer to glide"): by the log alone 900 px took 1.7x 100 px's
+# time, ~3,700 px/s on average at top speed; was the scraper's (0.24 s) before 2026-11-25
+
+
+def rush_glide_s(dist):
+    """A buy trip's glide over dist px, before its randomness and BUYER_PACE (RUSH_GLIDE)."""
+    a, per_bit, cap, px_s = RUSH_GLIDE
+    return min(cap, a + per_bit * math.log2(dist / 20 + 1) + dist / px_s)
 RUSH_LOOK_S = (0.15, 0.22)        # seeing a new window or target before the first input on it (was none)
 RUSH_HOVER_S = (0.06, 0.10)       # resting on the point before a press, a placed one too (was 0.005-0.015 placed)
 RUSH_KEY_S = (0.055, 0.09)        # a key held (was the scraper's 0.04-0.08; the rush's Up 0.03-0.06)
@@ -471,7 +479,7 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     if duration is None and human():
         duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1)) * HUMAN_PACE[0]
     elif duration is None and rush():
-        duration = min(RUSH_GLIDE[2], RUSH_GLIDE[0] + RUSH_GLIDE[1] * math.log2(dist / 20 + 1))
+        duration = rush_glide_s(dist)
     duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15) * BUYER_PACE[0]
     # Bend the path by pushing control points off the straight line: one to one side; a person's (human) two, each to
     # either side (an arc or an S), and the speed's peak early or late (skew), the same time taken (owner, 2026-11-27)
