@@ -1430,6 +1430,8 @@ CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has star
 LEFT_S = 5 * 60          # a channel another PC held LEFT_MIN_S or more and left this recently is taken too: its crawls may
 LEFT_MIN_S = 60          # not be in the coverage yet (uploads 15-80 s) (2026-11-25 12:05-12:17 CST, uploads held up: channels 39, 30 and 6
                          # were each scraped twice, by linux3 and richard-linux-6). Held under LEFT_MIN_S: not scraped there.
+RECENT_CRAWLS = 20000    # claim_channel reads only this many newest crawls (~8 h at 2026-12-05's ~2,400 an hour): ACTIVE_S's
+                         # are among them (0.03 s, where all crawls took 1-2 s)
 # (a claim still in force: young, or its PC crawling there since: live_claims)
 def _ops_ro():
     """A read-only connection to the ops database (for the readers; created first if it isn't there yet)."""
@@ -1511,20 +1513,25 @@ def claim_channel(body):
     cands = [int(c) for c in body.get("candidates") or []]
     if not machine or not cands:
         raise ValueError("a claim needs the machine and its candidate channels")
+    # (read before ops_lock, and only the newest crawls: it scanned all ~475k crawls, 1.5 s on a quiet disk and far longer on
+    #  a busy one (central.db 5.9 GB, the server 1.9 GB of memory), holding ops_lock all the while: every beat, order claim
+    #  and channel claim queued behind it. 2026-12-05 04:57-04:59Z: a 2-minute stall, orders 1252 and 1253 claimed after
+    #  their runner had given up. A crawl started within ACTIVE_S was uploaded since, so it is among the newest rows)
+    central = _central_ro()
+    try:
+        active = {r[0] for r in central.execute(
+            "SELECT DISTINCT c.channel FROM crawls c CROSS JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+            "WHERE c.id > (SELECT max(id) FROM crawls) - ? AND o.machine != ? AND c.channel IS NOT NULL "
+            "AND julianday(c.started_at) >= julianday('now') - ? / 86400.0", (RECENT_CRAWLS, machine, ACTIVE_S))}
+    finally:
+        central.close()
     with ops_lock:
         db = ops()
         db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
         taken = {ch for ch, m, _ in live_claims(db) if m != machine}
         db.execute("DELETE FROM channel_left WHERE julianday(left_at) < julianday('now') - ? / 86400.0", (LEFT_S,))
         taken |= {r[0] for r in db.execute("SELECT channel FROM channel_left WHERE machine != ?", (machine,))}
-        central = _central_ro()
-        try:
-            taken |= {r[0] for r in central.execute(
-                "SELECT DISTINCT c.channel FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
-                "WHERE o.machine != ? AND c.channel IS NOT NULL AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
-                (machine, ACTIVE_S))}
-        finally:
-            central.close()
+        taken |= active
         pick = next((c for c in cands if c not in taken), None)
         if pick is not None:
             db.execute("INSERT INTO channel_left (machine, channel, left_at) SELECT machine, channel, "
