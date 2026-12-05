@@ -1401,6 +1401,20 @@ PAGE_WAIT_S = 0.35
 WHEEL_SETTLE_S = 0.3   # the cursor rests on the scrollbar this long before and after a wheel notch
 
 
+def rows_from_server():
+    """A store window being filled (not opened yet): its listings from the game server's last list of our store, sent whole
+    at every item put in, as store_all_rows' rows; None when the recording doesn't have it, or the list is the store before
+    (a sold-out row: a store being filled has none; the relist's old store closed with some). Instead of scrolling the
+    window through (owner, 2026-12-05: "really glitchy mouse movement": over its scrollbar and away for each notch, 18
+    times in 37 s, as Brahma took over a relist that a restart had cut short)."""
+    import packet_shop
+    got = packet_shop.store_list(0)
+    if not got or any(units == 0 for _, units, _ in got):
+        return None
+    return [{"item_name": packet_shop.item_name(iid) or str(iid), "item_id": iid, "price": price, "quantity": units}
+            for iid, units, price in got]
+
+
 def store_all_rows(hwnd):
     """(every listing in the store window, top to bottom; its anchor) or ([], None). The list shows 6 rows (the 7th
     listing "wasn't there", 2026-10-12 00:13): wheel up to the top, then down a page at a time until shop_reader's
