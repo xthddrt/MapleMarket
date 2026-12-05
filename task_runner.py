@@ -740,7 +740,7 @@ try:
                         if traders.no_store() and in_game and sr.find_anchor(sr.grab(hwnd)) is not None:
                             # (config no_store, traders.py: a store of ours standing from before is closed; owner,
                             #  2026-12-04: "brahma to just be at the fm room now not listed shop")
-                            print("=== no store for this account (config no_store): our store closed"
+                            print("=== we're the buyer (the server's role): no store of ours, it's closed"
                                   + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
                             store.close_inventory(hwnd)
                             trader_tick()
