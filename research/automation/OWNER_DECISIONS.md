@@ -1025,3 +1025,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    holds NX) and afford it (central_server.route_room, route_order); alone live it takes everything. Strict: a 100k+ order
    while Illusionists is on a trip waits for Illusionists, never Brahma (HIGH_PROFIT's "first there" doesn't reach a
    backup). Brahma keeps its store; Illusionists keeps no store, top buyer, holds NX.
+92. **Counterfeits and Illusionists buy NX, but don't sell it (2026-12-04)**: "both counterfeits and illusionist can
+   both buy nx. they just can't sell it". Config "hold_kinds" removed from both (it was ["NX"] since 2026-12-01), so the
+   server routes NX to Illusionists first like any other order. Brahma, the backup buyer, gets NX only when Illusionists
+   can't afford it. Listing NX stays held on both through logs/nx_list_wait.json (store.nx_waiting) until the owner's
+   go-ahead (delete the file); Illusionists keeps no store anyway. The game's first-NX-charge wait only blocks selling:
+   Counterfeits bought Slime Stick and White High Top inside it (2026-12-01 23:29), and the game refused both at listing
+   (23:51, "3 days 19 hrs 50 min"); that wait ends about 2026-12-05 19:41 CST. Counterfeits' display (:8) stays closed.
