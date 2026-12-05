@@ -500,6 +500,23 @@ systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
 
 `12` is the hours it watches; its log is `logs/keep_runner_<N>.log`.
 
+## The owner away from the PC: `linux/remote_view.sh`
+
+For what only the owner may type on a display, such as Nexon's "Verify Your Account" email code after a new VPN exit,
+when the owner is at another PC. The display's screen is shown in a browser, served only on this PC's Tailscale
+address (the owner's own devices). One-time setup on this PC: `sudo apt install x11vnc novnc python3-websockify`,
+Tailscale from tailscale.com/download, then `sudo tailscale up --accept-dns=false --hostname=<PCs tab name>` with the
+owner signing in. The owner's PC needs Tailscale signed in to the same account (work-1, 2026-12-05: the home PC was
+first on another Google account and saw no peer).
+
+```
+linux/remote_view.sh start 5     # prints http://<tailscale IP>:6080/vnc.html?autoconnect=1&resize=scale
+linux/remote_view.sh stop        # as soon as the owner is done: an open view lets a click into a running runner
+```
+
+Stop the display's runner and keeper first, so they don't press Cancel or restart under the owner. Start them again
+after the owner presses PLAY.
+
 ## Running monitor-filter's block loop on `:5`
 
 The loop (`~/monitor-filter/relax/live_supervise.sh`) must also run inside the wrapper. `live_block.py` refuses to
