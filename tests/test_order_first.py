@@ -20,7 +20,7 @@ saved = (room_mover.to_entrance, channel.change_channel, orders.claim, orders.re
          ps.mesos_now, room_mover.order_trip, room_mover.back_to_entrance, channel.STATE.get("channel"), buyer.LAST_MESOS[0],
          buyer._MESOS_OK[0], room_mover.change_channel_persistently)
 room_mover.to_entrance = lambda hwnd, log=print: tried.append("entrance") or True
-channel.change_channel = lambda hwnd, ch, confirm=True: tried.append(ch) or True
+channel.change_channel = lambda hwnd, ch, confirm=True, **kw: tried.append(ch) or True
 try:
     checks.append(("a buy order waits: the channel change isn't tried",
                    (room_mover.change_channel_persistently(None, 7, quiet, stop=lambda: True), list(tried)), (False, [])))
@@ -30,7 +30,7 @@ try:
     # a buy order's channel refused every time: tried 15 times, then given up (owner, 2026-11-26), a mismatch of the
     # crawls' labels doesn't end it early
     refused = []
-    channel.change_channel = lambda hwnd, ch, confirm=True: refused.append(ch) and False
+    channel.change_channel = lambda hwnd, ch, confirm=True, **kw: refused.append(ch) and False
     saved_sleep, room_mover.time.sleep = room_mover.time.sleep, lambda s: None
     channel.MISMATCHES.append(("since", 1, 2, 0))
     try:
@@ -43,7 +43,7 @@ try:
     finally:
         channel.MISMATCHES.pop()
         room_mover.time.sleep = saved_sleep
-        channel.change_channel = lambda hwnd, ch, confirm=True: tried.append(ch) or True
+        channel.change_channel = lambda hwnd, ch, confirm=True, **kw: tried.append(ch) or True
 
     O = {"id": 9, "machine": "pc", "seen_at": "2026-11-25T00:00:00-06:00", "channel": 5, "room": 2, "seller": "Bo",
          "slot": 1, "item_id": 4000001, "item_name": "Item", "price": 90, "bundle_size": 1, "units": 1, "sign_x": 1, "sign_y": 2}

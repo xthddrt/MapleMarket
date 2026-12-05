@@ -198,6 +198,23 @@ check("map names: '1' read as 'l' in a room number",
 check("map names: still not a room without the brackets, or past 20",
       [rm.parse_map_name(t) for t in ("Free Market <2006> sale", "FreeMarket2096", "Free Market <25>")], [None, None, None])
 
+# The hand to the order's sign while the order's channel loads (owner, 2026-12-04: "prehover the mouse to where the shop
+# should be"): once, and never onto the pinned minimap (the cursor there would hide our dot from the walk's find_dot)
+aimed = []
+saved_aim = (rm._pre_aim, rm.sr.client_rect, rm.PINNED)
+rm._pre_aim = lambda hwnd, sign: (aimed.append(sign), rm.PRE_AIM.__setitem__(0, (0, 0) + tuple(sign)))
+rm.sr.client_rect = lambda hwnd: (0, 0, 1366, 768)
+try:
+    rm.PRE_AIM[0], rm.PINNED = None, True
+    rm.pre_aim_early(None, (834, 198))
+    rm.pre_aim_early(None, (834, 198))   # (a refused channel's next try: the hand is there already)
+    rm.pre_aim_early(None, (1250, 700))   # (under the pinned minimap: left to the room's load)
+    rm.pre_aim_early(None, None)
+finally:
+    rm._pre_aim, rm.sr.client_rect, rm.PINNED = saved_aim
+    rm.PRE_AIM[0] = None
+check("pre-aim during the channel load: once per sign, never over the pinned minimap", aimed, [(834, 198)])
+
 bad = 0
 for name, got, want in checks:
     good = got == want

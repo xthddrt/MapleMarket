@@ -1227,6 +1227,20 @@ def _pre_aim(hwnd, sign):
     PRE_AIM[0] = (x, y) + tuple(sign)
 
 
+def pre_aim_early(hwnd, sign):
+    """The hand to the order's sign while the order's channel loads (owner, 2026-12-04: "after channel change ... prehover
+    the mouse to where the shop should be ... when you enter you just click it"): idle time, the walk after it is keys
+    only. Not when the sign is where the Entrance's minimap sits: the cursor there would hide our dot from find_dot
+    (enter_room_rush aims as the room loads then)."""
+    if sign is None or (PRE_AIM[0] or ())[2:] == tuple(sign):
+        return
+    _, _, w, h = sr.client_rect(hwnd)
+    if sign[0] >= w - 260 and sign[1] >= h - 230 if PINNED else \
+            sign[0] < ROOM_MINIMAP_COVER[0] and sign[1] < ROOM_MINIMAP_COVER[1]:
+        return
+    _pre_aim(hwnd, sign)
+
+
 def enter_room_rush(hwnd, room, sign=None, log=print):
     """enter_room for a buy order trip: the floor portal and the room's portal rushed (rush_through_portal, the careful
     way if that misses), and in the room no name check and no minimap toggle unless it covers the order's sign (sign:
@@ -1273,9 +1287,8 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
                     else f"  in room {here}, not room {room}: not pressing Up here")
                 return False
     else:
-        PRE_AIM[0] = None
-        if sign is not None:   # (the hand on its way to the order's sign while the room loads: a person knows where the
-            _pre_aim(hwnd, sign)   # shop will be; owner, 2026-12-04: "as fast as what is reasonably humanly possible")
+        if sign is not None and (PRE_AIM[0] or ())[2:] != tuple(sign):   # (the hand on its way to the order's sign while
+            _pre_aim(hwnd, sign)   # the room loads, unless there since the channel's load; owner, 2026-12-04)
         if not _new_map_after_rush(hwnd, room, t_rush, log, settle=0.0):   # (no extra wait for the fade's end: the
             return False                                                    #  view is checked below)
     t_in = time.time()
@@ -2428,7 +2441,7 @@ ORDER_CHANNEL_WAIT_S = 2.25   # ... this long between two tries (owner, 2026-11-
 CHANNEL_WAIT_S = 3.0
 
 
-def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tries_max=None):
+def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tries_max=None, after_click=None):
     """The money account going to a buy order (owner, 2026-10-11: "keeps trying that channel"): change to channel ch,
     trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(), or tries_max tries (a
     buy order's trip: ORDER_CHANNEL_TRIES; a mismatch of the crawls' channel labels doesn't end those, the trip labels
@@ -2446,7 +2459,7 @@ def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tr
         #  again cost ~0.25 s before the channel window, 2026-12-04)
         if not (tries == 0 and tries_max is not None and known_location() == "entrance") and not to_entrance(hwnd, log):
             return False
-        if channel.change_channel(hwnd, ch, confirm=confirm):
+        if channel.change_channel(hwnd, ch, confirm=confirm, after_click=after_click):
             return True
         if channel.MISMATCHES and tries_max is None:
             return False
@@ -2522,19 +2535,19 @@ def order_trip(hwnd, batch, log=print, db=None):
     db = db or sr.open_db()
     ch, room = batch[0]["channel"], batch[0]["room"]
     since = datetime.now().astimezone().isoformat(timespec="seconds")
+    PRE_AIM[0] = None
+    sign = (batch[0]["sign_x"], batch[0]["sign_y"]) if batch[0].get("sign_x") is not None else None
     log(f"=== buy order trip, {time.strftime('%H:%M:%S')}: channel {ch} room {room}: "
         + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']}, "
                     f"seen {orders.age_s(o):.1f}s ago)" for o in batch))
     results = None
     if not back_to_entrance(hwnd, log):
         results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
-    elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log, confirm=False,
-                                                                             tries_max=ORDER_CHANNEL_TRIES):
+    elif channel.STATE["channel"] != ch and not change_channel_persistently(
+            hwnd, ch, log, confirm=False, tries_max=ORDER_CHANNEL_TRIES, after_click=lambda: pre_aim_early(hwnd, sign)):
         results = {o["id"]: f"failed: couldn't get into channel {ch} ({ORDER_CHANNEL_TRIES} tries)" for o in batch}
     else:
         sr.CHANNEL = channel.STATE["channel"]
-        first = batch[0]
-        sign = (first["sign_x"], first["sign_y"]) if first.get("sign_x") is not None else None
         if not enter_room_rush(hwnd, room, sign, log):
             results = {o["id"]: f"failed: couldn't get into room {room}" for o in batch}
         else:

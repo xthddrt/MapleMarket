@@ -376,7 +376,7 @@ def current_channel(hwnd, log=print):
     return read
 
 
-def change_channel(hwnd, ch, log=print, confirm=True):
+def change_channel(hwnd, ch, log=print, confirm=True, after_click=None):
     """Go to channel ch. True if the game changed to it (or was already on it). Opens the Change
     Channel window once: reads our channel (which also confirms the channel of everything crawled
     since the last change), double-clicks ch's button, and confirms the change by watching the game
@@ -429,6 +429,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     else:
         sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
     t1 = time.time()
+    if after_click is not None:   # (while the channel loads: a buy trip's hand to the order's sign, room_mover.pre_aim_early)
+        after_click()
     deadline, darkest, closed, f, again = t1 + CHANGE_TIMEOUT_S, 255.0, False, None, 0
     while time.time() < deadline:
         if packet_shop.channel_refused(since=asked):
