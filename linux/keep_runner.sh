@@ -2,7 +2,8 @@
 # Keep this folder's runner alive on its display (MM_DISPLAY, default :5) for $1 hours (default 12): start it again when
 # its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes; stop the runner, the
 # sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black, or when
-# its log moves but no room was read in NO_ROOM_MIN (sign-in or launcher tries going round) and it waits on nothing. At
+# its log moves but no room was read in NO_ROOM_MIN (sign-in or launcher tries going round) or since the runner's own fix
+# failed (ALERT account_fix_stuck) or since SKIPS_IN_A_ROW rooms skipped, and it waits on nothing. At
 # most MAX_RESTARTS restarts in a row that didn't get a room read, 10 min apart, then it gives up (a restart after which
 # the runner read a room counts the restarts from 0 again). A VPN exit that moved (its address seen from inside mm<N> not
 # the one the sandbox started under) and is still so a minute later, or one that reaches nothing on DEAD_LOOKS looks in a
@@ -70,9 +71,34 @@ DEAD_LOOKS=3        # (looks a minute apart: the runner's own restart for a dead
 #  these kinds of stalled situation for keeper and restart runner". A dead exit the keeper restarts for is taken down for
 #  a new one (vpn_netns.sh down N new), never resumed; and a runner whose log moves with no room read in NO_ROOM_MIN is
 #  restarted as a quiet one is, unless it waits on purpose: the game's maintenance, the owner's turn, a buy-order trip.)
-NO_ROOM_MIN=20
+# (linux-B :6, 2026-12-04 20:30: a shop in room 7 stayed open after Esc and LEAVE STORE, the runner, sure it was out,
+#  missed portal 8 three times, and the account fix's restart failed at its first step, "the game didn't close (3 tries,
+#  30 s each)": ALERT account_fix_stuck, and the runner went on at a game it couldn't work, room 8 skipped, room 9 tried;
+#  6 min with no room read when the owner saw it: "mini 2 is stuck you should improve keeper logic so it restart sooner
+#  in these situations". :6's logs, 2026-11-30 to 12-04: a fresh runner's first room 2 min in (6 at most, one more that
+#  had failed), 99.9% of 21,219 rooms within a minute of the last; 2 rooms skipped in a row followed by a room read 2
+#  times in 12, 3 or more never; an account fix's alert that wasn't a stop for the owner never followed by a room. So,
+#  no room since: the runner's own fix failed, or SKIPS_IN_A_ROW rooms skipped, is a restart at the next look, and no
+#  room read for NO_ROOM_MIN (was 20) is one too. The 10-minute wait between restarts that didn't help still holds.)
+NO_ROOM_MIN=10
+SKIPS_IN_A_ROW=2
 waits_on_purpose() {   # $1: the crawl log; its last lines say the runner waits for something a restart can't hurry
   tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|stopped for the owner|=== buy order trip|=== the buyer waits'
+}
+fix_failed() {   # $1: the crawl log; after its last room read ("Done: ..."), the runner's own fix failed ("ALERT
+  #              account_fix_stuck", not a stop for the owner) or SKIPS_IN_A_ROW rooms were skipped (not for the
+  #              database: the runner ends for that itself, DB_LOCKED_STOP): says which. (Not the alert's own words: an
+  #              account or an address could be in them, and this goes to the PCs tab.)
+  awk -v k="$SKIPS_IN_A_ROW" '
+    /^Done: / { a = 0; s = 0; next }
+    /^ALERT account_fix_stuck: / && !/for the owner/ { a = 1 }
+    /; skipping room [0-9]+$/ && !/database is locked/ { s++ }
+    END { if (a) print "the runner'\''s own fix failed (ALERT account_fix_stuck)"; else if (s >= k) print s " rooms skipped in a row" }' "$1" 2>/dev/null
+}
+since_restart() {   # $1: a crawl log of a runner started after the last restart (its name: the runner's start), not the
+  #                 one before it, still the newest while the new runner starts
+  local t=${1//[!0-9]/}
+  [ -n "$t" ] && [ "$t" -ge "$(date -d "@$last" '+%Y%m%d%H%M%S')" ]
 }
 vpn_script() {   # linux/vpn_netns.sh as this PC's sudo runs it (account_recover_mac._vpn_script): this checkout's, else the PC's own
   local s
@@ -163,7 +189,11 @@ while [ "$(date +%s)" -lt "$END" ]; do
     why="runner not running"
   elif [ "${ARGS%% *}" = --mover ]; then
     age=$(( $(date +%s) - $(stat -c %Y "$crawl" 2>/dev/null || date +%s) )); idle=$(( $(date +%s) - room_at ))
+    failed=""; since_restart "$crawl" && failed=$(fix_failed "$crawl")
     if [ "$age" -gt $(( STALL_MIN * 60 )) ]; then why="crawl log $crawl quiet for $(( age / 60 )) min"
+    elif [ -n "$failed" ] && ! waits_on_purpose "$crawl"; then
+      why="$failed, no room read since"
+      display=1
     elif [ "$idle" -gt $(( NO_ROOM_MIN * 60 )) ] && ! waits_on_purpose "$crawl"; then
       why="no room read for $(( idle / 60 )) min, the runner busy at something else (its log moving)"
       display=1
