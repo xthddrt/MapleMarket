@@ -78,6 +78,23 @@ checks = [
       {"richard-linux-5", "mini-6-1-buyer"} <= cs.PCS_RETIRED),
      (["home-1.1-buyer", "home-2.1-buyer", "home-2.2-buyer"], True)),
 ]
+# an account a PC's log names is kept in pc_accounts.json: still there once that line is gone and the server restarts
+import json  # noqa: E402
+import sqlite3  # noqa: E402
+import tempfile  # noqa: E402
+d = tempfile.mkdtemp()
+cs.PC_ACCOUNTS = os.path.join(d, "pc_accounts.json")
+json.dump({"old-pc": "a@x.com"}, open(cs.PC_ACCOUNTS, "w"))
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE pc_log (id INTEGER PRIMARY KEY, machine TEXT, at TEXT, line TEXT)")
+db.execute("INSERT INTO pc_log VALUES (1, 'new-pc', 'x', '  this display plays the account b@y.com (config google_account)')")
+cs._ACCOUNTS[:] = [0, {}]
+first = cs.pc_accounts(db)
+db.execute("DELETE FROM pc_log")
+cs._ACCOUNTS[:] = [0, {}]   # (a restart: the log line gone)
+checks.append(("accounts named in a log kept across a restart", (first, cs.pc_accounts(db)),
+               ({"old-pc": "a@x.com", "new-pc": "b@y.com"}, {"old-pc": "a@x.com", "new-pc": "b@y.com"})))
+
 # the first build after a start: one, whoever asks meanwhile waits for it (2026-12-05: 28 at once after a deploy)
 import threading  # noqa: E402
 import time  # noqa: E402

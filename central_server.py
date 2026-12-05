@@ -2017,7 +2017,15 @@ def pc_accounts(db):
             fixed = json.load(f)
     except (OSError, ValueError):
         fixed = {}
-    return {**fixed, **_ACCOUNTS[1]}
+    got = {**fixed, **_ACCOUNTS[1]}
+    if got != fixed:   # (kept: a PC's log keeps about half a day, and a restart reads only what's left; owner, 2026-12-05:
+        try:           #  "check what the email is for all the missing emails for pc")
+            with open(PC_ACCOUNTS + ".new", "w", encoding="utf-8") as f:
+                json.dump(got, f, indent=1)
+            os.replace(PC_ACCOUNTS + ".new", PC_ACCOUNTS)
+        except OSError:
+            pass
+    return got
 
 
 def _first_since(db, table, col, ts, slack=5000):
