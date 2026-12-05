@@ -55,14 +55,20 @@ def same(gray, origin, ref, box, slack=6):
     return float(cv2.matchTemplate(area, ref[y0:y1, x0:x1], cv2.TM_CCOEFF_NORMED).max())
 
 
+def ok_name(n):
+    """A character's name: 1-12 letters, A-Z or a-z, no digits or anything else (owner, 2026-12-05: "the random name chosen
+    can't have any ... numbers": mini-8 :6's Lop928419, typed in by its agent, had them; the made-up ones never did)."""
+    return 0 < len(n) <= 12 and n.isascii() and n.isalpha()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name", nargs="?", help="NAME, or NAME1,NAME2,... tried in turn (then made-up two-word ones); "
                     "none: a random made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     a = ap.parse_args()
     names = a.name.split(",") if a.name else []
-    if not all(n and len(n) <= 12 and n.isalnum() for n in names):
-        sys.exit("a name of 12 letters or digits at most (or several, comma-separated)")
+    if not all(ok_name(n) for n in names):
+        sys.exit("a name of 12 letters at most, no digits (or several, comma-separated)")
     import shop_reader as sr   # (here: they open the game's display)
     import store
     sr.HUMAN = True
@@ -151,7 +157,7 @@ def main():
     # A name that's taken: its box's OK, the name box cleared, the next name typed, here (owner, 2026-11-28: "you don't
     # have to go back each time ... just directly try a new name")
     made = [w1 + w2 for w1 in random.sample(WORDS, len(WORDS)) for w2 in random.sample(WORDS, 3) if w1 != w2]
-    tries = [n for n in names] + [n for n in made if len(n) <= 12][:8]
+    tries = [n for n in names] + [n for n in made if ok_name(n)][:8]
     for i, name in enumerate(tries):
         if i:
             sr.click(hwnd, *at(TAKEN_OK))

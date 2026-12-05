@@ -236,12 +236,15 @@ def run_stage(cmd, watch=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("name", nargs="?", help="the new character's name (12 letters or digits at most); none: a random "
+    ap.add_argument("name", nargs="?", help="the new character's name (12 letters at most, no digits; or NAME1,NAME2,...); none: a random "
                     "made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     ap.add_argument("--slot", type=int, default=1, help="its place at character select (1 on a new account)")
     ap.add_argument("--from", dest="start", default="create", choices=STAGES)
     a = ap.parse_args()
     py, tools = sys.executable, os.path.dirname(os.path.abspath(__file__))
+    # (refused here, before any stage: a name with a digit, owner 2026-12-05, "can't have any ... numbers")
+    if a.name and not all(0 < len(n) <= 12 and n.isascii() and n.isalpha() for n in a.name.split(",")):
+        sys.exit("a name of 12 letters at most, no digits (or several, comma-separated); none: a random made-up one")
     cmds = {"create": [py, "-W", "ignore", os.path.join(tools, "create_character.py")] + ([a.name] if a.name else []),
             "setup": [py, "-W", "ignore", os.path.join(tools, "setup_character.py"), "--slot", str(a.slot)],
             "route": [py, "-W", "ignore", os.path.join(tools, "replay_route.py")],
