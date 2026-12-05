@@ -116,11 +116,20 @@ if ! up; then
     ID=$(python3 "$MM/linux/sandbox_identity.py" "$STATE" "$ACCOUNT" "$PREFIX") && [ -s "$ID/hostname" ] ||
         { echo "sandbox.sh: no identity for '$ACCOUNT' (linux/sandbox_identity.py)" >&2; exit 1; }
     HN=$(cat "$ID/hostname")
+    # The account's own Windows user name (owner, 2026-12-05: "i want to adjust the own windows username a new one. that should be in the
+    # sandbox"; linux/sandbox_identity.py win_user): Wine takes C:\users\<name> and USERNAME from USER, and the passwd line of this uid
+    # says it too. An identity made before has none: the PC's own login name, as before (its prefix's profile is under it).
+    WINUSER=$(tr -d '\n' < "$ID/win_user" 2>/dev/null)
+    getent passwd | awk -F: -v OFS=: -v me="$(id -un)" -v w="$WINUSER" 'w != "" && $1 == me {$1 = w} {$5=""; print}' > "$STATE/passwd"
     # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
+    # Google Analytics left open for a display whose config says "analytics": true (owner, 2026-12-05, mini-5 :10: Nexon's
+    # Create Your New Account answered "A system error has occurred. (Error 2024/1902)"; "unblock analytics for :10 and
+    # restart"). Only its four hosts: the ad, Facebook and Chrome-updater ones stay named to nowhere
+    GA="www.google-analytics.com analytics.google.com ssl.google-analytics.com www.googletagmanager.com"
+    python3 -c "import json,sys;sys.exit(0 if json.load(open('$MM/config.local.json')).get('analytics') is True else 1)" 2>/dev/null && GA=""
     { printf '127.0.0.1 localhost\n127.0.1.1 %s\n' "$HN"
       # (Chrome's component updater and field-trial seed: the kernel, RAM size and CPU features; sign-in doesn't use them; owner, 2026-11-22)
-      for h in www.google-analytics.com analytics.google.com ssl.google-analytics.com www.googletagmanager.com \
-               stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com \
+      for h in $GA stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com \
                update.googleapis.com clients2.google.com clientservices.googleapis.com; do
           printf '0.0.0.0 %s\n:: %s\n' "$h" "$h"   # (both: an IPv6 lookup passed the IPv4 line by and asked DNS)
       done; } > "$STATE/hosts"
@@ -330,7 +339,7 @@ if ! up; then
         --tmpfs "$HOME" --bind "$PREFIX" "$PREFIX" --bind "$CHROME" "$CHROME" \
         --ro-bind "$MM/linux/nexon-launcher" "$MM/linux/nexon-launcher" --ro-bind "$MM/linux/xdg-open" "$MM/linux/xdg-open" \
         --bind "$MM/logs/xdg-open.log" "$MM/logs/xdg-open.log" "${extra[@]}" \
-        --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
+        --clearenv --setenv HOME "$HOME" --setenv USER "${WINUSER:-$USER}" --setenv LOGNAME "${WINUSER:-$USER}" \
         --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv TZ "$TZN" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \
         --setenv SSLKEYLOGFILE "$CHROME/chrome.keylog" --setenv MM_IN_SANDBOX 1 "${hwargs[@]}" --chdir / \

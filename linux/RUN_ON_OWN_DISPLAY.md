@@ -294,6 +294,29 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   sizes, and anything that runs `cpuid` itself instead of asking Wine (the anti-cheat core, and the Chromium-based launcher and
   overlay for their own crash reports). Needs `gcc` at sandbox start (for the layer); if a step fails the sandbox starts with that
   value left real and says so.
+- **Hardware that fits this PC, a Windows user of its own (2026-12-05; owner: "investigate if the sandbox can be a little more
+  comprehensive regarding the non-private identities", HOME-2's review, "implement the agreed on work from home2", "i want to adjust
+  the own windows username a new one. that should be in the sandbox"; `linux/sandbox_identity.py`, the audit's `gpu`, `board` and
+  `winuser`)**: the bullet above was written on one i5-14400 PC (its iGPU the A782, a real UHD 730), and every PC made the same
+  story: three LGA1700 B760 boards and "Intel(R) UHD Graphics 730". On mini-5 (an i5-6600T, HD Graphics 530, PCI `8086:1912`) the
+  game was told a 2024 B760 board next to a 2015 Skylake CPU and the Skylake card's own PCI id, and Wine's registry said
+  "HD Graphics 530" all along: Wine names a card from its PCI id first (`win32u.so` holds the table), and the Vulkan layer renames
+  only `deviceName`, never the ids. HOME-2 (Arrow Lake, `8086:7D67`) saw the made-up name in its registry only because Wine has no
+  name for so new an id, still next to the Arrow Lake id. Since then, for identities made from now on (an existing account keeps
+  its board and card: the same account must look like the same machine): (1) the board, BIOS and install date are of the real CPU's
+  generation (`cpu_era`: 6th-7th gen LGA1151 100/200-series boards, 8th-9th 300-series, 10th-11th LGA1200, 12th-14th LGA1700,
+  Core Ultra 200 LGA1851; laptop and mini-PC parts, older and AMD ones have none and get the LGA1700 boards, said on stderr), and
+  no install date before the board's time; (2) the graphics name is the real card's own Windows name by its PCI id (`GPU_NAMES`;
+  an id it doesn't know: no rename, said), so the name, Vulkan's ids, DXGI, WMI and Wine's registry all agree; the card model isn't
+  unique to a PC, the board serial, MACs, machine-id and MachineGuid are; (3) a Windows user name of its own (`win_user`, a first
+  name; never this PC's login or another identity's here): Wine takes `C:\users\<name>`, `USERNAME` and `USERPROFILE` from `USER`
+  (tested), so `sandbox.sh` gives every program inside `USER` and `LOGNAME` and this uid's passwd line that name; the prefix's one
+  profile folder, made under the PC's login name by the build's `wineboot`, is renamed with every registry path naming it (Wine
+  doesn't rewrite them: tested) at the start, only where the game has never run. Still the PC's login name: the paths
+  `/home/<login>/...` (`HOME`, `WINEPREFIX`, Wine's `Z:` drive). An existing account redone, only on the owner's word, one at a
+  time (refused once the game has run in its prefix; its machine-id, MAC, host name and MachineGuid stay; the old file kept):
+  `python3 linux/sandbox_identity.py rehardware ~/.config/maple-sandbox-N ACCOUNT ~/.wine-nexon-N`, with the sandbox stopped.
+  `tests/test_sandbox_hw_story.py`.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,
   `/sys/devices/system/cpu`, and the account's made-up board at `/sys/class/dmi/id`. Nothing else of `/sys` exists inside.
@@ -345,8 +368,8 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
 - **Check it:** `python3 linux/sandbox_audit.py :5` reads the running sandbox from outside (nothing runs inside) and
   prints PASS or FAIL for each of the above, the LAN fence, the identity files and whether the VPN exit is still the one the sandbox started under (`exit`); `tests/test_sandbox_audit.py` tests
   the checks offline. Run it after every change to `sandbox.sh`, and after a restart.
-- **Still reachable (owner's decisions, 2026-11-18):** the user name (Linux `bob`, Wine's `C:\users\bob`: the identity
-  protocol's open item), the time zone (`/etc/localtime`: Wine and the game read it every few seconds; the sandbox's `/etc/timezone`
+- **Still reachable (owner's decisions, 2026-11-18):** the user name of an identity made before 2026-12-05 (the PC's own login,
+  Wine's `C:\users\<login>`; one made since has its own, above), the time zone (`/etc/localtime`: Wine and the game read it every few seconds; the sandbox's `/etc/timezone`
   and `TZ` are the VPN exit's), the public IP. Not tested: the clipboard
   (a rootful Xwayland is expected to share it with the desktop while its window has the focus, and `own_display.sh`'s
   Xwayland has no flag to turn that off; to test: put a marker on the desktop clipboard, click into `:5`, and ask

@@ -43,6 +43,7 @@ Why each check (sandbox.sh's header says what it hides):
 import glob
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -252,6 +253,69 @@ def check_hw(root, pids, host_mem, host_cpu):
     return not bad, ("real CPU model, own RAM size and graphics name, no llvmpipe" if not bad else "wrong: " + ", ".join(bad))
 
 
+def registry_gpu_names(system_reg_text):
+    """The display adapter's names in a prefix's system.reg: the DriverDesc and HardwareInformation.AdapterString of the display class
+    ({4D36E968-...}) keys, what the game reads from Wine's registry."""
+    names, in_class = set(), False
+    for line in system_reg_text.splitlines():
+        if line.startswith("["):
+            in_class = "{4D36E968-E325-11CE-BFC1-08002BE10318}" in line
+        elif in_class:
+            m = re.match(r'"(DriverDesc|HardwareInformation\.AdapterString)"="(.*)"$', line)
+            if m and m.group(2):
+                names.add(m.group(2))
+    return names
+
+
+def check_gpu(ident, system_reg_text, real_name):
+    """The graphics name of the account's identity is this PC's real card's Windows name (linux/sandbox_identity.py: gpu_name), and
+    Wine's registry says the same (Wine names a card from its PCI id first: a made-up name that differs shows in neither the
+    registry nor next to the id Vulkan reports). SKIP for an identity with no name (the card's real one stays)."""
+    name = (ident or {}).get("hw", {}).get("gpu", "")
+    if not ident:
+        return None, "no identity.json read"
+    if not name:
+        return None, "no graphics name in the identity: the real card's own name shows"
+    bad = []
+    if real_name and name != real_name:
+        bad.append(f"the identity says '{name}', this PC's card is '{real_name}'")
+    shown = registry_gpu_names(system_reg_text or "")
+    if shown and shown != {name}:
+        bad.append("Wine's registry says " + " and ".join(f"'{n}'" for n in sorted(shown)))
+    return not bad, (f"'{name}': the card's own name, the same in Wine's registry" if not bad else "wrong: " + "; ".join(bad))
+
+
+def check_board(ident, era, boards_by_era):
+    """The identity's board is one of the CPU's own era (a B760 board can't hold a Skylake CPU), its install date not before it."""
+    if not ident or "dmi" not in ident:
+        return None, "no identity.json read"
+    if era not in boards_by_era:
+        return None, "no board era for this PC's CPU: the 12th-14th generation boards are used"
+    board = ident["dmi"].get("board_name")
+    if board not in {b["board_name"] for b in boards_by_era[era]}:
+        return False, f"wrong: '{board}' is not a {era} board, this PC's CPU is one (rehardware, on the owner's word)"
+    return True, f"'{board}' fits this PC's CPU ({era})"
+
+
+def check_winuser(ident, env_users, profile_dirs, login):
+    """The account's own Windows user name (identity win_user) is the USER of the programs inside and the one profile folder in the
+    prefix (besides Public), and not this PC's login name. SKIP for an identity without one (made before 2026-12-05)."""
+    if not ident:
+        return None, "no identity.json read"
+    user = ident.get("win_user")
+    if not user:
+        return None, f"no own Windows user name in this identity (made before it): '{login}' as before"
+    bad = []
+    if user == login:
+        bad.append("it is this PC's login name")
+    if env_users and env_users != {user}:
+        bad.append("USER inside is " + " and ".join(sorted(env_users)))
+    others = sorted(d for d in profile_dirs if d.lower() != "public" and d != user)
+    if others:
+        bad.append("profile folder " + ", ".join(others) + " in the prefix")
+    return not bad, (f"'{user}': USER inside and the prefix's profile" if not bad else "wrong: " + "; ".join(bad))
+
+
 def check_cookies(state, host_zone):
     """state: what linux/sandbox_cookies.py wrote at the sandbox's start ({region, zone, jars, cache}), None for a sandbox from before it.
     The jars are read as they are now (a browser's later cookies count too)."""
@@ -382,6 +446,18 @@ def main(argv):
         ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),
     ]
     cfg = read_json(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.local.json")) or {}
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sandbox_identity as si
+    state_dir = os.path.expanduser(f"~/.config/maple-sandbox-{disp}")
+    account = (read(state_dir + "/google_account", 512) or b"").decode().strip()
+    ident = read_json(os.path.join(state_dir, "id", si.slug(account), "identity.json")) if account else None
+    prefix = os.path.expanduser(cfg["wine_prefix"]) if cfg.get("wine_prefix") else None
+    sreg = (read(os.path.join(prefix, "system.reg"), 1 << 27) or b"").decode(errors="replace") if prefix else ""
+    inside = {x.split(b"=", 1)[1].decode() for p in sandbox_pids(init) for x in (read(f"/proc/{p}/environ") or b"").split(b"\0")
+              if x.startswith(b"USER=")}
+    results.append(("gpu", check_gpu(ident, sreg, si.gpu_name(log=lambda m: None))))
+    results.append(("board", check_board(ident, si.cpu_era(), si.BOARDS_BY_ERA)))
+    results.append(("winuser", check_winuser(ident, inside, (listdir(os.path.join(prefix, "drive_c", "users")) or []) if prefix else [], si.real_login())))
     results.append(("walls", check_walls(disp, os.path.expanduser(cfg["wine_prefix"]) if cfg.get("wine_prefix") else None)))
     rules = fence_rules(init)
     results.append(("fence", (None, "needs sudo -n nsenter") if rules is None else

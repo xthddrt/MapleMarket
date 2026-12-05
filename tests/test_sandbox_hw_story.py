@@ -1,0 +1,198 @@
+"""The sandbox's made-up hardware fits the real PC, and each account has its own Windows user name (owner, 2026-12-05: "investigate
+if the sandbox can be a little more comprehensive regarding the non-private identities"; HOME-2's review agreed: the board and BIOS
+by the real CPU's generation, the graphics name the real card's own Windows name by its PCI id; then "i want to adjust the own
+windows username a new one. that should be in the sandbox"). linux/sandbox_identity.py's cpu_era, real_gpu, gpu_name, new_dmi,
+install dates, win_user, adopt_win_user and rehardware; linux/sandbox.sh's passwd and USER lines; linux/sandbox_audit.py's gpu,
+board and winuser checks. Temp folders, a fake /sys; no Wine, no sandbox.
+
+    python tests/test_sandbox_hw_story.py      ends with FAILURES: n
+"""
+import calendar
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "linux"))
+import sandbox_audit as sa  # noqa: E402
+import sandbox_identity as si  # noqa: E402
+
+checks = []
+TMP = tempfile.mkdtemp(prefix="mm_hwstory_")
+
+# -- the CPU's era: desktop parts by generation, Core Ultra 200; laptop and mini-PC parts, older and AMD ones none
+ERAS = {"Intel(R) Core(TM) i5-6600T CPU @ 2.70GHz": "lga1151a", "Intel(R) Core(TM) i7-7700K CPU @ 4.20GHz": "lga1151a",
+        "Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz": "lga1151b", "Intel(R) Core(TM) i5-9400F CPU @ 2.90GHz": "lga1151b",
+        "Intel(R) Core(TM) i3-10100 CPU @ 3.60GHz": "lga1200", "11th Gen Intel(R) Core(TM) i5-11400 @ 2.60GHz": "lga1200",
+        "13th Gen Intel(R) Core(TM) i5-13400": "lga1700", "14th Gen Intel(R) Core(TM) i5-14400": "lga1700",
+        "Intel(R) Core(TM) Ultra 7 265": "lga1851", "Intel(R) Core(TM) Ultra 5 245K": "lga1851",
+        "12th Gen Intel(R) Core(TM) i5-1235U": None, "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz": None,
+        "Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz": None, "13th Gen Intel(R) Core(TM) i7-13700HX": None,
+        "Intel(R) Core(TM) Ultra 7 155H": None, "Intel(R) Core(TM) Ultra 7 258V": None,
+        "AMD Ryzen 5 5600G with Radeon Graphics": None, "Intel(R) Core(TM) i7-4790 CPU @ 3.60GHz": None, "": None}
+checks.append(("cpu_era: each model's era", {m: si.cpu_era(m) for m in ERAS}, ERAS))
+
+# -- the real card from /sys: the card nodes, not their connectors; the one the PC boots on first; display class only
+drm = os.path.join(TMP, "drm")
+
+
+def card(name, **files):
+    d = os.path.join(drm, name, "device")
+    os.makedirs(d, exist_ok=True)
+    for k, v in files.items():
+        open(os.path.join(d, k), "w").write(v + "\n")
+
+
+card("card0-DP-1")                                                       # (a connector: no ids)
+card("card0", vendor="0x10de", device="0x1c82", **{"class": "0x030000", "boot_vga": "0"})
+card("card1", vendor="0x8086", device="0x1912", **{"class": "0x030000", "boot_vga": "1"})
+card("card2", vendor="0x8086", device="0x9999", **{"class": "0x048000"})   # (not a display card)
+checks.append(("real_gpu: the boot card, not a connector or another class", si.real_gpu(drm), (0x8086, 0x1912)))
+checks.append(("real_gpu: no cards at all", si.real_gpu(os.path.join(TMP, "none")), None))
+said = []
+checks.append(("gpu_name: Skylake's 1912 is HD Graphics 530, Arrow Lake's 7D67 Intel(R) Graphics, A782 UHD 730",
+               [si.gpu_name(g) for g in ((0x8086, 0x1912), (0x8086, 0x7D67), (0x8086, 0xA782))],
+               ["Intel(R) HD Graphics 530", "Intel(R) Graphics", "Intel(R) UHD Graphics 730"]))
+checks.append(("gpu_name: an id with no name: none (the real name stays), and said",
+               (si.gpu_name((0x1002, 0x1638), log=said.append), len(said)), ("", 1)))
+
+# -- the board and install date by era; a CPU with no era: the old boards, said
+for era in si.BOARDS_BY_ERA:
+    names = {b["board_name"] for b in si.BOARDS_BY_ERA[era]}
+    got = {si.new_dmi(era)["board_name"] for _ in range(30)}
+    checks.append((f"new_dmi({era}): boards of that era only", got <= names and len(got) > 1, True))
+d = si.new_dmi("lga1151a")
+checks.append(("new_dmi: serial filled in, the common strings kept",
+               ("#" not in d["board_serial"] and "@" not in d["board_serial"], d["chassis_type"]), (True, "3")))
+ts = lambda y, m, dd: calendar.timegm((y, m, dd, 0, 0, 0))  # noqa: E731
+dates = {era: [si.new_install_date(era) for _ in range(200)] for era in ("lga1151a", "lga1700", "lga1851")}
+checks.append(("install dates: an Arrow Lake PC after Oct 2024, a Raptor Lake one after mid 2022, an old one since 21H1",
+               (min(dates["lga1851"]) >= ts(2024, 11, 1), min(dates["lga1700"]) >= ts(2022, 6, 1),
+                min(dates["lga1151a"]) >= ts(2021, 9, 1), max(dates["lga1151a"]) < ts(2024, 11, 1)), (True, True, True, True)))
+
+# -- the Windows user name: one of the list, never the PC's login or another identity's on this PC
+cfg = os.path.join(TMP, "cfg")
+for n, user in ((8, "noah"), (9, "emma")):
+    p = os.path.join(cfg, f"maple-sandbox-{n}", "id", f"acct{n}")
+    os.makedirs(p)
+    json.dump({"win_user": user}, open(os.path.join(p, "identity.json"), "w"))
+os.environ["USER"] = "mini-5"
+taken = si.taken_win_users(os.path.join(cfg, "maple-sandbox-10"))
+checks.append(("taken_win_users: the other displays' and the PC's login", taken, {"noah", "emma", "mini-5"}))
+got = {si.new_identity("lga1151a", taken)["win_user"] for _ in range(60)}
+checks.append(("new identities: a user name of the list, none taken", (got <= set(si.WIN_USERS), bool(got & taken)), (True, False)))
+checks.append(("every name taken: a name with digits, still not a taken one",
+               si.new_win_user(set(si.WIN_USERS))[-2:].isdigit(), True))
+
+
+# -- the prefix's profile: renamed with its registry paths; not where the game has run; nothing when done; several left
+def prefix(name, users=("mini-5", "Public"), played=False):
+    p = os.path.join(TMP, name)
+    for u in users:
+        os.makedirs(os.path.join(p, "drive_c", "users", u, "AppData"), exist_ok=True)
+    open(os.path.join(p, "user.reg"), "w").write(
+        '[Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\Shell Folders] 1\n'
+        '"AppData"="C:\\\\users\\\\mini-5\\\\AppData\\\\Roaming"\n"Desktop"="C:\\\\users\\\\mini-5\\\\Desktop"\n'
+        '"TEMP"="C:\\\\users\\\\mini-5\\\\AppData\\\\Local\\\\Temp"\n"Other"="C:\\\\users\\\\mini-50\\\\x"\n'
+        + ('[Software\\\\Wizet\\\\MapleStoryClassic] 1\n"maple_ur"="abc"\n' if played else ""))
+    open(os.path.join(p, "system.reg"), "w").write('"ProfileImagePath"="C:\\\\users\\\\mini-5"\n')
+    open(os.path.join(p, "userdef.reg"), "w").write('"Personal"="C:\\\\users\\\\mini-5\\\\Documents"\n')
+    return p
+
+
+p = prefix("fresh")
+said = si.adopt_win_user(p, "liam")
+text = open(os.path.join(p, "user.reg")).read() + open(os.path.join(p, "system.reg")).read() + open(os.path.join(p, "userdef.reg")).read()
+checks.append(("a fresh prefix: the profile folder renamed, every registry path of it changed, a lookalike name left",
+               (sorted(os.listdir(os.path.join(p, "drive_c", "users"))), "users\\\\mini-5\\\\" in text, '"C:\\\\users\\\\mini-5"' in text,
+                text.count("users\\\\liam"), "users\\\\mini-50\\\\x" in text, bool(said)),
+               (["Public", "liam"], False, False, 5, True, True)))
+checks.append(("... again: nothing to do", si.adopt_win_user(p, "liam"), ""))
+p = prefix("played", played=True)
+said = si.adopt_win_user(p, "liam")
+checks.append(("the game has run there: left as it is, said",
+               (sorted(os.listdir(os.path.join(p, "drive_c", "users"))), "game has run" in said), (["Public", "mini-5"], True)))
+p = prefix("two", users=("mini-5", "bob", "Public"))
+checks.append(("several profile folders: left, said", "several" in si.adopt_win_user(p, "liam"), True))
+checks.append(("no profile yet: nothing (Wine makes it under the new name)", si.adopt_win_user(os.path.join(TMP, "empty"), "liam"), ""))
+
+# -- rehardware: the hardware and user name made again, the account's own ids kept, the old file kept; refused once played
+state = os.path.join(cfg, "maple-sandbox-10")
+idd = os.path.join(state, "id", si.slug("new@example.com"))
+os.makedirs(idd)
+old = {"machine_id": "a" * 32, "mac": "02:00:00:00:00:01", "hostname": "desktop-abc1234", "machine_guid": "g", "gateway_mac": "50:c7:bf:00:00:01",
+       "dmi": {**si.COMMON, **si.BOARDS[0], "board_serial": "23000"}, "hw": {"cpu": "", "gpu": "Intel(R) UHD Graphics 730", "ram_kb": 16300000},
+       "install_date": 1650000000, "account": "new@example.com"}
+json.dump(old, open(os.path.join(idd, "identity.json"), "w"))
+p = prefix("rehw")
+real = (si.cpu_era, si.real_gpu)
+si.cpu_era = lambda model=None: "lga1151a"
+si.real_gpu = lambda drm="/sys/class/drm": (0x8086, 0x1912)
+try:
+    si.rehardware(state, "new@example.com", p)
+    new = json.load(open(os.path.join(idd, "identity.json")))
+    checks.append(("rehardware: a board of this CPU's era, the card's own name, a user name; machine-id, MAC, host name and GUID kept",
+                   (new["dmi"]["board_name"] in {b["board_name"] for b in si.BOARDS_BY_ERA["lga1151a"]}, new["hw"]["gpu"],
+                    new.get("win_user") in si.WIN_USERS, [new[k] == old[k] for k in ("machine_id", "mac", "hostname", "machine_guid")],
+                    any(f.startswith("identity.json.before-rehardware-") for f in os.listdir(idd)),
+                    open(os.path.join(idd, "win_user")).read().strip() == new["win_user"],
+                    os.path.isdir(os.path.join(p, "drive_c", "users", new["win_user"]))),
+                   (True, "Intel(R) HD Graphics 530", True, [True] * 4, True, True, True)))
+    p2 = prefix("rehw-played", played=True)
+    try:
+        si.rehardware(state, "new@example.com", p2)
+        refused = False
+    except SystemExit:
+        refused = True
+    checks.append(("rehardware where the game has run: refused (the owner's --force)", refused, True))
+finally:
+    si.cpu_era, si.real_gpu = real
+
+# -- linux/sandbox.sh: the passwd line and USER inside are the account's name; an identity without one keeps the PC's
+src = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
+line = next(ln for ln in src.splitlines() if "getent passwd | awk" in ln and "WINUSER" in ln)
+awk = line.split("getent passwd | ", 1)[1].split(' > "$STATE/passwd"')[0]
+fake = "root:x:0:0:root:/root:/bin/bash\nmini-5:x:1000:1000:Real Name,,,:/home/mini-5:/bin/bash\n"
+
+
+def passwd(winuser):
+    script = f'WINUSER={winuser}; id() {{ echo mini-5; }}; printf "%s" "$FAKE" | {awk}'
+    return subprocess.run(["bash", "-c", script], env={**os.environ, "FAKE": fake}, capture_output=True, text=True).stdout
+
+
+checks.append(("sandbox.sh passwd: this uid's line named for the account, no real names; none: the PC's login",
+               (passwd("liam").splitlines()[1], passwd('""').splitlines()[1], passwd("liam").splitlines()[0]),
+               ("liam:x:1000:1000::/home/mini-5:/bin/bash", "mini-5:x:1000:1000::/home/mini-5:/bin/bash", "root:x:0:0::/root:/bin/bash")))
+checks.append(("sandbox.sh: USER and LOGNAME inside are the account's name when it has one",
+               '--setenv USER "${WINUSER:-$USER}" --setenv LOGNAME "${WINUSER:-$USER}"' in src, True))
+
+# -- the audit's checks
+REG = ('[System\\\\ControlSet001\\\\Control\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}\\\\0000] 1\n'
+       '"DriverDesc"="Intel(R) HD Graphics 530"\n"HardwareInformation.AdapterString"="Intel(R) HD Graphics 530"\n'
+       '[System\\\\ControlSet001\\\\Control\\\\Class\\\\{4d36e96c-e325-11ce-bfc1-08002be10318}\\\\0000] 1\n"DriverDesc"="Sound"\n')
+checks.append(("audit: the display class's names only", sa.registry_gpu_names(REG), {"Intel(R) HD Graphics 530"}))
+good = {"hw": {"gpu": "Intel(R) HD Graphics 530"}, "dmi": {"board_name": "PRIME B250M-K"}, "win_user": "liam"}
+legacy = {"hw": {"gpu": "Intel(R) UHD Graphics 730"}, "dmi": {"board_name": "PRIME B760M-A D4"}}
+checks.append(("audit gpu: the card's own name and the registry's PASS; the old constant FAIL; no name SKIP",
+               [sa.check_gpu(i, REG, "Intel(R) HD Graphics 530")[0] for i in (good, legacy, {"hw": {"gpu": ""}})], [True, False, None]))
+checks.append(("audit board: an era's board PASS, a B760 on Skylake FAIL, no era SKIP",
+               [sa.check_board(good, "lga1151a", si.BOARDS_BY_ERA)[0], sa.check_board(legacy, "lga1151a", si.BOARDS_BY_ERA)[0],
+                sa.check_board(legacy, None, si.BOARDS_BY_ERA)[0]], [True, False, None]))
+checks.append(("audit winuser: its own USER and profile PASS; the PC's login inside, a leftover profile FAIL; none SKIP",
+               [sa.check_winuser(good, {"liam"}, ["Public", "liam"], "mini-5")[0],
+                sa.check_winuser(good, {"mini-5"}, ["Public", "liam"], "mini-5")[0],
+                sa.check_winuser(good, {"liam"}, ["Public", "liam", "mini-5"], "mini-5")[0],
+                sa.check_winuser(legacy, {"mini-5"}, ["Public", "mini-5"], "mini-5")[0]], [True, False, False, None]))
+for script in ("sandbox.sh",):
+    r = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", script)], capture_output=True, text=True)
+    checks.append((f"{script} parses (bash -n)", (r.returncode, r.stderr), (0, "")))
+
+bad = 0
+for name, got_, want in checks:
+    good_ = got_ == want
+    bad += not good_
+    print(f"{'ok  ' if good_ else 'FAIL'} {name}" + ("" if good_ else f": got {got_!r}, want {want!r}"))
+print(f"FAILURES: {bad}")
+sys.exit(1 if bad else 0)

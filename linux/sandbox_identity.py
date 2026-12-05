@@ -10,11 +10,15 @@ the prefix's system.reg, with the account's own install date (InstallDate and In
 Wine install and older than Windows 10) and a Windows 10 Pro 21H1's release values. ProductId and DigitalProductId stay as they are: Wine's
 defaults, the same on every Wine install (wine.inf), so not identifying; a random one would stand out.
 The game's own marks in user.reg (maple_ur, maple_hf2 = the device stamp, maple_hf, maple_te) are the account's too: kept in its folder and
-put back when it starts (switch_markers), without any value another account on this PC has too. The user name isn't part of it yet
-(the protocol's status).
+put back when it starts (switch_markers), without any value another account on this PC has too. The Windows user name is the account's
+own too since 2026-12-05 (win_user: new identities; sandbox.sh gives it to every program inside).
 
     python3 linux/sandbox_identity.py save-marks STATE_DIR PREFIX  the prefix's marks saved to the folder of the account that ran
                                                                     last (linux/new_display.sh, before it sets a prefix aside)
+    python3 linux/sandbox_identity.py rehardware STATE_DIR ACCOUNT PREFIX [--force]
+                                                                    an existing account's board, BIOS, graphics name, RAM, install
+                                                                    date and Windows user name made again for this PC (only on the
+                                                                    owner's word; refused once the game has run in the prefix)
 
 Migration: the identity in use before this protocol (STATE/machine-id and STATE/mac, host name "maple", the prefix's
 own MachineGuid) only ever went with one account in the sandbox; it becomes the identity of the account given the
@@ -59,60 +63,253 @@ def new_gateway_mac():
     return secrets.choice(ROUTER_OUIS) + ":" + ":".join(f"{b:02x}" for b in secrets.token_bytes(3))
 
 
-# The graphics name an i5-13x00-class PC with its own graphics would show (this PC's silicon is the A782 iGPU: the Windows name of a
-# UHD 730) and a made-up RAM size. No CPU name: the anti-cheat runs `cpuid` itself and puts a hash of the real brand string into its
-# hardware id, so a made-up name made every report disagree with what it reads; the real model isn't unique to this PC (owner,
-# 2026-11-22: "Use real CPU name"). An empty hw.cpu leaves Wine's cpuid code and /proc/cpuinfo alone (linux/sandbox_hardware.py).
-# shortcut: a single graphics name and a made-up 15.5 to 15.95 GiB (a 16 GB PC as Windows shows it; NGS rounds it to 16); another PC needs its own list.
-GPU = "Intel(R) UHD Graphics 730"
-RAM_KB = (16_250_000, 16_720_000)
+# What this PC really is, read outside the sandbox when an identity is made, and the made-up hardware that fits it (owner,
+# 2026-12-05: "investigate if the sandbox can be a little more comprehensive regarding the non-private identities", then "implement
+# the agreed on work from home2"). Until then one graphics name ("Intel(R) UHD Graphics 730") and three LGA1700 B760 boards were
+# made for every account on every PC, because both were written for one i5-14400 PC whose iGPU is the A782, a real UHD 730. On
+# mini-5 (an i5-6600T, HD Graphics 530, PCI 8086:1912) the game was told a 2024 B760 board and a UHD 730 next to a 2015 Skylake
+# CPU and the Skylake card's own PCI id, and Wine's registry showed "HD Graphics 530" anyway: Wine names a card from its PCI id
+# first (win32u.so holds the table), the Vulkan layer renames only deviceName. HOME-2's review (Arrow Lake, 8086:7D67, the made-up
+# name reaching its registry only because Wine has no name for so new an id) agreed: the CPU is the one thing that can't be
+# made up (the anti-cheat runs `cpuid` itself and hashes the real brand string into its hardware id; owner, 2026-11-22: "Use real
+# CPU name"), so everything else follows it:
+#   - the board, BIOS and install date are an era of the real CPU's generation (cpu_era, BOARDS_BY_ERA, INSTALL_DATES_BY_ERA);
+#   - the graphics name is the real card's own Windows name by its real PCI id (GPU_NAMES, real_gpu): the card model isn't unique
+#     to a PC (uniqueness is the board serial, MACs, machine-id and MachineGuid), and the name then agrees with the id Vulkan,
+#     DXGI, WMI and the registry report, which are left real. The Vulkan layer only turns Mesa's Linux spelling
+#     ("Intel(R) HD Graphics 530 (SKL GT2)") into the Windows one. An id with no name here: no rename (the real name stays), said.
+# Only identities made from now on: an existing account's board and card stay as they were (the same account must look like the
+# same machine); an owner who wants one redone clears its "dmi", "hw" and "install_date" in identity.json (rehardware below).
+# A CPU with no era here (a mobile or older one, AMD): the LGA1700 boards as before, said on stderr.
+# No CPU name in the identity: an empty hw.cpu leaves Wine's cpuid code and /proc/cpuinfo alone (linux/sandbox_hardware.py).
+# shortcut: board strings are as these makers usually fill them, not copied from a real board's dmidecode; the card names are the
+# Windows driver's, from memory, and the audit's `gpu` check compares each with what Wine's registry shows.
+RAM_KB = (16_250_000, 16_720_000)   # (a 16 GB PC as Windows shows it, 15.5 to 15.95 GiB; NGS rounds it to 16)
 MADE_UP_CPUS = ("13th Gen Intel(R) Core(TM) i5-13400",)   # (what identities made 2026-11-22 before the change carry: cleared once)
 
 
-def new_hw():
-    return {"cpu": "", "gpu": GPU, "ram_kb": secrets.randbelow(RAM_KB[1] - RAM_KB[0]) // 4 * 4 + RAM_KB[0]}
+def host_cpu_model(cpuinfo="/proc/cpuinfo"):
+    try:
+        with open(cpuinfo, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
 
 
-def new_identity():
+# generation -> the boards' era (the socket and chipset family a desktop part of it sits on)
+ERA_OF_GEN = {6: "lga1151a", 7: "lga1151a", 8: "lga1151b", 9: "lga1151b", 10: "lga1200", 11: "lga1200",
+              12: "lga1700", 13: "lga1700", 14: "lga1700"}
+MOBILE_SUFFIX = re.compile(r"^(U|Y|H|HX|HQ|HK|HS|P|G\d|GRE|V|C)$")   # (a laptop or mini-PC part: no desktop board has it)
+
+
+def cpu_era(model=None):
+    """The board era of the CPU model (as /proc/cpuinfo says it): "lga1151a" (6th and 7th generation), "lga1151b" (8th, 9th),
+    "lga1200" (10th, 11th), "lga1700" (12th to 14th), "lga1851" (Core Ultra 200 series); None for what has none here: a mobile
+    part (U, H, P, G7 ...), an older or non-Intel one, a Core Ultra series 1."""
+    m = host_cpu_model() if model is None else model
+    ultra = re.search(r"Core\(TM\) Ultra \d+ (\d)\d\d([A-Z]*)\b", m)
+    if ultra:
+        return "lga1851" if ultra.group(1) == "2" and not MOBILE_SUFFIX.match(ultra.group(2)) else None
+    n = re.search(r"\bi[3579]-(\d{4,5})([A-Z]*\d?)\b", m)
+    if not n or MOBILE_SUFFIX.match(n.group(2)):
+        return None
+    return ERA_OF_GEN.get(int(n.group(1)[:-3]))
+
+
+# Windows' own names for the integrated cards by PCI id (vendor 0x8086), as its driver writes them. An id Wine names itself shows
+# Wine's name in the registry (the audit's `gpu` compares), so a name here must be the same one.
+GPU_NAMES = {
+    (0x8086, 0x1902): "Intel(R) HD Graphics 510", (0x8086, 0x1906): "Intel(R) HD Graphics 510",
+    (0x8086, 0x190B): "Intel(R) HD Graphics 510", (0x8086, 0x191E): "Intel(R) HD Graphics 515",
+    (0x8086, 0x1916): "Intel(R) HD Graphics 520", (0x8086, 0x1912): "Intel(R) HD Graphics 530",
+    (0x8086, 0x191B): "Intel(R) HD Graphics 530",
+    (0x8086, 0x5902): "Intel(R) HD Graphics 610", (0x8086, 0x5906): "Intel(R) HD Graphics 610",
+    (0x8086, 0x5912): "Intel(R) HD Graphics 630", (0x8086, 0x591B): "Intel(R) HD Graphics 630",
+    (0x8086, 0x5916): "Intel(R) HD Graphics 620", (0x8086, 0x5917): "Intel(R) UHD Graphics 620",
+    (0x8086, 0x3E90): "Intel(R) UHD Graphics 610", (0x8086, 0x3E91): "Intel(R) UHD Graphics 630",
+    (0x8086, 0x3E92): "Intel(R) UHD Graphics 630", (0x8086, 0x3E98): "Intel(R) UHD Graphics 630",
+    (0x8086, 0x3E9B): "Intel(R) UHD Graphics 630",
+    (0x8086, 0x9BA8): "Intel(R) UHD Graphics 610", (0x8086, 0x9BC5): "Intel(R) UHD Graphics 630",
+    (0x8086, 0x9BC8): "Intel(R) UHD Graphics 630",
+    (0x8086, 0x4C8A): "Intel(R) UHD Graphics 750", (0x8086, 0x4C8B): "Intel(R) UHD Graphics 730",
+    (0x8086, 0x4680): "Intel(R) UHD Graphics 770", (0x8086, 0x4688): "Intel(R) UHD Graphics 770",
+    (0x8086, 0x4690): "Intel(R) UHD Graphics 770", (0x8086, 0x4692): "Intel(R) UHD Graphics 730",
+    (0x8086, 0xA780): "Intel(R) UHD Graphics 770", (0x8086, 0xA788): "Intel(R) UHD Graphics 770",
+    (0x8086, 0xA782): "Intel(R) UHD Graphics 730",
+    (0x8086, 0x7D67): "Intel(R) Graphics",   # (Arrow Lake-S desktop; HOME-2, 2026-12-05)
+}
+
+
+def _hex(path):
+    try:
+        with open(path) as f:
+            return int(f.read().strip(), 16)
+    except (OSError, ValueError):
+        return None
+
+
+def real_gpu(drm="/sys/class/drm"):
+    """(vendor, device) of this PC's display card, from /sys outside the sandbox: the card the machine boots on (boot_vga), else
+    the first one (the nodes are card0, card1 ...: not the connectors under them); None when there is none."""
+    cards = []
+    for d in sorted(glob.glob(os.path.join(drm, "card[0-9]*"))):
+        if not re.fullmatch(r"card\d+", os.path.basename(d)):
+            continue
+        dev = os.path.join(d, "device")
+        vendor, device, cls = _hex(dev + "/vendor"), _hex(dev + "/device"), _hex(dev + "/class")
+        if vendor is not None and device is not None and (cls is None or cls >> 16 == 3):
+            cards.append(((_hex(dev + "/boot_vga") or 0) == 1, vendor, device))
+    cards.sort(key=lambda c: not c[0])
+    return (cards[0][1], cards[0][2]) if cards else None
+
+
+def gpu_name(gpu=None, log=None):
+    """The Windows name of the real card ('' for one this table has no name for: the real name stays, said)."""
+    gpu = real_gpu() if gpu is None else gpu
+    if gpu is None:
+        return ""
+    name = GPU_NAMES.get(gpu)
+    if name is None:
+        (log or (lambda m: print(m, file=sys.stderr)))(
+            f"sandbox_identity: no Windows name for this PC's graphics card {gpu[0]:04x}:{gpu[1]:04x}: its real name stays "
+            "(add it to GPU_NAMES)")
+    return name or ""
+
+
+def new_hw(gpu=None):
+    return {"cpu": "", "gpu": gpu_name(gpu), "ram_kb": secrets.randbelow(RAM_KB[1] - RAM_KB[0]) // 4 * 4 + RAM_KB[0]}
+
+
+# The Windows user name, one per account (owner, 2026-12-05: "i want to adjust the own windows username a new one. that should be in
+# the sandbox"). Until then every account on a PC was the PC's own login name: C:\\users\\mini-5, USERNAME, USERPROFILE (Wine takes
+# them from the USER variable first, tested: USER=kellan alone gives C:\\users\\kellan; passwd's name is the same), so every account
+# on mini-5 was one user to the game, and the PC's name was in it. The account's own is a first name like a person's Windows
+# account has, made once with the identity and kept in STATE/id/<account>/win_user; sandbox.sh gives it to every program inside
+# (USER, LOGNAME, the passwd line of this uid). Not on an identity made before: an existing account's prefix has its profile under
+# the old name and the game has run there. Still the PC's: the paths /home/<login>/... (HOME, WINEPREFIX, Wine's Z: drive).
+WIN_USERS = ("liam", "noah", "mason", "ethan", "lucas", "logan", "jacob", "owen", "caleb", "dylan", "aiden", "evan", "ryan", "nolan",
+             "cole", "jason", "kevin", "brian", "derek", "trevor", "tyler", "connor", "hunter", "austin", "jordan", "chris", "mike",
+             "alex", "sam", "ben", "dan", "matt", "nick", "josh", "andy", "tom", "jake", "luke", "adam", "eric", "emma", "olivia",
+             "ava", "mia", "chloe", "grace", "emily", "hannah", "sarah", "jessica", "amy", "laura", "kate", "anna", "lily", "zoe",
+             "nora", "ruby", "ella", "leah", "carter", "wyatt", "isaac", "miles", "ian", "seth", "paul", "kyle", "dean", "neil")
+
+
+def real_login():
+    return os.environ.get("USER") or os.environ.get("LOGNAME") or os.path.basename(os.path.expanduser("~"))
+
+
+def taken_win_users(state):
+    """The Windows user names the identities on this PC (every display's STATE folder beside this one) have, and the PC's own."""
+    out = {real_login()}
+    for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(state)), "maple-sandbox-*", "id", "*", "identity.json")):
+        try:
+            with open(f) as fh:
+                out.add(json.load(fh).get("win_user") or "")
+        except (OSError, ValueError):
+            pass
+    return out - {""}
+
+
+def new_win_user(taken=()):
+    free = [n for n in WIN_USERS if n not in taken]
+    return secrets.choice(free) if free else secrets.choice(WIN_USERS) + str(secrets.randbelow(90) + 10)
+
+
+def new_identity(era=None, taken=()):
     alnum = string.ascii_lowercase + string.digits
+    era = cpu_era() if era is None else era
     return {
+        "win_user": new_win_user(taken),
         "machine_id": secrets.token_hex(16),
         "mac": "02:" + ":".join(f"{b:02x}" for b in secrets.token_bytes(5)),   # (locally administered, unicast)
         "hostname": "desktop-" + "".join(secrets.choice(alnum) for _ in range(7)),
         "machine_guid": str(uuid.uuid4()),
-        "dmi": new_dmi(),
+        "dmi": new_dmi(era),
         "gateway_mac": new_gateway_mac(),
         "hw": new_hw(),
-        "install_date": new_install_date(),
+        "install_date": new_install_date(era),
     }
 
 
 # The PC's make, model, BIOS and board serial as Wine reads them from /sys/class/dmi/id (Windows' SMBIOS: WMI's
 # Win32_BaseBoard, Win32_ComputerSystem, Win32_BIOS; the analytics SDK's mid2 hashes the board's model and serial).
 # Hidden, every account sent the same blanks (owner, 2026-11-21: "include in the sandbox CPU and graphics card", "Yes,
-# do that"). Retail LGA1700 boards an i5-14400 using its own graphics fits; '#' a digit, '@' a capital letter.
-# shortcut: the boards' strings are as these makers usually fill them, not copied from a real board's dmidecode.
+# do that"). Retail desktop boards of the CPU's own era, each with a BIOS of that era; '#' a digit, '@' a capital letter.
 COMMON = {"product_version": "System Version", "product_serial": "System Serial Number", "product_sku": "SKU",
           "product_family": "To be filled by O.E.M.", "board_asset_tag": "Default string", "chassis_type": "3",
           "chassis_vendor": "Default string", "chassis_version": "Default string", "chassis_serial": "Default string",
           "chassis_tag": "Default string", "chassis_asset_tag": "Default string"}
-BOARDS = (
-    {"sys_vendor": "ASUS", "product_name": "System Product Name", "board_vendor": "ASUSTeK COMPUTER INC.",
-     "board_name": "PRIME B760M-A D4", "board_version": "Rev 1.xx", "board_serial": "23#############",
-     "bios_vendor": "American Megatrends Inc.", "bios_version": "1820", "bios_date": "03/20/2024"},
-    {"sys_vendor": "Micro-Star International Co., Ltd.", "product_name": "MS-7D98", "product_version": "1.0",
-     "board_vendor": "Micro-Star International Co., Ltd.", "board_name": "PRO B760M-A WIFI DDR4 (MS-7D98)",
-     "board_version": "1.0", "board_serial": "07D9811_N@1E######",
-     "bios_vendor": "American Megatrends International, LLC.", "bios_version": "1.H0", "bios_date": "05/14/2024"},
-    {"sys_vendor": "Gigabyte Technology Co., Ltd.", "product_name": "B760M DS3H DDR4", "product_version": "Default string",
-     "board_vendor": "Gigabyte Technology Co., Ltd.", "board_name": "B760M DS3H DDR4", "board_version": "x.x",
-     "board_serial": "SN#######@###", "bios_vendor": "American Megatrends International, LLC.",
-     "bios_version": "F15", "bios_date": "04/11/2024"},
-)
+_AMI, _AMII = "American Megatrends Inc.", "American Megatrends International, LLC."
+_ASUS, _MSI, _GIGA = ("ASUSTeK COMPUTER INC.", "Micro-Star International Co., Ltd.", "Gigabyte Technology Co., Ltd.")
+BOARDS_BY_ERA = {
+    "lga1151a": (   # 100 and 200 series, 2015-2018 boards; BIOS of 2018-2019
+        {"sys_vendor": "System manufacturer", "product_name": "System Product Name", "board_vendor": _ASUS,
+         "board_name": "PRIME B250M-K", "board_version": "Rev X.0x", "board_serial": "18#############",
+         "bios_vendor": _AMI, "bios_version": "1606", "bios_date": "10/16/2018"},
+        {"sys_vendor": "MSI", "product_name": "MS-7A70", "product_version": "1.0", "board_vendor": "MSI",
+         "board_name": "B250M PRO-VDH (MS-7A70)", "board_version": "1.0", "board_serial": "07A7011_N@1E######",
+         "bios_vendor": _AMI, "bios_version": "1.J0", "bios_date": "07/11/2018"},
+        {"sys_vendor": _GIGA, "product_name": "H110M-S2H", "product_version": "Default string", "board_vendor": _GIGA,
+         "board_name": "H110M-S2H-CF", "board_version": "x.x", "board_serial": "SN#######@###",
+         "bios_vendor": _AMI, "bios_version": "F23", "bios_date": "09/25/2018"},
+    ),
+    "lga1151b": (   # 300 series, 2018-2019 boards; BIOS of 2020-2021
+        {"sys_vendor": "System manufacturer", "product_name": "System Product Name", "board_vendor": _ASUS,
+         "board_name": "PRIME B360M-A", "board_version": "Rev X.0x", "board_serial": "19#############",
+         "bios_vendor": _AMI, "bios_version": "3003", "bios_date": "03/04/2021"},
+        {"sys_vendor": "MSI", "product_name": "MS-7B24", "product_version": "1.0", "board_vendor": "MSI",
+         "board_name": "B360M PRO-VDH (MS-7B24)", "board_version": "1.0", "board_serial": "07B2411_N@1E######",
+         "bios_vendor": _AMI, "bios_version": "1.E0", "bios_date": "11/17/2020"},
+        {"sys_vendor": _GIGA, "product_name": "B360M DS3H-CF", "product_version": "Default string", "board_vendor": _GIGA,
+         "board_name": "B360M DS3H-CF", "board_version": "x.x", "board_serial": "SN#######@###",
+         "bios_vendor": _AMI, "bios_version": "F13", "bios_date": "12/10/2020"},
+    ),
+    "lga1200": (   # 400 and 500 series, 2020-2021 boards; BIOS of 2022-2023
+        {"sys_vendor": "ASUS", "product_name": "System Product Name", "board_vendor": _ASUS,
+         "board_name": "PRIME B560M-A", "board_version": "Rev X.0x", "board_serial": "21#############",
+         "bios_vendor": _AMI, "bios_version": "1801", "bios_date": "07/20/2022"},
+        {"sys_vendor": _MSI, "product_name": "MS-7D22", "product_version": "1.0", "board_vendor": _MSI,
+         "board_name": "H510M-A PRO (MS-7D22)", "board_version": "1.0", "board_serial": "07D2211_N@1E######",
+         "bios_vendor": _AMII, "bios_version": "1.E0", "bios_date": "10/18/2022"},
+        {"sys_vendor": _GIGA, "product_name": "B560M DS3H", "product_version": "Default string", "board_vendor": _GIGA,
+         "board_name": "B560M DS3H", "board_version": "x.x", "board_serial": "SN#######@###",
+         "bios_vendor": _AMII, "bios_version": "F19", "bios_date": "03/16/2023"},
+    ),
+    "lga1700": (   # 600 and 700 series, 2022-2023 boards; BIOS of 2024
+        {"sys_vendor": "ASUS", "product_name": "System Product Name", "board_vendor": _ASUS,
+         "board_name": "PRIME B760M-A D4", "board_version": "Rev 1.xx", "board_serial": "23#############",
+         "bios_vendor": _AMI, "bios_version": "1820", "bios_date": "03/20/2024"},
+        {"sys_vendor": _MSI, "product_name": "MS-7D98", "product_version": "1.0", "board_vendor": _MSI,
+         "board_name": "PRO B760M-A WIFI DDR4 (MS-7D98)", "board_version": "1.0", "board_serial": "07D9811_N@1E######",
+         "bios_vendor": _AMII, "bios_version": "1.H0", "bios_date": "05/14/2024"},
+        {"sys_vendor": _GIGA, "product_name": "B760M DS3H DDR4", "product_version": "Default string", "board_vendor": _GIGA,
+         "board_name": "B760M DS3H DDR4", "board_version": "x.x", "board_serial": "SN#######@###",
+         "bios_vendor": _AMII, "bios_version": "F15", "bios_date": "04/11/2024"},
+    ),
+    "lga1851": (   # 800 series, 2024-2025 boards; BIOS of 2025-2026
+        {"sys_vendor": "ASUS", "product_name": "System Product Name", "board_vendor": _ASUS,
+         "board_name": "PRIME B860M-A WIFI", "board_version": "Rev 1.xx", "board_serial": "25#############",
+         "bios_vendor": _AMII, "bios_version": "1402", "bios_date": "09/10/2025"},
+        {"sys_vendor": _MSI, "product_name": "MS-7E26", "product_version": "1.0", "board_vendor": _MSI,
+         "board_name": "PRO B860M-A WIFI (MS-7E26)", "board_version": "1.0", "board_serial": "07E2611_N@1E######",
+         "bios_vendor": _AMII, "bios_version": "1.30", "bios_date": "10/27/2025"},
+        {"sys_vendor": _GIGA, "product_name": "B860M D3HP", "product_version": "Default string", "board_vendor": _GIGA,
+         "board_name": "B860M D3HP", "board_version": "x.x", "board_serial": "SN#######@###",
+         "bios_vendor": _AMII, "bios_version": "F6", "bios_date": "01/08/2026"},
+    ),
+}
+BOARDS = BOARDS_BY_ERA["lga1700"]   # (the one list there was; what a CPU with no era gets)
 
 
-def new_dmi():
-    d = {**COMMON, **secrets.choice(BOARDS)}
+def new_dmi(era=None):
+    era = cpu_era() if era is None else era
+    if era not in BOARDS_BY_ERA:
+        print(f"sandbox_identity: no board era for this PC's CPU ('{host_cpu_model()}'): the 12th-14th generation boards "
+              "(add its era to BOARDS_BY_ERA and cpu_era)", file=sys.stderr)
+    d = {**COMMON, **secrets.choice(BOARDS_BY_ERA.get(era) or BOARDS)}
     d["board_serial"] = "".join(secrets.choice(string.digits) if c == "#" else
                                 secrets.choice(string.ascii_uppercase) if c == "@" else c for c in d["board_serial"])
     return d
@@ -166,8 +363,14 @@ INSTALL_DATES = (1630454400, 1730419200)
 FILETIME_EPOCH = 11644473600   # (seconds from 1601 to 1970)
 
 
-def new_install_date():
-    return INSTALL_DATES[0] + secrets.randbelow(INSTALL_DATES[1] - INSTALL_DATES[0])
+# ... and not before the board's own time: a Raptor Lake PC was not installed in 2021, nor an Arrow Lake one in 2023 (Core Ultra 200
+# boards came out in October 2024). Older eras keep the one window: a reinstall of an old PC can be any time since 21H1.
+INSTALL_DATES_BY_ERA = {"lga1700": (1654041600, INSTALL_DATES[1]), "lga1851": (INSTALL_DATES[1], 1772323200)}
+
+
+def new_install_date(era=None):
+    lo, hi = INSTALL_DATES_BY_ERA.get(era, INSTALL_DATES)
+    return lo + secrets.randbelow(hi - lo)
 
 
 def install_values(ident):
@@ -380,6 +583,72 @@ def switch_markers(state, account, prefix):
         out.write(me + "\n")
 
 
+def game_has_run(prefix):
+    """The game has run in this prefix: its marks (MARKER_KEY's maple_ur) are in user.reg."""
+    try:
+        with open(os.path.join(prefix, "user.reg"), encoding="utf-8", errors="replace") as f:
+            return any('"maple_ur"' in line for line in f)
+    except OSError:
+        return False
+
+
+def adopt_win_user(prefix, user):
+    """The prefix's one profile folder (C:\\users\\<name>, made by wineboot under the PC's login name when the display was built)
+    becomes C:\\users\\<user>, with the paths that name it in the three registry files (Wine doesn't rewrite them when the name
+    changes: tested, the shell folders, TEMP and the profile list kept the old one); with no wineserver running, as write_reg.
+    Only where the game has never run in the prefix (its marks, game_has_run): an old profile holds the launcher's and the game's
+    own files and paths. Returns what happened, '' when nothing was to be done."""
+    users = os.path.join(prefix, "drive_c", "users")
+    if not os.path.isdir(users):
+        return ""   # (no profile yet: Wine makes it under the new name)
+    have = sorted(n for n in os.listdir(users) if n.lower() != "public")
+    if user in have:
+        return "" if have == [user] else f"its profile folder is there, and so is {', '.join(n for n in have if n != user)} (left)"
+    if not have:
+        return ""
+    if len(have) != 1:
+        return f"several profile folders ({', '.join(have)}): left as they are"
+    if game_has_run(prefix):
+        return f"the game has run here under '{have[0]}': that profile is left as it is"
+    old = have[0]
+    os.rename(os.path.join(users, old), os.path.join(users, user))
+    pat = re.compile(r"(\\\\users\\\\)" + re.escape(old) + r'(?=\\\\|")', re.I)   # (as the registry spells it: C:\\users\\<name>\\...)
+    for reg in ("user.reg", "system.reg", "userdef.reg"):
+        path = os.path.join(prefix, reg)
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", errors="surrogateescape") as f:
+                text = f.read()
+            new = pat.sub(lambda m: m.group(1) + user, text)
+            if new != text:
+                with open(path + ".tmp", "w", encoding="utf-8", errors="surrogateescape") as out:
+                    out.write(new)
+                os.replace(path + ".tmp", path)
+    return f"profile folder '{old}' renamed, its paths in the registry changed"
+
+
+def rehardware(state, account, prefix, force=False):
+    """An existing account's made-up hardware made again for this PC (owner's word, one account at a time): its board, BIOS,
+    graphics name, RAM, install date and Windows user name now from this PC's CPU and card; the machine-id, MAC, host name and
+    MachineGuid stay (they are the account). The old identity.json kept beside it. Refused when the game has run in the prefix
+    (the same account has already shown Nexon the old machine) unless force. Returns the identity folder."""
+    d = os.path.join(state, "id", slug(account))
+    f = os.path.join(d, "identity.json")
+    with open(f) as fh:
+        ident = json.load(fh)
+    if game_has_run(prefix) and not force:
+        raise SystemExit(f"{account}: the game has run in {prefix}: the account has shown Nexon its old hardware (--force to make it again)")
+    shutil.copy2(f, f + time.strftime(".before-rehardware-%Y%m%d-%H%M%S"))
+    for key in ("dmi", "hw", "install_date", "win_user"):
+        ident.pop(key, None)
+    era = cpu_era()
+    ident.update(dmi=new_dmi(era), hw=new_hw(), install_date=new_install_date(era),
+                 win_user=new_win_user(taken_win_users(state)))
+    with open(f + ".tmp", "w") as out:
+        json.dump(ident, out, indent=1)
+    os.replace(f + ".tmp", f)
+    return ensure(state, account, prefix)
+
+
 def ensure(state, account, prefix):
     """The account's identity folder (made, or taken over from the identity in use before, the first time), its values
     written into the prefix's registry."""
@@ -390,10 +659,11 @@ def ensure(state, account, prefix):
     if os.path.exists(f):
         ident = json.load(open(f))
         before = json.dumps(ident)
-        ident.setdefault("dmi", new_dmi())   # (an identity from before 2026-11-21 / 22: added once, then kept)
+        era = cpu_era()
+        ident.setdefault("dmi", new_dmi(era))   # (an identity from before 2026-11-21 / 22: added once, then kept)
         ident.setdefault("gateway_mac", new_gateway_mac())
         ident.setdefault("hw", new_hw())
-        ident.setdefault("install_date", new_install_date())   # (an identity from before 2026-11-24: given one once, then kept)
+        ident.setdefault("install_date", new_install_date(era))   # (an identity from before 2026-11-24: given one once, then kept)
         if ident["hw"].get("cpu") in MADE_UP_CPUS:   # (the made-up CPU name of before 2026-11-22: cleared once; the real one is shown)
             ident["hw"]["cpu"] = ""
         if json.dumps(ident) != before:
@@ -413,11 +683,11 @@ def ensure(state, account, prefix):
                 "dmi": new_dmi(),
                 "gateway_mac": new_gateway_mac(),
                 "hw": new_hw(),
-                "install_date": new_install_date(),
+                "install_date": new_install_date(cpu_era()),
                 "migrated": "the identity in use before the protocol (2026-11-16)",
             }
         else:
-            ident = new_identity()
+            ident = new_identity(taken=taken_win_users(state))
         ident["account"] = account
         os.makedirs(d, mode=0o700, exist_ok=True)
         with open(f + ".tmp", "w") as out:
@@ -427,6 +697,15 @@ def ensure(state, account, prefix):
             p = os.path.join(state, legacy_file)
             if os.path.exists(p) and ident.get("migrated"):
                 os.remove(p)
+    win_user_file = os.path.join(d, "win_user")   # (sandbox.sh: USER, LOGNAME and the passwd name inside; none: the PC's own)
+    if ident.get("win_user"):
+        with open(win_user_file, "w") as out:
+            out.write(ident["win_user"] + "\n")
+        said = adopt_win_user(prefix, ident["win_user"])
+        if said:
+            print(f"sandbox_identity: Windows user {ident['win_user']}: {said}", file=sys.stderr)
+    elif os.path.exists(win_user_file):
+        os.remove(win_user_file)
     for name, key in (("machine-id", "machine_id"), ("mac", "mac"), ("hostname", "hostname"), ("gateway-mac", "gateway_mac")):
         with open(os.path.join(d, name), "w") as out:
             out.write(ident[key] + ("\n" if name not in ("mac", "gateway-mac") else ""))
@@ -511,6 +790,8 @@ if __name__ == "__main__":
         print(region(*sys.argv[2:]))
     elif len(sys.argv) == 4 and sys.argv[1] == "save-marks":
         print(save_markers(*sys.argv[2:]) or "")
+    elif len(sys.argv) in (5, 6) and sys.argv[1] == "rehardware":
+        print(rehardware(*sys.argv[2:5], force=sys.argv[5:] == ["--force"]))
     elif len(sys.argv) == 4:
         print(ensure(*sys.argv[1:]))
     else:
