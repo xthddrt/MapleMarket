@@ -181,7 +181,8 @@ checks.append(("a scraper is never a trader", (lambda: (cfg.update(scrape_only=T
                                                         cfg.pop("scrape_only"))[1])(), None))
 checks.append(("no store_slots: 18", (lambda: (cfg.pop("store_slots"), traders.slots(), cfg.update(store_slots=12))[1])(),
                18))
-checks.append(("the poll names the trade account", orders._for_me(), f"&account={C}"))
+checks.append(("the poll names the trade account (and this PC: the orders it holds, orders.lost)",
+               orders._for_me().split("&machine=")[0], f"&account={C}"))
 buyer.LAST_MESOS[0] = 500_000
 traders.STATUS.update(held=3, store_open=True)
 ok = traders.beat(log=lambda *a: None)
@@ -547,7 +548,7 @@ checks.append(("race won by the first to claim: unchanged, its own verdict kept"
 drain()
 cfg.update(race_orders=True, no_store=True)
 checks.append(("config race_orders: the runner's poll and claim race; no_store: never a store of ours",
-               ("&race=1&machine=" in orders._for_me(), traders.races(), traders.may_list(), traders.no_store()),
+               ("&race=1" in orders._for_me() and "&machine=" in orders._for_me(), traders.races(), traders.may_list(), traders.no_store()),
                (True, True, False, True)))
 cfg.pop("race_orders"), cfg.pop("no_store")
 checks.append(("without them: as before", (traders.races(), traders.no_store()), (False, False)))

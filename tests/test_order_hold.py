@@ -49,6 +49,39 @@ checks.append(("an order comes while held: answered with it at once", (n, took <
                (1, True, True)))
 n, took = get(10)
 checks.append(("an order already waiting: answered at once", (n, took < 1), (1, True)))
+
+
+# The orders the server holds as claimed by a machine (central_server.claimed_by; owner, 2026-12-04, orders 1252 and
+# 1253: a claim written after its runner gave up on the answer): listed in the poll, and a held poll answers the moment
+# one is claimed for it (a late claim seen within a second, not the hold's 20 s)
+def get_for(machine, wait):
+    t = time.time()
+    r = json.loads(urllib.request.urlopen(urllib.request.Request(f"{url}{wait}&machine={machine}",
+                                                                 headers={"Authorization": "Bearer t"}), timeout=30).read())
+    return r, time.time() - t
+
+
+first = cs.claim_orders({"machine": "pc9"})["orders"][0]["id"]
+r, took = get_for("pc9", 0)
+checks.append(("claimed by pc9: listed in its poll; not in another's", (r.get("claimed"), get_for("pc8", 0)[0].get("claimed")),
+               ([first], [])))
+got = {}
+th = threading.Thread(target=lambda: got.update(r=get_for("pc9", 10)))
+th.start()
+time.sleep(0.5)
+sent = time.time()
+db = cs.ops()
+db.execute("INSERT INTO buy_orders (created_at, machine, channel, room, seller, slot, item_id, item_name, price, "
+           "bundle_size, units, status, claimed_by, claimed_at) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'pc', 6, 3, "
+           "'Cy', 2, 4000001, 'Item', 90, 1, 1, 'claimed', 'pc9', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))")
+db.commit()
+cs.orders_changed()
+th.join(15)
+r, took = got["r"]
+checks.append(("a claim written for pc9 while its poll is held: answered at once, listing it",
+               (len(r.get("claimed") or []), r.get("open"), took < 2, time.time() - sent < 0.5), (2, 0, True, True)))
+r, took = get_for("pc9", 1)
+checks.append(("... nothing new since: held the whole second as before", (len(r["claimed"]), 0.9 <= took < 3), (2, True)))
 httpd.shutdown()
 
 bad = 0
