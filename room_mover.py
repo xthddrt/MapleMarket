@@ -3203,8 +3203,9 @@ ALL_FRESH = set()   # channels whose every room was crawled completely in the la
 #                     never triggers background pick")
 
 
-TRIES_BY_RANK = (5, 2)   # --next oldest, after each channel: the stalest channel tried 5 times (owner, 2026-11-28: "try
-                         # channel for most stale try 5 times"; was 3: channel 1, full, let 4 in of 121 tries in an hour), the 2nd stalest twice, every
+TRIES_BY_RANK = (8, 2)   # --next oldest, after each channel: the stalest channel tried 8 times (owner, 2026-12-04: "try 8
+                         # times instead of 5": channel 1, full, refused 23 of 26 tries on :5/:6; 2026-11-28: 5, was 3:
+                         # channel 1 let 4 in of 121 tries in an hour), the 2nd stalest twice, every
                          # other once, in order, until one lets us in (owner, 2026-11-15: "the most stale channel should
                          # always be tried after each full channel scrape"; was: a refused channel twice, then once more
                          # at the end of the pass, ~3 h later: channel 1, full, went 9 h unscraped)
