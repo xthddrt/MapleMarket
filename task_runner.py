@@ -773,6 +773,9 @@ try:
                     #  2026-11-29: "just directly close shop and open it again. no need to do all that re-assessment")
                     print("=== a relist asked for (store_reprice.txt): our store closed and opened again here", flush=True)
                     store_since = time.time()
+                    own_store, next_store = False, 0.0   # (until it stands again: a relist that fails part way, an
+                    # error out of the opener, leaves no store, tried again at once (its window up: filled), not an
+                    # empty one taken for open; 2026-12-05 07:31, the server's prices timed out during a deploy)
                     own_store = store.open_own(hwnd, print)
                     print("=== our store stands: waiting for buy orders in it" if own_store else
                           "=== no store now: tried again at once", flush=True)

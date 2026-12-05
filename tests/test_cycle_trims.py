@@ -53,6 +53,13 @@ checks.append(("a relist by hand (store_reprice.txt) while our store stands: the
                'elif own_store and not money_swap.dual() and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):'
                in runner and "reopened = store.reopen_here(hwnd)" in opener
                and "store.open_somewhere(hwnd)" in opener, True))
+checks.append(("a relist that fails part way (an error out of the opener) leaves no store, tried again at once: not an "
+               "empty store window taken for open (2026-12-05 07:31)",
+               "own_store, next_store = False, 0.0   # (until it stands again: a relist that fails part way" in runner
+               and runner.index("own_store, next_store = False, 0.0   # (until it stands again")
+               < runner.index("own_store = store.open_own(hwnd, print)\n                    print(\"=== our store stands: "
+                              "waiting for buy orders in it\" if own_store else\n                          \"=== no store "
+                              "now: tried again at once\""), True))
 checks.append(("the equipment table fetched in the background as the trip starts",
                "_threading.Thread(target=buyer.equip_table, daemon=True).start()" in runner, True))
 
