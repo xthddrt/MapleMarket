@@ -3158,14 +3158,42 @@ COVERAGE_FALLBACK_S = 10 * 60   # the server not answering: its last coverage th
 # the channel the other had swept 3 min before: 21 and 3)
 
 
+SERVER_QUIET_S = 60   # the server timed out (or couldn't be reached): for this long its coverage isn't asked (its last
+# reading stands in) and a claim is asked once, briefly (CLAIM_REASK_S) (owner, 2026-12-04: "Yes, fix it here", to "make
+# the runner skip the server right after it times out, instead of waiting each time": 22:56 on mini-4.2 the server
+# stalled and one channel change stood 60 s, a 15 s coverage timeout, two 10 s claim timeouts, the 5 s re-ask, then
+# another 15 s coverage timeout for the new channel's room memory; 22:59 33 s)
+_QUIET = [0.0]   # when the server last timed out or couldn't be reached (0: it answered since)
+
+
+def _server_failed(e):
+    """A request to the server failed: a timeout or no connection marks it quiet (SERVER_QUIET_S); an HTTP error is an
+    answer, not a quiet server."""
+    import urllib.error
+    if isinstance(e, OSError) and not isinstance(e, urllib.error.HTTPError):
+        _QUIET[0] = time.time()
+
+
+def server_quiet():
+    """Seconds since the server last timed out, while within SERVER_QUIET_S; else None."""
+    since = time.time() - _QUIET[0]
+    return since if _QUIET[0] and since < SERVER_QUIET_S else None
+
+
 def coverage(cfg, log=None):
     """The server's /api/coverage (every PC's crawls and claims), asked again after COVERAGE_REUSE_S. The server not
-    answering: its last answer if younger than COVERAGE_FALLBACK_S (said in `log`), else the error is raised."""
+    answering: its last answer if younger than COVERAGE_FALLBACK_S (said in `log`), else the error is raised. Within
+    SERVER_QUIET_S of a timeout it isn't asked at all."""
     import sync_client
     if _COVERAGE[1] is None or time.time() - _COVERAGE[0] > COVERAGE_REUSE_S:
+        quiet = server_quiet()
         try:
+            if quiet is not None:
+                raise TimeoutError(f"it didn't answer {quiet:.0f} s ago, not asked again for {SERVER_QUIET_S} s")
             got = sync_client.get(cfg, "/api/coverage", timeout=15)
         except Exception as e:   # noqa: BLE001
+            if quiet is None:
+                _server_failed(e)
             age = time.time() - _COVERAGE[0]
             if _COVERAGE[1] is None or age > COVERAGE_FALLBACK_S:
                 raise
@@ -3174,6 +3202,7 @@ def coverage(cfg, log=None):
                     "old, stands in)")
             return _COVERAGE[1]
         _COVERAGE[1], _COVERAGE[0] = got, time.time()
+        _QUIET[0] = 0.0
     return _COVERAGE[1]
 
 
@@ -3442,9 +3471,12 @@ def late_claim(ch, log=print):
 
 
 def claim_channel(order, wait=None, tries=2):
-    """(channel, None) claimed on the server for this PC from `order` (stalest first), or (None, why not). Each try
-    waits `wait` seconds (CLAIM_WAIT_S)."""
+    """(channel, None) claimed on the server for this PC from `order` (stalest first), or (None, why not). The first try
+    waits `wait` seconds (CLAIM_WAIT_S), the second CLAIM_REASK_S at most. Within SERVER_QUIET_S of a timeout, and no
+    `wait` given: one try of CLAIM_REASK_S (a given wait, e.g. late_claim's in the background, is kept)."""
     import sync_client
+    if wait is None and server_quiet() is not None:
+        wait, tries = CLAIM_REASK_S, 1
     wait = CLAIM_WAIT_S if wait is None else wait
     try:
         if not sync_client.configured():
@@ -3457,14 +3489,17 @@ def claim_channel(order, wait=None, tries=2):
         body = {"machine": cfg.get("machine"), "candidates": list(order)}
         try:
             r = sync_client.post(cfg, "/api/channels/claim", body, timeout=wait)
-        except Exception:   # (a slow server may have made the claim all the same: asked again, it answers with it)
+        except Exception as e:   # (a slow server may have made the claim all the same: asked again, briefly, it
+            _server_failed(e)    #  answers with it)
             if tries < 2:
                 raise
-            r = sync_client.post(cfg, "/api/channels/claim", body, timeout=wait)
+            r = sync_client.post(cfg, "/api/channels/claim", body, timeout=min(wait, CLAIM_REASK_S))
     except SystemExit as e:
         return None, f"config.local.json: {e}"
     except Exception as e:   # (an older server without the endpoint, or no network)
+        _server_failed(e)
         return None, f"{type(e).__name__}: {e}"
+    _QUIET[0] = 0.0
     if r.get("channel") is None:
         return None, f"every channel is taken by another PC ({r.get('taken')})"
     return int(r["channel"]), None

@@ -71,6 +71,7 @@ sync_client.configured, sync_client.get, sync_client.load_config = saved
 # last 1 minute never triggers background pick": entered, every room was skipped, an empty sweep and a pick again,
 # channel 39 three times at 18:34 on mini-4.2, 47 s)
 rm.ROOM_FRESH_MIN = 1.0
+rm._QUIET[0] = 0.0   # (the server "out of reach" above marked it quiet: its coverage wouldn't be asked)
 import tempfile  # noqa: E402
 picks_path = os.path.join(tempfile.mkdtemp(), "market.db")   # (a file: _pick_next opens its own connection, sr.open_db)
 picks = sqlite3.connect(picks_path)

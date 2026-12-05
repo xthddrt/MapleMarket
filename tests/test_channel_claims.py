@@ -2,7 +2,7 @@
 central server hands each PC the stalest channel no other PC holds (claim_channel, one request at a time), and the
 mover uses the server's answer, falling back to its own pick when the server can't answer. Temp folder, no game, no
 network beyond 127.0.0.1. Prints each case and ends with "FAILURES: n"."""
-import json, os, sys, tempfile, threading, urllib.request
+import json, os, sys, tempfile, threading, time, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="mm_claims_")
@@ -184,8 +184,31 @@ sync_client.configured, sync_client.load_config, sync_client.post = (lambda: Tru
 checks.append(("claim_channel(tries=1, wait=5): one request of 5 s, then unclaimed", (real_claim([3], wait=5, tries=1), posts[:]),
                ((None, "TimeoutError: timed out"), [5])))
 posts.clear()
-checks.append(("...the default: twice CLAIM_WAIT_S", (real_claim([3])[0], posts[:]), (None, [rm.CLAIM_WAIT_S] * 2)))
+rm._QUIET[0] = 0.0   # (the timeouts above marked the server quiet)
+checks.append(("...the default: CLAIM_WAIT_S, then once more briefly (CLAIM_REASK_S: a slow server may have made it)",
+               (real_claim([3])[0], posts[:]), (None, [rm.CLAIM_WAIT_S, rm.CLAIM_REASK_S])))
+# (owner, 2026-12-04: "Yes, fix it here", to "make the runner skip the server right after it times out, instead of
+#  waiting each time": a channel change stood 60 s at 22:56 on mini-4.2, the server stalled, timeouts one after another)
+posts.clear()
+checks.append(("...within SERVER_QUIET_S of that timeout: one try of CLAIM_REASK_S",
+               (real_claim([3])[0], posts[:]), (None, [rm.CLAIM_REASK_S])))
+posts.clear()
+checks.append(("...a wait given (late_claim's, in the background): kept", (real_claim([3], wait=30, tries=1)[0], posts[:]),
+               (None, [30])))
+rm._QUIET[0] = time.time() - rm.SERVER_QUIET_S - 1
+posts.clear()
+real_claim([3])
+checks.append(("...SERVER_QUIET_S on: the default again", posts[:], [rm.CLAIM_WAIT_S, rm.CLAIM_REASK_S]))
+sync_client.post = lambda cfg, path, body, timeout=None: {"channel": 3}
+checks.append(("...the server answers: claimed, and not quiet any more", (real_claim([3]), rm.server_quiet()),
+               ((3, None), None)))
+import urllib.error  # noqa: E402
+def http_500(cfg, path, body, timeout=None):
+    raise urllib.error.HTTPError("http://x", 500, "Internal Server Error", {}, None)
+sync_client.post = http_500
+checks.append(("...an HTTP error is an answer: not quiet", (real_claim([3], tries=1)[0], rm.server_quiet()), (None, None)))
 sync_client.configured, sync_client.load_config, sync_client.post = saved
+rm._QUIET[0] = 0.0
 asked, late, logs = [], [], []
 saved_change = (channel.change_channel, rm.to_entrance)
 channel.change_channel, rm.to_entrance = (lambda hwnd, ch: True), (lambda hwnd: True)
@@ -225,6 +248,16 @@ rm._COVERAGE[:] = [time.time() - 160, cached]
 msgs = []
 checks.append(("coverage: the server times out, its reading of 160 s ago stands in, said so",
                (rm.coverage({}, msgs.append) is cached, any("stands in" in m for m in msgs)), (True, True)))
+gets = []
+sync_client.get = lambda *a, **k: gets.append(1) or {"rooms": [], "active": []}
+msgs.clear()
+checks.append(("...asked again right after that timeout: not asked (SERVER_QUIET_S), the reading stands in, said so",
+               (rm.coverage({}, msgs.append) is cached, gets[:], any("not asked again" in m and "stands in" in m for m in msgs)),
+               (True, [], True)))
+rm._QUIET[0] = time.time() - rm.SERVER_QUIET_S - 1
+checks.append(("...SERVER_QUIET_S on: asked again, its answer kept, not quiet any more",
+               (rm.coverage({}, msgs.append) is not cached, gets[:], rm.server_quiet()), (True, [1], None)))
+sync_client.get = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out"))
 rm._COVERAGE[:] = [time.time() - rm.COVERAGE_FALLBACK_S - 5, cached]
 try:
     rm.coverage({}, msgs.append); raised = False
@@ -232,6 +265,7 @@ except TimeoutError:
     raised = True
 checks.append(("...one older than COVERAGE_FALLBACK_S: the error, as before (this PC's own crawls only)", raised, True))
 rm._COVERAGE[:] = [0.0, None]
+rm._QUIET[0] = 0.0
 sync_client.get = saved
 picks = {rm.unclaimed_order(list(range(1, 41)))[0] for _ in range(300)}
 checks.append(("...over 300 such picks of 40 channels: each of the 5 stalest, never a later one (2026-11-24: two PCs "
