@@ -96,8 +96,10 @@ let hours = 1, data = null, fetchedAt = 0;
 // The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
 // (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left]
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"],
-  ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1], ["account", "Account", 1],
-  ["where", "Ch / room"]];
+  ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1],
+  ["to_shop", "Order → in shop"], ["to_bought", "Order → bought"], ["account", "Account", 1], ["where", "Ch / room"]];
+// (the order's times again, owner 2026-12-05: "i want the columns buy order to shop and buy order to buy in there again. so i
+//  have a good sense if we were slow or something on these orders": from the buyer's packets, buyer_report every 5 min)
 let sortBy = ["t", -1], openRow = null;
 try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 const $ = id => document.getElementById(id);
@@ -199,7 +201,8 @@ function render() {
 function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
     each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict,
-    account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · ")}));
+    account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
+    to_shop: x.to_shop_s, to_bought: x.to_bought_s}));
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
     name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order",
     account: "", ch: x.channel, room: x.room,
@@ -220,7 +223,7 @@ function trades(W) {
   //  click the item on the trades row and see the sales history for it")
   $("trades").innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
-    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
+    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">No trades in the last ${W}.</td></tr>`;
   $("trades").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; openRow = openRow === r.id ? null : r.id; trades(W); });

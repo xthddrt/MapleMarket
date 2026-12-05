@@ -204,6 +204,10 @@ checks.append(("...open by default: trades only (owner, 2026-12-02: \"auto hide 
 checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
                (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
                (True, True, True)))
+checks.append(("the Trades table's order times again: order -> in shop, order -> bought (owner, 2026-12-05)",
+               ('["to_shop", "Order → in shop"], ["to_bought", "Order → bought"]' in page,
+                "to_shop: x.to_shop_s, to_bought: x.to_bought_s" in page,
+                "<td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td>" in page), (True, True, True)))
 checks.append(("buyer_report sends the spans", "body[\"listed\"], body[\"listed_since\"] = listed_spans(a.root)" in
                open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read(), True))
 
