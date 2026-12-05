@@ -25,7 +25,7 @@ checks.append(("off the map's floors: none", rm.door_route(4, 0, -300), None))
 
 # to_door: the buyer at its store spot high up in room 4; each landing in our moves
 calls, at = [], {"p": (0, -416, 5)}
-saved = ps.position, rm.walk_to_map_x, rm._down_jump
+saved = ps.position, rm.walk_to_map_x, rm._down_jump, rm._short_step
 
 
 def position(wait_s=0.0, since=0.0):
@@ -45,6 +45,7 @@ def drop():
 
 
 ps.position, rm.walk_to_map_x, rm._down_jump = position, walk, drop
+rm._short_step = lambda: calls.append(("step",))   # (no landing message: a step for one; no game here)
 try:
     checks.append(("to_door from a high store spot: walk, drop, drop, walk to the exit",
                    (rm.to_door(None, 4, log=lambda *a: None), list(calls)),
@@ -60,7 +61,7 @@ try:
     rm._down_jump = lambda: calls.append(("drop", "nothing"))
     checks.append(("a drop that doesn't land: missed (the old way after)", rm.to_door(None, 4, log=lambda *a: None), False))
 finally:
-    ps.position, rm.walk_to_map_x, rm._down_jump = saved
+    ps.position, rm.walk_to_map_x, rm._down_jump, rm._short_step = saved
 
 # Up off a portal: no "enter portal" from the client in NO_PORTAL_S, so not the whole 3 s wait for a fade
 import time  # noqa: E402

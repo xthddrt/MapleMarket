@@ -1342,7 +1342,58 @@ def leave_room_rush(hwnd, log=print):
     return ok
 
 
-def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
+def first_position(log=print, room=None):
+    """Our (x, y, foothold) on this room's map by our own move message, from where its way to the exit is known
+    (door_route). A login puts us in the room at its spawn point in the air (mini-5 :8, 2026-12-04 18:21: one message,
+    (828, -219), foothold 0, then the fall onto a ledge at -146 sent nothing), so a move is made for a message from where
+    we stand: a down-jump, or a short step where it made none (the bottom floor); rooms 7-12 a step first (a drop off
+    the rock is the ladder's way back). The landing waited for: the message after the fall, or the last one standing.
+    None: still not known. A room's arrival needs none (its message ~10 px above the exit's floor: door_route takes it).
+    (owner, 2026-12-04: "you should know where portal is from the packets. when you spawn in those rooms you shift down
+    to drop down go to portal and then keep going"; that evening every pass stopped at "couldn't get to the Entrance",
+    the screen's way looking for our dot on a minimap the Entrance had moved to the bottom right)"""
+    import packet_shop
+    import room_space
+    known = room in room_space.rooms()
+
+    def usable(q):   # (on a floor; or a room's arrival, foothold 0 just above the exit's floor)
+        return q is not None and q[2] not in (None, 0, packet_shop.NO_FOOTHOLD) or (
+            q is not None and q[2] == 0 and (not known or door_route(room, q[0], q[1]) is not None))
+
+    p = packet_shop.position()
+    if usable(p):   # (under rooms 7-12's rock too: no way by the map from there, the rock's own after; :8 18:34)
+        return p
+    for act in ((_short_step, _down_jump) if room in JUMP_ROOMS else (_down_jump, _short_step)):
+        t = time.time()
+        act()
+        end, last, air = t + FIRST_POS_S, None, False
+        while time.time() < end:
+            q = packet_shop.position(since=t, wait_s=0.05)
+            if q is None:
+                continue
+            if not usable(q):
+                air, last = True, None   # (in the air: a message from before the fall is stale)
+                continue
+            last = q
+            if air or act is _short_step:   # (landed after the fall; a step's own message)
+                break
+        if last is not None:
+            return last
+    log("  no move message of ours from a floor: our place on the map isn't known")
+    return None
+
+
+FIRST_POS_S = 2.0   # a down-jump's fall to the floor below and its message, waited for this long (18:26:16-17: ~1 s)
+
+
+def _short_step():
+    """A step right, ~15 px: a move message of ours where a down-jump made none (the bottom floor)."""
+    sr.key_down("right")
+    time.sleep(0.1)
+    sr.key_up("right")
+
+
+def leave_room(hwnd, log=print, keep_minimap=False, again_s=None, room=None):
     """We stand on the room's exit portal (where we arrived; crawling doesn't move us): Up. Back in
     the Entrance, read its name while the minimap is still collapsed, then open it for walking.
     keep_minimap (the minimap open throughout): the Entrance is told by its own compact minimap's picture.
@@ -1350,7 +1401,13 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     instead of reading the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from
     the room to the FM map. shorten that a little"); the name is still read when the server's message isn't there."""
     here = server_location()   # (off the exit, e.g. the buyer at its store's spot: onto it by the map first, no Up off it)
-    door = to_door(hwnd, here, log) if isinstance(here, int) else True
+    if not isinstance(here, int) and isinstance(room, int):   # (no set field read since the login: the screen's room)
+        here = room
+    if isinstance(here, int):
+        first_position(log, here)   # (none since entering: a login in the room; to_door walks by it)
+        door = to_door(hwnd, here, log)
+    else:
+        door = True
     if door is False:
         log("  the way to the exit by the map missed: the screen's way")
     elif door is None and here in JUMP_ROOMS:   # (rooms 7-12 under the rock, which the map's way doesn't climb: onto the
@@ -1366,7 +1423,12 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
         room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True, log=log)
-        if not isinstance(room, int) or not back_to_room_entrance(hwnd, room, log, keep_minimap)                 or not up_into_new_map(hwnd, log=log):
+        # (by the map first, as above: the screen's way needs our dot on the room's minimap, which a login can leave
+        #  where it isn't looked for: mini-5 :8, 2026-12-04 18:21, every pass stopped there)
+        by_map = isinstance(room, int) and first_position(log, room) is not None and to_door(hwnd, room, log) is True
+        if not (by_map and up_into_new_map(hwnd, log=log)) and (
+                not isinstance(room, int) or not back_to_room_entrance(hwnd, room, log, keep_minimap)
+                or not up_into_new_map(hwnd, log=log)):
             log("  Up in the room didn't take us anywhere")
             return False
     import packet_shop   # (the client's "enter portal" seen: the server's map is coming; 0.3 s missed 2% of them)
@@ -1683,8 +1745,14 @@ def to_door(hwnd, room, log=print):
             if q is not None and abs(q[1] - want) <= 2:
                 break
         else:
-            log(f"  a drop didn't land on floor {want} ({packet_shop.position()})")
-            return False
+            # (standing still after a landing the client sends nothing: a step for a message from where we are;
+            #  mini-5 :8, 2026-12-04 18:30: the last one was from the fall, (791, -88), and the drop taken as missed)
+            t = time.time()
+            _short_step()
+            q = packet_shop.position(since=t, wait_s=DOOR_LAND_S)
+            if q is None or abs(q[1] - want) > 2:
+                log(f"  a drop didn't land on floor {want} ({packet_shop.position()})")
+                return False
     return walk_to_map_x(hwnd, dx, log)
 
 
@@ -2412,7 +2480,7 @@ def to_entrance(hwnd, log=print):
         return True
     if where in ROOMS:
         log(f"In room {where}; going out to the Entrance")
-        if leave_room(hwnd, log):
+        if leave_room(hwnd, log, room=where):
             return True
     log(f"  couldn't get to the Entrance (map reads {where!r})"
         + ("; not pressing Up somewhere unknown" if where not in ROOMS else ""))

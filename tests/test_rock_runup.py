@@ -158,15 +158,16 @@ finally:
 
 # leaving a rock room from under the rock (the map's way doesn't climb): onto the rock and its portal before any Up
 order = []
-saved_lv = rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map
+saved_lv = rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map, rm.first_position
 rm.server_location = lambda: 7
+rm.first_position = lambda log=print, room=None: None   # (no game: no move made for a position; test_room_login_exit)
 rm.to_door = lambda hwnd, room, log=print: None
 rm.back_to_room_entrance = lambda hwnd, room, log=print, keep=False: order.append("entrance") or True
 rm.up_into_new_map = lambda hwnd, log=print, again_s=None, by_server=True: order.append("up") or False
 try:
     rm.leave_room(None, log=lambda *a: None)
 finally:
-    rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map = saved_lv
+    rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map, rm.first_position = saved_lv
 checks.append(("leave_room under room 7's rock: back onto the entrance first, then Up", order[:2], ["entrance", "up"]))
 
 bad = 0
