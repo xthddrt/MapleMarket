@@ -2819,7 +2819,12 @@ LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms
 FRESH_SQL = channel_age.fresh_sql()   # (an empty visit cut short is not fresh: channel_age.fresh_sql)
 ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
 #                      None: no channel reached (an error, a refusal)
-ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 5))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
+ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 1))   # a room crawled completely this recently in the same
+# channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run), and a channel
+# whose every room was is never picked (channel_order, ALL_FRESH)
+# (1 min since 2026-12-04, was 5; owner: "make it every room crawled in the last 1 minute never triggers background
+#  pick": with the fleet every channel's rooms were ~6 min old, and 56 of mini-4.2's 294 channel changes that day found
+#  every room crawled within 5 min, an empty sweep and a pick again, e.g. channel 39 three times at 18:34, 47 s)
 # (5 min since 2026-11-27, was 30; owner: "room is skipped if a pc scraped it in the last 5 minutes": with 9 PCs on, 745 of
 #  the 800 rooms were within 30 min, and a new runner (linux-home-2) took channel 31 again and again, all 20 rooms skipped)
 
@@ -3113,6 +3118,7 @@ def channel_ages(channels, rooms, db=None, log=print):
     merged with this PC's own crawls (its last minutes may not be uploaded yet). A room never crawled counts as 0."""
     import sync_client
     last, busy, now = {}, set(), time.time()
+    done = set()   # (channel, room): crawled completely in the last ROOM_FRESH_MIN by any PC (recently_crawled's rule)
     me = None
     try:
         if sync_client.configured():
@@ -3126,6 +3132,8 @@ def channel_ages(channels, rooms, db=None, log=print):
                 t = _jd(at)
                 if t is not None:
                     last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
+                    if t >= now - ROOM_FRESH_MIN * 60:
+                        done.add((int(ch), int(room)))
             for ch, machine, at in cov.get("active", []):
                 t = _jd(at)
                 if machine != me and t is not None and now - t <= BUSY_S:
@@ -3141,6 +3149,13 @@ def channel_ages(channels, rooms, db=None, log=print):
         "WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_at IS NOT NULL "
         "AND NOT (COALESCE(shops_found, 0) = 0 AND finished_all IS 0) "
         "AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
+    try:
+        done.update((int(ch), int(room)) for ch, room in con.execute(
+            f"SELECT DISTINCT channel, room FROM crawls WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_all = 1 "
+            f"AND {FRESH_SQL} AND channel_confirmed IS NOT 0 AND julianday(finished_at) >= julianday('now') - ? / 1440.0",
+            (ROOM_FRESH_MIN,)))
+    except sqlite3.Error as e:   # (a database without the crawl_shops table: no channel counts as all fresh)
+        log(f"  (this PC's complete crawls of the last {ROOM_FRESH_MIN:g} min couldn't be read: {e})")
     if db is None:
         con.close()
     for ch, room, at in own:
@@ -3161,11 +3176,18 @@ def channel_ages(channels, rooms, db=None, log=print):
             LAGGING[ch] = (time.time() - nth) / 60 + 1
         else:
             LAGGING.pop(ch, None)
+        if ROOM_FRESH_MIN > 0 and rooms and all((ch, r) in done for r in rooms):
+            ALL_FRESH.add(ch)
+        else:
+            ALL_FRESH.discard(ch)
         out[ch] = (at, ch in busy)
     return out
 
 
 TIE_DETAIL = {}   # channel -> (rooms never crawled, newest crawl of any room), from channel_ages
+ALL_FRESH = set()   # channels whose every room was crawled completely in the last ROOM_FRESH_MIN, from channel_ages:
+#                     never picked (channel_order; owner, 2026-12-04: "make it every room crawled in the last 1 minute
+#                     never triggers background pick")
 
 
 TRIES_BY_RANK = (5, 2)   # --next oldest, after each channel: the stalest channel tried 5 times (owner, 2026-11-28: "try
@@ -3179,8 +3201,15 @@ def channel_order(channels, rooms, skip=(), db=None, log=print):
     """--next oldest (owner, 2026-10-11): `channels` (not in skip), the one whose STALE_ROOMS-th stalest room was
     crawled longest ago by any PC first; channels another PC is scraping now last, unless every channel is; ties: more
     rooms never crawled, then the oldest newest crawl, then at random (owner, 2026-11-12: "correctly choosing the most
-    oldest channel"; 2026-11-11: with all 'never' the lowest-numbered won every time). [] if nothing is left."""
+    oldest channel"; 2026-11-11: with all 'never' the lowest-numbered won every time). A channel whose every room was
+    crawled completely in the last ROOM_FRESH_MIN is left out (ALL_FRESH). [] if nothing is left."""
     ages = channel_ages([c for c in channels if c not in skip], rooms, db, log)
+    fresh = sorted(c for c in ages if c in ALL_FRESH)
+    if fresh:
+        # (entered, it would be an empty sweep and a pick again: the room filter skips every room, recently_crawled)
+        log(f"  channel{'s' if len(fresh) > 1 else ''} {', '.join(map(str, fresh))}: every room crawled completely in "
+            f"the last {ROOM_FRESH_MIN:g} min: not picked")
+        ages = {c: a for c, a in ages.items() if c not in ALL_FRESH}
     if not ages:
         return []
     some_free = not all(a[1] for a in ages.values())
@@ -3481,6 +3510,13 @@ def _main(argv=None):
             if order is None:
                 order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
             if not order:
+                if any(c in ALL_FRESH for c in channels if c not in refused):
+                    # (every channel left had every room crawled in the last ROOM_FRESH_MIN: nothing due, the pass
+                    #  ends; task_runner waits a minute when the whole pass found nothing due, not a quick failure)
+                    print(f"  every channel left had every room crawled in the last {ROOM_FRESH_MIN:g} min: this pass "
+                          "ends", flush=True)
+                    ROOMS_TODO[0] = ROOMS_TODO[0] or 0
+                    break
                 continue   # (every channel had no room to enter this pass)
             n += 1
             print(f"=== {n}/{len(channels)}: the stalest channel that lets us in, {time.strftime('%Y-%m-%d %H:%M:%S')}",
