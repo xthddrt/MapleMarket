@@ -75,7 +75,22 @@ mark_wg() { for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1
 # mystvpn says "Connected: yes" over an exit that reaches nothing (:6's Calgary exit went dead, 2026-11-26 07:33)
 # (4 s, once more on a failure: a dead exit is known in ~8 s, not 30; owner, 2026-11-29: "minimum time per try")
 reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
-                curl -s -o /dev/null --max-time 4 --retry 1 --retry-all-errors https://1.1.1.1/cdn-cgi/trace; }
+                curl -s -o /dev/null --max-time 4 --retry 1 --retry-all-errors https://1.1.1.1/cdn-cgi/trace && dns_true; }
+# ...and its DNS tells the truth: some exits answer every name lookup themselves (port 53, whatever server is asked) and
+# block names with 0.0.0.0. mini-4 :10's Toronto exit, 2026-12-05 11:46: geolocation.onetrust.com -> 0.0.0.0, so
+# sandbox_exit.py couldn't read the exit's region and the sandbox refused to start (owner: "speed up the wayland launcher
+# process ... there must be a faster way to get it to the signin page"). Such an exit counts as reaching nothing: connect
+# takes the next one before any start. (The region lookup's own name, the one a start needs; up to 6 s: resolv.conf's
+# 1 s a try, both servers.)
+dns_true() {
+    local a
+    a=$(ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
+            timeout 6 getent ahostsv4 geolocation.onetrust.com 2>/dev/null | awk 'NR == 1 {print $1}')
+    case "$a" in
+        ""|0.*|127.*) echo "$NS: its DNS answers ${a:-nothing} for geolocation.onetrust.com (it blocks names: no sandbox could start)" >&2
+                      return 1 ;;
+    esac
+}
 # How fast the exit is to the game (owner, 2026-11-29: "be more selective in the vpn before we choose it ... so that we get
 # less of these slow ones"): the median TCP connect time, ms, to the game's servers on AWS in Oregon (the launcher's
 # 35.164.63.25:443; the channel servers are beside it), asked as the sandbox's user through the tunnel; 9999: no answer.
