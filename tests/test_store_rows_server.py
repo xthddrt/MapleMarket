@@ -27,6 +27,13 @@ checks.append(("no list recorded: None", store.rows_from_server(), None))
 lists["now"] = [(4000000, 2, 10)]
 checks.append(("an item without a known name: its id as the name", store.rows_from_server()[0]["item_name"], "4000000"))
 
+lists["now"] = [(2040804, 3, 361_999), (1002020, 1, 69_699)]
+checks.append(("the window's first rows the same prices: the server's rows",
+               len(store.rows_from_server([{"price": 361_999}, {"price": 69_699}]) or []), 2))
+checks.append(("the window empty (its items back in the inventory): None, the list was the closed setup's",
+               store.rows_from_server([]), None))
+checks.append(("the window's rows other prices: None", store.rows_from_server([{"price": 5}]), None))
+
 # a store that takes no more (the game's "Not available in the current state."): the rest left, none retried
 src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "store_open_live.py"),
            encoding="utf-8").read()

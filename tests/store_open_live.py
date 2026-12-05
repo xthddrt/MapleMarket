@@ -76,7 +76,8 @@ if _a0 is not None and not store.is_own_store(_f0, _a0):   # (another seller's s
 # you are in a shop and the buyer seller or just seller logic restarts, why do you always scroll up and down ...
 # shouldn't you already have all that data from the packets")
 already_open = _a0 is not None and store.store_opened(_f0, _a0)
-_server_rows = None if already_open or _a0 is None else store.rows_from_server()   # (its list by the game server's
+_server_rows = None if already_open or _a0 is None else store.rows_from_server(   # (its list by the game server's
+    sr.parse_rows(sr.row_images(_f0, _a0)))   # data, when its first rows are the window's own: not scrolled through)
 if _server_rows is not None:                                                        #  data, not scrolled through)
     listed, store_window = _server_rows, _a0
 else:

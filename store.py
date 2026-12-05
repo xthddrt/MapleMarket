@@ -834,7 +834,7 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     for i in items:   # (a star or bullet set: one item, whatever charge its icon shows; owner 2026-11-19)
         if i["item_id"] is not None and i["item_id"] // 10000 in trade_items.RECHARGE:
             i["units"] = 1
-    items += [{"where": "store", "name": r["item_name"], "item_id": item_id_of_row(r["item_name"], r["price"], feed),
+    items += [{"where": "store", "name": r["item_name"], "item_id": r.get("item_id") or item_id_of_row(r["item_name"], r["price"], feed),
                "units": r["quantity"] or 1, "price": r["price"]} for r in listed]
     cfg = sync_client.load_config()
     rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -867,7 +867,7 @@ def record_store_rows(rows, why, log=print):
         feed = buyer.feed() or {}
         items = []
         for r in rows:
-            iid = item_id_of_row(r["item_name"], r.get("price"), feed)
+            iid = r.get("item_id") or item_id_of_row(r["item_name"], r.get("price"), feed)   # (the server's rows have it)
             items.append({"where": "store", "name": r["item_name"], "item_id": iid, "units": int(r.get("quantity") or 0),
                           "sold": bool(r.get("sold")), "price": r.get("price"), "bundle": r.get("bundle_size"),
                           "fair": (feed.get(iid) or {}).get("fair") if iid is not None else None})
@@ -1405,15 +1405,20 @@ PAGE_WAIT_S = 0.35
 WHEEL_SETTLE_S = 0.3   # the cursor rests on the scrollbar this long before and after a wheel notch
 
 
-def rows_from_server():
+def rows_from_server(page=None):
     """A store window being filled (not opened yet): its listings from the game server's last list of our store, sent whole
     at every item put in, as store_all_rows' rows; None when the recording doesn't have it, or the list is the store before
     (a sold-out row: a store being filled has none; the relist's old store closed with some). Instead of scrolling the
     window through (owner, 2026-12-05: "really glitchy mouse movement": over its scrollbar and away for each notch, 18
-    times in 37 s, as Brahma took over a relist that a restart had cut short)."""
+    times in 37 s, as Brahma took over a relist that a restart had cut short).
+    page: the rows the window shows now (its first page, read once, not scrolled): the server's list only when its first
+    rows have those prices (a window emptied since, its items back in the inventory, read the closed setup's 18 as listed:
+    Brahma 10:19, its store then not opened)."""
     import packet_shop
     got = packet_shop.store_list(0)
     if not got or any(units == 0 for _, units, _ in got):
+        return None
+    if page is not None and (not page or [r["price"] for r in page] != [price for _, _, price in got[:len(page)]]):
         return None
     return [{"item_name": packet_shop.item_name(iid) or str(iid), "item_id": iid, "price": price, "quantity": units}
             for iid, units, price in got]
