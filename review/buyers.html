@@ -47,7 +47,7 @@
      for buy orders and holdings"); what was last chosen is kept in the browser */
   details.sec { margin: 22px 0 0; }
   /* the market edge: a card like the orders' summary, its breakdown by kind a click away (owner, 2026-12-05) */
-  #edgeBox { padding: 0; } #edgeBox > summary { list-style: none; cursor: pointer; padding: 12px 14px; }
+  #edgeBox { padding: 0; } #edgeBox > summary { list-style: none; cursor: pointer; padding: 12px 14px; color: var(--ink); }
   #edgeBox > summary::-webkit-details-marker { display: none; }
   #edgeBox .tbl { margin: 0 14px 14px; }
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
@@ -63,7 +63,7 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <details class="card" id="edgeBox"><summary class="sum" id="edge"></summary>
+  <details class="card" id="edgeBox"><summary><div class="sum" id="edge"></div></summary>
   <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Our share of profit</th><th>Ours, units</th><th>Ours, profit</th><th>All market, units</th><th>All market, profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">every trade the buy rule would take: our buy orders and how each went, and the market's sales we never ordered; click a column to sort</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
@@ -81,7 +81,7 @@ const VERDICT = {
   gone: ["taken off before we got there", "warn"], no_shop: ["shop gone when we got there", "warn"], full: ["shop full", "warn"],
   not_bought_inside: ["up, but we didn't get it", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
-  on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""], no_order: ["missed altogether: no order", "bad"]};
+  on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
 // (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
 //  window 1 h by default (owner, 2026-12-05; was 3 h). A section or window the viewer picks is kept in the browser)
@@ -189,7 +189,7 @@ function render() {
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.held_h.toFixed(1)} h</td></tr>`).join("") +
     (f.length ? `<tr><td class="l" colspan="6"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="8">No sales matched to our buys in the last ${W}.</td></tr>`);
   $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details.
-    Market edge and "missed altogether" are sales the scrapers saw that the buy rule would take, at our list price after the fee.
+    Market edge and "no order" are sales the scrapers saw that the buy rule would take, at our list price after the fee.
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
