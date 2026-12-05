@@ -524,6 +524,15 @@ for miss_first in (False, True):
                    f"{'first' if miss_first else 'after'}): credited to the buyer, both still in raced_by, the other's verdict gone",
                    (took, row[0], sorted(json.loads(row[1])), row[2], shown, verdicts),
                    (([s], [s]), MB, sorted([MB, MC]), "bought 1 at 300000", B, 0)))
+# ... the first claimer handed it back (it couldn't afford it) before the racer's purchase came in: still the buyer's
+s = order(300_000, room=55, item_id=SCROLL)
+took = (rclaim(C, MC), rclaim(B, MB))
+cs.order_results({"machine": MC, "results": [{"id": s, "result": "not bought: can't afford it", "release": True}]})
+mid = db.execute("SELECT status, claimed_by FROM buy_orders WHERE id = ?", (s,)).fetchone()
+cs.order_results({"machine": MB, "results": [{"id": s, "result": "bought 1 at 300000"}]})
+row = db.execute("SELECT status, claimed_by, claimed_at IS NOT NULL, result FROM buy_orders WHERE id = ?", (s,)).fetchone()
+checks.append(("race: handed back by the first claimer, then bought by the racer: the buyer named",
+               (took, mid, row), (([s], [s]), ("open", None), ("done", MB, 1, "bought 1 at 300000"))))
 # ... won by the first to claim: as before, the racer kept in raced_by, the buyer's own verdict kept
 s = order(300_000, room=54, item_id=SCROLL)
 took = (rclaim(B, MB), rclaim(C, MC))
