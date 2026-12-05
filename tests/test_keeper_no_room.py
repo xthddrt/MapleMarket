@@ -117,7 +117,7 @@ checks.append(("... and said", "the VPN tunnel mm6 taken down: the sandbox's sta
 # display and sandbox too; again only after the 10-minute wait
 ALERT = "ALERT account_fix_stuck: the game didn't close (3 tries, 30 s each)"
 starts, calls, log = run(line=ALERT)
-checks.append(("the runner's own fix failed: restarted at the next look, then again after the 10-min wait", starts[:2], [1, 11]))
+checks.append(("the runner's own fix failed: restarted at the next look, then again after the 1-min wait (RESTART_GAP_S)", starts[:2], [1, 2]))
 checks.append(("... the runner stopped and the sandbox with it", ("stop_runner" in calls, "sandbox --stop" in calls), (True, True)))
 checks.append(("... its log says why", "the runner's own fix failed (ALERT account_fix_stuck), no room read since: restarting" in log,
                True))

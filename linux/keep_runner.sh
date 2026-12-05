@@ -4,10 +4,10 @@
 # sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black, or when
 # its log moves but no room was read in NO_ROOM_MIN (sign-in or launcher tries going round) or since the runner's own fix
 # failed (ALERT account_fix_stuck) or since SKIPS_IN_A_ROW rooms skipped, and it waits on nothing. At
-# most MAX_RESTARTS restarts in a row that didn't get a room read, 10 min apart, then it gives up (a restart after which
+# most MAX_RESTARTS restarts in a row that didn't get a room read, RESTART_GAP_S apart, then it gives up (a restart after which
 # the runner read a room counts the restarts from 0 again). A VPN exit that moved (its address seen from inside mm<N> not
 # the one the sandbox started under) and is still so a minute later, or one that reaches nothing on DEAD_LOOKS looks in a
-# row: the runner, the sandbox and the display restarted at once, past the 10-minute wait, a dead one onto a new exit (a
+# row: the runner, the sandbox and the display restarted at once, past the RESTART_GAP_S wait, a dead one onto a new exit (a
 # moved exit not counted as a restart that didn't help; a dead one counted, so a VPN that stays down ends in giving up). Not after a stop on purpose
 # (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
 #
@@ -23,7 +23,7 @@ D=${MM_DISPLAY:-:5}; N=${D#:}
 # (MM_RUNNER_ARGS: the runner's mode; the buyer's display: "--orders-only", whose log is quiet while no order comes, so
 #  only a runner that is gone is started again, never a quiet one)
 ARGS=${MM_RUNNER_ARGS:---mover --channel 1-40 --next oldest --repeat}
-END=$(( $(date +%s) + ${1:-12} * 3600 )); STALL_MIN=40; MAX_RESTARTS=6; n=0; last=0
+END=$(( $(date +%s) + ${1:-12} * 3600 )); STALL_MIN=40; MAX_RESTARTS=6; RESTART_GAP_S=60; n=0; last=0   # (gap 600 until 2026-12-05; owner: "make it 1min")
 LOG=logs/keep_runner_$N.log
 say() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 runner_up() {   # this folder's runner only (another display's runs from another folder)
@@ -202,7 +202,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
   [ -z "$why" ] && continue
   if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; fi
   if [ "$drift" != moved ] && [ $n -ge $MAX_RESTARTS ]; then say "$why; $n restarts in a row without a room read: giving up"; exit 1; fi
-  if [ -z "$drift" ] && [ $(( $(date +%s) - last )) -lt 600 ]; then say "$why; last restart under 10 min ago, waiting"; continue; fi
+  if [ -z "$drift" ] && [ $(( $(date +%s) - last )) -lt $RESTART_GAP_S ]; then say "$why; last restart under $RESTART_GAP_S s ago, waiting"; continue; fi
   say "$why: restarting"
   runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
   if [ -n "$display" ]; then   # (as for the login limit above: the game and Chrome go with the sandbox and display)
