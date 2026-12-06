@@ -1,4 +1,4 @@
-"""PCs tab: a PC waiting for the owner's sign-in shows as "signin", not live (owner, 2026-11-29: "have it in the pc tab
+"""PCs tab: a PC waiting for the owner's sign-in shows as "signin" ahead of its state (tests/test_pcs_view.py) (owner, 2026-11-29: "have it in the pc tab
 log that need manual sign in. instead of just green live"). Offline: an in-memory pc_log.
 
     python tests/test_pcs_signin.py      ends with FAILURES: n
@@ -45,10 +45,6 @@ checks.append(("Google's address page left to the owner: waits", cs.pc_signin_wa
 checks.append(("only rooms: no wait", cs.pc_signin_wait(db, "d", 0), None))
 checks.append(("a wait, then a new run of the runner: no wait", cs.pc_signin_wait(db, "e", 0), None))
 checks.append(("a wait older than the window (since_id past it): no wait", cs.pc_signin_wait(db, "a", 10 ** 6), None))
-now = "2026-11-30T03:01:00Z"
-checks.append(("pc_status: waiting for the owner beats live", cs.pc_status("2026-11-30T03:00:50Z", "x", now, "t"), "signin"))
-checks.append(("... and beats down", cs.pc_status("2026-11-30T01:00:00Z", "x", now, "t"), "signin"))
-checks.append(("... no wait: live as before", cs.pc_status("2026-11-30T03:00:50Z", "x", now), "live"))
 
 bad = 0
 for name, got, want in checks:

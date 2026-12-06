@@ -30,9 +30,9 @@
   th.l, td.l { text-align: left; }
   td.line { white-space: normal; min-width: 260px; max-width: 520px; color: var(--muted); font-size: 12px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
-  .live .dot { background: var(--ok); } .quiet .dot { background: var(--warn); } .down .dot { background: var(--bad); }
+  .scraping .dot, .store .dot, .order .dot, .fm .dot { background: var(--ok); } .off .dot { background: var(--bad); }
   .signin .dot { background: var(--sign); } td.signin { color: var(--sign); font-weight: 600; } tr.signin td.line { color: var(--ink); }
-  tr.down td { opacity: .7; }
+  tr.off td { opacity: .7; }
   .err { color: var(--bad); }
   /* the uptime grid: a dot per 2 hours, GitHub's greens (owner, 2026-12-02) */
   .held { border-color: var(--warn); } .held p { margin: 4px 0; }
@@ -56,8 +56,8 @@
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="card up" id="up"></div>
   <div class="tbl"><table>
-    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">Status</th><th>Last room visit</th><th>Shops read, 1 h</th>
-      <th>Active, 24 h</th><th class="l">Restarts, 6 h</th><th>Last restart</th><th>Last log line</th><th class="l">Doing (its last log line)</th></tr></thead>
+    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">State</th><th>Last room read</th><th>Last order</th>
+      <th>Store up</th><th class="l"></th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <p class="muted" id="note"></p>
@@ -70,32 +70,26 @@ function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from th
   const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`;
 }
-const hrs = v => v == null ? "—" : `${v.toFixed(1)} h`;
-// (owner, 2026-12-05: "restarts with explanation if it is just mysterium vpn drop or something else known"): the unplanned
-// ones by their keeper's cause (central_server.restart_cause), then every start
-const restarts = p => !p.starts_6h ? "—" : (p.keeper_6h ? `<b style="color:var(--bad)">${p.keeper_6h} unplanned</b>: ` +
-  Object.entries(p.causes_6h || {}).sort((a, b) => b[1] - a[1]).map(([c, k]) => `${esc(c)}${k > 1 ? ` ×${k}` : ""}`).join(", ") : "0 unplanned") +
-  ` <span class="muted">· ${p.starts_6h} in all</span>`;
+// (owner, 2026-12-06: "i care if its scraping"; a buyer/seller: "if it is in store, in route to order or in fm. and time til
+//  last order. or time since store has been up"; "keep the waiting for your sign-in flag")
+const STATE = {scraping: "scraping", off: "not scraping", store: "in its store", order: "on the way to an order",
+               fm: "waiting in the FM", signin: "needs your sign-in"};
 function render() {
   if (!data) return;
-  const n = k => data.pcs.filter(p => p.status === k).length;
+  const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length;
   renderHeld();
   document.getElementById("sum").innerHTML =
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
-    `<span><b style="color:var(--ok)">${n("live")}</b> live</span><span><b style="color:var(--warn)">${n("quiet")}</b> quiet</span>` +
-    `<span><b style="color:var(--bad)">${n("down")}</b> down</span>` +
-    (data.stale ? `<span>stalest channel <b>${ago(data.stale.worst_at)}</b> <span class="muted">(ch ${data.stale.worst_channel})</span></span>` +
-                  `<span>median channel <b>${ago(data.stale.median_at)}</b></span>` : "") +
-    `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min · a channel is as old as its 3rd-stalest room's last read (or a room left 20 min behind), as the scrapers pick the next channel</span>`;
+    `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
+    `<span><b>${traders}</b> buyer/seller</span><span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
-    <td class="l"><b>${esc(p.name)}</b></td>
-    <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status === "signin" ? "needs sign-in" : p.status}</td>
-    <td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${p.busy_24h != null ? `${p.busy_24h}% <span class="muted">busy</span>` : hrs(p.active_24h)}</td>
-    <td class="l">${restarts(p)}</td><td>${p.last_start ? `${ago(p.last_start)} ago` : `<span class="muted">over 24 h</span>`}</td>
-    <td>${ago(p.log_at)}</td><td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : esc(p.line)}</td></tr>`).join("");
-  document.getElementById("note").textContent = `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page), shown however recent its log is, until it's back in the game. Live: a log line in the last ${data.live_s / 60} min (up to ` +
-    `${data.waiting_s / 60} min while its last line says it waits for buy orders in its store, or a sale from it); quiet: in the last ` +
-    `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again, by cause (VPN drop: its VPN exit moved or reached nothing; GPU hang; stuck: no room read; runner gone: crashed or stopped), in all = every start (deploys too); shops read count the scraping only.`;
+    <td class="l"><b>${esc(p.name)}</b></td><td class="l">${esc(p.trader || p.account || "—")}</td>
+    <td class="l ${p.status}"><span class="dot"></span>${STATE[p.status] || esc(p.status)}</td>
+    <td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
+    <td>${p.store_since ? ago(p.store_since) : ""}</td>
+    <td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : ""}</td></tr>`).join("");
+  document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
+    `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game.`;
 }
 function renderHeld() {   // the price refresh never builds from the start on its own: what waits for the owner's call
   const h = data.held, box = document.getElementById("held");
@@ -153,9 +147,9 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
       return `<i class="${upLevel(f)}" title="${esc(name)} · ${new Date(a).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})} ${t(a)}–${t(Math.min(b, now))} · ${tip(l, span, f)}"></i>`;
     }).join("")}</div></td>`).join("") + `<td class="muted">${total}</td></tr>`;
   const from = now - 86400000;   // (the Live column: the last 24 h; owner, 2026-12-05)
-  document.getElementById("up").innerHTML = `<div class="muted" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was live (a log line or a room visit, quiet gaps up to 30 min included); grey: not live. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
-    `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Live, 24 h</th></tr></thead><tbody>` +
-    pcs.map(p => row(p.name, "", (a, b) => live(p.uptime || [], a, b), (l, span, f) => `live ${hm(l)} of ${hm(span)} (${Math.round(100 * f)}%)`,
+  document.getElementById("up").innerHTML = `<div class="muted" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was scraping (a room read; a buyer/seller: its log), saved every 3 hours (the last few hours show at the next save); grey: not scraping. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
+    `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Scraping, 24 h</th></tr></thead><tbody>` +
+    pcs.map(p => row(p.name, "", (a, b) => live(p.uptime || [], a, b), (l, span, f) => `scraping ${hm(l)} of ${hm(span)} (${Math.round(100 * f)}%)`,
                      `${(live(p.uptime || [], from, now) / 3600000).toFixed(1)} h`)).join("") + `</tbody></table>`;
 }
 async function load() {

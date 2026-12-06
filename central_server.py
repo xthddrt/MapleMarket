@@ -731,6 +731,10 @@ def worker():
                 cleanup_images()
             except Exception as e:   # noqa: BLE001
                 print(f"cleanup error: {type(e).__name__}: {e}", flush=True)
+            try:
+                pc_dots_update()
+            except Exception as e:   # noqa: BLE001
+                print(f"PCs tab dots: {type(e).__name__}: {e}", flush=True)
             last_cleanup = time.time()
 
 
@@ -839,6 +843,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN tabs TEXT")   # (... and its slots used by tab, the same day)
     if "backup" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN backup INTEGER")   # (... and before the backup buyer, 2026-12-04)
+    if "store_since" not in tcols:   # (... and before when its store opened, the PCs tab's store-up time, 2026-12-06)
+        db.execute("ALTER TABLE traders ADD COLUMN store_since TEXT")
     if "stock" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN stock INTEGER")   # (... and before the store rows its stock fills, 2026-12-06)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
@@ -1335,15 +1341,16 @@ def trader_beat(body):
         setup = int(bool(body.get("store_setup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
-                   "holds, setup, channel, fullest, tabs, stock) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
-                   "?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
+                   "holds, setup, channel, fullest, tabs, stock, store_since) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
+                   "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
-                   "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs, stock = excluded.stock",
+                   "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs, stock = excluded.stock, "
+                   "store_since = CASE WHEN excluded.store_open = 1 THEN COALESCE(traders.store_since, excluded.at) END",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    holds, setup, num("channel"), fullest, tabs, num("stock")))
+                    holds, setup, num("channel"), fullest, tabs, num("stock"), int(bool(body.get("store_open")))))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         swapped = _swap_if_full(db, live) or _swap_if_short(db, live)
@@ -1993,11 +2000,9 @@ def activity_view(db, since=None, until=None):
     return {"since": since, "until": until, "rows": rows, "timeline": timeline}
 
 
-PCS_LIVE_S, PCS_QUIET_S = 180, 900   # a PC's last log line this recent: live; under PCS_QUIET_S: quiet; else down
 PCS_PAGE = os.path.join(review_server.CODE, "review", "pcs.html")
 _PCS = [0.0, None]   # (when made, the view): made at most once a minute, whoever asks (the page asks every 2 min)
 _PCS_LOCK = threading.Lock()   # (one remake at a time)
-PCS_SLOT_S = 300     # active: a room visited in this 5-minute slot (a login or a channel change is a few minutes)
 
 
 def _mask(text):
@@ -2084,10 +2089,6 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
 PC_ACCOUNTS = os.path.join(ROOT, "pc_accounts.json")   # {machine: its Google account}, on the server only (not in git): for a
                                                      # PC whose log hasn't named its account (pc_account)
 _ACCOUNTS = [0, {}]   # (the last pc_log id read for accounts, {machine: account})
-PCS_WAITING_RE = r"waiting for buy orders|our store sold"   # (a buyer's line that waits: pc_status)
-PCS_WAITING_S = 3600   # ... or this long while its last line says it waits for buy orders in its store, or a sale
-                       # from it (the buyer logs nothing else then)
-
 
 # A PC waiting for the owner's own sign-in (owner, 2026-11-29: "have it in the pc tab log that need manual sign in.
 # instead of just green live"): its log's last owner-wait line (a new VPN exit, Google's check or its address page, a
@@ -2114,35 +2115,8 @@ def pc_signin_wait(db, machine, since_id):
     return None if done else (row[1], _mask(row[2]))
 
 
-PCS_BUSY_RE = r"^=== (a buy order|buy order trip|no buy order waiting: our store|to the NPC|a relist asked for)"
-
-
-def pc_busy_s(lines, since, now):
-    """Seconds from since to now a buyer was at work, from its log [(datetime, line)] in time order (owner, 2026-11-30: "for
-    this buyer seller active should be measured in percent of time live that is actually doing something ... input from
-    the wayland to buy order or sell listing"): from a stage line ('===') that starts a buy order (its store closed
-    first, the trip, the NPC after it) or its store's setup (or a relist) to the next stage line that doesn't (its store
-    standing, waiting for orders); a gap between two lines counted PCS_LIVE_S at most (a runner gone mid-trip). Checked
-    on :8's recorded inputs (moves, portals, shop clicks and buys), 2026-11-30 00:52-06:39: all 2,391 fell in these
-    stretches (within 20 s, the upload's delay), which were 20.6% of the time."""
-    busy, total = False, 0.0
-    for (t, line), nxt in zip(lines, [x[0] for x in lines[1:]] + [now]):
-        if line.startswith("==="):
-            busy = bool(re.match(PCS_BUSY_RE, line))
-        if busy:
-            total += max(0.0, (min(nxt, t + timedelta(seconds=PCS_LIVE_S)) - max(t, since)).total_seconds())
-    return total
-
-
-def pc_status(log_at, line, now, signin=None):
-    """signin when the PC waits for the owner's sign-in (pc_signin_wait), else live / quiet / down by how long ago its
-    last log line came, and what it said."""
-    if signin:
-        return "signin"
-    age = _secs(log_at, now)
-    if age < PCS_LIVE_S or (re.search(PCS_WAITING_RE, line or "") and age < PCS_WAITING_S):
-        return "live"
-    return "quiet" if age < PCS_QUIET_S else "down"
+PCS_SCRAPING_S = 300   # a room read this recently: scraping (owner, 2026-12-06: "i care if its scraping if its not scraping
+#                        then its not alive to me")
 
 
 def pc_accounts(db):
@@ -2219,77 +2193,61 @@ def fresh_rooms(db, days=3):
         (_first_since(db, "crawls", "started_at", since), days)).fetchall()
 
 
-def channel_staleness(rooms, now, since):
-    """How stale the market's channels are (owner, 2026-11-28: "a very good metric for channel staleness. so most stale
-    channel, median staleness"), by the scrapers' own rule for the stalest channel (channel_age.age: its 3rd-stalest
-    room, or a room left 20 min behind; owner, 2026-11-29: "most stale channel displayed on pc should reconcile with how
-    our channel staleness is chosen for most stale for next scraper"; it was the stalest room's last complete visit).
-    rooms: fresh_rooms' rows; rooms 1-20 of channels 1-40, one with no fresh visit counts as `since`. {"worst_channel",
-    "worst_at", "median_at"} (the times as UTC; the page shows them as ages)."""
-    last = {}
-    for ch, room, at, *_ in rooms:
-        if at and 1 <= (room or 0) <= 20:
-            t = datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
-            last[(ch, room)] = max(last.get((ch, room), t), t)
-    floor = since.timestamp()
-    ages = {ch: channel_age.age([max(last.get((ch, r), floor), floor) for r in range(1, 21)])[0] for ch in range(1, 41)}
-    by_age = sorted(ages.items(), key=lambda kv: kv[1])
-    utc = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(_TS)   # noqa: E731
-    return {"worst_channel": by_age[0][0], "worst_at": utc(by_age[0][1]), "median_at": utc(sorted(ages.values())[len(ages) // 2])}
+# The uptime dots, saved (owner, 2026-12-06: "we should just have each dot logged and save instead of re-checking all 3
+# days. you should just update it every 3 hours"): a dot is a PC's 5-minute slot with a room read in it (a buyer/seller:
+# any line of its log), added from the log lines since the last update every PCS_DOTS_EVERY_S; the tab reads them.
+PCS_DOT_S = 300
+PCS_DOTS_DAYS = 3
+PCS_DOTS_EVERY_S = 3 * 3600
+_DOTS_AT = [0.0]
 
 
-PCS_UPTIME_DAYS = 4   # the uptime grid's history kept (the page shows today and the 2 days before, in the viewer's time)
-PCS_GAP_S = 1800      # a PC's log lines or room visits this close: live between them (a buyer waits quietly in its store
-                      # 25 min at times, 2026-12-02); further apart: down from PCS_LIVE_S after the first
-_UPTIME = {"log_id": None, "crawl_id": None, "mins": {}}   # read on from the last call: {machine: {minute: its runner stopped}}
-_UPTIME_LOCK = threading.Lock()
-
-
-def uptime_spans(mins, now_s):
-    """[[from, to], ...] epoch seconds a PC was live, from its minutes with a log line or a room visit {minute: a FINISHED
-    line in it}: joined when PCS_GAP_S apart at most and the runner didn't stop between; PCS_LIVE_S after the last."""
-    spans = []
-    for mi in sorted(mins):
-        t, stop = mi * 60, mins[mi]
-        if spans and not spans[-1][2] and t - spans[-1][1] <= PCS_GAP_S:
-            spans[-1][1:] = [t, stop]
-        else:
-            spans.append([t, t, stop])
-    return [[a, min(now_s, b + (60 if stop else PCS_LIVE_S))] for a, b, stop in spans]
-
-
-def pc_uptime(db, now):
-    """{machine: uptime_spans} over the last PCS_UPTIME_DAYS (owner, 2026-12-02: "this usage dot uptime thing for pc tab.
-    where i can see what was live at what time"): its log lines (pc_log keeps 50,000 lines a PC, half a day of a
-    scraper's) and its room visits (crawls, kept), by the minute, read on from the last call."""
-    cut = int(now.timestamp()) // 60 - PCS_UPTIME_DAYS * 1440
-    since = datetime.fromtimestamp(cut * 60, timezone.utc).strftime(_TS)
-    with _UPTIME_LOCK:
-        mins = _UPTIME["mins"]
+def pc_dots_update(force=False):
+    """The log lines since the last update, as dots in ops.db's pc_dots; those older than PCS_DOTS_DAYS dropped."""
+    if not force and time.time() - _DOTS_AT[0] < PCS_DOTS_EVERY_S:
+        return 0
+    _DOTS_AT[0] = time.time()
+    db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    try:
+        with ops_lock:
+            odb = ops()
+            odb.executescript("CREATE TABLE IF NOT EXISTS pc_dots (machine TEXT, slot INTEGER, PRIMARY KEY (machine, slot)) "
+                              "WITHOUT ROWID; CREATE TABLE IF NOT EXISTS pc_dots_read (last_id INTEGER)")
+            last = (odb.execute("SELECT max(last_id) FROM pc_dots_read").fetchone() or (None,))[0]
+            traders = sorted({r[0] for r in odb.execute("SELECT DISTINCT machine FROM traders WHERE machine IS NOT NULL")})
+        since = (datetime.now(timezone.utc) - timedelta(days=PCS_DOTS_DAYS)).strftime(_TS)
+        start = last if last is not None else _first_since(db, "pc_log", "at", since)
         top = db.execute("SELECT max(id) FROM pc_log").fetchone()[0] or 0
-        start = _UPTIME["log_id"] if _UPTIME["log_id"] is not None else _first_since(db, "pc_log", "at", since)
-        for machine, mi, stop in db.execute(
-                "SELECT machine, CAST(strftime('%s', at) AS INTEGER) / 60, max(line LIKE 'FINISHED %') FROM pc_log "
-                "WHERE id > ? AND id <= ? GROUP BY 1, 2", (start, top)):
-            if mi is not None and mi >= cut:
-                d = mins.setdefault(machine, {})
-                d[mi] = bool(d.get(mi) or stop)
-        _UPTIME["log_id"] = top
-        ctop = db.execute("SELECT max(id) FROM crawls").fetchone()[0] or 0
-        cstart = _UPTIME["crawl_id"] if _UPTIME["crawl_id"] is not None else _first_since(db, "crawls", "started_at", since)
-        for machine, at in db.execute("SELECT c.machine, c.started_at FROM crawls c WHERE c.id > ? AND c.id <= ?",
-                                      (cstart, ctop)):
-            try:
-                mi = int(datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()) // 60
-            except (TypeError, ValueError):
-                continue
-            if mi >= cut:
-                mins.setdefault(machine, {}).setdefault(mi, False)
-        _UPTIME["crawl_id"] = ctop
-        for d in mins.values():
-            for mi in [k for k in d if k < cut]:
-                del d[mi]
-        return {m: uptime_spans(d, int(now.timestamp())) for m, d in mins.items()}
+        dots = db.execute(
+            f"SELECT DISTINCT machine, CAST(strftime('%s', at) AS INTEGER) / {PCS_DOT_S} FROM pc_log WHERE id > ? AND id <= ? "
+            f"AND (line LIKE 'Room %' OR machine IN ({','.join('?' * len(traders)) or 'NULL'}))", (start, top, *traders)).fetchall()
+    finally:
+        db.close()
+    with ops_lock:
+        odb = ops()
+        odb.executemany("INSERT OR IGNORE INTO pc_dots VALUES (?, ?)", [d for d in dots if d[1] is not None])
+        odb.execute("DELETE FROM pc_dots WHERE slot < ?", ((time.time() - PCS_DOTS_DAYS * 86400) // PCS_DOT_S,))
+        odb.execute("DELETE FROM pc_dots_read")
+        odb.execute("INSERT INTO pc_dots_read VALUES (?)", (top,))
+        odb.commit()
+    return len(dots)
+
+
+def pc_dot_spans(odb):
+    """{machine: [[from, to], ...]} epoch seconds, the saved dots joined where they touch (the page's uptime grid)."""
+    out = {}
+    try:
+        rows = odb.execute("SELECT machine, slot FROM pc_dots ORDER BY machine, slot").fetchall()
+    except sqlite3.OperationalError:   # (no dots saved yet)
+        return out
+    for machine, slot in rows:
+        spans = out.setdefault(machine, [])
+        a = slot * PCS_DOT_S
+        if spans and spans[-1][1] == a:
+            spans[-1][1] = a + PCS_DOT_S
+        else:
+            spans.append([a, a + PCS_DOT_S])
+    return out
 
 
 def refresh_held():
@@ -2302,113 +2260,60 @@ def refresh_held():
         return None
 
 
-def restart_cause(line):
-    """A runner's start line's cause, as the PCs tab names it (owner, 2026-12-05: "restarts with explanation if it is just
-    mysterium vpn drop or something else known"): None for a planned start (a person's, a deploy), else its keeper's why."""
-    m = re.search(r"\(by the keeper: (.*)\)\s*$", line)
-    if not m:
-        return None
-    why = m.group(1)
-    return ("VPN drop" if "VPN exit" in why else "GPU hang" if "GPU hang" in why
-            else "stuck" if "no room read" in why or "quiet for" in why
-            else "runner gone" if why.startswith("runner not running") else "other")
-
-
 def _pcs_make():
-    """The PCs view: each PC's last log line (pc_share.py streams every PC's log, the buyer's too) and when, its last
-    room visit and the share of the last 24 h it was visiting rooms (crawls), the shops it read in the last hour
-    (scans), its runner's starts in 6 h (and its last in 24 h) and the buy orders it took in 24 h. PCs heard from in the last 7 days."""
+    """The PCs view (owner, 2026-12-06: "we need much less than we use for pc tab"): each PC heard from in the last 7 days,
+    its name and account; a scraper's last room read (scraping when under PCS_SCRAPING_S); a buyer/seller's state (in its
+    store, on the way to an order, waiting in the FM), its last order done and how long its store has been up; a PC
+    waiting for the owner's sign-in; the saved uptime dots. A few small reads: no table read whole."""
     now = datetime.now(timezone.utc)
-    week, hour, day = (now - timedelta(days=7)).strftime(_TS), now - timedelta(hours=1), (now - timedelta(days=1)).strftime(_TS)
+    week = (now - timedelta(days=7)).strftime(_TS)
     db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    odb = _ops_ro()
     try:
         pcs = {}
         for machine, last_id in db.execute("SELECT machine, max(id) FROM pc_log GROUP BY machine").fetchall():
-            at, line = db.execute("SELECT at, line FROM pc_log WHERE id = ?", (last_id,)).fetchone()
+            at = db.execute("SELECT at FROM pc_log WHERE id = ?", (last_id,)).fetchone()[0]
             if at >= week and machine not in PCS_RETIRED:
-                pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "line": _mask(line),
-                                "room_at": None, "visits_1h": 0, "starts_6h": 0, "keeper_6h": 0, "causes_6h": {},
-                                "last_start": None, "orders_24h": 0, "order_at": None}
-        # (buy orders taken in 24 h, and when the last one was done: owner, 2026-11-30, "it should give time of last buy
-        #  order done. like say 5m or 10min")
-        odb = _ops_ro()
-        try:
-            for machine, n, at in odb.execute("SELECT claimed_by, count(*), max(CASE WHEN status = 'done' THEN done_at END) "
-                                              "FROM buy_orders WHERE claimed_at >= ? GROUP BY claimed_by", (day,)):
-                if machine in pcs:
-                    pcs[machine].update(orders_24h=n, order_at=_utc(at))
-        finally:
-            odb.close()
-        # (restarts: each run of a PC's runner begins its log with "Started <date> <time>"; owner, 2026-11-28: "how many
-        #  restarts in last 12 hours")
-        half = (now - timedelta(hours=6)).strftime(_TS)   # (restarts in 6 h, was 12: owner, 2026-12-05)
-        # (unplanned: started again by its keeper, "Started ... (by the keeper: why)", each named by its cause; the rest by
-        #  a person: a deploy. The last start of 24 h: owner, 2026-12-05, "time of last restart how many hours ago")
-        for machine, at, line in db.execute(
-                "SELECT machine, at, line FROM pc_log WHERE id >= ? AND at >= ? AND line LIKE 'Started 20%'",
-                (_first_since(db, "pc_log", "at", day), day)):
-            p = pcs.get(machine)
-            if p is None:
-                continue
-            p["last_start"] = max(p["last_start"] or "", at)
-            if at >= half:
-                p["starts_6h"] += 1
-                cause = restart_cause(line)
-                if cause:
-                    p["keeper_6h"] += 1
-                    p["causes_6h"][cause] = p["causes_6h"].get(cause, 0) + 1
-        stale = channel_staleness(fresh_rooms(db), now, now - timedelta(days=3))
+                pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "room_at": None}
         accounts = pc_accounts(db)
         for p in pcs.values():
             p["account"] = accounts.get(p["machine"])
-        # (its rooms: every room it went into, read or skipped as read lately; its shop visits: the shops it read. Active:
-        #  the hours of the last 12 / 24 h in PCS_SLOT_S slots with a room visit; owner, 2026-11-28: "how many hours in
-        #  the last 12 hours they were active and scraping"; "just a hour value not percentage")
-        slots = {}
-        for machine, at in db.execute("SELECT c.machine, c.started_at FROM crawls c "
-                                      "WHERE c.id >= ? AND julianday(c.started_at) >= julianday(?)",
-                                      (_first_since(db, "crawls", "started_at", day), day)):
-            p = pcs.get(machine)
-            if p is None or not at:
-                continue
-            t = datetime.fromisoformat(at).astimezone(timezone.utc)
-            p["room_at"] = max(p["room_at"] or "", t.strftime(_TS))
-            slots.setdefault(machine, set()).add(int((now - t).total_seconds() // PCS_SLOT_S))
-        # (a buyer, its orders taken: no rooms of its own; its Active the share of the time it was at work, pc_busy_s)
-        buyers = [m for m, p in pcs.items() if p["orders_24h"]]
-        if buyers:
-            lines = {}
-            for machine, at, line in db.execute(
-                    f"SELECT machine, at, line FROM pc_log WHERE id >= ? AND at >= ? AND machine IN ({','.join('?' * len(buyers))})",
-                    (_first_since(db, "pc_log", "at", day), day, *buyers)):
-                lines.setdefault(machine, []).append((datetime.fromisoformat(at.replace("Z", "+00:00")), line))
-            for machine, got in lines.items():
-                got.sort(key=lambda x: x[0])
-                pcs[machine]["busy_24h"] = round(100 * pc_busy_s(got, now - timedelta(hours=24), now) / 86400)
+        traders = {}
+        try:
+            for account, machine, store_open, store_since, at in odb.execute(
+                    "SELECT account, machine, store_open, store_since, at FROM traders WHERE julianday(at) >= julianday('now') - 1"):
+                traders[machine] = (account, store_open, store_since)
+            busy = {r[0] for r in odb.execute("SELECT DISTINCT claimed_by FROM buy_orders WHERE status = 'claimed'")}
+            last_order = dict(odb.execute("SELECT claimed_by, max(done_at) FROM buy_orders WHERE status = 'done' "
+                                          "AND result LIKE 'bought%' GROUP BY claimed_by"))
+        except sqlite3.OperationalError:   # (an ops.db from before the traders)
+            busy, last_order = set(), {}
+        recent = _first_since(db, "pc_log", "at", (now - timedelta(hours=3)).strftime(_TS))
         for machine, p in pcs.items():
-            got = slots.get(machine, set())
-            n24 = 24 * 3600 // PCS_SLOT_S   # (hours)
-            p["active_24h"] = round(len([k for k in got if k < n24]) * PCS_SLOT_S / 3600, 1) if got else None
-        top = db.execute("SELECT max(id) FROM scans").fetchone()[0] or 0
-        for machine, at in db.execute("SELECT machine, scanned_at FROM scans WHERE id > ?", (top - 40000,)):
-            p = pcs.get(machine)
-            if p is not None and at and datetime.fromisoformat(at).astimezone(timezone.utc) >= hour:
-                p["visits_1h"] += 1
-        up = pc_uptime(db, now)
-        for machine, p in pcs.items():
-            p["uptime"] = up.get(machine, [])
+            if machine in traders:
+                account, store_open, store_since = traders[machine]
+                p["trader"] = account
+                p["state"] = "order" if machine in busy else "store" if store_open else "fm"
+                p["store_since"], p["order_at"] = (store_since if store_open else None), _utc(last_order.get(machine))
+            else:   # (a scraper: its newest room read, from its own log; the index walks back from its last line)
+                r = db.execute("SELECT at FROM pc_log WHERE machine = ? AND id >= ? AND line LIKE 'Room %' ORDER BY id DESC "
+                               "LIMIT 1", (machine, recent)).fetchone()
+                p["room_at"] = r and r[0]
         waits_from = _first_since(db, "pc_log", "at", (now - timedelta(seconds=PCS_SIGNIN_S)).strftime(_TS))
         for machine, p in pcs.items():
             w = pc_signin_wait(db, machine, waits_from)
             p["signin_at"], p["signin_line"] = w if w else (None, None)
+        spans = pc_dot_spans(odb)
     finally:
         db.close()
+        odb.close()
     for p in pcs.values():
-        p["status"] = pc_status(p["log_at"], p["line"], now.strftime(_TS), p.get("signin_at"))
-    order = {"signin": 0, "live": 1, "quiet": 2, "down": 3}   # (one waiting for the owner first: it needs them)
-    view = {"now": now.strftime(_TS), "stale": stale, "live_s": PCS_LIVE_S, "quiet_s": PCS_QUIET_S, "waiting_s": PCS_WAITING_S,
-            "pcs": sorted(pcs.values(), key=lambda p: (not p["name"].endswith("-buyer"), order[p["status"]], p["name"].lower())),
-            "held": refresh_held()}   # (the buyers on top: owner, 2026-12-05)
+        p["uptime"] = spans.get(p["machine"], [])
+        p["status"] = ("signin" if p["signin_at"] else p["state"] if p.get("trader")
+                       else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
+    order = {"signin": 0, "order": 1, "store": 1, "fm": 1, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers)
+    view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "dots_every_s": PCS_DOTS_EVERY_S,
+            "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower())), "held": refresh_held()}
     _PCS[:] = [time.time(), view]
     return view
 
