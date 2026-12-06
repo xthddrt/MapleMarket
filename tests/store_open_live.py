@@ -44,11 +44,18 @@ sr.bring_to_front(hwnd)
 _h = getattr(store, "HANDOVER", None) or {}   # (a handover, from money_swap: the room known, the permit found already;
 #   getattr: a runner started before 50eb794 has a store module without it, 2026-10-16 Brahma: both tries failed)
 time.sleep(0.1 if _h else 0.5)   # (a handover: the runner had the game in front already)
-reopened = False
+reopened, _prices = False, None
 if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today's prices: closed and opened at once)
     os.remove(os.path.join(ROOT, "store_reprice.txt"))
-    reopened = store.reopen_here(hwnd)
-    lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
+    try:   # (the prices first, while our store still stands: 2026-12-05 07:31 and the night of 12-05/06 a relist closed it,
+        #  then the server's prices timed out during a deploy, and the store stood empty until they came)
+        _prices = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+    except Exception as e:   # noqa: BLE001
+        print(f"relist put off: the pricing feed couldn't be fetched ({type(e).__name__}: {e}); our store left standing",
+              flush=True)
+    else:
+        reopened = store.reopen_here(hwnd)
+        lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
 # Where the store stands prices it (store.location_factor; owner, 2026-10-13). store_location.txt ("<channel> <room>",
 # used once) says where a store put up by hand is; else the spot code records it when it opens one, a reopen keeps it,
 # and a store window found up keeps it only if it was recorded in the last 30 min (a fill stopped part way): older, it
@@ -185,7 +192,8 @@ if not already_open:
     if "equip" not in inventory and store.server_tab("equip"):
         inventory["equip"] = store.server_tab("equip")
         lap(f"inventory equip tab read ({len(inventory['equip'])} items)")
-    feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+    feed = _prices if _prices is not None else {
+        r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}   # (a relist's: above)
     import store_policy
     buys = store_policy._buys()
     store.record_inventory(inventory, "store opening (before listing)", listed, feed)
@@ -266,18 +274,23 @@ if not already_open:
         elif not ok and todo:
             # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): the failed
             # item's tab read again (the only one its clicks touched; owner 2026-10-16: every tab re-read looked stuck)
-            # and the rest in it found by name
+            # and the rest in it found again: by name and units, an equipment copy by its stats too (its own price: by name
+            # alone two copies of one item could swap prices), each slot once, a listing's own slot first
             now = {e["tab"]: store.read_tab(hwnd, e["tab"])}
             store.LAST_TAB[0] = None
-            moved = []
+            moved, used = [], set()
             for r in todo:
                 if r["tab"] not in now:
                     moved.append(r)
                     continue
-                hit = next((s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]), None)
+                fits = [s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]
+                        and s["slot"] not in used
+                        and (r["tab"] != "equip" or store._copy_key(s.get("copy")) == (r.get("one") or (None, None))[1])]
+                hit = next((s for s in fits if s["slot"] == r["slot"]), fits[0] if fits else None)
                 if hit is None:
                     print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
                     continue
+                used.add(hit["slot"])
                 moved.append(dict(r, slot=hit["slot"]))
             todo = moved
             lap(f"inventory read again after the failure: {len(todo)} still to list")
