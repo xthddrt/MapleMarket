@@ -1556,7 +1556,10 @@ def claim_channel(body):
         db = ops()
         db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
         live = live_claims(db)
-        mine = db.execute("SELECT channel, COALESCE(first_at, claimed_at), (julianday('now') - julianday("
+        # (its stamp: when the channel was last handed to this PC, claimed_at, the start of the pass just scraped; not
+        #  first_at, which a PC handed the same channel again keeps: mini-8-6, 2026-12-05 23:18-00:02 UTC, was handed
+        #  channel 16 back after every pass for 43 min, its stamp frozen at its first claim, always the oldest)
+        mine = db.execute("SELECT channel, claimed_at, (julianday('now') - julianday("
                           "COALESCE(first_at, claimed_at))) * 86400.0 FROM channel_claims WHERE machine = ?",
                           (machine,)).fetchone()
         if "scraped" in body:

@@ -62,6 +62,20 @@ age("b", cs.CLAIM_IDLE_S + 60)
 age("a", 100)
 checks.append(("b stopped in 2, 9 min ago, no crawl there: a (scraped 3) gets 2, never told scraped",
                ask("a", 3)["channel"], 2))
+# a PC handed the same channel twice in a row: the second pass's stamp is its second hand-out, not its first claim
+# (mini-8-6, 2026-12-05: its stamp stayed at its first claim, channel 16 always the oldest, handed back for 43 min)
+cs.ops().execute("DELETE FROM channel_claims"); cs.ops().execute("DELETE FROM channel_line"); cs.ops().commit()
+ask("x", None, [1])
+age("x", 600)                          # (first claimed 10 min ago)
+ask("x", 1, [1])                       # (scraped 1, handed 1 again: the only candidate)
+cs.ops().execute("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-120 seconds') "
+                 "WHERE machine = 'x'"); cs.ops().commit()   # (handed 1 again 2 min ago; first_at stays 10 min ago)
+ask("x", 1)                            # (scraped 1 again)
+stamp = cs.ops().execute("SELECT round((julianday('now') - julianday(taken_at)) * 1440) FROM channel_line "
+                         "WHERE channel = 1").fetchone()[0]
+checks.append(("handed the same channel twice: its stamp is the second hand-out (2 min ago), not the first (10 min)",
+               stamp, 2.0))
+checks.append(("...so the next ask gets a channel not yet taken, not 1 again", ask("x", None)["channel"] != 1, True))
 # a runner from before the queue doesn't say what it scraped: in it LEFT_MIN_S or more, it did
 cs.ops().execute("DELETE FROM channel_claims"); cs.ops().execute("DELETE FROM channel_line"); cs.ops().commit()
 ask("old", cands=[1, 2])
