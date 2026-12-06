@@ -4,7 +4,8 @@
 # accessing anything outside of it"; "is the sandbox maximum blockage for privacy ... my hardware id").
 #
 #   linux/sandbox.sh <command> [args]   run it inside the sandbox of $DISPLAY (:5-:19), starting the sandbox if needed
-#   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too)
+#   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too; its account noted out of
+#                                       logs/online.json, the login limit's record)
 #
 # Inside: this display's X socket and no other (the desktop's :0 and gnome-shell's :1, and another game display, started
 # with -ac, were reachable until 2026-11-18), the Wine prefix, this display's Chrome folder, of the repo only
@@ -64,7 +65,18 @@ up() { [ -p "$FIFO" ] && kill -0 "$(cat "$RUN/pid" 2>/dev/null)" 2>/dev/null; }
 xgone() { [ -s "$RUN/xino" ] && [ "$(stat -c %i "$XSOCK" 2>/dev/null)" != "$(cat "$RUN/xino")" ]; }
 
 if [ "${1:-}" = "--stop" ]; then
-    up && kill -9 "$(cat "$RUN/pid")"   # (its first process: the kernel ends every other one inside, pasta follows)
+    if up; then
+        p=$(cat "$RUN/pid"); kill -9 "$p"   # (its first process: the kernel ends every other one inside, pasta follows)
+        echo "sandbox.sh: :$N's sandbox stopped (pid $p), the game in it too"
+        echo "$(date '+%F %T') sandbox for :$N stopped (pid $p)" >> "$MM/logs/sandbox-$N.log"
+        # (the account out of the game from now in the login limit's record, logs/online.json (online.py; owner, 2026-11-25:
+        #  a logout counts as out): the runner's own stop leaves it in, as its game may play on. Not while this checkout's
+        #  runner runs (it holds logs/runner.lock and notes itself), and only for the account this sandbox ran)
+        [ -f "$MM/logs/online.json" ] && [ -f "$STATE/google_account" ] && flock -n "$MM/logs/runner.lock" true 2>/dev/null &&
+            python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import online; ran = open(sys.argv[2]).read().strip(); ran == json.load(open(sys.argv[1] + "/config.local.json")).get("google_account", "") and online.note(False)' "$MM" "$STATE/google_account" 2>/dev/null
+    else
+        echo "sandbox.sh: no sandbox was running for :$N"
+    fi
     rm -f "$FIFO" "$RUN/pid" "$RUN/xino"; exit 0
 fi
 [ $# -gt 0 ] || { echo "usage: DISPLAY=:5 linux/sandbox.sh <command> [args] | --stop" >&2; exit 2; }

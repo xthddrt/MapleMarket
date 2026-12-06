@@ -488,6 +488,9 @@ try:
         try:
             hwnd = sr.find_game_window()
         except RuntimeError:   # (no game open yet, e.g. a display just started: the login loop starts it, as --mover's)
+            if not money_swap.dual():   # (no game window: out of the game from now, the time since the last note still
+                online.note(False)      #  counted in, online.py; a record left "in" by a runner stopped or a display
+                #                         closed made this wait count itself as in, forever: 3 lockouts on 2026-12-05/06)
             while not money_swap.dual() and online.available() < online.NEED_S:
                 print(f"=== {online.why()}: the game not started before "
                       f"{time.strftime('%H:%M', time.localtime(online.back_at()))}", flush=True)

@@ -42,6 +42,18 @@ online.note(False, T)
 b = online.back_at(online.NEED_S, T)
 checks.append(("in 16 h up to now: back at ~8 h from now (15-min steps)", T + 8 * H <= b <= T + 8 * H + 900, True))
 checks.append(("the address never in the ledger (hashed)", "@" in open(online.PATH).read(), False))
+# a record left "in" (a runner stopped, a display closed): the start's wait counted itself as in, forever; noted out
+# first (task_runner.py --orders-only), the account is back once the window has room (2026-12-06: 3 lockouts)
+online.PATH += ".3"
+online.note(True, T - 20 * H)
+checks.append(("a record left in: a wait from now counts as in, nothing left 8 h later", online.available(T + 8 * H), 0.0))
+online.note(False, T)
+checks.append(("noted out at the start: in again 8 h later", online.available(T + 8 * H) >= online.NEED_S, True))
+checks.append(("...back_at says so", T + 8 * H <= online.back_at(online.NEED_S, T) <= T + 8 * H + 900, True))
+_src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "task_runner.py"), encoding="utf-8").read()
+_a = _src.index("except RuntimeError:   # (no game open yet")
+_b = _src.index("while not money_swap.dual() and online.available() < online.NEED_S:", _a)
+checks.append(("task_runner.py --orders-only notes the account out before its login-limit wait", "online.note(False)" in _src[_a:_b], True))
 
 bad = 0
 for name, got, want in checks:
