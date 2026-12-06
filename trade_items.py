@@ -153,6 +153,16 @@ def tradeable_ids(db, etc=False):
     return out
 
 
+def cut_scroll(item_id):
+    """True for a stat scroll outside STAT_SCROLLS_BOUGHT: never bought, never listed; one we hold goes to an NPC
+    (owner, 2026-12-06: "for the existing ones we hold just npc sell them dont even list them"; store.npc_sell)."""
+    try:
+        i = int(item_id)
+    except (TypeError, ValueError):
+        return False
+    return STAT_SCROLL_IDS[0] <= i <= STAT_SCROLL_IDS[1] and i not in STAT_SCROLLS_BOUGHT
+
+
 def is_etc(item_id):
     """True for one of the owner's Etc items (ETC_IDS): bought on the Etc S-curve."""
     try:
