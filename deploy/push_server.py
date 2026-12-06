@@ -26,7 +26,8 @@ FILES = ["central_server.py", "channel_age.py", "review_server.py", "sales.py", 
          "buyers.py", "buy_rule.py", "equip_feed.py", "equip_excluded.json", "review/buyers.html",   # (the Buyers tab)
          "review/review.html", "review/market.html",
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",
-         "review/spots.html", "review/deviation.html", "review/equip_deviation.html", "review/pcs.html"]
+         "review/spots.html", "review/deviation.html", "review/equip_deviation.html", "review/pcs.html",
+         "review/tabsrefresh.js"]   # (the Deviation and Equipment tabs' Refresh button)
 # The Backtest and Scalp tabs' data isn't code: research/optimize/refresh_scalp.py runs research/optimize/export_scalp.py
 # and research/backtest/export_web.py, which write central/scalp_web and central/backtest_web, and
 # deploy/push_backtest.py copies them to DATA/scalp_web and DATA/backtest_web (no restart needed).
