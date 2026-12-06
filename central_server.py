@@ -2245,7 +2245,10 @@ _DOTS_AT = [0.0]
 
 
 def pc_dots_update(force=False):
-    """The log lines since the last update, as dots in ops.db's pc_dots; those older than PCS_DOTS_DAYS dropped."""
+    """The shop reads and the buyer/sellers' log lines since the last update, as dots in ops.db's pc_dots; those older
+    than PCS_DOTS_DAYS dropped. A scraper's dots are its shop reads (kept for good, each at the time it was read), not its
+    log lines: the log keeps a PC's last PC_LOG_KEEP lines, about 2 hours of a scraper's (2026-12-06: the first dots,
+    from the log, showed each PC's last hours only)."""
     if not force and time.time() - _DOTS_AT[0] < PCS_DOTS_EVERY_S:
         return 0
     _DOTS_AT[0] = time.time()
@@ -2254,23 +2257,28 @@ def pc_dots_update(force=False):
         with ops_lock:
             odb = ops()
             odb.executescript("CREATE TABLE IF NOT EXISTS pc_dots (machine TEXT, slot INTEGER, PRIMARY KEY (machine, slot)) "
-                              "WITHOUT ROWID; CREATE TABLE IF NOT EXISTS pc_dots_read (last_id INTEGER)")
-            last = (odb.execute("SELECT max(last_id) FROM pc_dots_read").fetchone() or (None,))[0]
+                              "WITHOUT ROWID; CREATE TABLE IF NOT EXISTS pc_dots_read (last_id INTEGER); "
+                              "CREATE TABLE IF NOT EXISTS pc_dots_scans (last_id INTEGER)")
+            last = {t: (odb.execute(f"SELECT max(last_id) FROM {t}").fetchone() or (None,))[0]
+                    for t in ("pc_dots_read", "pc_dots_scans")}
             traders = sorted({r[0] for r in odb.execute("SELECT DISTINCT machine FROM traders WHERE machine IS NOT NULL")})
         since = (datetime.now(timezone.utc) - timedelta(days=PCS_DOTS_DAYS)).strftime(_TS)
-        start = last if last is not None else _first_since(db, "pc_log", "at", since)
-        top = db.execute("SELECT max(id) FROM pc_log").fetchone()[0] or 0
-        dots = db.execute(
-            f"SELECT DISTINCT machine, CAST(strftime('%s', at) AS INTEGER) / {PCS_DOT_S} FROM pc_log WHERE id > ? AND id <= ? "
-            f"AND (line LIKE 'Room %' OR machine IN ({','.join('?' * len(traders)) or 'NULL'}))", (start, top, *traders)).fetchall()
+        dots, top = [], {}
+        for tbl, col, table, where, args in (("pc_dots_scans", "scanned_at", "scans", "machine IS NOT NULL", ()),
+                                             ("pc_dots_read", "at", "pc_log", f"machine IN ({','.join('?' * len(traders)) or 'NULL'})", traders)):
+            start = last[tbl] if last[tbl] is not None else _first_since(db, table, col, since)
+            top[tbl] = db.execute(f"SELECT max(id) FROM {table}").fetchone()[0] or 0
+            dots += db.execute(f"SELECT DISTINCT machine, CAST(strftime('%s', {col}) AS INTEGER) / {PCS_DOT_S} FROM {table} "
+                               f"WHERE id > ? AND id <= ? AND {where}", (start, top[tbl], *args)).fetchall()
     finally:
         db.close()
     with ops_lock:
         odb = ops()
         odb.executemany("INSERT OR IGNORE INTO pc_dots VALUES (?, ?)", [d for d in dots if d[1] is not None])
         odb.execute("DELETE FROM pc_dots WHERE slot < ?", ((time.time() - PCS_DOTS_DAYS * 86400) // PCS_DOT_S,))
-        odb.execute("DELETE FROM pc_dots_read")
-        odb.execute("INSERT INTO pc_dots_read VALUES (?)", (top,))
+        for tbl, n in top.items():
+            odb.execute(f"DELETE FROM {tbl}")
+            odb.execute(f"INSERT INTO {tbl} VALUES (?)", (n,))
         odb.commit()
     return len(dots)
 

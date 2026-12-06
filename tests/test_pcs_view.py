@@ -42,6 +42,9 @@ for machine, mins, line in (("scr-on", 1, "Room 4: 20:00:00"), ("scr-off", 20, "
                             ("buy-a", 1, "=== back to waiting for buy orders"), ("buy-b", 1, "x"), ("buy-c", 1, "x"),
                             ("sign", 1, "ALERT google_verify: Google asks s@gmail.com for its own check: verify on the game's display :7")):
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, ?)", (machine, ts_(mins), line))
+for machine, mins in (("scr-on", 1), ("scr-off", 20)):   # (a scraper's dots: its shop reads, at the time read)
+    cs.DB.execute("INSERT INTO scans (scanned_at, machine) VALUES (?, ?)", ((now - timedelta(minutes=mins)).astimezone(
+        timezone(timedelta(hours=-6))).isoformat(timespec="seconds"), machine))
 cs.DB.commit()
 o = cs.ops()
 for account, machine, store_open in (("A", "buy-a", 0), ("B", "buy-b", 1), ("C", "buy-c", 1)):
@@ -65,7 +68,7 @@ cs.trader_beat({"account": "B", "machine": "buy-b", "mesos": 1, "store_open": 0,
 checks.append(("its store closed: no store-up time", o.execute("SELECT store_since FROM traders WHERE account = 'B'").fetchone()[0], None))
 n = cs.pc_dots_update(force=True)
 spans = cs.pc_dot_spans(cs._ops_ro())
-checks.append(("dots: a scraper's room reads and a buyer/seller's lines; a scraper's other lines not",
+checks.append(("dots: a scraper's shop reads and a buyer/seller's lines; a scraper's log lines not",
                ("scr-on" in spans, "buy-a" in spans, sorted(s[1] - s[0] for s in spans.get("scr-off", []))), (True, True, [300])))
 before = o.execute("SELECT count(*) FROM pc_dots").fetchone()[0]
 cs.pc_dots_update(force=True)
