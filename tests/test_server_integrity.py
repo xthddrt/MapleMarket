@@ -212,6 +212,8 @@ cs.record_sales()
 arrows3 = pc.db.execute("SELECT id FROM listings WHERE scan_id = ? AND position = 0", (s3,)).fetchone()[0]
 c_s3 = {v: k for k, v in origin(cs.DB).items()}[("desk1", s3)][1]
 had = count("SELECT COUNT(*) FROM sales WHERE scan_id = ?", (c_s3,))
+c_s4 = {v: k for k, v in origin(cs.DB).items()}[("desk1", s4)][1]
+had4 = sorted(cs.DB.execute("SELECT kind, item_name, quantity FROM sales WHERE scan_id = ?", (c_s4,)).fetchall())
 pc.db.execute("DELETE FROM listings WHERE scan_id = ?", (s3,))
 pc.db.execute("DELETE FROM scans WHERE id = ?", (s3,))
 pc.db.execute("DELETE FROM channel_log WHERE id = (SELECT MIN(id) FROM channel_log)")
@@ -224,7 +226,9 @@ checks.append(("scan (and a channel_log row) deleted on the PC: deleted on the s
                 count("SELECT COUNT(*) FROM scans WHERE machine = 'desk1' AND local_id = ?", (s3,)),
                 count("SELECT COUNT(*) FROM channel_log")),
                (True, 2, 0, 0, 0, 0, 1)))
-checks.append(("...the next scan's sales worked out again (= rebuild)", equals_rebuild(pc), True))
+cs.record_sales()
+checks.append(("...the next scan keeps what it recorded: nothing worked out again (owner, 2026-12-06: no redo)",
+               sorted(cs.DB.execute("SELECT kind, item_name, quantity FROM sales WHERE scan_id = ?", (c_s4,)).fetchall()), had4))
 pc.db.execute("UPDATE listings SET reused_from = ? WHERE scan_id = ? AND position = 0", (arrows3, s4))
 pc.db.commit()
 try:
@@ -235,6 +239,7 @@ except ValueError as e:
 checks.append(("a row pointing at a deleted row arrives (points at nothing), not refused for good", res, 0))
 # a crawl deleted: its crawl_shops go, its scans point at no crawl; its crawl_shops row sent again is let go
 c_c1 = {v: k for k, v in origin(cs.DB).items()}[("desk1", c1)][1]
+before_sales = sales_as_ids(cs.DB, origin(cs.DB))
 pc.db.execute("DELETE FROM crawls WHERE id = ?", (c1,))
 pc.db.commit()
 r = pc.sync()
@@ -250,7 +255,8 @@ except ValueError as e:
     res = f"refused: {e}"
 checks.append(("its crawl_shops row changed on the PC and sent again: let go, not refused", res, (0, 1, 0)))
 # (the PC's scan still points at the deleted crawl, the server's at none: so do its sales)
-checks.append(("sales still = rebuild", equals_rebuild(pc, f"UPDATE scans SET crawl_id = NULL WHERE crawl_id = {c1}"), True))
+cs.record_sales()
+checks.append(("the sales unchanged by the crawl's deletion", sales_as_ids(cs.DB, origin(cs.DB)) == before_sales, True))
 
 # ---- M1(b): a restored backup or a new market.db is refused; deletions of the newest rows need --accept-deletions ----
 shutil.copy(pc.path, pc.path + ".now")

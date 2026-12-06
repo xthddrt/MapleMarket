@@ -17,10 +17,9 @@ Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
 The server keeps what each PC has: a scan's listings as last sent (rows no longer in it are deleted), rows
 deleted on the PC are deleted here (delete_rows), and columns a PC has that this database lacks are added
 (add_columns).
-Sales: worked out in the order the shops were visited, not the order uploads arrive (sales.record_new): a
-new scan, or a scan sent again because it changed on the PC (a correction), waits in the database
-(session_note IS NULL) until the worker records it; one visited before scans already recorded makes those
-be worked out again, at most every REBUILD_EVERY_S seconds when that's more than REDO_NOW scans. After a
+Sales: every SALES_EVERY_S the worker works out the scans waiting (session_note IS NULL: new, or sent again because
+they changed on the PC) that are at least SALES_LAG_S old, in visit order, each once: a late one is worked out on its
+own and nothing recorded is worked out again (record_sales). After a
 (re)start with a changed sales.py (a deploy may bring new sales rules), or when game_items' contents
 change, everything is worked out again (sales.rebuild). Scans that failed ("error: ...") are tried again
 every REBUILD_EVERY_S.
@@ -65,7 +64,10 @@ PC_SHOT_DAYS = 7   # (PC failure screenshots: kept a week, were kept for ever)
 REF_IMAGE_DAYS = 3   # (a buy order's row image: the order is stale after an hour; kept 3 days to look back)
 REF_IMAGE_MAX = 64 * 1024
 REBUILD_EVERY_S = 600
-REDO_NOW = 2000   # scans already recorded that are worked out again at once after a late one (0.4 s on desk2)
+SALES_EVERY_S = 600   # sales worked out this often, in one batch (owner, 2026-12-06: "it should be just do it every 10
+SALES_LAG_S = 600     # minutes on all the data 10min older than the moment you do it thats new. so you never have to
+#                       recalculate"; "unsent readings should not trigger entire refit": a read sent later than that is
+#                       worked out on its own, from the reads before it, and the reads after it keep what they recorded)
 MAX_BODY = 200 * 1024 * 1024
 
 # Which columns point at rows of which table (machine ids, mapped to central ids on arrival).
@@ -334,22 +336,11 @@ def _scan_as_read(db, cid):
     return scan, db.execute("SELECT * FROM listings WHERE scan_id = ? ORDER BY id", (cid,)).fetchall()
 
 
-def redo_after(db, at, scan_id):
-    """Work out again (sales.record_new) what was visited after this place in visit order (scanned_at at,
-    then id): from the next scan there on."""
-    db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT id FROM scans WHERE "
-               "julianday(scanned_at) >= julianday(:old) AND (julianday(scanned_at), id) > (julianday(:old), :id) "
-               f"ORDER BY {sales.VISIT_ORDER} LIMIT 1)", {"old": at, "id": scan_id})
-
-
 def forget_scan(db, machine, cid):
-    """Delete a central scan (deleted on its PC) with its listings and sales; what depended on it is
-    worked out again: the scans visited after it, and a scan it had shown to be misread (auto_exclusions:
-    nothing shows that any more), from there on."""
-    s = db.execute("SELECT scanned_at FROM scans WHERE id = ?", (cid,)).fetchone()
-    if s is None:
+    """Delete a central scan (deleted on its PC) with its listings and sales; a scan it had shown to be misread
+    (auto_exclusions: nothing shows that any more) is worked out again. The scans after it keep what they recorded."""
+    if db.execute("SELECT 1 FROM scans WHERE id = ?", (cid,)).fetchone() is None:
         return
-    redo_after(db, s[0], cid)
     for (excluded,) in db.execute("SELECT scan_id FROM auto_exclusions WHERE by_scan_id = ?", (cid,)).fetchall():
         db.execute("UPDATE scans SET excluded = NULL WHERE id = ? AND excluded LIKE 'auto:%'", (excluded,))
         db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (excluded,))
@@ -416,7 +407,6 @@ def ingest(body):
                 if tbl == "scans":
                     seen.append(r["scan"].get("scanned_at"))
                     existing = central_id(db, machine, "scans", r["scan"]["id"])
-                    old = existing and db.execute("SELECT scanned_at FROM scans WHERE id = ?", (existing,)).fetchone()
                     as_read = existing and _scan_as_read(db, existing)
                     cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
                     kept = set()
@@ -432,12 +422,7 @@ def ingest(body):
                     new_scans += new
                     if not new and _scan_as_read(db, cid) != as_read:   # changed on the PC: worked out again (a new
                         # scan has no session_note yet; one sent again unchanged, or only its seller's capitals, keeps it)
-                        db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))
-                        if old and old[0] != r["scan"].get("scanned_at"):
-                            # It moved in visit order: what followed its old place is worked out again too, from
-                            # the next scan there (sales.record_new, throttled like any late scan; a full rebuild
-                            # per moved scan would redo the whole history for each chunk of a PC's fixed times).
-                            redo_after(db, old[0], cid)
+                        db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))   # (it alone)
                 elif tbl == "item_kinds":
                     db.execute("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", (r["item_name"], r["has_stats"]))
                 else:
@@ -706,9 +691,16 @@ def record_sales():
                     # REBUILD_EVERY_S (what made them fail may be fixed: a row arrived, game_items replaced).
                     state["last_retry"] = time.time()
                     DB.execute("UPDATE scans SET session_note = NULL WHERE session_note LIKE 'error:%'")
-                due = time.time() - state["last_rebuild"] >= REBUILD_EVERY_S
-                if (sales.record_new(DB, max_redo=None if due else REDO_NOW) or 0) > REDO_NOW:
-                    state["last_rebuild"] = time.time()
+                ids = [i for (i,) in DB.execute(
+                    "SELECT id FROM scans WHERE session_note IS NULL AND (julianday(scanned_at) IS NULL OR "
+                    f"julianday(scanned_at) <= julianday('now') - ? / 86400.0) ORDER BY {sales.VISIT_ORDER}", (SALES_LAG_S,))]
+                if ids:   # (one sent again: what it recorded before goes first)
+                    batch = json.dumps(ids)
+                    DB.execute("DELETE FROM sales WHERE scan_id IN (SELECT value FROM json_each(?))", (batch,))
+                    DB.execute("DELETE FROM auto_exclusions WHERE scan_id IN (SELECT value FROM json_each(?))", (batch,))
+                    DB.execute("UPDATE scans SET excluded = NULL WHERE excluded LIKE 'auto:%' AND id IN "
+                               "(SELECT value FROM json_each(?))", (batch,))
+                    sales._record_each(DB, ids)
             DB.commit()
         except Exception:
             DB.rollback()   # nothing half done is kept: it's all tried again next round
@@ -772,14 +764,16 @@ def trim_live(keep_h=None, batch=TRIM_BATCH):
 
 
 def worker():
-    """Record sales (record_sales) every 5 seconds; delete screenshots older than IMAGE_DAYS once an hour, and the
+    """Record sales (record_sales) every SALES_EVERY_S (a rebuild at once); delete screenshots older than IMAGE_DAYS once an hour, and the
     records only the live processes read once they're LIVE_KEEP_H old (trim_live)."""
-    last_cleanup = 0.0
+    last_cleanup = last_sales = 0.0
     started = time.time()
     while True:
         time.sleep(5)
         try:
-            record_sales()
+            if state["rebuild"] or time.time() - last_sales >= SALES_EVERY_S:
+                last_sales = time.time()
+                record_sales()
         except Exception as e:   # keep serving; the next round tries again
             print(f"worker error: {type(e).__name__}: {e}", flush=True)
         if time.time() - last_cleanup > 3600:

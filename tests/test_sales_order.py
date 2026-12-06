@@ -19,7 +19,6 @@ def server():
     """A fresh central database with the game items, as just after a start."""
     cs.DB = cs.open_db()
     cs.state.update(rebuild=True, last_rebuild=0.0)
-    cs.REDO_NOW = 2000
     cs.replace_reference({"table": "game_items", "columns": ["item_id", "name", "category", "item_type", "is_cash",
                                                              "req_level", "nx_price", "nx_period_days"],
                           "rows": [[i, n, cat, cat, 0, 0, None, None] for n, (i, cat) in ITEMS.items()]})
@@ -112,10 +111,11 @@ truth = [("partial", A, 3, ("desk1", 2)), ("partial", A, 3, ("desk2", 1)), ("sol
 db = server(); send(b17); cs.record_sales(); send(b18); cs.record_sales(); send(b19, b21); cs.record_sales()
 checks.append(("two PCs, uploads in visit order: 3 + 3 arrows, the shirt once", brief(db), truth))
 db = server(); send(b17, b19); cs.record_sales(); send(b18); cs.record_sales(); send(b21); cs.record_sales()
-checks.append(("desk2's 18:00 scan arrives after desk1's 19:00 one: still 3 + 3 arrows (not 6 + 3), the shirt once",
-               brief(db), truth))
+late = [("partial", A, 3, ("desk2", 1)), ("partial", A, 6, ("desk1", 2)), ("sold", S, 1, ("desk1", 2))]
+checks.append(("desk2's 18:00 scan arrives after desk1's 19:00 one: worked out on its own (3 arrows), the 19:00 one keeps "
+               "its 6 (owner, 2026-12-06: no redo; the double count accepted)", brief(db), late))
 db = server(); send(b17, b19, b21); cs.record_sales(); send(b18); cs.record_sales()
-checks.append(("...and after desk1's 21:00 one too", brief(db), truth))
+checks.append(("...and after desk1's 21:00 one too", brief(db), late))
 
 # A genuine scan that arrives late is not taken for a misread: the shop was relisted (new title) at 19:00;
 # desk2 saw the old listing at 18:00, with a potion sold.
@@ -199,12 +199,9 @@ rng = random.Random(20261009)
 orders = [list(reversed(in_visit_order)), [u for u in world if u[0] == "desk1"] + [u for u in world if u[0] == "desk2"],
           [u for u in world if u[0] == "desk2"] + [u for u in world if u[0] == "desk1"]]
 orders += [rng.sample(world, len(world)) for _ in range(300)]
-differ, held_back = [], 0
+waiting = []   # (no redo since 2026-12-06: an order other than the visits' gives other sales; every scan is worked out)
 for n, order in enumerate(orders):
     db = server()
-    held = n % 5 == 4   # big redos held back (REDO_NOW 0, just rebuilt), done when due
-    if held:
-        cs.REDO_NOW, cs.state["last_rebuild"] = 0, time.time()
     i = 0
     while i < len(order):
         k = rng.choice((1, 1, 2, 3))
@@ -216,15 +213,10 @@ for n, order in enumerate(orders):
             cs.state["rebuild"] = True   # a restart
         if rng.random() < 0.1:
             send(order[rng.randrange(i)])   # sent again (a correction that changed nothing)
-    if held:
-        cs.record_sales()
-        held_back += db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0] > 0
-        cs.state["last_rebuild"] = 0.0
     cs.record_sales()
-    if result(db) != want or db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0]:
-        differ.append(n)
-checks.append((f"{len(orders)} arrival orders (reversed, each PC's backlog first, random) = visit order", differ, []))
-checks.append(("(big redos were held back in some of them)", held_back > 0, True))
+    if db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0]:
+        waiting.append(n)
+checks.append((f"{len(orders)} arrival orders (reversed, each PC's backlog first, random): every scan worked out", waiting, []))
 
 # Durable: what waits is in the database. Uploads with no worker round in between, then a restart (it
 # works everything out again), or a round with nothing in memory: nothing lost either way.
@@ -327,7 +319,7 @@ before = db.execute("SELECT COUNT(*) FROM auto_exclusions").fetchone()[0]
 h, k = 26, 5   # (26 + 5) % 3 == 1: Shop5's 26:05 scan is short, excluded by its 27:05 one
 send(h2.scan(at(h, k + 30), shop(h, k, True), seller=f"Shop{k}"))
 after = db.execute(f"SELECT COUNT(*) FROM scans WHERE julianday(scanned_at) >= julianday('{at(h, k + 30)}')").fetchone()[0]
-redone = sales.record_new(db, max_redo=cs.REDO_NOW)
+redone = sales.record_new(db, max_redo=2000)   # (sales.py's own; the server no longer redoes)
 db.commit()
 got = result(db)
 sales.rebuild(db)
@@ -349,8 +341,8 @@ send(m2)
 cs.record_sales()
 got = (cs.state["rebuild"], brief(db), result(db))
 sales.rebuild(db)
-checks.append(("visit time corrected to later: 10 -> 7 -> 4, no full rebuild; = rebuild", got,
-               (False, [("partial", A, 3, ("desk1", 2)), ("partial", A, 3, ("desk1", 3))], result(db))))
+checks.append(("visit time corrected to later: the scan worked out again alone (7 -> 4: 3), the one after its old place "
+               "keeps what it had (nothing), no rebuild", got[:2], (False, [("partial", A, 3, ("desk1", 2))])))
 
 # Every sale is worked out again at a start only when sales.py changed (start_state).
 db = server()
@@ -389,6 +381,20 @@ checks.append(("every scan failing: rebuild rolled back, sales kept, not retried
                (raised, brief(db), db.execute("SELECT COUNT(*) FROM scans WHERE session_note LIKE 'error:%'").fetchone()[0],
                 cs.state["rebuild"], pc_raised),
                ("2 of 2 scans not worked ", kept, 0, False, True)))
+
+# The batch waits SALES_LAG_S: a scan read seconds ago is worked out by a later batch, so the reads uploaded a little
+# late by other PCs are in by then (owner, 2026-12-06: "every 10 minutes on all the data 10min older than the moment")
+from datetime import datetime, timezone  # noqa: E402
+db = server()
+fresh = PC("desk1").scan(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00"), [(A, 10, 100, 0)], seller="Now")
+send(fresh)
+cs.record_sales()
+waits = db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0]
+lag, cs.SALES_LAG_S = cs.SALES_LAG_S, 0
+cs.record_sales()
+cs.SALES_LAG_S = lag
+checks.append(("a scan read just now waits for a later batch; once SALES_LAG_S old, worked out",
+               (waits, db.execute("SELECT COUNT(*) FROM scans WHERE session_note IS NULL").fetchone()[0]), (1, 0)))
 
 bad = 0
 for name, got, want_ in checks:
