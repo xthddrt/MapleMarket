@@ -134,6 +134,8 @@ ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by
 REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
 CURRENT_SIGN = None   # the sign point of the shop being read (set by room_crawler; for buy orders)
 CURRENT_TITLE = None  # its title as read (set by scan_live; for buy orders)
+CURRENT_SELLER_ID = None   # its owner's account number, from the shop's header packet (packet_shop; None when the screen
+#                            read it): sent with buy orders, the money account finds the shop by it in the room's list
 BUY_HOOK = None   # buyer.on_page, set by room_crawler: the buy check at the end of each page
 GAME_ITEMS, GAME_SORTED = {}, []   # game item names (build_game_items.py), loaded at the end of this file
 
@@ -2773,8 +2775,9 @@ def scan_live(hwnd, room=None, db=None):
     if room is None:
         room = read_room_live(hwnd, frame)
     title, seller, title_checked, title_img, seller_checked, seller_img = read_header(frame, anchor)
-    global CURRENT_TITLE
+    global CURRENT_TITLE, CURRENT_SELLER_ID
     CURRENT_TITLE = title
+    CURRENT_SELLER_ID = None   # (the screen doesn't show it: an order from this read is found by its title)
     for _ in range(4):
         # Something drawn over the name box for a moment (a notification icon, an effect) hides
         # letters: look again before settling for an unverified name.

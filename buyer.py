@@ -508,7 +508,7 @@ def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):
     orders.send({"machine": sync_client.load_config().get("machine"),
                  "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"), "channel": sr.CHANNEL,
                  "room": room, "seller": seller, "title": sr.CURRENT_TITLE, "sign_x": sign[0], "sign_y": sign[1],
-                 "slot": slot, "item_id": it["item_id"], "item_name": it["item_name"], "price": it["price"],
+                 "seller_id": sr.CURRENT_SELLER_ID, "slot": slot, "item_id": it["item_id"], "item_name": it["item_name"], "price": it["price"],
                  "bundle_size": it["bundle_size"], "units": units, "buy_limit": npc_share(npc * units) * npc,
                  "fair": npc, "expected_profit": round((npc - each) * units), "serial": it.get("serial"),
                  "purpose": "npc",   # (bought to sell to an NPC: the only things ever sold there, store.npc_sell)
@@ -812,6 +812,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                  "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),   # (to the ms:
                                  # how fast the money account reacts is measured from it, owner 2026-10-12)
                                  "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
+                                 "seller_id": sr.CURRENT_SELLER_ID,   # (the owner's account number: the shop by packets)
                                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
                                  "units": units, "buy_limit": decided_limit(rec, row), "fair": row["fair"],
@@ -945,6 +946,7 @@ def for_shop(rec, it, row, room, seller, units, ref=None):
     orders.send({"machine": sync_client.load_config().get("machine"),
                  "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
                  "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
+                 "seller_id": sr.CURRENT_SELLER_ID,
                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
                  "buy_limit": decided_limit(rec, row), "fair": row["fair"],

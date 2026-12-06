@@ -1472,7 +1472,12 @@ def order_click(hwnd, room, o):
     told (no server data, the room's view not learned here, no shop or several with that title)."""
     import packet_shop
     view = packet_shop.room_view(room)
-    oids = [oid for oid, v in (view or {}).items() if v["title"] == o.get("title")]
+    # (the shop by its owner's account number, the room list's own key, when the order has it (from the shop's header
+    #  packet, buyer.py): exact, whatever the titles; owner, 2026-12-06: "build it for packet data only", order 1655,
+    #  two "stuff" shops in one room. An order from a screen read: by the title, as before)
+    sid = o.get("seller_id")
+    oids = ([sid] if sid in (view or {}) else []) if sid is not None else [
+        oid for oid, v in (view or {}).items() if v["title"] == o.get("title")]
     # (only the order's shop has to be seen where the server puts it: every other shop counted as known; order 124,
     #  2026-11-25: another shop's sign cut off in the top row ('Malaysia Boleh') sent NINANONA's to the slow way)
     look, why = (packet_look(hwnd, room, view, {oid: None for oid in view if oid not in oids}) if len(oids) == 1
@@ -1480,7 +1485,8 @@ def order_click(hwnd, room, o):
     p = next((p for p, oid in look["ids"].items() if oids == [oid]), None) if look else None
     if p is None:
         print(f"  fast buy: the server's list doesn't place {o.get('title')!r}: "
-              f"{why or f'{len(oids)} shop(s) with that title'}")
+              + (why or (f"its owner's shop isn't in the room's list" if sid is not None else
+                         f"{len(oids)} shop(s) with that title")))
         return None
     board = look["board_clicks"].get(p)
     cx, cy = click_spot(p, board, look["frame"].shape[1])
@@ -1993,7 +1999,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             near.sort(key=lambda p: abs(location.get(p, p)[0] - o["sign_x"]) + abs(location.get(p, p)[1] - o["sign_y"]))
             # (the server's list first: the one sign whose owner's shop has the order's title; else the screen's
             #  nearest sign and boards reading the title; owner, 2026-11-27: packets first)
-            served = [p for p in shops if o.get("title") and (view or {}).get(ids.get(p), {}).get("title") == o["title"]]
+            served = ([p for p in shops if ids.get(p) == o["seller_id"]] if o.get("seller_id") is not None else   # (by
+                      [p for p in shops if o.get("title") and (view or {}).get(ids.get(p), {}).get("title") == o["title"]])
+            #  its owner's account number from the packets when the order has it: exact; else by the title)
             if len(served) == 1:
                 wanted.update(served)
                 continue

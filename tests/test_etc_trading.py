@@ -104,6 +104,7 @@ sent = []
 _saved = (orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref, buyer.feed, buyer.settings, buyer.DRY_LOG,
           buyer.sync_client.load_config)
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
+sr.CURRENT_SELLER_ID = 4242   # (the shop's owner's account number, from its header packet: packet_shop)
 buyer.sync_client.load_config = lambda: {"machine": "test-etc"}
 FEED = {ONE_H: {"item_id": ONE_H, "kind": "stackable", "fair": float(F1), "buy_limit": 0.75 * F1, "sell_at": float(F1),
                 "sigma_log10": 0.058, "stock_cap": None, "net_24h": None, "roi_24h": None, "slot_units": 100, "n_sales": 1739,
@@ -150,6 +151,8 @@ check("... each logged with the Etc limit and the profit at our list",
 check("... and sent as buy orders: item, slot, price, units, limit (the Etc bid), no NPC purpose",
       [(o["item_id"], o["slot"], o["price"], o["units"], round(o["buy_limit"]), o.get("purpose")) for o in sent],
       [(ONE_H, 1, P, 37, round(etc_share(F1) * F1), None), (SPORE, 3, 275_000, 3, round(etc_share(356_789) * 356_789), None)])
+check("... each with its shop owner's account number (the packets' key for the shop: room_crawler.order_click)",
+      [o.get("seller_id") for o in sent], [4242, 4242])
 
 # ---- the money account: takes the order with its own check, the same Etc curve
 buyer.feed = lambda: FEED

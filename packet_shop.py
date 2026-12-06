@@ -1678,6 +1678,7 @@ def _scan(hwnd, room, since, log, shot=True):
     if not shot and not late:
         FEED.used.add(_t_ns)
         sr.CURRENT_TITLE = header["title"]
+        sr.CURRENT_SELLER_ID = header["seller_id"]
         if sr.BUY_HOOK is not None:
             # (a dry run: the buy check uses the window only for an offer that qualifies; the window opens where it
             #  always does, else one screenshot finds it)
@@ -1721,6 +1722,7 @@ def _scan(hwnd, room, since, log, shot=True):
             "is used")
     FEED.used.add(_t_ns)
     sr.CURRENT_TITLE = header["title"]   # (sent with buy orders: the money account finds the shop by it)
+    sr.CURRENT_SELLER_ID = header["seller_id"]   # (... by its owner's account number first: room_crawler.order_click)
     if sr.BUY_HOOK is not None:
         import nx_trade
         # The dry-run buy check hovers an NX item whose tooltip isn't known yet, at its row: only the first page is on

@@ -238,6 +238,15 @@ try:
                    got is not None and abs(got[0] - 706) < 60 and abs(got[1] - 60) < 60, True))
     checks.append(("... the unseen shop's own order: not placed (the slow way)", rc.order_click(None, 7, {"title": "top"}),
                    None))
+    # two shops with the order's title ("stuff", order 1655, 2026-12-06): the order's owner account number places it
+    ps_.room_view = lambda room: {**view2, 1: {**view2[1], "title": "stuff"}, 2: {**view2[2], "title": "stuff"}}
+    at = lambda got, x, y: got is not None and abs(got[0] - x) < 60 and abs(got[1] - y) < 60   # noqa: E731
+    checks.append(("order_click: two shops titled 'stuff': the one of the order's owner (account 2, then 1)",
+                   (at(rc.order_click(None, 7, {"title": "stuff", "seller_id": 2}), 706, 60),
+                    at(rc.order_click(None, 7, {"title": "stuff", "seller_id": 1}), 406, 56)), (True, True)))
+    checks.append(("... its owner not in the room's list: not placed; no owner number (a screen read): by title, as before",
+                   (rc.order_click(None, 7, {"title": "stuff", "seller_id": 77}), rc.order_click(None, 7, {"title": "stuff"}),
+                    at(rc.order_click(None, 7, {"title": "t3"}), 1006, 168)), (None, None, True)))
     ps_.room_view = saved_rv
     # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 42 px right of its point
     tailed = frame.copy()

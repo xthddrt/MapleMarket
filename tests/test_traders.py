@@ -175,6 +175,13 @@ cs.order_results({"results": [{"id": f1, "result": "open again: Illusionists can
 checks.append(("it hands it back (release): open for the seller, not offered to it again",
                (pending(I), claim(I), pending(B), claim(B)), (0, [], 1, [f1])))
 orders_off()
+# an order's shop owner's account number (from the shop's header packet): stored, handed back on a claim, so the buyer
+# finds the shop by packets (owner, 2026-12-06)
+g1 = order(300_000, seller_id=987654)
+got = cs.claim_orders({"machine": MACHINE[I], "account": I, "max_age_s": 180})["orders"]
+checks.append(("an order with its shop owner's account number: handed to the buyer with it",
+               [(o["id"], o.get("seller_id")) for o in got], [(g1, 987654)]))
+orders_off()
 # an order its claimer's own trip didn't get to (a restart, an error: retry): open again for every account, its claimer
 # too (owner, 2026-12-06: "after the restart the buyer should be going for it"); after MAX_RETRIES, as a release
 f3 = order(300_000)

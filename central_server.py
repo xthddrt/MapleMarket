@@ -897,6 +897,8 @@ def open_ops_db(main=None):
     for col in ("serial", "purpose"):
         if col not in cols:
             db.execute(f"ALTER TABLE buy_orders ADD COLUMN {col} TEXT")
+    if "seller_id" not in cols:   # (the shop owner's account number: ORDER_COLS)
+        db.execute("ALTER TABLE buy_orders ADD COLUMN seller_id INTEGER")
     if "retries" not in cols:   # (the times its own claimer's trip was cut short and it opened again for all: MAX_RETRIES)
         db.execute("ALTER TABLE buy_orders ADD COLUMN retries INTEGER")
     if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
@@ -940,9 +942,12 @@ def _central_ro():
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
               "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image",
-              "serial", "purpose")
+              "serial", "purpose", "seller_id")
 # serial: the copy's (owner, 2026-11-29: "get equipment orders to carry the copy's serial number"), the buyer buys only
-# that copy; purpose: "npc" for a buy to sell to an NPC (the only things ever sold there: store.npc_sell)
+# that copy; purpose: "npc" for a buy to sell to an NPC (the only things ever sold there: store.npc_sell); seller_id: the
+# shop owner's account number from the shop's header packet, the key of the room's shop list, so the buyer finds the
+# shop by packets alone (owner, 2026-12-06: "isn't there packet data information of shop location which can be given
+# in buy orders so there is no need for ocr"; order 1655, two "stuff" shops in one room); None from a screen read
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
 
