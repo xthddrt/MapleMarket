@@ -2300,6 +2300,9 @@ def pc_dot_spans(odb):
     return out
 
 
+PCS_ROOMS_H = 3   # the PCs tab's room ages: the rooms read in this many hours (an older one isn't counted)
+
+
 def _pcs_make():
     """The PCs view (owner, 2026-12-06: "we need much less than we use for pc tab"): each PC heard from in the last 7 days,
     its name and account; a scraper's last room read (scraping when under PCS_SCRAPING_S); a buyer/seller's state (in its
@@ -2339,6 +2342,19 @@ def _pcs_make():
                 r = db.execute("SELECT at FROM pc_log WHERE machine = ? AND id >= ? AND line LIKE 'Room %' ORDER BY id DESC "
                                "LIMIT 1", (machine, recent)).fetchone()
                 p["room_at"] = r and r[0]
+        # (owner, 2026-12-06: "how many rooms per 1h column and most stale and median stale and the channel": a scraper's
+        #  finished room visits in the last hour and the channel it holds; the rooms' ages from their last fresh visit)
+        hour = _first_since(db, "crawls", "started_at", (now - timedelta(hours=1)).strftime(_TS))
+        rooms_1h = dict(db.execute("SELECT machine, COUNT(*) FROM crawls WHERE id >= ? AND finished_at IS NOT NULL AND "
+                                   "julianday(started_at) >= julianday('now') - 1 / 24.0 GROUP BY machine", (hour,)))
+        channel = {m: ch for ch, m, _ in live_claims(odb)}
+        for machine, p in pcs.items():
+            if machine not in traders:
+                p["rooms_1h"], p["channel"] = rooms_1h.get(machine, 0), channel.get(machine)
+        read = sorted(fresh_rooms(db, PCS_ROOMS_H / 24), key=lambda r: r[2])   # (oldest first)
+        rooms = {"hours": PCS_ROOMS_H, "n": len(read)}
+        if read:
+            rooms.update(most_at=read[0][2], most=f"channel {read[0][0]} room {read[0][1]}", median_at=read[len(read) // 2][2])
         waits_from = _first_since(db, "pc_log", "at", (now - timedelta(seconds=PCS_SIGNIN_S)).strftime(_TS))
         for machine, p in pcs.items():
             w = pc_signin_wait(db, machine, waits_from)
@@ -2352,7 +2368,7 @@ def _pcs_make():
         p["status"] = ("signin" if p["signin_at"] else p["state"] if p.get("trader")
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
     order = {"signin": 0, "order": 1, "store": 1, "fm": 1, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers)
-    view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "dots_every_s": PCS_DOTS_EVERY_S,
+    view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view

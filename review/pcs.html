@@ -54,7 +54,7 @@
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="card up" id="up"></div>
   <div class="tbl"><table>
-    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">State</th><th>Last room read</th><th>Last order</th>
+    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">State</th><th>Channel</th><th>Rooms, 1 h</th><th>Last room read</th><th>Last order</th>
       <th>Store up</th><th class="l"></th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
@@ -74,15 +74,18 @@ const STATE = {scraping: "scraping", off: "not scraping", store: "in its store",
                fm: "waiting in the FM", signin: "needs your sign-in"};
 function render() {
   if (!data) return;
-  const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length;
+  const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, R = data.rooms;
   document.getElementById("sum").innerHTML =
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
-    `<span><b>${traders}</b> buyer/seller</span><span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
+    `<span><b>${traders}</b> buyer/seller</span>` +
+    (R.n ? `<span>most stale room <b>${ago(R.most_at)}</b> (${esc(R.most)})</span><span>median room <b>${ago(R.median_at)}</b></span>`
+         : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
+    `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td><td class="l">${esc(p.trader || p.account || "—")}</td>
     <td class="l ${p.status}"><span class="dot"></span>${STATE[p.status] || esc(p.status)}</td>
-    <td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
+    <td>${p.trader ? "" : p.channel ?? "—"}</td><td>${p.trader ? "" : p.rooms_1h ?? 0}</td><td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
     <td>${p.store_since ? ago(p.store_since) : ""}</td>
     <td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : ""}</td></tr>`).join("");
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
