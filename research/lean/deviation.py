@@ -61,7 +61,7 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
     fi = XD.items(db, buy)
     untr = {r[0] for r in db.execute("SELECT item_id FROM nx_trade_reads GROUP BY item_id HAVING max(untradable) = 1")}
     mf = dict(BR.SAVED)
-    last = db.execute("SELECT max(scanned_at) FROM scans").fetchone()[0]
+    last = db.execute("SELECT scanned_at FROM scans ORDER BY id DESC LIMIT 1").fetchone()[0]
     since = (datetime.fromisoformat(last) - timedelta(hours=hours)).isoformat()[:16]
     since_ms = XD.iso_ms(last) - int(hours * 3600 * 1000) - 60_000
     # (the scans by their time index; only the items shown: the rows export_deviation.py reads and then leaves out are not read)

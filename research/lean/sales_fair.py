@@ -191,7 +191,7 @@ def run(db, st, out, log=print, whole=False, upto=None):
                 changed.add(kc)
         n += 1
     gen = int(time.time() * 1000)
-    snap = jd_ms(db.execute("SELECT MAX(julianday(seen_at)) FROM sales").fetchone()[0]) or gen
+    snap = jd_ms(db.execute("SELECT julianday(seen_at) FROM sales ORDER BY id DESC LIMIT 1").fetchone()[0]) or gen
     # the Fair tab: a history line a run for each item with new sales, its recent file, the table
     for k, ln in lines.items():
         with open(os.path.join(fair_out, "hist", f"{k}.jsonl"), "a", encoding="utf-8") as fh:
