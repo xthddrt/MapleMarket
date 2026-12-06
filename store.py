@@ -615,8 +615,9 @@ def npc_sell(tab, item_id, copy=None):
     couldn't price; with no table every copy priced None and 8 pieces bought to list went to the NPC trip (11-29)."""
     import buyer
     import equip_feed as EF
-    if tab == "use" and trade_items.cut_scroll(item_id):
-        return True   # (a stat scroll under the top-140 cut: owner, 2026-12-06, NPC-sold, never listed; 1 mesos each there)
+    if tab in ("use", "etc") and trade_items.not_traded(item_id) and (
+            trade_items.STAT_SCROLL_IDS[0] <= int(item_id) <= trade_items.STAT_SCROLL_IDS[1] or item_id in bought_for()[1]):
+        return True   # (on the not-traded list, owner 2026-12-06: NPC-sold, never listed; a stat scroll held, or what we bought)
     if tab in ("deco", "cash") or buyer.npc_price(item_id) <= 1:
         return False
     if tab == "equip" and npc_only(copy):
@@ -1138,10 +1139,13 @@ def plan(inventory, feed, buys, listed=(), split=()):
             else:
                 row = feed.get(iid)
                 npc = npc_sell(tab, iid)
-                if npc and (row is None or trade_items.cut_scroll(iid)):   # (no market price, or a cut scroll: sold there)
+                if npc and (row is None or trade_items.not_traded(iid)):   # (no market price, or not traded: sold there)
                     import buyer
-                    why = "a stat scroll under the top-140 cut" if trade_items.cut_scroll(iid) else "bought to sell there"
+                    why = "on the not-traded list" if trade_items.not_traded(iid) else "bought to sell there"
                     notes.append(f"{s['name']}: sold to an NPC, {why} ({buyer.npc_price(iid):,} each)")
+                    continue
+                if trade_items.not_traded(iid):   # (not bought by us: kept, never listed; owner, 2026-12-06)
+                    notes.append(f"{s['name']}: on the not-traded list (not_traded.json): not listed")
                     continue
             if row is None:
                 notes.append(f"{s['name']}: no fair price in the feed: not listed")

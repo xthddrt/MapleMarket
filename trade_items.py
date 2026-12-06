@@ -4,14 +4,19 @@
        (52 kinds x Lesser / Intermediate / Greater / Chaos, Pet Equip Speed / Jump included: 208 items);
     2. NX items: every tradeable item the game marks NX (is_cash): NX clothing, accessories and weapons, NX use items
        (coupons, AP / SP Reset Scrolls, ...), pets and pet equipment; not hair, face or skin styles (not items);
-    3. throwing stars and bullets (2026-11-19); 4. the Etc and Use items the owner chose (ETC_IDS: seven 2026-11-30, five
-       more 2026-12-05).
+    3. throwing stars and bullets (2026-11-19); 4. every Etc and Use item (2026-12-06; is_etc), not Setup items.
+Less the not-traded list (owner, 2026-12-06: "everything outside of this list will be in the list of no-traded";
+NOT_TRADED, not_traded.json): the items seen sold that fail the owner's rules. An item never seen is traded ("by nature
+items we have never seen before if it is not in our not-trade list or is expiry or untradable all are traded").
 
 Equipment isn't traded (owner: "equipment trading is a losing action"; by its own rule since 2026-11-21: equip_feed.py),
 nor anything else. Every PC still scrapes and
 stores everything; only buying (buyer.py) and the strategy go by this list. The list as of 2026-10-11, with each item's
 market activity: trade_items_2026-10-11.csv.
 """
+import json
+import os
+
 # Our own stores' sellers (the characters): their listings are our stock, never market asks, deals or buy orders
 # (buyer.own_store; the Deviation and Equipment tabs, the equipment table). "Thrift": Thrifty's name cut short. Counterfeits,
 # the buyer/seller account on linux-home-2-D, 2026-12-01 (HOME-1's review: a scraper would have sent a buy order for its
@@ -25,22 +30,15 @@ BLOCKED_SELLER_IDS = (198114893,)
 STAT_SCROLL_IDS = (2040000, 2049999)
 # 3. throwing stars and bullets (owner, 2026-11-19: "add stars and bullets to buying list with nx and scrolls for now"):
 #    item_id // 10000 in RECHARGE; a set is one item at its price (sales.one_set), bought and sold as a piece
-# The stat scrolls we BUY (owner, 2026-12-06: "lets cut it off at the top 140"): the 140 with the most mesos traded in
-# the 7 days to 12-06 (median price x units sold; research/scroll_cut/stat_scrolls_7d.md). The other 78 (27 that sold,
-# 51 that didn't) are no longer bought; one still held is listed and sold as before (tradeable_ids keeps them).
-STAT_SCROLLS_BOUGHT = frozenset((
-    2040000, 2040001, 2040002, 2040005, 2040300, 2040301, 2040302, 2040304, 2040305, 2040306, 2040308, 2040309,
-    2040310, 2040312, 2040313, 2040314, 2040315, 2040317, 2040318, 2040321, 2040401, 2040402, 2040403, 2040405,
-    2040409, 2040501, 2040502, 2040504, 2040505, 2040506, 2040509, 2040510, 2040513, 2040514, 2040517, 2040518,
-    2040601, 2040602, 2040603, 2040605, 2040609, 2040700, 2040701, 2040702, 2040704, 2040705, 2040706, 2040707,
-    2040709, 2040710, 2040711, 2040800, 2040801, 2040802, 2040804, 2040805, 2040806, 2040807, 2040808, 2040809,
-    2040810, 2040812, 2040813, 2040814, 2040815, 2040900, 2040901, 2040902, 2040904, 2040905, 2040906, 2040907,
-    2041005, 2041008, 2041009, 2041010, 2041011, 2041012, 2041013, 2041014, 2041015, 2041016, 2041017, 2041018,
-    2041019, 2041020, 2041021, 2041022, 2041023, 2041024, 2041025, 2041026, 2041027, 2043001, 2043002, 2043003,
-    2043101, 2043102, 2043103, 2043201, 2043202, 2043203, 2043300, 2043301, 2043302, 2043303, 2043700, 2043701,
-    2043702, 2043800, 2043801, 2043802, 2044000, 2044001, 2044002, 2044101, 2044102, 2044201, 2044202, 2044300,
-    2044301, 2044302, 2044400, 2044401, 2044402, 2044500, 2044501, 2044502, 2044600, 2044601, 2044602, 2044700,
-    2044701, 2044702, 2048000, 2048001, 2048002, 2048004, 2048005, 2048006))
+# The not-traded list (owner, 2026-12-06): the items seen sold since 11-09 that fail the owner's rules ("1. We trade all NX
+# items that isn't untradable after trade or expiring 2. We trade all ETC items that are 20k fair or higher. 3. We trade
+# all scrolls with Median Price 10k or higher (last 7 days). One exception is Gloves for attack Chaos ... 4. We don't
+# trade any SETUP items. 5. We trade all Stars 200K fair or higher 6. We trade all USE items 100k or more"), made by
+# research/trade_list/build_not_traded.py: never bought; one we hold goes to an NPC (store.npc_sell). It replaces the
+# top-140 stat scroll cut and the owner's Etc list (ETC_IDS) of 2026-11-30 / 12-05.
+NOT_TRADED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "not_traded.json")
+with open(NOT_TRADED_FILE, encoding="utf-8") as _f:
+    NOT_TRADED = {int(k): v[0] for k, v in json.load(_f)["excluded"].items()}
 RECHARGE = (207, 233)
 NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeable items
 # Traded as NX pieces though the game data doesn't mark them NX (owner, 2026-10-16: "we should add Mystery Palette
@@ -50,23 +48,9 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
 # don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
 # (central_server.HOLD_IDS, the same ids, for the retired swap).
-# 4. these Etc items, and no other (owner, 2026-11-30: "the items are: Mushmom Spore, Ancient Scroll, Scroll Crafting
-#    Catalyst, Armor Crafting Catalyst, Flaming Feather, Two-Handed Weapon Crafting Catalyst, One-Handed Weapon Crafting
-#    Catalyst. So only those items are traded and included, everything else isn't"): stackables, bought on the Etc
-#    S-curve (buy_rule.S_CURVE_ETC), listed in our store like a scroll. On the buy list (buy_ids, tradeable_ids(etc=True))
-#    only: the fair model's groups and the scroll / NX curve refit (tradeable_ids()) leave them out as before.
-#    Five more (owner, 2026-12-05: "lets add these items into our list of tradable items. make sure its integrated
-#    properly", from research/untraded_items: the untraded items with the most expected profit at their S-curve bid):
-#    Black Crystal Ore, Piece of Ice, Arwen's Glass Shoe (Etc) and Black Sack: Mano, Black Sack: Stumpy (Use tab items,
-#    stackable, on the same Etc curve). Black Crystal Ore's fair (~3,300) is under a stackable's 10,000 minimum: it alone
-#    isn't held to it (ANY_FAIR, buy_rule.min_fair_ok), the 15,000 profit an offer must bring decides; the others keep
-#    the minimum, as the seven have since 2026-11-30.
-ETC_IDS = {4000048: "Mushmom Spore", 4001007: "Ancient Scroll", 4130003: "Scroll Crafting Catalyst",
-           4130002: "Armor Crafting Catalyst", 4001008: "Flaming Feather", 4130001: "Two-Handed Weapon Crafting Catalyst",
-           4130000: "One-Handed Weapon Crafting Catalyst",
-           4020008: "Black Crystal Ore", 4003004: "Piece of Ice", 4001000: "Arwen's Glass Shoe",
-           2100010: "Black Sack: Mano", 2100011: "Black Sack: Stumpy"}
-ANY_FAIR = {4020008: "Black Crystal Ore"}   # (bought at any fair: no stackable minimum; see above)
+# Bought at any fair, under a stackable's 10,000 minimum (buy_rule.min_fair_ok): none since 2026-12-06 (Black Crystal Ore,
+# 2026-12-05, is on the not-traded list now).
+ANY_FAIR = {}
 HOLD_IDS = {}   # (owner, 2026-11-19: "lets remove all items from hold list. right now there will be no hold list logic";
                 #  was White Label Ring 1112100, Angel Halo, Black Cat Beanie, White Choco Bunny, Starlight Heart Scepter,
                 #  Ink-and-Wash Thought Bubble Ring, Soft Chocolate Fondue Scepter, Ink-and-Wash Painting Name Tag Ring, Sky
@@ -134,9 +118,9 @@ def item_records(db):
 
 
 def tradeable_ids(db, etc=False):
-    """{item_id: "stat scroll" | "NX" | "stars"} of the items we trade, from a database's game_items; etc=True: the
-    owner's Etc items too ("etc", ETC_IDS: the buy list and the store's names; the fair model's groups and the S-curve
-    refit call it without them)."""
+    """{item_id: "stat scroll" | "NX" | "stars"} of the items we trade, from a database's game_items, the not-traded ones
+    included (one held is sold: an NPC, store.npc_sell); etc=True: every Etc and Use item too ("etc", is_etc: the buy
+    list and the store's names; the fair model's groups and the S-curve refit call it without them)."""
     out = {}
     for item_id, is_cash, sub, untradeable in db.execute(
             "SELECT item_id, is_cash, sub_category, untradeable FROM game_items"):
@@ -148,27 +132,29 @@ def tradeable_ids(db, etc=False):
             out[item_id] = "stars"
         elif is_cash and (sub or "") not in NOT_ITEMS and not untradeable:
             out[item_id] = "NX"
-        elif etc and item_id in ETC_IDS and not untradeable:
+        elif etc and is_etc(item_id) and not untradeable:
             out[item_id] = "etc"
     return out
 
 
-def cut_scroll(item_id):
-    """True for a stat scroll outside STAT_SCROLLS_BOUGHT: never bought, never listed; one we hold goes to an NPC
-    (owner, 2026-12-06: "for the existing ones we hold just npc sell them dont even list them"; store.npc_sell)."""
+def not_traded(item_id):
+    """True for an item on the not-traded list (NOT_TRADED): never bought, never listed; one we bought and hold goes to an
+    NPC (owner, 2026-12-06, the stat scrolls: "for the existing ones we hold just npc sell them dont even list them")."""
+    try:
+        return int(item_id) in NOT_TRADED
+    except (TypeError, ValueError):
+        return False
+
+
+def is_etc(item_id):
+    """True for an Etc or Use item that is not a stat scroll, a star or bullet set or an NX-like item (2026-12-06: every
+    one traded unless on the not-traded list): bought on the Etc S-curve, listed like a scroll."""
     try:
         i = int(item_id)
     except (TypeError, ValueError):
         return False
-    return STAT_SCROLL_IDS[0] <= i <= STAT_SCROLL_IDS[1] and i not in STAT_SCROLLS_BOUGHT
-
-
-def is_etc(item_id):
-    """True for one of the owner's Etc items (ETC_IDS): bought on the Etc S-curve."""
-    try:
-        return item_id is not None and int(item_id) in ETC_IDS
-    except (TypeError, ValueError):
-        return False
+    return (4000000 <= i < 5000000 or 2000000 <= i < 3000000) and not STAT_SCROLL_IDS[0] <= i <= STAT_SCROLL_IDS[1] \
+        and i // 10000 not in RECHARGE and i not in NX_LIKE
 
 
 # Which stat scrolls we BUY: all of them again (owner, 2026-10-14: "lets also remove the restrictions on the stat
@@ -202,14 +188,12 @@ def time_limited_ids(db):
 
 
 def buy_ids(db):
-    """{item_id: "stat scroll" | "NX" | "stars" | "etc"} of the items we BUY: every tradeable item (owner, 2026-10-14:
-    all stat scrolls again) and the owner's Etc items (ETC_IDS, 2026-11-30) except the time-limited ones (owner,
-    2026-10-17: "i plan on not trading time limited items period"; OWNER_DECISIONS 34) and the stat scrolls outside
-    STAT_SCROLLS_BOUGHT (owner, 2026-12-06: the top 140 by mesos traded). NX items untradable after a
+    """{item_id: "stat scroll" | "NX" | "stars" | "etc"} of the items we BUY: every tradeable item, Etc and Use items
+    included, except the time-limited ones (owner, 2026-10-17: "i plan on not trading time limited items period";
+    OWNER_DECISIONS 34) and the not-traded list (NOT_TRADED, owner 2026-12-06). NX items untradable after a
     transaction are left out by the buyer (nx_trade.py)."""
     limited = time_limited_ids(db)
-    return {i: k for i, k in tradeable_ids(db, etc=True).items()
-            if i not in limited and (k != "stat scroll" or i in STAT_SCROLLS_BOUGHT)}
+    return {i: k for i, k in tradeable_ids(db, etc=True).items() if i not in limited and i not in NOT_TRADED}
 
 
 def buy_ids_2026_10_12(db):

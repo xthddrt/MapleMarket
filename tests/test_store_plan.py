@@ -16,7 +16,7 @@ store._live_factors = lambda: None   # (the LIST_EXTRA prices; factors in the fe
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 # (the three "scrolls" stat scrolls by id: the store's first tier is NX and the stat scrolls, owner 2026-11-30; they were
 #  made-up ids 1-3, which the store now ranks with the Etc items in the second tier)
-S1, S2, S3 = 2040001, 2040002, 2040300
+S1, S2, S3 = 2040001, 2040005, 2040300
 NAMES = {"Cheap Bulk": S1, "Dear Single": S2, "Big Margin": S3, "Hat NX": 4}
 store.traded_names = lambda: NAMES
 inventory = {"use": [{"slot": 0, "name": "Cheap Bulk", "count": 10, "why": "ok"},     # 10 x 9,999: ~97k back, 2k profit
@@ -58,10 +58,10 @@ checks.append(("an equipment piece: listed at 2.5% under its copy's fair, rounde
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
                ([("Red Hat", "equip", 1, 85_399)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
-_star = {"slot": 9, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070000, "why": "ok"}
+_star = {"slot": 9, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070006, "why": "ok"}
 store.SLOTS = 5
 chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
-                       {**feed, 1002000: {"item_id": 1002000, "fair": 5}, 2070000: {"item_id": 2070000, "fair": 90_000}},
+                       {**feed, 1002000: {"item_id": 1002000, "fair": 5}, 2070006: {"item_id": 2070006, "fair": 90_000}},
                        buys)
 checks.append(("store order: equipment (throwing stars with it), then NX, then scrolls, each the dearest first (owner, "
                "2026-11-25: \"equip first, then nx then scroll. and in order of expensive to cheap\"; 2026-11-27: \"the "
@@ -73,7 +73,7 @@ NAMES["Mushmom Spore"] = 4000048
 store.SLOTS = 6
 chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory["deco"],
                         "etc": [{"slot": 0, "name": "Mushmom Spore", "count": 1, "why": "ok"}]},
-                       {**feed, 2070000: {"item_id": 2070000, "fair": 90_000}, 4000048: {"item_id": 4000048, "fair": 40_000}},
+                       {**feed, 2070006: {"item_id": 2070006, "fair": 90_000}, 4000048: {"item_id": 4000048, "fair": 40_000}},
                        buys)
 checks.append(("store order: the Etc items last, after the scrolls (equip+stars, NX, scrolls, Etc)", [e["name"] for e in chosen],
                ["Subi Throwing-Stars", "Hat NX", "Dear Single", "Cheap Bulk", "Mushmom Spore"]))
@@ -273,9 +273,9 @@ checks.append(("rounding: always DOWN (owner, 2026-11-16; was the closest, up as
 # if just one then just that. so in this case right now it will be Eq Scroll")
 _L = lambda kind, iid: {"kind": kind, "item_id": iid}
 _names = []
-for _listings in ([_L("equip", 1060063), _L("equip", 1040067), _L("scroll", 2040502)],   # (Brahma's store, 2026-11-25)
-                  [_L("equip", 1060063), _L("NX", 5000000), _L("scroll", 2040502), _L("scroll", 2000000)],
-                  [_L("NX", 5000000)], [_L("scroll", 2040502)], [_L("scroll", 2000000), _L("scroll", 4000036)], []):
+for _listings in ([_L("equip", 1060063), _L("equip", 1040067), _L("scroll", 2040501)],   # (Brahma's store, 2026-11-25)
+                  [_L("equip", 1060063), _L("NX", 5000000), _L("scroll", 2040501), _L("scroll", 2000000)],
+                  [_L("NX", 5000000)], [_L("scroll", 2040501)], [_L("scroll", 2000000), _L("scroll", 4000036)], []):
     store.note_plan(_listings)
     _names.append(store.store_name())
 checks.append(("the store's name: Items, whatever it lists (owner, 2026-11-28)", _names, ["Items"] * 6))
@@ -290,9 +290,9 @@ store._copy_key = lambda c: (c or {}).get("stats")
 _nx = lambda n: [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(n)]
 _gear = {"equip": [{"slot": k, "name": f"Gear {k}", "count": 1, "item_id": 1302000 + k, "why": "ok",
                     "copy": {"stats": k, "fair": f}} for k, f in enumerate((900_000, 300_000, 500_000))],
-         "use": [{"slot": 0, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070000, "why": "ok"}]}
+         "use": [{"slot": 0, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070006, "why": "ok"}]}
 _feed = {**{5000000 + k: {"item_id": 5000000 + k, "fair": 20_000 + k} for k in range(20)},
-         2070000: {"item_id": 2070000, "fair": 700_000}}
+         2070006: {"item_id": 2070006, "fair": 700_000}}
 _pick = lambda n, listed=(): sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(n)}, _feed, [], listed=listed)[0]
                                     if store.is_gear(e))
 # (now: one tier by liquidation value, owner 2026-12-02: "going forward both stores just list their highest liquidatable
@@ -305,7 +305,7 @@ checks.append(("by liquidation value, whatever the tab (owner, 2026-12-04: \"by 
 checks.append(("... 2 NX in Deco, 3 pieces in Equip: all listed (room for every one)",
                sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(2)}, _feed, [])[0]),
                ["Gear 0", "Gear 1", "Gear 2", "NX 0", "NX 1", "Subi Throwing-Stars"]))
-_bought = sorted(trade_items.STAT_SCROLLS_BOUGHT)[:25]   # (stat scrolls we buy: a cut one goes to an NPC)
+_bought = [i for i in range(2040000, 2050000) if not trade_items.not_traded(i)][:25]   # (stat scrolls we buy: a cut one goes to an NPC)
 _two = {"deco": _nx(20), "use": [{"slot": k, "name": f"Scroll {k}", "count": 1, "item_id": _bought[k], "why": "ok"}
                                  for k in range(25)]}
 _fs = {**_feed, **{_bought[k]: {"item_id": _bought[k], "fair": 5_000} for k in range(25)}}

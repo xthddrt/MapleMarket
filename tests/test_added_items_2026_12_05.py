@@ -1,4 +1,5 @@
-"""The five items and two equipment base copies the owner added on 2026-12-05 ("lets add these items into our list of
+"""The five items and two equipment base copies the owner added on 2026-12-05 (since 2026-12-06 every Etc and Use item is
+traded less the not-traded list, Black Crystal Ore on it) ("lets add these items into our list of
 tradable items. make sure its integrated properly. and for the two equipments, it is the base versions and any versions
 that has fair of 60k or higher"; research/untraded_items): Black Crystal Ore, Piece of Ice, Arwen's Glass Shoe, Black
 Sack: Mano and Black Sack: Stumpy on the owner's Etc list (trade_items.ETC_IDS: the Etc S-curve, listed like a scroll),
@@ -32,45 +33,23 @@ if not os.path.exists(DB) or not os.path.getsize(DB):   # (a fresh worktree: thi
     DB = os.path.join(os.path.expanduser("~"), "MapleMarket", "market.db")
 db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
 
-# ---- on the list, as the game names them
+# ---- on the list, as the game names them; Black Crystal Ore off it since 2026-12-06 (the not-traded list: fair under
+# the owner's 20,000 for an Etc item), with it its any-fair exception (ANY_FAIR empty)
 game = {i: (n, c) for i, n, c in db.execute("SELECT item_id, name, category FROM game_items")}
-checks.append(("the five on the owner's list, by the game's names and tabs",
-               {i: (TI.ETC_IDS.get(i), game[i]) for i in (ORE, ICE, SHOE, MANO, STUMPY)},
-               {ORE: ("Black Crystal Ore", ("Black Crystal Ore", "Etc")), ICE: ("Piece of Ice", ("Piece of Ice", "Etc")),
-                SHOE: ("Arwen's Glass Shoe", ("Arwen's Glass Shoe", "Etc")),
-                MANO: ("Black Sack: Mano", ("Black Sack: Mano", "Use")), STUMPY: ("Black Sack: Stumpy", ("Black Sack: Stumpy", "Use"))}))
+checks.append(("the five, by the game's names and tabs",
+               {i: game[i] for i in (ORE, ICE, SHOE, MANO, STUMPY)},
+               {ORE: ("Black Crystal Ore", "Etc"), ICE: ("Piece of Ice", "Etc"), SHOE: ("Arwen's Glass Shoe", "Etc"),
+                MANO: ("Black Sack: Mano", "Use"), STUMPY: ("Black Sack: Stumpy", "Use")}))
 buy = TI.buy_ids(db)
-checks.append(("... on the buy list as 'etc'; Iron Ore still not", ([buy.get(i) for i in (ORE, ICE, SHOE, MANO, STUMPY)], IRON_ORE in buy),
-               (["etc"] * 5, False)))
-checks.append(("... on the Etc S-curve", [BR.s_curve(True, i) for i in (ORE, MANO)], [(0.226, 1.2, 2_384, 1.219)] * 2))
-
-# ---- Black Crystal Ore under a stackable's 10,000 minimum: the 15,000 an offer must bring decides
+checks.append(("... four on the buy list as 'etc'; Black Crystal Ore and Iron Ore on the not-traded list, not bought",
+               ([buy.get(i) for i in (ICE, SHOE, MANO, STUMPY)], ORE in buy, IRON_ORE in buy, TI.not_traded(ORE), TI.ANY_FAIR),
+               (["etc"] * 4, False, False, True, {})))
+checks.append(("... on the Etc S-curve", [BR.s_curve(True, i) for i in (ICE, MANO)], [(0.226, 1.2, 2_384, 1.219)] * 2))
 MF = dict(BR.SAVED)
-F = 3_307.0
-lim = BR.limit_price(MF, True, F, 4e6, item_id=ORE)
-checks.append(("min_fair_ok at fair 3,307: Black Crystal Ore yes, Iron Ore (not on the list) no, a piece yes",
-               (BR.min_fair_ok(True, F, ORE), BR.min_fair_ok(True, F, IRON_ORE), BR.min_fair_ok(False, F)), (True, False, True)))
-checks.append(("its bid: the Etc curve's cap, 0.78 x 3,307 (2,579); Iron Ore's none", (round(lim), BR.limit_price(MF, True, F, 4e6, item_id=IRON_ORE)),
-               (round(0.78 * F), 0.0)))
-checks.append(("100 at 2,000: bought whole (they bring 15,000+); 5 at 2,000: not (under 15,000); 100 at 2,600: over the bid",
-               (BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=ORE), BR.units_trigger(MF, True, 5, F, 2_000, 4e6, item_id=ORE),
-                BR.units_trigger(MF, True, 100, F, 2_600, 4e6, item_id=ORE)), (100, 0, 0)))
-checks.append(("... and Iron Ore at the same: never", BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=IRON_ORE), 0))
-checks.append(("the others keep a stackable's 10,000 minimum: the One-Handed Catalyst or Piece of Ice at 9,999 no, at 23,929 yes",
-               (BR.min_fair_ok(True, 9_999, 4130000), BR.min_fair_ok(True, 9_999, ICE), BR.min_fair_ok(True, 23_929, 4130000)),
+checks.append(("a stackable's 10,000 minimum for all of them: Black Crystal Ore at 3,307 no, Piece of Ice at 9,999 no, "
+               "the One-Handed Catalyst at 23,929 yes",
+               (BR.min_fair_ok(True, 3_307, ORE), BR.min_fair_ok(True, 9_999, ICE), BR.min_fair_ok(True, 23_929, 4130000)),
                (False, False, True)))
-
-# ---- the buyer's own check of an order (a PC on older code would send none for Black Crystal Ore)
-import buyer  # noqa: E402
-row = {"item_id": ORE, "kind": "stackable", "fair": F, "sell_at": F, "sigma_log10": 0.1, "group": "Etc"}
-_saved = (buyer.feed, buyer.rule_params)
-buyer.feed = lambda: {ORE: row}
-buyer.rule_params = lambda: MF
-try:
-    got = buyer.order_units({"item_id": ORE, "item_name": "Black Crystal Ore", "price": 200_000, "bundle_size": 100, "units": 100})
-    checks.append(("buyer.order_units: an order of 100 Black Crystal Ore at 2,000 each is taken (not 'under 10,000')", got[0], 100))
-finally:
-    buyer.feed, buyer.rule_params = _saved
 
 # ---- the two equipments: the base copy at any list fair, the others only at 60,000+
 cols = {"CD": "critical_damage", "MDEF": "magic_def", "MP": "max_mp", "HP": "max_hp", "WDEF": "weapon_def", "STR": "str",
@@ -102,14 +81,14 @@ finally:
 # ---- the server's full-tab check: a Black Sack goes into the Use tab, the Etc ones into Etc
 import central_server as cs  # noqa: E402
 _g = cs._group_of
-cs._group_of = lambda iid: "etc" if iid in TI.ETC_IDS else "stat scroll" if 2040000 <= iid <= 2049999 else None
+cs._group_of = lambda iid: "etc" if TI.is_etc(iid) else "stat scroll" if 2040000 <= iid <= 2049999 else None
 try:
     checks.append(("_order_tab: Black Sack: Mano use, Black Crystal Ore etc, a stat scroll use, another none",
                    [cs._order_tab({"item_id": i}) for i in (MANO, ORE, 2040001, 1002357)], ["use", "etc", "use", None]))
 finally:
     cs._group_of = _g
 
-# ---- the Deviation tab: Black Crystal Ore at any fair, as the buyer (the export's meta.any_fair, the page's own default)
+# ---- the Deviation tab: ANY_FAIR (none since 2026-12-06) as the buyer (the export's meta.any_fair, the page's own default)
 page = open(os.path.join(ROOT, "review", "deviation.html"), encoding="utf-8").read()
 xd = open(os.path.join(ROOT, "research", "optimize", "export_deviation.py"), encoding="utf-8").read()
 m = re.search(r'let ANY_FAIR = new Set\((\[[^\]]*\])\);', page)

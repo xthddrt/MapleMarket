@@ -250,7 +250,7 @@ S_CURVE = {True: (0.0, 1_453, 0.5485),     # stackable: floor, half-way fair, st
            False: (0.7352, 766_961, 8.0)}   # not stackable
 S_TOP = {True: 0.802, False: 1.2}          # each S's own top (its upper bound before the cap)
 # THE ETC S-CURVE (owner, 2026-11-30: "The S-curve parameters to use is the one we just fitted for ETC items 2% one"): the
-# owner's Etc items (trade_items.ETC_IDS) are bought at or under min(S_CEILING, this S) x fair, a stackable's minimum fair
+# owner's Etc items (trade_items.is_etc) are bought at or under min(S_CEILING, this S) x fair, a stackable's minimum fair
 # as any other's. The same fit as the live curves (scurve_cap_fit.py: the mesos-weighted 2% pinball loss of min(S, 0.80),
 # floor, top, half-way and steepness all fitted) on every sale and the cheapest quarter of each item's offers under fair
 # of the 122 stackable Etc items with 10+ sales, 2026-11-11 to 11-30 (299,847 sales, 44,139 offers, against the Fair
@@ -293,7 +293,7 @@ def lot_pays(stackable, fair, price, units=1, item_id=None):
 
 def s_curve(stackable, item_id=None):
     """(floor, top, half-way fair, steepness) of the S-curve an item is bought on: the Etc curve for the owner's Etc items
-    (trade_items.ETC_IDS), else the kind's (stackable or not)."""
+    (trade_items.is_etc), else the kind's (stackable or not)."""
     import trade_items
     if trade_items.is_etc(item_id):
         lo, mid, g = S_CURVE_ETC
@@ -304,7 +304,7 @@ def s_curve(stackable, item_id=None):
 
 def s_share(stackable, fair, item_id=None):
     """The S-curve's bid / fair at this fair (0 with no fair): the kind's S (the Etc curve for an item of
-    trade_items.ETC_IDS), never over S_CEILING."""
+    trade_items.is_etc), never over S_CEILING."""
     if not fair or fair <= 0:
         return 0.0
     lo, top, mid, g = s_curve(stackable, item_id)
@@ -362,7 +362,7 @@ def min_fair_ok(stackable, fair, item_id=None):
 
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
     """True if one unit at this price is a buy: at or under the S-curve's bid (item_id: the Etc curve for an item of
-    trade_items.ETC_IDS), a stackable only at a fair of STACK_MIN_FAIR or more (USE_S_CURVE). Without it: the factors when
+    trade_items.is_etc), a stackable only at a fair of STACK_MIN_FAIR or more (USE_S_CURVE). Without it: the factors when
     the feed has them, else the margin trigger above; or, with the item's sigma_log10, SIGMA_BUY standard deviations or
     more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge)."""
     if USE_S_CURVE:
@@ -380,7 +380,7 @@ def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
 
 def limit_price(mf, stackable, fair, M, name=None, item_id=None):
     """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid (item_id: the Etc curve for an
-    item of trade_items.ETC_IDS), 0 for a stackable under STACK_MIN_FAIR (USE_S_CURVE); else with the
+    item of trade_items.is_etc), 0 for a stackable under STACK_MIN_FAIR (USE_S_CURVE); else with the
     factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit."""
     if USE_S_CURVE:
         return (s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id)

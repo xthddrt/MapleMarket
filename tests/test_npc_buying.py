@@ -25,6 +25,8 @@ NPC = {4010005: 100, 2000005: 2500, 2040502: 1, 5000000: 0, 1050028: 19800, 1040
 buyer.npc_price = lambda iid: NPC.get(iid, 0)
 TRADED = {2040502, 5000000}
 buyer.traded = lambda iid: iid in TRADED
+import trade_items  # noqa: E402
+trade_items.NOT_TRADED.clear()   # (this test's own traded items, TRADED; the not-traded list: tests/test_not_traded.py)
 
 # the rule: at least 25% under the NPC price, and the lot brings 15,000 or more there over its cost (owner, 2026-12-03:
 # "add it for npc trips too. need 15k min"; 10,000 from 2026-11-26): more edge for a smaller lot
@@ -128,8 +130,8 @@ sync_client.get = lambda cfg, path, timeout=0: {"items": []}   # (the trip's fee
 store.partner_held_ids = lambda: set()
 ore = {"slot": 0, "name": "Black Crystal Ore", "count": 45, "item_id": 4020008}
 import trade_items  # noqa: E402
-# (18 stat scrolls we buy: one under the top-140 cut goes to an NPC, trade_items.cut_scroll)
-bought = sorted(trade_items.STAT_SCROLLS_BOUGHT)[:18]
+# (18 stat scrolls we buy: one on the not-traded list goes to an NPC, trade_items.not_traded)
+bought = [i for i in range(2040000, 2050000) if not trade_items.not_traded(i)][:18]
 scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": bought[i]} for i in range(18)]
 feed = {4020008: {"fair": 3119.0}, **{bought[i]: {"fair": 50_000.0 + i} for i in range(18)}}
 store_policy._buys = lambda: []

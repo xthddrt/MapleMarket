@@ -19,7 +19,7 @@ LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcom
 
 THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger with the S-curve (buy_rule.USE_S_CURVE):
 a unit is bought at or under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's
-Etc items, trade_items.ETC_IDS, on their own Etc curve: buy_rule.S_CURVE_ETC, 2026-11-30), a stackable only at a
+Etc items, trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC, 2026-11-30), a stackable only at a
 fair of buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and a
 offer of any kind only when the units bought bring buy_rule.MIN_PROFIT (15,000) or more at our list (owner,
 2026-12-03; equipment too, its table's sell price as the fair). Until 2026-11-19 (and
@@ -519,7 +519,7 @@ def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):
 
 def traded(item_id):
     """True if we buy this item (trade_items.buy_ids: NX items and the stat scrolls we buy, owner 2026-10-11 / 12; stars
-    and bullets, 2026-11-19; the owner's seven Etc items, trade_items.ETC_IDS, 2026-11-30)."""
+    and bullets, 2026-11-19; the Etc and Use items, trade_items.is_etc, 2026-12-06; less trade_items.NOT_TRADED)."""
     if not _trade:
         import sqlite3
         import trade_items

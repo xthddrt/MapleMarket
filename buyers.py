@@ -554,7 +554,7 @@ def edge_view(edge, ops, hours, group_of, now=None):
     for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at in edge.execute(
             "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at FROM offers "
             "WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
-        if key in ordered or trade_items.cut_scroll(iid):   # (a stat scroll under the top-140 cut: owner, 2026-12-06)
+        if key in ordered or trade_items.not_traded(iid):   # (on the not-traded list: owner, 2026-12-06)
             continue
         u = units or 1
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,

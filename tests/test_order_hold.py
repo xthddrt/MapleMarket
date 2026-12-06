@@ -41,7 +41,7 @@ th = threading.Thread(target=lambda: got.update(r=get(10)))
 th.start()
 time.sleep(0.5)
 sent = time.time()
-cs.post_orders({"orders": [{"machine": "pc", "channel": 5, "room": 2, "seller": "Bo", "slot": 1, "item_id": 4000001,
+cs.post_orders({"orders": [{"machine": "pc", "channel": 5, "room": 2, "seller": "Bo", "slot": 1, "item_id": 4000048,
                             "item_name": "Item", "price": 90, "bundle_size": 1, "units": 1}]})
 th.join(15)
 n, took = got["r"]

@@ -12,7 +12,7 @@ import store  # noqa: E402
 store._live_factors = lambda: None
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 store.nx_waiting = lambda now=None: None   # (no NX wait: this PC's logs/nx_list_wait.json not read)
-SCROLL, SCROLL2, HAT, ETC, STAR, NX_BIG = 2040001, 2040002, 1002000, 4000048, 2070000, 1702000
+SCROLL, SCROLL2, HAT, ETC, STAR, NX_BIG = 2040001, 2040005, 1002000, 4000048, 2070006, 1702000
 NAMES = {"Scroll A": SCROLL, "Scroll B": SCROLL2, "Mushmom Spore": ETC, "Subi Throwing-Stars": STAR}
 store.traded_names = lambda: NAMES
 store.equip_fair = lambda item_id, copy, *_: {"hat": 50_000.0}.get((copy or {}).get("is"))

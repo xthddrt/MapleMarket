@@ -83,7 +83,7 @@ check("... every kind (owner: \"so including nx, equip, etc, use everything\"): 
       (BR.is_buy(MF, False, 50_000, 36_000, 4e6), BR.list_profit(50_000, 36_000) < 15_000,
        BR.units_trigger(MF, False, 1, 50_000, 36_000, 4e6), BR.units_trigger(MF, False, 1, 50_000, 30_000, 4e6)), (True, True, 0, 1))
 import trade_items  # noqa: E402
-_etc = sorted(trade_items.ETC_IDS)[0]
+_etc = 2100010   # (Black Sack: Mano, an Etc-curve item: trade_items.is_etc)
 check("... an Etc item of the owner's the same: its lot under 15,000 not a buy, 3 units of it are",
       (BR.lot_pays(True, F2, p_hi, 2, _etc), BR.lot_pays(True, F2, p_hi, 3, _etc)), (False, True))
 check("... a piece's lot is its one unit, whatever the offer's quantity",

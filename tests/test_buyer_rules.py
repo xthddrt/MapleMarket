@@ -82,7 +82,7 @@ checks.append(("traded list: a stat scroll under its limit: bought",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
 # A piece (not stackable) is a buy only at a fair of 40,000 or more, as equipment (owner, 2026-11-25: "anything that
 # is not a stackable needs fair of 40k or more to be considered a buy trigger")
-STARS = 2070000   # Subi Throwing Stars: an NX piece in the feed (a set)
+STARS = 2070006   # Ilbi Throwing Stars (Subi is on the not-traded list): an NX piece in the feed (a set)
 _lowF = dict(TF)
 _lowF[STARS] = dict(TF[RING], item_id=STARS, fair=39_999.0, sell_at=39_999.0, buy_limit=10_000.0)
 _lowF[SCROLL] = dict(TF[SCROLL], fair=39_999.0, sell_at=39_999.0)

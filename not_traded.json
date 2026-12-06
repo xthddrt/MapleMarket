@@ -1,0 +1,1171 @@
+{
+ "made": "2026-12-06T12:48:02-06:00",
+ "rule": "non-equipment items seen sold since 2026-11-09 that fail the owner's rules of 2026-12-06 (this file's maker, research/trade_list/build_not_traded.py): never bought; one held that we bought goes to an NPC; [name, group, why] each",
+ "excluded": {
+  "2000000": [
+   "Red Potion",
+   "Use",
+   "fair 34 under 100,000"
+  ],
+  "2000001": [
+   "Orange Potion",
+   "Use",
+   "fair 135 under 100,000"
+  ],
+  "2000002": [
+   "White Potion",
+   "Use",
+   "fair 310 under 100,000"
+  ],
+  "2000003": [
+   "Blue Potion",
+   "Use",
+   "fair 209 under 100,000"
+  ],
+  "2000004": [
+   "Elixir",
+   "Use",
+   "fair 825 under 100,000"
+  ],
+  "2000005": [
+   "Power Elixir",
+   "Use",
+   "fair 2,498 under 100,000"
+  ],
+  "2000006": [
+   "Mana Elixir",
+   "Use",
+   "fair 1,299 under 100,000"
+  ],
+  "2000010": [
+   "Sylka's Brew",
+   "Use",
+   "fair 9,999 under 100,000"
+  ],
+  "2002000": [
+   "Warrior Potion",
+   "Use",
+   "fair 400 under 100,000"
+  ],
+  "2002001": [
+   "Magic Potion",
+   "Use",
+   "fair 303 under 100,000"
+  ],
+  "2002002": [
+   "Sniper Potion",
+   "Use",
+   "fair 260 under 100,000"
+  ],
+  "2002003": [
+   "Dexterity Potion",
+   "Use",
+   "fair 250 under 100,000"
+  ],
+  "2002004": [
+   "Speed Potion",
+   "Use",
+   "fair 322 under 100,000"
+  ],
+  "2002005": [
+   "Weaponcrafting Kit",
+   "Use",
+   "fair 8,000 under 100,000"
+  ],
+  "2002006": [
+   "Woodcrafting Kit",
+   "Use",
+   "fair 1,799 under 100,000"
+  ],
+  "2002007": [
+   "Smithing Kit",
+   "Use",
+   "fair 3,499 under 100,000"
+  ],
+  "2002008": [
+   "Leatherworking Kit",
+   "Use",
+   "fair 3,999 under 100,000"
+  ],
+  "2002009": [
+   "Tailoring Kit",
+   "Use",
+   "fair 2,500 under 100,000"
+  ],
+  "2002010": [
+   "Arcforging Kit",
+   "Use",
+   "fair 9,999 under 100,000"
+  ],
+  "2002011": [
+   "Supreme Sniper Potion",
+   "Use",
+   "fair 650 under 100,000"
+  ],
+  "2002012": [
+   "Supreme Dexterity Potion",
+   "Use",
+   "fair 700 under 100,000"
+  ],
+  "2002013": [
+   "Sharpness Potion",
+   "Use",
+   "fair 810 under 100,000"
+  ],
+  "2002014": [
+   "Destructive Potion",
+   "Use",
+   "fair 825 under 100,000"
+  ],
+  "2010001": [
+   "Apple",
+   "Use",
+   "fair 10,000 under 100,000"
+  ],
+  "2010002": [
+   "Egg",
+   "Use",
+   "fair 5 under 100,000"
+  ],
+  "2010003": [
+   "Meat",
+   "Use",
+   "fair 70 under 100,000"
+  ],
+  "2010004": [
+   "Orange",
+   "Use",
+   "fair 40 under 100,000"
+  ],
+  "2010005": [
+   "Lemon",
+   "Use",
+   "fair 135 under 100,000"
+  ],
+  "2010006": [
+   "Watermelon",
+   "Use",
+   "fair 899 under 100,000"
+  ],
+  "2010007": [
+   "Green Apple",
+   "Use",
+   "fair 999 under 100,000"
+  ],
+  "2012000": [
+   "Drake's Blood",
+   "Use",
+   "fair 400 under 100,000"
+  ],
+  "2012002": [
+   "Sap of Ancient Tree",
+   "Use",
+   "fair 310 under 100,000"
+  ],
+  "2012003": [
+   "Drake's Meat",
+   "Use",
+   "fair 239 under 100,000"
+  ],
+  "2020000": [
+   "Salad",
+   "Use",
+   "fair 298 under 100,000"
+  ],
+  "2020001": [
+   "Fried Chicken",
+   "Use",
+   "fair 49 under 100,000"
+  ],
+  "2020002": [
+   "Cake",
+   "Use",
+   "fair 100 under 100,000"
+  ],
+  "2020004": [
+   "Hamburger",
+   "Use",
+   "fair 310 under 100,000"
+  ],
+  "2020005": [
+   "Hot Dog",
+   "Use",
+   "fair 150 under 100,000"
+  ],
+  "2020006": [
+   "Hot Dog Supreme",
+   "Use",
+   "fair 67 under 100,000"
+  ],
+  "2020007": [
+   "Dried Squid",
+   "Use",
+   "fair 180 under 100,000"
+  ],
+  "2020012": [
+   "Ice Cream Pop",
+   "Use",
+   "fair 777 under 100,000"
+  ],
+  "2020013": [
+   "Red Bean Sundae",
+   "Use",
+   "fair 1,450 under 100,000"
+  ],
+  "2020020": [
+   "Red Malady's Candy",
+   "Use",
+   "fair 299 under 100,000"
+  ],
+  "2020021": [
+   "Blue Malady's Candy",
+   "Use",
+   "fair 420 under 100,000"
+  ],
+  "2020022": [
+   "Green Malady's Candy",
+   "Use",
+   "fair 300 under 100,000"
+  ],
+  "2022000": [
+   "Pure Water",
+   "Use",
+   "fair 888 under 100,000"
+  ],
+  "2022003": [
+   "Unagi",
+   "Use",
+   "fair 599 under 100,000"
+  ],
+  "2030000": [
+   "Return Scroll - Nearest Town",
+   "Use",
+   "fair 432 under 100,000"
+  ],
+  "2030001": [
+   "Return Scroll to Lith Harbor",
+   "Use",
+   "fair 600 under 100,000"
+  ],
+  "2030002": [
+   "Return Scroll to Ellinia",
+   "Use",
+   "fair 588 under 100,000"
+  ],
+  "2030003": [
+   "Return Scroll to Perion",
+   "Use",
+   "fair 600 under 100,000"
+  ],
+  "2030004": [
+   "Return Scroll to Henesys",
+   "Use",
+   "fair 600 under 100,000"
+  ],
+  "2030005": [
+   "Return Scroll to Kerning City",
+   "Use",
+   "fair 550 under 100,000"
+  ],
+  "2030006": [
+   "Return Scroll to Sleepywood",
+   "Use",
+   "fair 750 under 100,000"
+  ],
+  "2030007": [
+   "Return Scroll to Forgotten Hollow",
+   "Use",
+   "fair 999 under 100,000"
+  ],
+  "2040002": [
+   "Hat Accuracy Scroll: Greater",
+   "Scroll",
+   "7-day median 3,888 under 10,000"
+  ],
+  "2040003": [
+   "Hat Accuracy Scroll: Chaos",
+   "Scroll",
+   "no sale in 7 days"
+  ],
+  "2040004": [
+   "Hat HP Scroll: Lesser",
+   "Scroll",
+   "7-day median 8,000 under 10,000"
+  ],
+  "2040006": [
+   "Hat HP Scroll: Greater",
+   "Scroll",
+   "7-day median 1,738 under 10,000"
+  ],
+  "2040008": [
+   "Hat MP Scroll: Lesser",
+   "Scroll",
+   "7-day median 8,750 under 10,000"
+  ],
+  "2040010": [
+   "Hat MP Scroll: Greater",
+   "Scroll",
+   "7-day median 1,499 under 10,000"
+  ],
+  "2040303": [
+   "Earring STR Scroll: Chaos",
+   "Scroll",
+   "no sale in 7 days"
+  ],
+  "2040322": [
+   "Earring Evasion Scroll: Greater",
+   "Scroll",
+   "7-day median 5,000 under 10,000"
+  ],
+  "2040400": [
+   "Topwear DEF Scroll: Lesser",
+   "Scroll",
+   "7-day median 5,173 under 10,000"
+  ],
+  "2040402": [
+   "Topwear DEF Scroll: Greater",
+   "Scroll",
+   "7-day median 1,700 under 10,000"
+  ],
+  "2040403": [
+   "Topwear DEF Scroll: Chaos",
+   "Scroll",
+   "7-day median 1,299 under 10,000"
+  ],
+  "2040404": [
+   "Topwear HP Scroll: Lesser",
+   "Scroll",
+   "7-day median 1,950 under 10,000"
+  ],
+  "2040406": [
+   "Topwear HP Scroll: Greater",
+   "Scroll",
+   "7-day median 1,888 under 10,000"
+  ],
+  "2040408": [
+   "Topwear MP Scroll: Lesser",
+   "Scroll",
+   "7-day median 6,750 under 10,000"
+  ],
+  "2040410": [
+   "Topwear MP Scroll: Greater",
+   "Scroll",
+   "7-day median 1,200 under 10,000"
+  ],
+  "2040500": [
+   "Overall Armor DEF Scroll: Lesser",
+   "Scroll",
+   "7-day median 5,000 under 10,000"
+  ],
+  "2040502": [
+   "Overall Armor DEF Scroll: Greater",
+   "Scroll",
+   "7-day median 1,700 under 10,000"
+  ],
+  "2040600": [
+   "Bottomwear DEF Scroll: Lesser",
+   "Scroll",
+   "7-day median 8,999 under 10,000"
+  ],
+  "2040602": [
+   "Bottomwear DEF Scroll: Greater",
+   "Scroll",
+   "7-day median 1,500 under 10,000"
+  ],
+  "2040603": [
+   "Bottomwear DEF Scroll: Chaos",
+   "Scroll",
+   "7-day median 1,000 under 10,000"
+  ],
+  "2040604": [
+   "Bottomwear HP Scroll: Lesser",
+   "Scroll",
+   "7-day median 1,599 under 10,000"
+  ],
+  "2040606": [
+   "Bottomwear HP Scroll: Greater",
+   "Scroll",
+   "7-day median 1,000 under 10,000"
+  ],
+  "2040608": [
+   "Bottomwear MP Scroll: Lesser",
+   "Scroll",
+   "7-day median 3,000 under 10,000"
+  ],
+  "2040610": [
+   "Bottomwear MP Scroll: Greater",
+   "Scroll",
+   "7-day median 1,888 under 10,000"
+  ],
+  "2040700": [
+   "Shoes Jump Scroll: Lesser",
+   "Scroll",
+   "7-day median 2,499 under 10,000"
+  ],
+  "2040702": [
+   "Shoes Jump Scroll: Greater",
+   "Scroll",
+   "7-day median 9,500 under 10,000"
+  ],
+  "2040710": [
+   "Shoes Evasion Scroll: Greater",
+   "Scroll",
+   "7-day median 1,500 under 10,000"
+  ],
+  "2040711": [
+   "Shoes Evasion Scroll: Chaos",
+   "Scroll",
+   "7-day median 2,999 under 10,000"
+  ],
+  "2040810": [
+   "Gloves Accuracy Scroll: Greater",
+   "Scroll",
+   "7-day median 4,999 under 10,000"
+  ],
+  "2040906": [
+   "Shield Accuracy Scroll: Greater",
+   "Scroll",
+   "7-day median 3,900 under 10,000"
+  ],
+  "2040907": [
+   "Shield Accuracy Scroll: Chaos",
+   "Scroll",
+   "7-day median 7,000 under 10,000"
+  ],
+  "2041000": [
+   "Cape Weapon Def. Scroll: Lesser",
+   "Scroll",
+   "7-day median 2,399 under 10,000"
+  ],
+  "2041002": [
+   "Cape Weapon Def. Scroll: Greater",
+   "Scroll",
+   "7-day median 1,999 under 10,000"
+  ],
+  "2041004": [
+   "Cape Magic Def. Scroll: Lesser",
+   "Scroll",
+   "7-day median 1,000 under 10,000"
+  ],
+  "2041006": [
+   "Cape Magic Def. Scroll: Greater",
+   "Scroll",
+   "7-day median 1,738 under 10,000"
+  ],
+  "2041026": [
+   "Cape Accuracy Scroll: Greater",
+   "Scroll",
+   "7-day median 9,999 under 10,000"
+  ],
+  "2041027": [
+   "Cape Accuracy Scroll: Chaos",
+   "Scroll",
+   "7-day median 5,999 under 10,000"
+  ],
+  "2043002": [
+   "One-Handed Sword Attack Scroll: Greater",
+   "Scroll",
+   "7-day median 4,888 under 10,000"
+  ],
+  "2043102": [
+   "One-Handed Axe Attack Scroll: Greater",
+   "Scroll",
+   "7-day median 2,500 under 10,000"
+  ],
+  "2043103": [
+   "One-Handed Axe Attack Scroll: Chaos",
+   "Scroll",
+   "7-day median 9,999 under 10,000"
+  ],
+  "2043200": [
+   "One-Handed Blunt Weapon Attack Scroll: Lesser",
+   "Scroll",
+   "no sale in 7 days"
+  ],
+  "2043202": [
+   "One-Handed Blunt Weapon Attack Scroll: Greater",
+   "Scroll",
+   "7-day median 4,000 under 10,000"
+  ],
+  "2043203": [
+   "One-Handed Blunt Weapon Attack Scroll: Chaos",
+   "Scroll",
+   "7-day median 9,999 under 10,000"
+  ],
+  "2044103": [
+   "Two-handed Axe Attack Scroll: Chaos",
+   "Scroll",
+   "no sale in 7 days"
+  ],
+  "2044202": [
+   "Two-handed Blunt Weapon Attack Scroll: Greater",
+   "Scroll",
+   "7-day median 4,500 under 10,000"
+  ],
+  "2048004": [
+   "Pet Equip Jump Scroll: Lesser",
+   "Scroll",
+   "7-day median 2,990 under 10,000"
+  ],
+  "2048006": [
+   "Pet Equip Jump Scroll: Greater",
+   "Scroll",
+   "7-day median 1,800 under 10,000"
+  ],
+  "2060000": [
+   "Arrows for Bows",
+   "Use",
+   "fair 5,000 under 100,000"
+  ],
+  "2060001": [
+   "Bronze Arrows for Bows",
+   "Use",
+   "fair 2 under 100,000"
+  ],
+  "2060002": [
+   "Iron Arrows for Bows",
+   "Use",
+   "fair 5 under 100,000"
+  ],
+  "2061000": [
+   "Arrows for Crossbows",
+   "Use",
+   "fair 0 under 100,000"
+  ],
+  "2061001": [
+   "Bronze Arrows for Crossbows",
+   "Use",
+   "fair 1 under 100,000"
+  ],
+  "2061002": [
+   "Iron Arrows for Crossbows",
+   "Use",
+   "fair 5 under 100,000"
+  ],
+  "2070000": [
+   "Subi Throwing Stars",
+   "Throwing Stars",
+   "fair 350 under 200,000"
+  ],
+  "2070001": [
+   "Wolbi Throwing Stars",
+   "Throwing Stars",
+   "fair 1,398 under 200,000"
+  ],
+  "2120000": [
+   "Pet Food",
+   "Use",
+   "fair 33 under 100,000"
+  ],
+  "2430001": [
+   "Nyroth\u2019s Mystery Deco Box",
+   "Use",
+   "fair 7,999 under 100,000"
+  ],
+  "4000001": [
+   "Snail Shell",
+   "Etc",
+   "fair 55 under 20,000"
+  ],
+  "4000002": [
+   "Blue Snail Shell",
+   "Etc",
+   "fair 70 under 20,000"
+  ],
+  "4000003": [
+   "Mushroom Spore",
+   "Etc",
+   "fair 49 under 20,000"
+  ],
+  "4000004": [
+   "Red Snail Shell",
+   "Etc",
+   "fair 70 under 20,000"
+  ],
+  "4000005": [
+   "Tree Branch",
+   "Etc",
+   "fair 44 under 20,000"
+  ],
+  "4000006": [
+   "Squishy Liquid",
+   "Etc",
+   "fair 10 under 20,000"
+  ],
+  "4000007": [
+   "Slime Bubble",
+   "Etc",
+   "fair 55 under 20,000"
+  ],
+  "4000008": [
+   "Pig's Head",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4000009": [
+   "Orange Mushroom Cap",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4000010": [
+   "Pig's Ribbon",
+   "Etc",
+   "fair 45 under 20,000"
+  ],
+  "4000011": [
+   "Leaf",
+   "Etc",
+   "fair 43 under 20,000"
+  ],
+  "4000012": [
+   "Octopus Leg",
+   "Etc",
+   "fair 20 under 20,000"
+  ],
+  "4000013": [
+   "Green Mushroom Cap",
+   "Etc",
+   "fair 20 under 20,000"
+  ],
+  "4000014": [
+   "Bubbling's Huge Bubble",
+   "Etc",
+   "fair 25 under 20,000"
+  ],
+  "4000015": [
+   "Firewood",
+   "Etc",
+   "fair 22 under 20,000"
+  ],
+  "4000016": [
+   "Blue Mushroom Cap",
+   "Etc",
+   "fair 30 under 20,000"
+  ],
+  "4000017": [
+   "Stirge Wing",
+   "Etc",
+   "fair 25 under 20,000"
+  ],
+  "4000018": [
+   "Jr. Necki Skin",
+   "Etc",
+   "fair 28 under 20,000"
+  ],
+  "4000019": [
+   "Horny Mushroom Cap",
+   "Etc",
+   "fair 20 under 20,000"
+  ],
+  "4000020": [
+   "Charm of the Undead",
+   "Etc",
+   "fair 25 under 20,000"
+  ],
+  "4000021": [
+   "Wild Boar Tooth",
+   "Etc",
+   "fair 29 under 20,000"
+  ],
+  "4000022": [
+   "Evil Eye Tail",
+   "Etc",
+   "fair 25 under 20,000"
+  ],
+  "4000023": [
+   "Iron Hog's Metal Hoof",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4000024": [
+   "Fairy's Tentacle",
+   "Etc",
+   "fair 40 under 20,000"
+  ],
+  "4000025": [
+   "Ligator Skin",
+   "Etc",
+   "fair 35 under 20,000"
+  ],
+  "4000026": [
+   "Fire Boar's Tooth",
+   "Etc",
+   "fair 30 under 20,000"
+  ],
+  "4000027": [
+   "Curse Eye Tail",
+   "Etc",
+   "fair 37 under 20,000"
+  ],
+  "4000028": [
+   "Tablecloth",
+   "Etc",
+   "fair 37 under 20,000"
+  ],
+  "4000029": [
+   "Jr. Boogie Horn",
+   "Etc",
+   "fair 30 under 20,000"
+  ],
+  "4000030": [
+   "Lupin Doll",
+   "Etc",
+   "fair 115 under 20,000"
+  ],
+  "4000031": [
+   "Lupin's Banana",
+   "Etc",
+   "fair 38 under 20,000"
+  ],
+  "4000032": [
+   "Lorang Claw",
+   "Etc",
+   "fair 42 under 20,000"
+  ],
+  "4000033": [
+   "Cursed Doll",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4000034": [
+   "Cold Eye Tail",
+   "Etc",
+   "fair 45 under 20,000"
+  ],
+  "4000036": [
+   "Drake Skull",
+   "Etc",
+   "fair 49 under 20,000"
+  ],
+  "4000037": [
+   "Tortie Shell",
+   "Etc",
+   "fair 55 under 20,000"
+  ],
+  "4000039": [
+   "Medicine With Weird Vibes",
+   "Etc",
+   "fair 52 under 20,000"
+  ],
+  "4000040": [
+   "Clang Claw",
+   "Etc",
+   "fair 60 under 20,000"
+  ],
+  "4000041": [
+   "Croco Skin",
+   "Etc",
+   "fair 60 under 20,000"
+  ],
+  "4000042": [
+   "Malady's Experimental Frog",
+   "Etc",
+   "fair 58 under 20,000"
+  ],
+  "4000043": [
+   "Stone Golem Rubble",
+   "Etc",
+   "fair 65 under 20,000"
+  ],
+  "4000044": [
+   "Dark Stone Golem Rubble",
+   "Etc",
+   "fair 69 under 20,000"
+  ],
+  "4000045": [
+   "Wild Kargo Eye",
+   "Etc",
+   "fair 75 under 20,000"
+  ],
+  "4000046": [
+   "Tauromacis Horn",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4000047": [
+   "Taurospear Horn",
+   "Etc",
+   "fair 10,000 under 20,000"
+  ],
+  "4000049": [
+   "Leather",
+   "Etc",
+   "fair 75 under 20,000"
+  ],
+  "4000050": [
+   "Dragon Skin",
+   "Etc",
+   "fair 230 under 20,000"
+  ],
+  "4000051": [
+   "Glowing Mushroom Spore",
+   "Etc",
+   "fair 36 under 20,000"
+  ],
+  "4000052": [
+   "Raffle Petal",
+   "Etc",
+   "fair 40 under 20,000"
+  ],
+  "4000053": [
+   "Golden Stirge Wing",
+   "Etc",
+   "fair 41 under 20,000"
+  ],
+  "4000054": [
+   "Aqumander Tail",
+   "Etc",
+   "fair 39 under 20,000"
+  ],
+  "4000055": [
+   "Echopus Leg",
+   "Etc",
+   "fair 40 under 20,000"
+  ],
+  "4000056": [
+   "Rafflesia Petal",
+   "Etc",
+   "fair 51 under 20,000"
+  ],
+  "4000057": [
+   "Duskmander Tail",
+   "Etc",
+   "fair 46 under 20,000"
+  ],
+  "4000058": [
+   "Giant Tree's Bough",
+   "Etc",
+   "fair 58 under 20,000"
+  ],
+  "4000059": [
+   "Decayed Charm",
+   "Etc",
+   "fair 56 under 20,000"
+  ],
+  "4000060": [
+   "Giant Tree's Rotten Bough",
+   "Etc",
+   "fair 100 under 20,000"
+  ],
+  "4000061": [
+   "Coconut",
+   "Etc",
+   "fair 205 under 20,000"
+  ],
+  "4000062": [
+   "Animal Fur Bundle",
+   "Etc",
+   "fair 49 under 20,000"
+  ],
+  "4000063": [
+   "Fragment of Magic",
+   "Etc",
+   "fair 150 under 20,000"
+  ],
+  "4000064": [
+   "Poisonous Mushroom",
+   "Etc",
+   "fair 989 under 20,000"
+  ],
+  "4000065": [
+   "Rotten Mushmom Cap",
+   "Etc",
+   "fair 4,444 under 20,000"
+  ],
+  "4000151": [
+   "Seedling",
+   "Etc",
+   "fair 35 under 20,000"
+  ],
+  "4000152": [
+   "Wooden Board",
+   "Etc",
+   "fair 30 under 20,000"
+  ],
+  "4000153": [
+   "Slate",
+   "Etc",
+   "fair 26 under 20,000"
+  ],
+  "4000154": [
+   "Skeledog's Bone",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4000155": [
+   "Dirty Bandage",
+   "Etc",
+   "fair 55 under 20,000"
+  ],
+  "4000156": [
+   "Rib",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4001006": [
+   "Blackbull's Deed to the Land",
+   "Etc",
+   "fair 2,500 under 20,000"
+  ],
+  "4001009": [
+   "Event Trophy",
+   "Etc",
+   "fair 9,999 under 20,000"
+  ],
+  "4003000": [
+   "Screw",
+   "Etc",
+   "fair 150 under 20,000"
+  ],
+  "4003001": [
+   "Processed Wood",
+   "Etc",
+   "fair 288 under 20,000"
+  ],
+  "4003002": [
+   "Stiff Feather",
+   "Etc",
+   "fair 14 under 20,000"
+  ],
+  "4003006": [
+   "Processed Leather",
+   "Etc",
+   "fair 470 under 20,000"
+  ],
+  "4003007": [
+   "Spool of Thread",
+   "Etc",
+   "fair 10 under 20,000"
+  ],
+  "4003008": [
+   "Processed Cloth",
+   "Etc",
+   "fair 450 under 20,000"
+  ],
+  "4003009": [
+   "Processed Parchment",
+   "Etc",
+   "fair 469 under 20,000"
+  ],
+  "4003010": [
+   "Black Dye",
+   "Etc",
+   "fair 799 under 20,000"
+  ],
+  "4003012": [
+   "Red Dye",
+   "Etc",
+   "fair 777 under 20,000"
+  ],
+  "4003013": [
+   "Yellow Dye",
+   "Etc",
+   "fair 650 under 20,000"
+  ],
+  "4003014": [
+   "Blue Dye",
+   "Etc",
+   "fair 799 under 20,000"
+  ],
+  "4010000": [
+   "Bronze Ore",
+   "Etc",
+   "fair 50 under 20,000"
+  ],
+  "4010001": [
+   "Iron Ore",
+   "Etc",
+   "fair 233 under 20,000"
+  ],
+  "4010002": [
+   "Mithril Ore",
+   "Etc",
+   "fair 65 under 20,000"
+  ],
+  "4010003": [
+   "Adamantium Ore",
+   "Etc",
+   "fair 55 under 20,000"
+  ],
+  "4010004": [
+   "Silver Ore",
+   "Etc",
+   "fair 75 under 20,000"
+  ],
+  "4010005": [
+   "Orihalcon Ore",
+   "Etc",
+   "fair 90 under 20,000"
+  ],
+  "4010006": [
+   "Gold Ore",
+   "Etc",
+   "fair 59 under 20,000"
+  ],
+  "4010100": [
+   "Bronze Ingot",
+   "Etc",
+   "fair 280 under 20,000"
+  ],
+  "4010101": [
+   "Iron Ingot",
+   "Etc",
+   "fair 1,300 under 20,000"
+  ],
+  "4010102": [
+   "Mithril Ingot",
+   "Etc",
+   "fair 500 under 20,000"
+  ],
+  "4010103": [
+   "Adamantium Ingot",
+   "Etc",
+   "fair 350 under 20,000"
+  ],
+  "4010104": [
+   "Silver Ingot",
+   "Etc",
+   "fair 850 under 20,000"
+  ],
+  "4010105": [
+   "Orihalcon Ingot",
+   "Etc",
+   "fair 499 under 20,000"
+  ],
+  "4010106": [
+   "Gold Ingot",
+   "Etc",
+   "fair 420 under 20,000"
+  ],
+  "4010107": [
+   "Moon Rock",
+   "Etc",
+   "fair 18,000 under 20,000"
+  ],
+  "4020000": [
+   "Garnet Ore",
+   "Etc",
+   "fair 70 under 20,000"
+  ],
+  "4020001": [
+   "Amethyst Ore",
+   "Etc",
+   "fair 250 under 20,000"
+  ],
+  "4020002": [
+   "Aquamarine Ore",
+   "Etc",
+   "fair 70 under 20,000"
+  ],
+  "4020003": [
+   "Emerald Ore",
+   "Etc",
+   "fair 75 under 20,000"
+  ],
+  "4020004": [
+   "Opal Ore",
+   "Etc",
+   "fair 150 under 20,000"
+  ],
+  "4020005": [
+   "Sapphire Ore",
+   "Etc",
+   "fair 115 under 20,000"
+  ],
+  "4020006": [
+   "Topaz Ore",
+   "Etc",
+   "fair 75 under 20,000"
+  ],
+  "4020007": [
+   "Diamond Ore",
+   "Etc",
+   "fair 249 under 20,000"
+  ],
+  "4020008": [
+   "Black Crystal Ore",
+   "Etc",
+   "fair 3,300 under 20,000"
+  ],
+  "4020100": [
+   "Garnet",
+   "Etc",
+   "fair 204 under 20,000"
+  ],
+  "4020101": [
+   "Amethyst",
+   "Etc",
+   "fair 1,222 under 20,000"
+  ],
+  "4020102": [
+   "Aquamarine",
+   "Etc",
+   "fair 195 under 20,000"
+  ],
+  "4020103": [
+   "Emerald",
+   "Etc",
+   "fair 380 under 20,000"
+  ],
+  "4020104": [
+   "Opal",
+   "Etc",
+   "fair 780 under 20,000"
+  ],
+  "4020105": [
+   "Sapphire",
+   "Etc",
+   "fair 614 under 20,000"
+  ],
+  "4020106": [
+   "Topaz",
+   "Etc",
+   "fair 390 under 20,000"
+  ],
+  "4020107": [
+   "Diamond",
+   "Etc",
+   "fair 1,499 under 20,000"
+  ],
+  "4020108": [
+   "Black Crystal",
+   "Etc",
+   "fair 5,000 under 20,000"
+  ],
+  "4080000": [
+   "Slime & Mushroom Omok Set",
+   "Etc",
+   "fair 499 under 20,000"
+  ],
+  "4080001": [
+   "Slime & Pig Omok Set",
+   "Etc",
+   "fair 399 under 20,000"
+  ],
+  "4080002": [
+   "Slime & Octopus Omok Set",
+   "Etc",
+   "fair 300 under 20,000"
+  ],
+  "4080003": [
+   "Pig & Mushroom Omok Set",
+   "Etc",
+   "fair 399 under 20,000"
+  ],
+  "4080004": [
+   "Octopus & Mushroom Omok Set",
+   "Etc",
+   "fair 399 under 20,000"
+  ],
+  "4080005": [
+   "Pig & Octopus Omok Set",
+   "Etc",
+   "fair 300 under 20,000"
+  ],
+  "4080100": [
+   "Set of Match Cards",
+   "Etc",
+   "fair 749 under 20,000"
+  ]
+ }
+}

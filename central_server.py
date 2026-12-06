@@ -986,8 +986,8 @@ def post_orders(body):
                     ids.append(None)
                     continue
                 import trade_items
-                if trade_items.cut_scroll(row["item_id"]):   # (a PC on older code still orders it: never routed)
-                    print(f"order refused: {row['item_name']} is a stat scroll under the top-140 cut (trade_items.STAT_SCROLLS_BOUGHT)",
+                if trade_items.not_traded(row["item_id"]):   # (a PC on older code still orders it: never routed)
+                    print(f"order refused: {row['item_name']} is on the not-traded list (trade_items.NOT_TRADED)",
                           flush=True)
                     ids.append(None)
                     continue

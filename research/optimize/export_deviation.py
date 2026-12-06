@@ -55,8 +55,8 @@ COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list"
 #  buy_rule.new_nx_share, owner 2026-11-25; the page's bids are on fair x cut)
 # (only what review/deviation.html reads, owner 2026-11-24: "remove all the excess"; the old rule's roi_slot, limit, disc,
 #  buys and lesser went: the page works out its S-curve and live bids itself)
-# kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS, "E" the owner's Etc items
-# (trade_items.ETC_IDS, 2026-11-30: "in deviations tab, include etc items that we trade and which offers we would have
+# kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS, "E" the Etc and Use items
+# (trade_items.is_etc; the owner's list of 2026-11-30 until 2026-12-06: "in deviations tab, include etc items that we trade and which offers we would have
 # bought"), bought on their own S-curve (buy_rule.S_CURVE_ETC)
 
 
@@ -68,7 +68,7 @@ def live_curve():
         return None
     side = lambda st: dict(zip(("lo", "top", "mid", "g"), BR.s_curve(st)))
     return {"hi": BR.S_CEILING, "S": side(True), "N": side(False),
-            "E": dict(zip(("lo", "top", "mid", "g"), BR.s_curve(True, next(iter(trade_items.ETC_IDS)))))}
+            "E": dict(zip(("lo", "top", "mid", "g"), BR.s_curve(True, 4000048)))}   # (an Etc item: Mushmom Spore)
 
 
 def fair_line(key):

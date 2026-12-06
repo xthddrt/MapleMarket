@@ -30,31 +30,31 @@ def check(name, got, want):
 
 
 NAMES = ["Mushmom Spore", "Ancient Scroll", "Scroll Crafting Catalyst", "Armor Crafting Catalyst", "Flaming Feather",
-         "Two-Handed Weapon Crafting Catalyst", "One-Handed Weapon Crafting Catalyst",
-         "Black Crystal Ore", "Piece of Ice", "Arwen's Glass Shoe"]   # (the last three: owner, 2026-12-05)
-USE_NAMES = ["Black Sack: Mano", "Black Sack: Stumpy"]   # (owner, 2026-12-05: two Use items on the same list)
-SPORE, ONE_H, ORE, SCROLL = 4000048, 4130000, 4010001, 2040001   # (Iron Ore: an Etc item not on the list)
+         "Two-Handed Weapon Crafting Catalyst", "One-Handed Weapon Crafting Catalyst", "Piece of Ice", "Arwen's Glass Shoe"]
+USE_NAMES = ["Black Sack: Mano", "Black Sack: Stumpy"]   # (owner, 2026-12-05: two Use items)
+SPORE, ONE_H, ORE, SCROLL = 4000048, 4130000, 4010001, 2040001   # (Iron Ore: an Etc item on the not-traded list)
 DB = os.path.join(ROOT, "market.db")
 if not os.path.exists(DB) or not os.path.getsize(DB):   # (a fresh worktree: this PC's main checkout's)
     DB = os.path.join(os.path.expanduser("~"), "MapleMarket", "market.db")
 db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
 
-# ---- the list: exactly the seven, by the game's own names; on the buy list, not in the fair model's groups
+# ---- the list (owner, 2026-12-06): every Etc and Use item but the not-traded list's; on the buy list, not in the fair
+# model's groups
 game = {i: (n, c) for i, n, c in db.execute("SELECT item_id, name, category FROM game_items")}
-check("ETC_IDS: the owner's ten Etc items and two Use items, each the game's item of that name",
-      sorted((game[i][0], game[i][1]) for i in TI.ETC_IDS), sorted([(n, "Etc") for n in NAMES] + [(n, "Use") for n in USE_NAMES]))
-check("... and its names are the game's", all(TI.ETC_IDS[i] == game[i][0] for i in TI.ETC_IDS), True)
+ids = {n: i for i, (n, c) in game.items() if n in NAMES + USE_NAMES}
 buy = TI.buy_ids(db)
-check("buy_ids: all of them, as 'etc'", {i: buy.get(i) for i in TI.ETC_IDS}, {i: "etc" for i in TI.ETC_IDS})
-check("... and no other Etc item", sorted(i for i in buy if game.get(i, (None, None))[1] == "Etc"),
-      sorted(i for i in TI.ETC_IDS if game[i][1] == "Etc"))
-check("tradeable_ids() (the fair model's groups, the scroll / NX refit): without them, as before",
-      [i for i in TI.ETC_IDS if i in TI.tradeable_ids(db)], [])
-check("tradeable_ids(etc=True): with them (the store's names, its buy tally)",
-      sorted(i for i, k in TI.tradeable_ids(db, etc=True).items() if k == "etc"), sorted(TI.ETC_IDS))
-check("is_etc: an id or its text yes; Iron Ore, a scroll, None no",
-      (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
-      (True, True, False, False, False))
+check("buy_ids: the owner's earlier Etc and Use items still bought, as 'etc' (each over its fair minimum)",
+      sorted((game[i][0], buy.get(i)) for i in ids.values()), sorted((n, "etc") for n in NAMES + USE_NAMES))
+check("... no Etc or Use item on the not-traded list", [i for i in buy if TI.not_traded(i)], [])
+check("... every other Etc item not untradeable or time-limited: those count",
+      len([i for i in buy if game.get(i, (None, None))[1] == "Etc"]) > 200, True)
+check("tradeable_ids() (the fair model's groups, the scroll / NX refit): no Etc item, as before",
+      [i for i in ids.values() if i in TI.tradeable_ids(db)], [])
+check("tradeable_ids(etc=True): with them, a cut one too (the store's names, its buy tally)",
+      all(TI.tradeable_ids(db, etc=True).get(i) == "etc" for i in list(ids.values()) + [ORE]), True)
+check("is_etc: an id or its text yes, Iron Ore too (on the not-traded list: not_traded); a scroll, None no",
+      (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.not_traded(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
+      (True, True, True, True, False, False))
 
 # ---- the curve: the 2% fit on the Etc items, under the cap (0.80 x our list price: 0.78; owner, 2026-12-04)
 def etc_share(F):   # (written out again, as review/deviation.html's BUILTIN.E has it)
@@ -66,9 +66,9 @@ def scroll_share(F):
 
 
 check("S_CURVE_ETC, S_TOP_ETC: the refit on the twelve of 2026-12-05", (BR.S_CURVE_ETC, BR.S_TOP_ETC), ((0.226, 2_384, 1.219), 1.2))
-check("s_curve: an Etc item's; any other the kind's as before",
+check("s_curve: an Etc or Use item's (Iron Ore too since 2026-12-06); any other the kind's as before",
       (BR.s_curve(True, SPORE), BR.s_curve(True, SCROLL), BR.s_curve(True, ORE), BR.s_curve(False, None)),
-      ((0.226, 1.2, 2_384, 1.219), (0.0, 0.802, 1_453, 0.5485), (0.0, 0.802, 1_453, 0.5485), (0.7352, 1.2, 766_961, 8.0)))
+      ((0.226, 1.2, 2_384, 1.219), (0.0, 0.802, 1_453, 0.5485), (0.226, 1.2, 2_384, 1.219), (0.7352, 1.2, 766_961, 8.0)))
 FAIRS = (10_000, 15_000, 23_929, 38_809, 78_062, 91_102, 134_572, 356_789, 427_207)
 check("s_share of an Etc item = the formula, 10k .. 427k",
       all(abs(BR.s_share(True, F, ONE_H) - etc_share(F)) < 1e-12 for F in FAIRS), True)
@@ -191,14 +191,15 @@ try:
     # the slots' tiers (owner, 2026-11-30: "nx and scrolls first if there nx and scrolls to sell, then equipments,
     # stars/bullets and etc are the second group. and of course third group is items originally bought to sell to npc but
     # if fair is higher than npc price and you have a space then list it")
-    ORE2, STARS = 4020008, 2070000   # (Black Crystal Ore: bought to sell to an NPC; Subi Throwing Stars, a set)
+    ORE2, STARS = 4003004, 2070006   # (an NPC buy of an item traded later (Piece of Ice, named Black Crystal Ore here: that
+    #  one is on the not-traded list since 2026-12-06, always to the NPC); Ilbi Throwing Stars, a set)
     npc_buy = {"outcome": "bought", "item_id": ORE2, "units": 45, "cost": 9_000, "price_each": 200.0, "purpose": "npc",
                "at": "2026-11-30T19:00:00-06:00", "order_id": 9002, "fair": 500.0}
     store_policy._buys = lambda: buys + [npc_buy]
     _np = buyer.npc_price
     NPCP = {ORE2: 2_000}
     buyer.npc_price = lambda iid: NPCP.get(iid, 0)
-    B = sorted(TI.STAT_SCROLLS_BOUGHT)[:18]   # (scrolls we buy: one under the top-140 cut goes to an NPC)
+    B = [i for i in range(2040000, 2050000) if not TI.not_traded(i)][:18]   # (scrolls we buy: a cut one goes to an NPC)
     scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": B[i]} for i in range(18)]
     feed2 = {SPORE: {"fair": 356_789.0}, STARS: {"fair": 45_000.0}, ORE2: {"fair": 3_119.0},
              **{B[i]: {"fair": 50_000.0 + i} for i in range(18)}}
@@ -211,13 +212,13 @@ try:
         #  list their highest liquidatable value items. instead of nx scrolls first")
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         out_ = [n.split(":")[0] for n in notes if "slots with the most mesos back" in n]
-        check("by liquidation value, whatever the tab (owner, 2026-12-04: \"by liquidation value\"): the Mushmom Spore (Etc: "
-              "more mesos back than any) and the 17 dearest scrolls take the 18 slots, though Use holds the most; the "
-              "18th scroll, the stars and the NPC buy left out",
+        check("equipment, stars and scrolls first, then Etc (owner, 2026-12-06: \"equip stars scroll then etc then nx\"): "
+              "the 18 scrolls take the 18 slots, by mesos back; the stars (less back), the Mushmom Spore (Etc, though "
+              "more back than any) and the NPC buy left out",
               (store.KIND_TIERS, SPORE in [e["item_id"] for e in got],
                sum(e["item_id"] in B for e in got), STARS in [e["item_id"] for e in got],
                ORE2 in [e["item_id"] for e in got], len(got), "Subi Throwing Stars" in out_, len(out_)),
-              (False, True, 17, False, False, 18, True, 2))
+              (False, False, 18, False, False, 18, True, 2))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
               sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))

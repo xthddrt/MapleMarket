@@ -175,7 +175,7 @@ let LIVE_CURVE = BUILTIN;
 let LIVE_MIN = {S: 10000, N: 40000, E: 10000};
 // The items bought at any fair (buy_rule.min_fair_ok: trade_items.ANY_FAIR, Black Crystal Ore; owner, 2026-12-05): the
 // export's meta.any_fair, by name
-let ANY_FAIR = new Set(["Black Crystal Ore"]);
+let ANY_FAIR = new Set([]);
 const minFair = r => ANY_FAIR.has(r.item) ? 0 : r.kind === "S" ? LIVE_MIN.S : r.kind === "E" ? LIVE_MIN.E ?? LIVE_MIN.S : LIVE_MIN.N;
 // The Etc curve (kind E): the refit doesn't fit it, so the boxes start at the live buyer's (an export before 2026-11-30:
 // none, the built-in numbers)
