@@ -665,8 +665,18 @@ def start_state(db):
     gets (8 s for 35,160 made-up scans on desk2, 2026-10-09; the server is slower); what waits is in the
     database anyway. Scans whose sales couldn't be worked out ("error: ...") are tried again at the first
     round (record_sales)."""
+    # (rules changed: the reads from now on follow them; every sale worked out again only on the owner's word,
+    #  MARKET_SALES_REBUILD=1 at a start: it reads the whole history. Owner, 2026-12-06, sales per read: the sales
+    #  before stay as they were worked out)
     stored = db.execute("SELECT version FROM sales_rules").fetchone()
-    state.update(rebuild=stored is None or stored[0] != rules_version(db), last_rebuild=0.0, last_retry=0.0)
+    asked = os.environ.get("MARKET_SALES_REBUILD") == "1"
+    if stored is not None and stored[0] != rules_version(db) and not asked:
+        print("sales rules changed: new reads follow them; the sales before kept (a rebuild: MARKET_SALES_REBUILD=1)",
+              flush=True)
+        db.execute("DELETE FROM sales_rules")
+        db.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(db),))
+        db.commit()
+    state.update(rebuild=stored is None or asked, last_rebuild=0.0, last_retry=0.0)
 
 
 def record_sales():

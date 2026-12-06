@@ -520,8 +520,14 @@ def _sold_before(sold_before, sold_now):
 
 
 def record_for_scan(db, scan_id):
-    """Work out this scan's session and record its sales (in the caller's transaction: commit
-    after). Returns the sales as dicts."""
+    """Record this read's sales from the read alone (in the caller's transaction: commit after); returns them as dicts.
+    No link to the shop's previous read, no sessions (owner, 2026-12-06: "i only care about scraping the rooms once. i
+    actually never intend to scrape it twice to see if anything has since sold ... can we not just scrap all secondary
+    sales calculation links or any link work period"; 96.5% of the sales to 2026-12-03 were seen on the first read).
+    A slot the game server's data says was put up with N and has M left sold N - M (sold_on_first_sight: none left;
+    partial_on_first_sight); a screen reading's greyed row sold (a bundle assumed when the amount isn't shown). A shop
+    read twice keeps one sale a slot and item, the later read's (sold so far: it only grows), whatever order the reads
+    are worked out in."""
     db.execute("DELETE FROM sales WHERE scan_id = ?", (scan_id,))
     cur_scan = _scan(db, "id = ?", (scan_id,))
     unplaced = db.execute("SELECT julianday(?) IS NULL", (cur_scan["scanned_at"],)).fetchone()[0]
@@ -533,89 +539,36 @@ def record_for_scan(db, scan_id):
         db.execute("UPDATE scans SET session_id = NULL, session_note = ? WHERE id = ?", ("left out: " + why, scan_id))
         return []
     cur_rows = _rows(db, scan_id)
-    prev_scan, seller_note = previous_scan(db, cur_scan)
-    # (a shop is read once: the seller's previous scan is of their previous shop. It started with no sold rows and its
-    #  own stock, so nothing of the earlier shop's is taken off what it sold: a restocked stack of 100 with 80 left sold
-    #  20, whatever the last shop had left. Until 2026-11-22 the slots were paired: 1.1% of the sale events lost, 3.8%
-    #  of the items, Orange Potion 7.9%.)
-    new_shop = prev_scan is not None and another_shop(prev_scan, cur_scan)
-    if prev_scan is None:
-        same, note = False, "first visit"
-    elif new_shop:
-        same, note = False, f"another shop (shop {_get(prev_scan, 'shop_id')} -> {_get(cur_scan, 'shop_id')})"
-    else:
-        same, note = same_session(prev_scan, _rows(db, prev_scan["id"]), cur_scan, cur_rows)
-        prev_note = prev_scan["session_note"] or ""
-        # (the game server's data is never misread: a scan that differs from its neighbours is another shop)
-        if (not same and prev_note.startswith("new session") and not prev_note.endswith("first visit")
-                and _get(prev_scan, "source") != "server"):
-            # The previous scan broke from the one before it. If this scan matches that earlier
-            # one, the previous scan was the odd one out: misread, not a relisted shop.
-            before, _ = previous_scan(db, prev_scan)
-            if before is not None and same_session(before, _rows(db, before["id"]), cur_scan, cur_rows)[0]:
-                taken_back = db.execute(f"SELECT {', '.join(SALE_COLUMNS)} FROM sales WHERE scan_id = ? ORDER BY id",
-                                        (prev_scan["id"],)).fetchall()
-                db.execute("INSERT OR REPLACE INTO auto_exclusions (scan_id, by_scan_id, session_id, session_note, sales) "
-                           "VALUES (?, ?, ?, ?, ?)", (prev_scan["id"], scan_id, prev_scan["session_id"], prev_note,
-                                                      json.dumps(taken_back)))
-                db.execute("UPDATE scans SET excluded = ?, session_id = NULL, session_note = ? WHERE id = ?",
-                           ("auto: differs from the scans before and after it (" + prev_note[len("new session: "):] + ")",
-                            "left out: misread", prev_scan["id"]))
-                db.execute("DELETE FROM sales WHERE scan_id = ?", (prev_scan["id"],))
-                prev_scan, same = before, True
-
     events = []
-    if same:
-        session_id = prev_scan["session_id"] or prev_scan["id"]
-        first = _scan(db, "id = ?", (session_id,))
-        session_first_seen = first["scanned_at"] if first is not None else prev_scan["scanned_at"]
-        for p, c in zip(_rows(db, prev_scan["id"]), cur_rows):
-            if c["sold"] and not p["sold"]:
-                qty, assumed = (_capped(p, c), False) if p["quantity"] else (1, True)
-                events.append(_event(db, "sold", qty, assumed, cur_scan, c, prev_scan, p,
-                                     session_id, session_first_seen))
-            elif (not c["sold"] and p["quantity"] is not None and c["quantity"] is not None
-                  and c["quantity"] < _capped(p, c)):
-                events.append(_event(db, "partial", _capped(p, c) - c["quantity"], False, cur_scan, c,
-                                     prev_scan, p, session_id, session_first_seen))
-    else:
-        # A new listing: anything already greyed out sold since it was listed (after the seller's
-        # previous scan, if any). How many isn't shown. A sold row the previous scan already showed
-        # sold was counted then (relisting clears sold rows), so it's skipped, one for one. Its name
-        # is compared as same_session compares names: a greyed row is fainter, and one reading a
-        # letter off ('Red Hwarang Shirl') was counted again when names had to be equal (2026-10-09).
-        session_id, session_first_seen = scan_id, cur_scan["scanned_at"]
-        prev_rows = _rows(db, prev_scan["id"]) if prev_scan is not None and not new_shop else []
-        # The game server's data says how many each slot was put up with (listed_quantity): what has sold of it is
-        # exact. A slot the seller's previous scan had too (same_slots) sold what it had then minus what's left now,
-        # between the two visits (sold / partial); one not seen before sold it all since it was put up
-        # (sold_on_first_sight / partial_on_first_sight, part of it). Until 2026-11-15 only greyed rows counted, as
-        # one bundle "assumed" when the amount wasn't shown (56% of them), and part-sold slots seen first not at all.
-        exact = [c for c in cur_rows if _get(c, "listed_quantity")]
-        before = same_slots(prev_rows, exact)
-        for c in exact:
-            p = before.get(c["id"])
-            left = c["quantity"] or 0
-            then = c["listed_quantity"] if p is None or p["quantity"] is None else min(p["quantity"], c["listed_quantity"])
-            qty = then - left
-            if qty <= 0:
-                continue
-            kind = ("sold" if c["sold"] else "partial") if p is not None else (
-                "sold_on_first_sight" if c["sold"] else "partial_on_first_sight")
-            events.append(_event(db, kind, qty, False, cur_scan, c, prev_scan, p, session_id, session_first_seen))
-        # Screen readings: anything already greyed out sold since it was listed (after the seller's previous scan, if
-        # any). How many isn't shown. A sold row the previous scan already showed sold was counted then (relisting
-        # clears sold rows), so it's skipped, one for one.
-        sold_before = [r for r in prev_rows if r["sold"]]
-        counted = _sold_before(sold_before, [c for c in cur_rows if c["sold"] and not _get(c, "listed_quantity")])
-        for c in cur_rows:
-            if c["sold"] and c["id"] not in counted and not _get(c, "listed_quantity"):
-                qty, assumed = _first_sight_quantity(db, c)
-                events.append(_event(db, "sold_on_first_sight", qty, assumed, cur_scan, c, prev_scan, None,
-                                     session_id, session_first_seen))
-    note = "continues" if same else "new session: " + note
-    db.execute("UPDATE scans SET session_id = ?, session_note = ? WHERE id = ?",
-               (session_id, note + (f"; {seller_note}" if seller_note else ""), scan_id))
+    for c in cur_rows:
+        if _get(c, "listed_quantity"):
+            qty = c["listed_quantity"] - (c["quantity"] or 0)
+            if qty > 0:
+                kind = "sold_on_first_sight" if c["sold"] else "partial_on_first_sight"
+                events.append(_event(db, kind, qty, False, cur_scan, c, None, None, scan_id, cur_scan["scanned_at"]))
+        elif c["sold"]:   # (a screen reading: greyed out, how many not always shown)
+            qty, assumed = _first_sight_quantity(db, c)
+            events.append(_event(db, "sold_on_first_sight", qty, assumed, cur_scan, c, None, None, scan_id,
+                                 cur_scan["scanned_at"]))
+    seller_id, shop_id = _get(cur_scan, "seller_id"), _get(cur_scan, "shop_id")
+    if seller_id is not None and shop_id is not None and events:
+        # (the same shop read again: one sale a slot and item, the later read's)
+        position = {c["id"]: c["position"] for c in cur_rows}
+        kept = []
+        for ev in events:
+            others = db.execute(
+                "SELECT s.id, julianday(sc.scanned_at) FROM sales s JOIN scans sc ON sc.id = s.scan_id "
+                "JOIN listings l ON l.id = s.listing_id WHERE sc.seller_id = ? AND sc.shop_id = ? AND sc.id != ? "
+                "AND l.position IS ? AND s.item_id IS ?",
+                (seller_id, shop_id, scan_id, position.get(ev["listing_id"]), ev["item_id"])).fetchall()
+            now = db.execute("SELECT julianday(?)", (cur_scan["scanned_at"],)).fetchone()[0]
+            if any(t is not None and t > now for _, t in others):
+                continue   # (a later read of the shop has this slot's sale)
+            for sid, _ in others:
+                db.execute("DELETE FROM sales WHERE id = ?", (sid,))
+            kept.append(ev)
+        events = kept
+    db.execute("UPDATE scans SET session_id = ?, session_note = 'read' WHERE id = ?", (scan_id, scan_id))
     db.executemany(f"INSERT INTO sales ({', '.join(SALE_COLUMNS)}) VALUES ({', '.join('?' * len(SALE_COLUMNS))})",
                    [tuple(ev[c] for c in SALE_COLUMNS) for ev in events])
     return events
