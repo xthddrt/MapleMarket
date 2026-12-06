@@ -51,4 +51,4 @@ order = {"machine": "mini-5", "seen_at": "2026-12-06T09:00:00-06:00", "channel":
          "buy_limit": 700.0, "fair": 1000.0, "expected_profit": 400.0}
 got = cs.post_orders({"orders": [dict(order, item_id=cut), dict(order, item_id=kept, slot=4)]})["ids"]
 assert got[0] is None and got[1] is not None, got
-print("ok")
+print("OK")

@@ -9,13 +9,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tempfile
 
 import store
+import trade_items  # noqa: E402
 import buy_rule  # noqa: E402
 store._live_factors = lambda: None   # (the LIST_EXTRA prices; factors in the feed: the last check)
 
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 # (the three "scrolls" stat scrolls by id: the store's first tier is NX and the stat scrolls, owner 2026-11-30; they were
 #  made-up ids 1-3, which the store now ranks with the Etc items in the second tier)
-S1, S2, S3 = 2040001, 2040002, 2040003
+S1, S2, S3 = 2040001, 2040002, 2040300
 NAMES = {"Cheap Bulk": S1, "Dear Single": S2, "Big Margin": S3, "Hat NX": 4}
 store.traded_names = lambda: NAMES
 inventory = {"use": [{"slot": 0, "name": "Cheap Bulk", "count": 10, "why": "ok"},     # 10 x 9,999: ~97k back, 2k profit
@@ -181,11 +182,11 @@ checks.append(("one hat already in the store (filled again): the other isn't lis
                [e["name"] for e in chosen].count("Hat NX"), 0))
 # Which items get the slots (owner, 2026-10-16 evening): NX under 100k first, then the scrolls, then NX at 100k+ only in
 # slots left; a scroll split with the other account is listed like any other
-store.traded_names = lambda: {"Dear NX": 10, "Cheap NX": 11, "Low Scroll": 2040555, "Mid Scroll": 2040556}
+store.traded_names = lambda: {"Dear NX": 10, "Cheap NX": 11, "Low Scroll": 2040301, "Mid Scroll": 2040302}
 inv2 = {"use": [{"slot": 0, "name": "Low Scroll", "count": 1, "why": "ok"}, {"slot": 1, "name": "Mid Scroll", "count": 1, "why": "ok"}],
         "deco": [{"slot": 0, "name": "Dear NX", "count": 1, "why": "ok"}, {"slot": 1, "name": "Cheap NX", "count": 1, "why": "ok"}]}
-feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_000}, 2040555: {"item_id": 2040555, "fair": 9_000},
-         2040556: {"item_id": 2040556, "fair": 30_000}}
+feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_000}, 2040301: {"item_id": 2040301, "fair": 9_000},
+         2040302: {"item_id": 2040302, "fair": 30_000}}
 buys2 = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1000} for i in feed2]
 store.LIQUIDATION_TOP = False   # (the kind order these cases check: the rule before OWNER_DECISIONS 28)
 store.KIND_TIERS = True   # (and the kind tiers, before 2026-12-02)
@@ -198,7 +199,7 @@ chosen, notes = store.plan(inv2, feed2, buys2)
 checks.append(("4 slots: every scroll before the 400k NX; it gets the slot left", sorted(e["name"] for e in chosen),
                ["Cheap NX", "Dear NX", "Low Scroll", "Mid Scroll"]))
 store.SLOTS = 2
-chosen, notes = store.plan(inv2, feed2, buys2, split={2040556})
+chosen, notes = store.plan(inv2, feed2, buys2, split={2040302})
 checks.append(("a scroll the other account holds some of too (split) is listed all the same (owner, 2026-10-16 evening)",
                (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Mid Scroll"], False)))
 store.LIQUIDATION_TOP = True   # OWNER_DECISIONS 28: the most value (units x our list price) first, whatever the kind
@@ -304,9 +305,10 @@ checks.append(("by liquidation value, whatever the tab (owner, 2026-12-04: \"by 
 checks.append(("... 2 NX in Deco, 3 pieces in Equip: all listed (room for every one)",
                sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(2)}, _feed, [])[0]),
                ["Gear 0", "Gear 1", "Gear 2", "NX 0", "NX 1", "Subi Throwing-Stars"]))
-_two = {"deco": _nx(20), "use": [{"slot": k, "name": f"Scroll {k}", "count": 1, "item_id": 2040000 + k, "why": "ok"}
+_bought = sorted(trade_items.STAT_SCROLLS_BOUGHT)[:25]   # (stat scrolls we buy: a cut one goes to an NPC)
+_two = {"deco": _nx(20), "use": [{"slot": k, "name": f"Scroll {k}", "count": 1, "item_id": _bought[k], "why": "ok"}
                                  for k in range(25)]}
-_fs = {**_feed, **{2040000 + k: {"item_id": 2040000 + k, "fair": 5_000} for k in range(25)}}
+_fs = {**_feed, **{_bought[k]: {"item_id": _bought[k], "fair": 5_000} for k in range(25)}}
 checks.append(("a 30-slot tab nearly full goes first (owner, 2026-12-04): 25 cheap scrolls in Use (5k; 24+ of its 30 slots), "
                "20 NX in Deco (20k): 18 scrolls listed, no NX",
                (sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), len(store.plan(_two, _fs, [])[0])), (["use"], 18)))

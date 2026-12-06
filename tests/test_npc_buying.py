@@ -127,8 +127,11 @@ checks.append(("buy_order_now logs the order's purpose and serial",
 sync_client.get = lambda cfg, path, timeout=0: {"items": []}   # (the trip's feed: none here unless a test says so)
 store.partner_held_ids = lambda: set()
 ore = {"slot": 0, "name": "Black Crystal Ore", "count": 45, "item_id": 4020008}
-scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": 2040000 + i} for i in range(18)]
-feed = {4020008: {"fair": 3119.0}, **{2040000 + i: {"fair": 50_000.0 + i} for i in range(18)}}
+import trade_items  # noqa: E402
+# (18 stat scrolls we buy: one under the top-140 cut goes to an NPC, trade_items.cut_scroll)
+bought = sorted(trade_items.STAT_SCROLLS_BOUGHT)[:18]
+scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": bought[i]} for i in range(18)]
+feed = {4020008: {"fair": 3119.0}, **{bought[i]: {"fair": 50_000.0 + i} for i in range(18)}}
 store_policy._buys = lambda: []
 got, notes = store.plan({"etc": [ore], "use": scrolls[:3]}, feed, [])
 checks.append(("an NPC buy with a market price and slots to spare: listed (after the scrolls)",
