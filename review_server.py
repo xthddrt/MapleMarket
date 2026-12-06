@@ -373,7 +373,13 @@ def quotes_rows(db, previous=False):
 # first, a few hundred, so a tab opens at once; the whole list is fetched when the page needs more (owner, 2026-11-23:
 # "i mainly care about seeing the latest sales or highest sales when i go in ... when i click see more it takes longer"). The whole Sales list as
 # objects was 585 MB of JSON, over the 537 MB a string can be in Chrome: rows go as lists of values, under "cols".
-WARM = ("sales", "quotes")   # made ahead in the background
+LISTS_ON = os.environ.get("MARKET_LISTS") == "on"   # the Sales and Quotes tabs (owner, 2026-12-06: "i want to phase out
+# sales and quotes tab. just hide those for now. so i can bring it back if i want them. but i don't see the need to
+# constantly re-update those"): off, their buttons are hidden on every page (data-lists), "/" opens the Fair price tab,
+# /sales and their data answer 404, nothing makes them ahead, and central.db keeps no change log for them
+# (central_server.ensure_web_changes). Back: MARKET_LISTS=on in market.service's environment, and the pages'
+# data-lists buttons un-hidden; the Sales store then fills itself from every sale once.
+WARM = ("sales", "quotes") if LISTS_ON else ()   # made ahead in the background
 LIST_WARM_S = 3600        # ... remade this often; a visit never waits for one (only for the first, after a start)
 LIST_MAX_AGE_S = 1800     # Previously quoted: made when asked for, if it has no copy or its copy is older than this
 # Each list is also saved as it's made, and a restart takes the saved copy while it's young enough: before, every restart
@@ -727,8 +733,16 @@ class Handler(BaseHTTPRequestHandler):
             db.close()
 
     def answer(self, url, query, db):
-        if url.path == "/":
+        if url.path in ("/", "/sales") and not LISTS_ON:
+            if url.path == "/sales":
+                return self.send({"error": "the Sales and Quotes tabs are off (review_server.LISTS_ON)"}, code=404)
+            self.send_response(302)   # (the site opens on the Fair price tab while Sales and Quotes are off)
+            self.send_header("Location", "/fair")
+            self.end_headers()
+        elif url.path in ("/", "/sales"):
             self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
+        elif url.path in ("/api/sales", "/api/quotes") and not LISTS_ON:
+            self.send({"error": "the Sales and Quotes tabs are off (review_server.LISTS_ON)"}, code=404)
         elif url.path == "/api/data":
             ch = int(query.get("channel", [self.channel])[0])
             channels = [c for (c,) in db.execute("SELECT DISTINCT channel FROM crawls WHERE channel IS NOT NULL ORDER BY channel")]

@@ -5,6 +5,8 @@ sale is worked out again; offers and sales carry every verification flag; scans 
 again. A made-up PC database in a temp folder is synced through sync_client's own functions, its uploads
 handed to central_server's handlers in this process (no network; the review page's JSON is fetched from a
 server on 127.0.0.1). Prints each case and ends with "FAILURES: n"."""
+import os as _os
+_os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 import json, os, shutil, sqlite3, sys, tempfile, threading, urllib.error, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

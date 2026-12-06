@@ -4,6 +4,8 @@ waits once a copy exists; Previously quoted made only when asked for. Offline (l
 
     python tests/test_list_schedule.py      ends with FAILURES: n
 """
+import os as _os
+_os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 import os
 import sys
 

@@ -628,10 +628,17 @@ SID_CHANGES = ("CREATE TABLE IF NOT EXISTS sid_changes (id INTEGER PRIMARY KEY A
 
 def ensure_web_changes(db):
     """The log and its triggers, in the caller's transaction (none while there's no sales table: the first rebuild
-    makes it, then these)."""
+    makes it, then these). The Sales list's (WEB_CHANGES) only while the Sales and Quotes tabs are on
+    (review_server.LISTS_ON): off, its triggers are dropped and its log emptied, nothing written for it at each upload;
+    on again, the store sees its log started over and fills itself from every sale."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sales'").fetchone():
         have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        for statement in WEB_CHANGES + FP_CHANGES + SID_CHANGES:
+        if not review_server.LISTS_ON:
+            for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'web_*'").fetchall():
+                db.execute(f"DROP TRIGGER {name}")
+            if "web_changes" in have:
+                db.execute("DELETE FROM web_changes")
+        for statement in (WEB_CHANGES if review_server.LISTS_ON else WEB_CHANGES[:1]) + FP_CHANGES + SID_CHANGES:
             if not statement.startswith("CREATE TRIGGER") or statement.split(" ON ")[1].split()[0] in have:
                 db.execute(statement)   # (a table not made yet: its triggers later, and the refresh reads it whole till then)
 
@@ -3930,7 +3937,8 @@ def main():
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()
-    threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
+    if review_server.LISTS_ON:
+        threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
     threading.Thread(target=edge_loop, daemon=True).start()   # (the Buyers tab's market edge)
     threading.Thread(target=pcs_view, daemon=True).start()   # (the PCs tab's first build begun before anyone asks)
     READY.set()

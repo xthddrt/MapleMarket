@@ -6,6 +6,8 @@ list made whole from every sale, and only the sales touched were read again. Off
 
     python tests/test_sales_store.py      ends with FAILURES: n
 """
+import os as _os
+_os.environ["MARKET_LISTS"] = "on"   # (the Sales and Quotes lists, off on the site since 2026-12-06: tested on)
 import gzip
 import os
 import sqlite3
