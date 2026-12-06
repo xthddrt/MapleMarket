@@ -13,7 +13,7 @@ import trade_items as T  # noqa: E402
 db = sqlite3.connect(":memory:")
 db.execute("CREATE TABLE game_items (item_id, is_cash, sub_category, untradeable, info, nx_period_days)")
 kept, cut, nx = 2040801, 2040410, 1002000   # Gloves Attack Intermediate, Topwear MP Greater (7-day median under 10k), an NX hat
-spore, ore, sack, unseen, setup, chaos = 4000048, 4020008, 2100010, 4000000, 3010000, 2040803
+spore, ore, sack, unseen, setup, chaos = 4000048, 4010001, 2100010, 4000000, 3010000, 2040803   # (ore: Iron Ore, cut)
 db.executemany("INSERT INTO game_items VALUES (?, ?, '', 0, '{}', 0)",
                [(i, 0) for i in (kept, cut, spore, ore, sack, unseen, setup, chaos)] + [(nx, 1)])
 assert T.not_traded(cut) and T.not_traded(ore) and T.not_traded(str(ore)) and not T.not_traded(None)
@@ -32,13 +32,13 @@ assert not store.npc_sell("etc", ore)   # (a cut item we never bought: not sold)
 store.bought_for = lambda: ({}, {ore})
 assert store.npc_sell("etc", ore)   # (one we bought to list: to the NPC now)
 store.bought_for = lambda: ({}, set())
-store.traded_names = lambda: {"Black Crystal Ore": ore, "Mushmom Spore": spore}
+store.traded_names = lambda: {"Iron Ore": ore, "Mushmom Spore": spore}
 store._live_factors = lambda: None
-got, notes = store.plan({"etc": [{"slot": 0, "name": "Black Crystal Ore", "count": 5, "item_id": ore, "why": "ok"},
+got, notes = store.plan({"etc": [{"slot": 0, "name": "Iron Ore", "count": 5, "item_id": ore, "why": "ok"},
                                  {"slot": 1, "name": "Mushmom Spore", "count": 1, "item_id": spore, "why": "ok"}]},
                         {ore: {"item_id": ore, "fair": 3_000}, spore: {"item_id": spore, "fair": 400_000}}, [])
 assert [e["name"] for e in got] == ["Mushmom Spore"], got   # (the cut one we didn't buy: kept, not listed)
-assert "Black Crystal Ore: on the not-traded list (not_traded.json): not listed" in notes, notes
+assert "Iron Ore: on the not-traded list (not_traded.json): not listed" in notes, notes
 inv = {"use": [{"item_id": cut, "name": "cut", "count": 2, "slot": 3}, {"item_id": kept, "name": "kept", "count": 1, "slot": 4}]}
 assert store.npc_bound(inv) == [("use", "cut", 2, 1)], store.npc_bound(inv)
 

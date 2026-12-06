@@ -14,7 +14,8 @@ import json
 import sys
 from datetime import datetime
 
-ALWAYS = {2040803}   # Gloves Attack Scroll: Chaos (owner: "we trade that even though it hasn't traded in last 7 days")
+ALWAYS = {2040803,   # Gloves Attack Scroll: Chaos (owner: "we trade that even though it hasn't traded in last 7 days")
+          4020008}   # Black Crystal Ore (owner, 2026-12-06: "add back black crystore ore from non-traded list")
 FAIR_MIN = {"Etc": 20_000, "Use": 100_000, "Throwing Stars": 200_000, "Bullets": 200_000}
 MEDIAN_MIN = {"Scroll": 10_000}
 
