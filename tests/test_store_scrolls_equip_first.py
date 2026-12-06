@@ -55,6 +55,10 @@ checks.append(("scroll_or_gear: a stat scroll, a piece, a star set yes; an Etc i
                 (("scroll", SCROLL), ("equip", HAT), ("NX", STAR), ("scroll", ETC), ("NX", NX_BIG))],
                [True, True, True, False, False]))
 
+checks.append(("... and anything in the Use or Equip tab (owner, 2026-12-06: \"equips and use tab\"): a Black Sack in the Use tab yes, "
+               "the same id in the Etc tab no", [store.scroll_or_gear({"kind": "scroll", "item_id": 2100010, "tab": t}) for t in ("use", "etc")],
+               [True, False]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

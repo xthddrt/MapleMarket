@@ -1255,9 +1255,11 @@ def is_gear(e):
 def scroll_or_gear(e):
     """A stat scroll or a piece of equipment (stars and bullets with it): the slots' first pick with config.local.json's
     "store_scrolls_equip_first" (owner, 2026-12-05: "make them sell scrolls and equipments only if that can fill out the
-    shop"); NX, the Etc items and the other stackables only in the slots they leave."""
+    shop"); NX, the Etc items and the other stackables only in the slots they leave.
+    (Owner, 2026-12-06: "always prioritize listing equips and use tab as a priority": everything in the Equip and Use
+    tabs, the Use tab's other items too, e.g. the Black Sacks.)"""
     lo, hi = trade_items.STAT_SCROLL_IDS
-    return is_gear(e) or lo <= e["item_id"] <= hi
+    return e.get("tab") in ("equip", "use") or is_gear(e) or lo <= e["item_id"] <= hi
 
 
 def first_tier(e):
