@@ -978,6 +978,12 @@ def post_orders(body):
                     print(f"order refused: {row['seller']} is a blocked seller (trade_items.BLOCKED_SELLER_IDS)", flush=True)
                     ids.append(None)
                     continue
+                import trade_items
+                if trade_items.cut_scroll(row["item_id"]):   # (a PC on older code still orders it: never routed)
+                    print(f"order refused: {row['item_name']} is a stat scroll under the top-140 cut (trade_items.STAT_SCROLLS_BOUGHT)",
+                          flush=True)
+                    ids.append(None)
+                    continue
                 if row["ref_image"] is not None and (not isinstance(row["ref_image"], str) or len(row["ref_image"]) > REF_IMAGE_MAX):
                     row["ref_image"] = None   # (a picture is a reference only: never a reason to refuse the order)
                 if row["channel"] is None or row["room"] is None:

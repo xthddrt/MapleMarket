@@ -38,4 +38,17 @@ at = buyers.iso(time.time() - 60)
 edge.executemany("INSERT INTO offers VALUES (?, ?, 'x', 'stat scroll', 's', 1000, 1, 2000, 1, 1, ?, ?, NULL)",
                  [("a", kept, at, at), ("b", cut, at, at)])
 assert [r["item_id"] for r in buyers.edge_view(edge, ops, 1, None)["unordered"]] == [kept]
+
+# The server refuses an order for one from a PC still on older code
+import tempfile  # noqa: E402
+TMP = tempfile.mkdtemp(prefix="mm_scroll_cut_")
+os.environ.update(MARKET_ROOT=TMP, MARKET_DB=os.path.join(TMP, "central.db"))
+os.environ.pop("REVIEW_PASSWORD", None)
+import central_server as cs  # noqa: E402
+cs.DB = cs.open_db()
+order = {"machine": "mini-5", "seen_at": "2026-12-06T09:00:00-06:00", "channel": 5, "room": 15, "seller": "s", "title": "t",
+         "sign_x": 1, "sign_y": 1, "slot": 3, "item_name": "x", "price": 500, "bundle_size": 1, "units": 1,
+         "buy_limit": 700.0, "fair": 1000.0, "expected_profit": 400.0}
+got = cs.post_orders({"orders": [dict(order, item_id=cut), dict(order, item_id=kept, slot=4)]})["ids"]
+assert got[0] is None and got[1] is not None, got
 print("ok")
