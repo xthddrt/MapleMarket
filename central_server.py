@@ -3488,19 +3488,15 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
-        if url.path == "/api/status":   # for the PCs: is the server up, what has it got
+        if url.path == "/api/status":   # for a new PC or display's setup: the machine names the server has rows from
+            # (sync_client.bootstrap, linux/new_display.sh: a name taken refuses the setup, its rows would overwrite that
+            # machine's). Names only (owner, 2026-12-06: "just names"): the counts it gave read the whole scans table
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
-                count = lambda sql: db.execute(sql).fetchone()[0]
                 body = {"uploads": [dict(zip(("machine", "last_at", "rows", "files"), r))
-                                    for r in db.execute("SELECT machine, last_at, rows, files FROM uploads")],
-                        "scans": count("SELECT COUNT(*) FROM scans"),
-                        "sales": count("SELECT COUNT(*) FROM sales"),
-                        "scans_waiting": count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"),
-                        # sales not worked out (tried again every REBUILD_EVERY_S): see the server's log
-                        "scans_failed": count("SELECT COUNT(*) FROM scans WHERE session_note LIKE 'error:%'")}
+                                    for r in db.execute("SELECT machine, last_at, rows, files FROM uploads")]}
             finally:
                 db.close()
             return self.send(body)

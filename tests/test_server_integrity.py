@@ -514,7 +514,7 @@ checks.append(("review page: NULL counts as not verified; 'Not verified' looks a
 checks.append(("every database connection the requests opened is closed (L8), but the server's lasting ops connection",
                (len(opened) >= 4, all(closed(c) for c in opened if c is not cs.OPS), cs.OPS is None or not closed(cs.OPS)),
                (True, True, True)))
-checks.append(("/api/status: scans waiting and failed", (status["scans_waiting"], status["scans_failed"]), (0, 0)))
+checks.append(("/api/status: the machine names only (no counts read over every scan)", sorted(status), ["uploads"]))
 checks.append(("/api/coverage: every room's last crawl and the busy channels, as lists; not without the token",
                (isinstance(coverage.get("rooms"), list), isinstance(coverage.get("active"), list), "now" in coverage,
                 all(len(r) == 4 for r in coverage["rooms"]), coverage_open), (True, True, True, True, False)))
