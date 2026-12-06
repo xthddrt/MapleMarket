@@ -259,6 +259,9 @@ def claim():
             _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
             return []
         got = r.get("orders") or []
+        if r.get("feed"):   # (the orders' items' price now, from the server: our copy may be minutes behind)
+            import buyer
+            buyer.take_prices(r["feed"], r.get("feed_snapshot_ms"))
         if not got:
             _state["open"] = 0   # (none to take: the idle loop waits again, not claiming over and over; the poll
             WAKE.clear()         #  tells the next one)

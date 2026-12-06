@@ -1421,7 +1421,7 @@ def claim_orders(body):
         db.commit()
     if rows:
         orders_changed()   # (an account on a trip now: where the next rooms go may have changed, route_room)
-    return {"orders": rows}
+    return with_prices({"orders": rows})
 
 
 def order_results(body):
@@ -2524,18 +2524,43 @@ _FEED_CACHE = {"mtime": None, "fair": {}}
 
 def _feed_fair():
     """{item_id: fair} from the published feed (cached until the file changes); {} without one."""
+    return _feed_load()["fair"]
+
+
+def _feed_load():
+    """The published feed, read again only when its file changes: {"fair": {item_id: fair}, "rows": {item_id: row},
+    "snapshot_ms"}; empty without one."""
     p = os.path.join(ROOT, "feed_web", "items.json")
     try:
         m = os.path.getmtime(p)
     except OSError:
-        return {}
+        return {"fair": {}, "rows": {}, "snapshot_ms": None}
     if _FEED_CACHE["mtime"] != m:
         with open(p, encoding="utf-8") as fh:
-            _FEED_CACHE["items"] = json.load(fh)["items"]
-        _FEED_CACHE["fair"] = {int(r["item_id"]): float(r.get("fair") or 0.0) for r in _FEED_CACHE["items"]
-                               if r.get("item_id") is not None}
+            d = json.load(fh)
+        _FEED_CACHE["items"] = d["items"]
+        _FEED_CACHE["rows"] = {int(r["item_id"]): r for r in d["items"] if r.get("item_id") is not None}
+        _FEED_CACHE["fair"] = {i: float(r.get("fair") or 0.0) for i, r in _FEED_CACHE["rows"].items()}
+        _FEED_CACHE["snapshot_ms"] = (d.get("meta") or {}).get("snapshot_ms")
         _FEED_CACHE["mtime"] = m
-    return _FEED_CACHE["fair"]
+    return _FEED_CACHE
+
+
+def with_prices(answer):
+    """A claim's answer with its orders' items' rows of the published feed, "feed": {item_id: row}, and its
+    "feed_snapshot_ms" (owner, 2026-12-06: "why can't a buyer just fetch the price of the items it has buy order for"):
+    the buyer checks the order, and the shop at the trip's end, on the price of now, not on its own copy, which an idle
+    buyer pulls only as an order comes (order 1521, 2026-12-05: declined by 227 mesos on a copy 17 min old). No feed
+    here, or an error: the answer as it was (the buyer's own copy decides)."""
+    try:
+        f = _feed_load()
+        rows = {str(o["item_id"]): f["rows"][int(o["item_id"])] for o in answer.get("orders") or []
+                if o.get("item_id") is not None and int(o["item_id"]) in f["rows"]}
+        if rows:
+            answer.update(feed=rows, feed_snapshot_ms=f["snapshot_ms"])
+    except Exception:   # noqa: BLE001  (the order goes out all the same)
+        pass
+    return answer
 
 
 def money_worth(accounts):

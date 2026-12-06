@@ -214,25 +214,6 @@ def stock_held(item_id):
 
 
 def order_units(order):
-    """_order_units; a buy-rule decline on our pricing feed where the order's own fair (the sending PC's feed) differs:
-    the feed pulled now and the order checked once more. An idle buyer's feed is pulled only as an order comes, and that
-    order was checked on the copy held (feed()): order 1521, 2026-12-05 23:37 UTC, Bandage Strip at 120,000, declined by
-    Brahma on a fair of 162,912 (bid 119,773), the scraper's newer feed 167,841 (bid 123,397), Brahma's last order 17 min
-    before."""
-    want, why = _order_units(order)
-    if want == 0 and why.startswith("declined by the buy rule here") and order.get("fair"):
-        row = (_feed["items"] or {}).get(order.get("item_id")) or {}
-        if row.get("fair") is not None and round(row["fair"]) != round(order["fair"]) and sync_client.configured():
-            _feed["pulled"] = time.time()
-            try:
-                _pull_feed()
-            except SystemExit:   # (config.local.json incomplete: the check stands)
-                return want, why
-            want, why = _order_units(order)
-    return want, why
-
-
-def _order_units(order):
     """(units the buy rule takes of a buy order's offer with this PC's own stack, why) before going for it: the
     sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
     travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
@@ -301,6 +282,23 @@ def _pull_feed():
         _feed["items"], _feed["meta"] = {r["item_id"]: r for r in d["items"]}, d["meta"]
     except Exception as e:   # keep the last one (its age decides)
         note(f"couldn't pull the pricing feed ({type(e).__name__}: {e})")
+
+
+def take_prices(rows, snapshot_ms):
+    """The rows of the feed the server sent with a claim (central_server.with_prices: the orders' items' price now)
+    taken into our copy, so the order's check and the shop's at the trip's end use them; the rest of our copy as it
+    is. A server too slow to answer sends none: our most recent copy decides (owner, 2026-12-06: "if the server is very
+    lagged out just use the most recent price you have"). Not taken: no copy of ours yet (feed() pulls one), or rows
+    older than ours."""
+    held = (_feed["meta"] or {}).get("snapshot_ms")
+    if _feed["meta"] is None or not rows or (held and snapshot_ms and snapshot_ms < held):
+        return 0
+    for k, row in rows.items():
+        try:
+            _feed["items"][int(k)] = row
+        except (TypeError, ValueError):
+            pass
+    return len(rows)
 
 
 def feed():
