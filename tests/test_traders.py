@@ -44,12 +44,13 @@ def order(price, room=5, profit=20_000, units=1, bundle=1, **kw):
     return i
 
 
-def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None):
-    """A beat; its slots used by tab: `tabs`, else `fullest` in Use and none in the others."""
+def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None, stock=None, slots=18):
+    """A beat; its slots used by tab: `tabs`, else `fullest` in Use and none in the others. stock: the store rows its
+    stock would fill (None: a runner from before 2026-12-06)."""
     tabs = tabs or {"equip": 0, "use": fullest, "etc": 0}
     return cs.trader_beat({"account": account, "machine": MACHINE[account], "mesos": mesos, "held": sum(tabs.values()),
-                           "tabs": tabs, "available": available, "in_game": True, "slots": 18,
-                           "store_open": store_open, "store_setup": False, "channel": None})
+                           "tabs": tabs, "available": available, "in_game": True, "slots": slots,
+                           "store_open": store_open, "store_setup": False, "channel": None, "stock": stock})
 
 
 SCROLL, EQUIP, NX = 2040804, 1302000, 1002999   # (made-up ids: a Use item, an Equip one, an NX one (Deco))
@@ -280,6 +281,51 @@ src = open(os.path.join(ROOT, "traders.py"), encoding="utf-8").read() + open(os.
 checks.append(("the old switches are gone from the runner",
                [k for k in ("top_buyer", "backup_buyer", "alternate_priority", "hold_kinds", "race_orders", "store_every",
                             "buyer_store", '"no_store"') if k in src], []))
+
+# the short-stock swap (owner, 2026-12-06: "add a swap logic where illusionist didn't even have enough items to fill out
+# their entire shop. that should also be a swap trigger")
+orders_off()
+cs._make_buyer(db, B, "test"); db.commit()
+beat(B, 57_000_000, fullest=10, stock=30)
+beat(I, 2_000_000, fullest=5, store_open=True, stock=6)
+checks.append(("the seller's stock fills 6 of 18, the buyer's 18: within SHORT_GAP_S of the last swap, no swap", buyer(), B))
+gap, cs.SHORT_GAP_S = cs.SHORT_GAP_S, 0
+beat(I, 2_000_000, fullest=5, store_open=True, stock=6)
+checks.append(("... after it: the seller is the buyer now", buyer(), I))
+checks.append(("... why", cs.trader_state(db)["swap"]["why"],
+               "Illusionists's stock filled 6 of its 18 store slots; Brahma's fills 18"))
+beat(B, 57_000_000, fullest=10, stock=30)
+beat(I, 2_000_000, fullest=5, stock=6)
+checks.append(("... no swap back: the new seller's stock fills its store", buyer(), I))
+cs._make_buyer(db, B, "test"); db.commit()
+beat(B, 57_000_000, fullest=10, stock=4)
+beat(I, 2_000_000, fullest=5, store_open=True, stock=6)
+checks.append(("the seller short (6) but the buyer's fills fewer (4): no swap", buyer(), B))
+beat(I, 2_000_000, fullest=21, store_open=True, stock=6)
+beat(B, 57_000_000, fullest=10, stock=30)
+checks.append(("the seller short but no room to buy (21 in a tab, over ROOM_AT): no swap", buyer(), B))
+beat(I, 2_000_000, fullest=5, store_open=True, stock=None)
+beat(B, 57_000_000, fullest=10, stock=30)
+checks.append(("the seller's stock not known (a runner before it): no swap", buyer(), B))
+beat(I, 2_000_000, fullest=5, store_open=True, stock=12, slots=12)
+beat(B, 57_000_000, fullest=10, stock=30)
+checks.append(("a 12-slot store filled by 12: not short, no swap", buyer(), B))
+cs.SHORT_GAP_S = gap
+# the runner's side: the store rows its stock would fill (traders._stock)
+import buyer as _buyer_mod, json as _json, store as _store, store_policy as _sp, traders as _tr  # noqa: E401,E402
+_saved = (_buyer_mod.feed, _store.plan, _sp._buys, _sp.OPEN_ROWS, dict(_tr.STATUS))
+_buyer_mod.feed, _sp._buys = (lambda: {1: {}}), (lambda: [])
+_store.plan = lambda inventory, feed, buys, **kw: ([{"item_id": 1}] * 3, [])
+_tr.STATUS["store_open"] = False
+checks.append(("runner: no store open, the plan lists 3: stock 3", _tr._stock({}), 3))
+_sp.OPEN_ROWS = os.path.join(tempfile.mkdtemp(), "open_rows.json")
+_json.dump({"rows": [{"item_id": 1, "sold": False}] * 4 + [{"item_id": 2, "sold": True}]}, open(_sp.OPEN_ROWS, "w"))
+_tr.STATUS["store_open"] = True
+checks.append(("... its store open with 4 unsold rows (1 sold): stock 7", _tr._stock({}), 7))
+_buyer_mod.feed = lambda: None
+checks.append(("... no fresh pricing feed: not known (None)", _tr._stock({}), None))
+_buyer_mod.feed, _store.plan, _sp._buys, _sp.OPEN_ROWS = _saved[:4]
+_tr.STATUS.clear(); _tr.STATUS.update(_saved[4])
 
 bad = 0
 for name, g, want in checks:

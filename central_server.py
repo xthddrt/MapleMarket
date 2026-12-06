@@ -798,6 +798,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN tabs TEXT")   # (... and its slots used by tab, the same day)
     if "backup" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN backup INTEGER")   # (... and before the backup buyer, 2026-12-04)
+    if "stock" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN stock INTEGER")   # (... and before the store rows its stock fills, 2026-12-06)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -977,7 +979,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "holds", "setup", "channel", "fullest", "tabs")
+            "holds", "setup", "channel", "fullest", "tabs", "stock")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1004,6 +1006,8 @@ TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with
 #                    for other tabs")
 TAB_OF_KIND = {"equipment": "equip", "stat scroll": "use", "stars": "use", "etc": "etc"}   # (_group_of's kinds; NX: Deco)
 HOT_PROFIT = 200_000   # a room with an order expected to make this much or more goes to every account that can take it
+SHORT_GAP_S = 30 * 60  # the short-stock swap (_swap_if_short) waits this long after the last swap of any kind: a store
+#                        closed and opened again costs minutes, and the mesos swap mustn't be undone on the next beat
 
 
 def _held_by(db, account):
@@ -1076,6 +1080,37 @@ def _swap_if_full(db, live):
         why = f"{buyer} was full ({used} slots in a tab); {to['account']} had room ({_used(to)})"
     _make_buyer(db, to["account"], why)
     return to["account"]
+
+
+def _fills(t):
+    """The store rows an account's stock would fill: its stock (the beat's "stock": its open store's unsold rows and what
+    else it holds that the store would list), at most its store's slots. None: not known (a runner before 2026-12-06)."""
+    return None if t.get("stock") is None else min(int(t["stock"]), int(t.get("slots") or 18))
+
+
+def _swap_if_short(db, live):
+    """A seller whose stock can't fill its store, with room to buy (ROOM_AT), and a buyer whose stock would fill more
+    rows of a store: the seller is the buyer from now, so the stock goes on sale (owner, 2026-12-06: "add a swap logic
+    where illusionist didn't even have enough items to fill out their entire shop. that should also be a swap trigger").
+    Not within SHORT_GAP_S of the last swap. Its account, or None: no swap."""
+    buyer = _buyer(live)
+    if buyer is None:
+        return None
+    b = next(t for t in live if t["account"] == buyer)
+    try:
+        last = datetime.fromisoformat(str(b["chosen_at"]).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if (datetime.now(timezone.utc) - last).total_seconds() < SHORT_GAP_S or _fills(b) is None:
+        return None
+    short = [t for t in live if t["account"] != buyer and _fills(t) is not None and _fills(t) < int(t.get("slots") or 18)
+             and _used(t) <= ROOM_AT and _fills(t) < _fills(b)]
+    if not short:
+        return None
+    s = min(short, key=lambda t: (_fills(t), t["account"]))
+    _make_buyer(db, s["account"], f"{s['account']}'s stock filled {_fills(s)} of its {s.get('slots') or 18} store slots; "
+                                  f"{buyer}'s fills {_fills(b)}")
+    return s["account"]
 
 
 def _swap_for_mesos(db, live, account, cost):
@@ -1241,9 +1276,10 @@ def trader_state(db, account=None):
 
 
 def trader_beat(body):
-    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "tabs", "fullest", "note"} ->
-    trader_state for that account. The buyer swapped when it's full (_swap_if_full). Open orders are told again when
-    what routes them changed (mesos, can take orders, its room, the buyer)."""
+    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "tabs", "fullest", "stock",
+    "note"} -> trader_state for that account. The buyer swapped when it's full (_swap_if_full), or when a seller's stock
+    can't fill its store and the buyer's fills more (_swap_if_short). Open orders are told again when what routes them
+    changed (mesos, can take orders, its room, the buyer)."""
     account, machine = str(body.get("account") or ""), str(body.get("machine") or "")
     if not account or not machine:
         raise ValueError("a trader's beat needs its account and machine")
@@ -1258,17 +1294,18 @@ def trader_beat(body):
         setup = int(bool(body.get("store_setup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
-                   "holds, setup, channel, fullest, tabs) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, "
-                   "?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
+                   "holds, setup, channel, fullest, tabs, stock) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
+                   "?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
-                   "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs",
+                   "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs, stock = excluded.stock",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    holds, setup, num("channel"), fullest, tabs))
+                    holds, setup, num("channel"), fullest, tabs, num("stock")))
         stale = reopen_stale_claims(db)
-        swapped = _swap_if_full(db, _live_traders(db))
+        live = _live_traders(db)
+        swapped = _swap_if_full(db, live) or _swap_if_short(db, live)
         db.commit()
         state = trader_state(db, account)
     if (stale or swapped or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))

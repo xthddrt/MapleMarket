@@ -34,7 +34,9 @@ STALE_S = 120             # no answer from the server for this long: this accoun
 DEFAULT_SLOTS = 18
 
 STATUS = {"store_open": False, "store_setup": False, "in_game": True, "available": True, "held": None, "tabs": None,
-          "note": None}   # (the runner's loop)
+          "stock": None, "note": None}   # (the runner's loop)
+STOCK_EVERY_S = 60   # the store rows our stock would fill (note_held's "stock") counted again only this often (a
+#                      store plan reads the buy log)
 _state = {"state": None, "at": 0.0, "thread": False, "warned": None}
 _now = threading.Event()   # (set: beat at once, beat_now)
 
@@ -280,13 +282,14 @@ def note_held():
     and no order for a tab that is full: central_server)."""
     import store
     import store_policy
-    n, tabs = 0, {}
+    n, tabs, inventory = 0, {}, {}
     for tab in store.STOCK_TABS + ("equip",):
         rows = store.server_tab(tab)
         if rows is None:
             return   # (not known this way now: the last count stays)
         n += len(rows)
         tabs[tab] = len(rows)
+        inventory[tab] = rows
     if STATUS.get("store_open"):
         try:
             d = json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))
@@ -300,3 +303,33 @@ def note_held():
             pass
     STATUS["tabs"] = {t: tabs.get(t, 0) for t in TABS_30.values()}
     STATUS["held"] = n
+    if time.time() - _stock_at[0] >= STOCK_EVERY_S:
+        _stock_at[0] = time.time()
+        STATUS["stock"] = _stock(inventory)
+
+
+_stock_at = [0.0]
+
+
+def _stock(inventory):
+    """The store rows our stock would fill (the server's short-stock swap, central_server._swap_if_short; owner,
+    2026-12-06): our open store's unsold rows and what the store's plan would list from what we hold (store.plan, as the
+    store is filled: the feed's fair, every rule of what is listed). None: not known (no fresh pricing feed)."""
+    import buyer
+    import store
+    import store_policy
+    feed = buyer.feed()
+    if not feed:
+        return None
+    try:
+        listings, _ = store.plan(inventory, feed, store_policy._buys())
+    except Exception:   # noqa: BLE001  (not known this time: the server's swap waits for a count)
+        return None
+    unsold = 0
+    if STATUS.get("store_open"):
+        try:
+            unsold = sum(1 for r in json.load(open(store_policy.OPEN_ROWS, encoding="utf-8")).get("rows") or []
+                         if not r.get("sold"))
+        except (OSError, ValueError, TypeError):
+            pass
+    return unsold + len(listings)
