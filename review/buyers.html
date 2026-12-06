@@ -74,7 +74,7 @@
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it; click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
-  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div></details>
+  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
   <p class="muted" id="note"></p>
@@ -199,8 +199,8 @@ function render() {
   }).join("");
   const f = data.flips;
   $("flips").innerHTML = f.map(x => `<tr><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
-    <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.held_h.toFixed(1)} h</td></tr>`).join("") +
-    (f.length ? `<tr><td class="l" colspan="6"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="8">No sales matched to our buys in the last ${W}.</td></tr>`);
+    <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
+    (f.length ? `<tr><td class="l" colspan="7"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="9">No sales matched to our buys in the last ${W}.</td></tr>`);
   $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
     Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee.
     Holdings: only what we bought to sell; Listed = hours in our store.`;

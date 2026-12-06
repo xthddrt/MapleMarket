@@ -153,12 +153,13 @@ def fifo(buys, sales, outs=()):
             continue
         units = int(r.get("units") or 1)
         net_each = float(r.get("net") or r.get("paid") or 0) / max(units, 1)
+        sold_each = float(r["paid"]) / max(units, 1) if r.get("paid") else None   # (the store's price, before the fee)
         q = lots.get(iid) or []
         while units and q:
             take = min(units, q[0][1])
             flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(q[0][0]), "sold_at": iso(t),
-                          "units": take, "paid": q[0][2], "net": net_each, "profit": round((net_each - q[0][2]) * take),
-                          "held_h": round((t - q[0][0]) / 3600, 1)})
+                          "units": take, "paid": q[0][2], "sold_each": sold_each, "net": net_each,
+                          "profit": round((net_each - q[0][2]) * take), "held_h": round((t - q[0][0]) / 3600, 1)})
             q[0][1] -= take
             units -= take
             if not q[0][1]:
@@ -224,6 +225,16 @@ def _tab(iid, group_of=None):
     return TAB_OF_ID.get(iid // 1_000_000)
 
 
+def listed_in(rep):
+    """-> secs(item_id, name, lo, hi): the seconds an item stood in our store between lo and hi (unix s), from the
+    report's listed spans (buyer_report.listed_spans; a row read without an id by its name)."""
+    by_id, by_name = {}, {}
+    for iid, name, a, b in (rep or {}).get("listed") or []:
+        (by_id.setdefault(iid, []) if iid is not None else by_name.setdefault(name, [])).append((a, b))
+    return lambda iid, name, lo, hi: sum(max(0, min(b, hi) - max(a, lo))
+                                         for a, b in by_id.get(iid, []) + by_name.get(name, []))
+
+
 def holdings(inv, rep, fair_of, now, group_of=None):
     """What an account holds, by inventory slot (owner, 2026-12-02: "instead of units, it should first say slots. so
     stackables that are all in one stack is a slot"): its latest inventory record (taken as its store opens, before
@@ -274,9 +285,7 @@ def holdings(inv, rep, fair_of, now, group_of=None):
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
     _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [])
     listed_since = (rep or {}).get("listed_since")
-    by_id, by_name = {}, {}
-    for iid, name, a, b in (rep or {}).get("listed") or []:
-        (by_id.setdefault(iid, []) if iid is not None else by_name.setdefault(name, [])).append((a, b))
+    listed_secs = listed_in(rep)
     out, tabs, store = [], dict(other), 0
     for r in items.values():
         stacks = [st for st in r.pop("stacks") if st[1] > 0]
@@ -315,8 +324,7 @@ def holdings(inv, rep, fair_of, now, group_of=None):
         if listed_since is None:
             r.update(listed_h=None, listed_partial=False)
         else:
-            lo = max(held or 0, listed_since)
-            secs = sum(max(0, min(b, now) - max(a, lo)) for a, b in by_id.get(r["item_id"], []) + by_name.get(r["name"], []))
+            secs = listed_secs(r["item_id"], r["name"], max(held or 0, listed_since), now)
             r.update(listed_h=round(secs / 3600, 1), listed_partial=held is None or held < listed_since)
         out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
@@ -395,7 +403,12 @@ def view(ops, hours, fair_of, group_of, now=None):
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of)
         f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [])
-        f = [dict(x, account=t["account"]) for x in f if (utc(x["sold_at"]) or 0) >= lo]
+        # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
+        #  None: no store opening logged on the account; from the first logged when bought before it)
+        secs, since = listed_in(rep), rep.get("listed_since")
+        f = [dict(x, account=t["account"], listed_h=None if since is None else round(secs(
+                 x["item_id"], x["name"], max(utc(x["bought_at"]), since), utc(x["sold_at"])) / 3600, 1))
+             for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
         mine = [o for o in orders if o["account"] == t["account"]]
         accounts.append(dict(t, status=status, live=takes, up=up, sell_only=sell_only, report_at=rep_at,
@@ -615,6 +628,11 @@ def selfcheck():
     _, lots = fifo([{"at": "2026-12-01T00:00:00Z", "item_id": 1, "units": 2, "price_each": 100}],
                    [{"at": "2026-12-01T02:00:00Z", "item_id": 1, "units": 1, "net": 200}])
     assert lots[1][0][1] == 1
+    f, _ = fifo([{"at": "2026-12-01T00:00:00Z", "item_id": 1, "units": 1, "price_each": 100}],
+                [{"at": "2026-12-01T02:00:00Z", "item_id": 1, "units": 1, "paid": 300, "net": 291}])
+    assert f[0]["sold_each"] == 300 and f[0]["net"] == 291, f
+    secs = listed_in({"listed": [[1, "x", 0, 50], [1, "x", 100, 200], [None, "y", 0, 99]]})
+    assert secs(1, "x", 40, 150) == 60 and secs(2, "y", 0, 10) == 10 and secs(3, "z", 0, 9) == 0
     assert no_trip("not bought: the money account can't afford it") == "no_mesos"
     assert from_result({"status": "done", "result": "bought 1 at 5"}) == "bought"
     assert from_result({"status": "open"}) == "waiting"
