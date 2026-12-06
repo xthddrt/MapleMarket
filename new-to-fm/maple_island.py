@@ -633,7 +633,9 @@ class Player:
         hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
         img = self.gio.capture(hwnd, self.sr.client_rect(hwnd))
         h, w = img.shape[:2]
-        res, _ = self.sr.ocr(img[h // 4:3 * h // 4, w // 4:3 * w // 4])
+        # (ocr_small, not ocr: no enlarging first; 0.4 s a look on mini-5 :11 against ocr's 1.3-1.7 s, the box's question
+        #  sat 6.5-8.3 s before Enter; owner, 2026-12-06: "the wait ... to click yes is forever. shorten it")
+        res, _ = self.sr.ocr_small(img[h // 4:3 * h // 4, w // 4:3 * w // 4])
         text = "".join(c for c in " ".join(t for _, t, _ in res or []).lower() if c.isalnum())
         return "howmany" in text or "wouldyouliketouse" in text
 
