@@ -35,7 +35,6 @@
   tr.off td { opacity: .7; }
   .err { color: var(--bad); }
   /* the uptime grid: a dot per 2 hours, GitHub's greens (owner, 2026-12-02) */
-  .held { border-color: var(--warn); } .held p { margin: 4px 0; }
   .up { overflow-x: auto; }
   .up table { width: auto; font-size: 12px; }
   .up td, .up th { border: 0; padding: 2px 8px 2px 0; }
@@ -52,7 +51,6 @@
   <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button class="on">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
 </header>
 <main>
-  <div class="card held" id="held" hidden></div>
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="card up" id="up"></div>
   <div class="tbl"><table>
@@ -77,7 +75,6 @@ const STATE = {scraping: "scraping", off: "not scraping", store: "in its store",
 function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length;
-  renderHeld();
   document.getElementById("sum").innerHTML =
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
@@ -90,44 +87,6 @@ function render() {
     <td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : ""}</td></tr>`).join("");
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
     `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game.`;
-}
-function renderHeld() {   // the price refresh never builds from the start on its own: what waits for the owner's call
-  const h = data.held, box = document.getElementById("held");
-  box.hidden = !h || !((h.late || []).length || h.waiting);
-  if (box.hidden) return;
-  // (owner, 2026-12-03: "make that notification more descriptive so i don't need to ask you each time. so i can have a quick
-  //  assessment of its worth a refit. or why it happened")
-  const t = ms => ms == null ? "the start" : new Date(ms).toLocaleString([], {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
-  const n = v => (v || 0).toLocaleString(), pct = v => `${(100 * v).toLocaleString(undefined, {maximumFractionDigits: 1})}%`;
-  const names = Object.fromEntries((data.pcs || []).map(p => [p.machine, p.name]));
-  const late = h.late || [], sum = k => late.reduce((a, l) => a + (l[k] || 0), 0);
-  const scans = sum("scans"), sales = sum("sales"), period = sum("period_scans"), rows = sum("rows");
-  const tablesOf = l => l.tables === true ? ["a table the prices read (not recorded which)"] : (l.tables || []);
-  const verdict = !late.length ? "" : !scans && !rows
-      ? `Nothing was left out: only ${[...new Set(late.flatMap(tablesOf))].join("; ") || "a table the prices read"} changed. The past prices keep ` +
-        `the old version; a refit only matters if that change was meant to stay (an item list that changes and changes back is a PC ` +
-        `sending its own copy).`
-      : !scans ? `${n(rows)} past rows changed with no late shop reads (sales worked out again, or a correction): a refit puts the change ` +
-        `into those items' past prices.`
-      : (period && scans / period < 0.02 && sales < 50)
-      ? `Small: ${n(scans)} late shop reads with ${n(sales)} sales, ${pct(scans / (period || 1))} of the shop reads in their hours. Dropping them is fine.`
-      : `Sizeable: ${n(scans)} late shop reads with ${n(sales)} sales${period ? `, ${pct(scans / period)} of the shop reads in their hours` : ""}. ` +
-        `A refit (about 20 min here) puts them into those items' prices.`;
-  const entry = l => {
-    const parts = !l.rows && !l.scans ? ["no rows left out"] : [`${l.rows != null ? `${n(l.rows)} changed rows` : "changed rows"} dated ` +
-      `${t(l.from)} – ${t(l.to)}` + (l.late_h != null ? `, changed ${l.late_h} h after their time on average (${l.late_h_max} h at most)` : "")];
-    if (l.scans) parts.push(`${n(l.scans)} late shop reads with ${n(l.sales)} sales` + (l.period_scans ? ` (${pct(l.scans / l.period_scans)} of the ${n(l.period_scans)} reads in their hours)` : "") +
-      ((l.machines || []).length ? `, sent late by ${l.machines.map(([m, k, a, z]) => `${esc(names[m] || m)} ${n(k)} (read ${t(a)} – ${t(z)})`).join(", ")}` : ""));
-    if (tablesOf(l).length) parts.push(`changed: ${esc(tablesOf(l).join("; "))}`);
-    const items = l.item_counts || (l.items || []).map(x => [x, null]);
-    if (items.length) parts.push(`items: ${items.slice(0, 8).map(([x, k]) => esc(x) + (k ? ` ×${k}` : "")).join(", ")}${items.length > 8 ? ", …" : ""}`);
-    return `<li>${t(l.noticed)}: ${parts.join("; ")}.</li>`;
-  };
-  box.innerHTML = (h.waiting ? `<p><b style="color:var(--warn)">Price refresh on hold</b> since ${t(h.waiting.since)}: ${esc(h.waiting.why)}. ` +
-      `The price tabs and the buyers' feed stay as they were until you approve a rebuild from the start.</p>` : "") +
-    (late.length ? `<p><b style="color:var(--warn)">Late data left out of the prices</b> (${late.length} time${late.length === 1 ? "" : "s"} since ` +
-      `${t(late[0].noticed)}; not rebuilt without you). ${verdict}</p><ul class="muted">${late.slice(-5).reverse().map(entry).join("")}</ul>` : "") +
-    `<p class="muted">Tell Claude "rebuild the prices" to build them again with it (about 20 min from the home PC), or "drop the late data" to keep them as they are.</p>`;
 }
 function upLevel(f) { return f <= 0 ? "" : f >= 0.9 ? "g4" : f >= 0.6 ? "g3" : f >= 0.3 ? "g2" : "g1"; }
 function renderUptime() {   // today and the 2 days before, in this browser's time: a dot per 2 hours, its green the share live

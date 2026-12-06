@@ -32,12 +32,16 @@ sales.ensure_table(db)
 db.execute("CREATE TABLE IF NOT EXISTS web_changes (id INTEGER PRIMARY KEY, tbl TEXT NOT NULL, row_id INTEGER NOT NULL)")
 db.execute("CREATE TRIGGER web_sales_ins AFTER INSERT ON sales BEGIN INSERT INTO web_changes (tbl, row_id) VALUES ('s', NEW.id); END")
 db.execute("INSERT INTO web_changes (tbl, row_id) VALUES ('s', 1)")
+# (the price refresh before's change log, read by nothing since the sales-only refresh: dropped at a start)
+db.execute("CREATE TABLE fp_changes (id INTEGER PRIMARY KEY, jd REAL)")
+db.execute("CREATE TRIGGER fp_scans_ins AFTER INSERT ON scans BEGIN INSERT INTO fp_changes (jd) VALUES (1); END")
 cs.ensure_web_changes(db)
 db.commit()
 triggers = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
-checks.append(("their change log: triggers dropped and emptied; the hourly refresh's kept",
-               (sorted(t for t in triggers if t.startswith("web_")), db.execute("SELECT count(*) FROM web_changes").fetchone()[0],
-                "fp_scans_ins" in triggers), ([], 0, True)))
+checks.append(("their change log: triggers dropped and emptied; the old refresh's log and triggers dropped too",
+               (sorted(triggers), db.execute("SELECT count(*) FROM web_changes").fetchone()[0],
+                db.execute("SELECT count(*) FROM sqlite_master WHERE name IN ('fp_changes', 'sid_changes')").fetchone()[0]),
+               ([], 0, 0)))
 
 from http.server import ThreadingHTTPServer  # noqa: E402
 

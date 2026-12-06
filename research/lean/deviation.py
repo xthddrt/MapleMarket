@@ -15,7 +15,7 @@ for _p in (os.path.join(os.path.dirname(HERE), "optimize"), REPO):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import export_deviation as XD  # noqa: E402  (its constants and item kinds; stdlib only)
-import fair  # noqa: E402
+import sales_fair as fair  # noqa: E402  (its state's meta, rnd, an item's line)
 
 BR = XD.BR
 

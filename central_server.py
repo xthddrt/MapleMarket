@@ -583,47 +583,10 @@ WEB_CHANGES = (
 )
 
 
-# What can change the hourly refresh's frozen past (research/lean/fair.py _frozen_fp: the scans', sales' and crawls'
-# sums up to its cut), with the time of each row changed (before and after), so the refresh asks the log "anything up to
-# my cut since my last run?" instead of reading the three tables whole every run (owner, 2026-11-29: "keep improving":
-# 800 MB a run). Kept FP_KEEP_D days (a refresh that missed that many reads the tables whole again).
-FP_KEEP_D = 2
-
-
-def _fp_logged(name, when, table, at, changed):
-    """A trigger logging a row's time (before and after) when the frozen check's sums would see it: added, deleted, its
-    time moved, or one of `changed` (each as its sum reads the column) different."""
-    rows = {"INSERT": [f"julianday(NEW.{at})"], "DELETE": [f"julianday(OLD.{at})"],
-            "UPDATE": [f"julianday(OLD.{at})", f"julianday(NEW.{at})"]}[when]
-    cond = ""
-    if when == "UPDATE":
-        cond = " WHEN " + " OR ".join([f"julianday(OLD.{at}) IS NOT julianday(NEW.{at})"]
-                                      + [f"({e.format(r='OLD')}) IS NOT ({e.format(r='NEW')})" for e in changed])
-    return (f"CREATE TRIGGER IF NOT EXISTS {name} AFTER {when} ON {table}{cond} "
-            f"BEGIN INSERT INTO fp_changes (jd) VALUES {', '.join(f'({r})' for r in rows)}; END")
-
-
-# each column as research/lean/fair.py _frozen_fps sums it: COUNT(x) sees only NULL or not; TOTAL(x) a NULL as 0; and
-# TOTAL(channel_confirmed IS 0) only 0 or not (a crawl's channel confirmed later, NULL to 2: no change, as the refresh
-# reads `IS NOT 0` either way; review 2026-11-29: it forced builds from the start several times a day)
-_TOTAL = "IFNULL({r}.%s, 0)"
-FP_TABLES = {"scans": ("scanned_at", ["{r}.excluded IS NULL"] + [_TOTAL % c for c in ("complete", "session_id", "crawl_id", "room")]),
-             "sales": ("seen_at", [_TOTAL % c for c in ("unit_price", "quantity", "listing_id")] + ["{r}.id"]),
-             "crawls": ("started_at", [_TOTAL % "finished_all", "{r}.channel_confirmed IS 0",
-                                       _TOTAL % "server_shop_count", _TOTAL % "room"])}
-FP_CHANGES = ("CREATE TABLE IF NOT EXISTS fp_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, jd REAL, "
-              "at REAL NOT NULL DEFAULT (julianday('now')))",
-              "CREATE INDEX IF NOT EXISTS fp_changes_at ON fp_changes(at)") + tuple(
-    _fp_logged(f"fp_{t}_{w.lower()[:3]}", w, t, at, cols) for t, (at, cols) in FP_TABLES.items() for w in ("INSERT", "UPDATE", "DELETE"))
-# A listing changed or taken out after it came in, as research/lean/fair.py same_item_ids counts it (its name, its id,
-# whether its price came from the server's data): the refresh counts the listings again whole instead of going on from
-# the counts it kept (review 2026-11-29: a PC's re-sent listing could otherwise leave them off until the daily count)
-SID_CHANGES = ("CREATE TABLE IF NOT EXISTS sid_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-               "at REAL NOT NULL DEFAULT (julianday('now')))",
-               "CREATE TRIGGER IF NOT EXISTS sid_listings_upd AFTER UPDATE ON listings WHEN OLD.item_name IS NOT NEW.item_name "
-               "OR OLD.item_id IS NOT NEW.item_id OR (OLD.raw_price LIKE '%(server data)') IS NOT (NEW.raw_price LIKE '%(server data)') "
-               "BEGIN INSERT INTO sid_changes (at) VALUES (julianday('now')); END",
-               "CREATE TRIGGER IF NOT EXISTS sid_listings_del AFTER DELETE ON listings BEGIN INSERT INTO sid_changes (at) VALUES (julianday('now')); END")
+# The change logs the price refresh before read (fp_changes, sid_changes: a row logged at every scan, sale, room visit and
+# changed listing). The sales-only refresh (research/lean/sales_fair.py) reads the new sales by id: nothing reads them,
+# so their triggers and tables are dropped at a start (ensure_web_changes).
+OLD_LOGS = ("fp_changes", "sid_changes")
 
 
 def ensure_web_changes(db):
@@ -638,9 +601,14 @@ def ensure_web_changes(db):
                 db.execute(f"DROP TRIGGER {name}")
             if "web_changes" in have:
                 db.execute("DELETE FROM web_changes")
-        for statement in (WEB_CHANGES if review_server.LISTS_ON else WEB_CHANGES[:1]) + FP_CHANGES + SID_CHANGES:
+        for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name GLOB 'fp_*' OR "
+                                  "name GLOB 'sid_*')").fetchall():
+            db.execute(f"DROP TRIGGER {name}")
+        for table in OLD_LOGS:
+            db.execute(f"DROP TABLE IF EXISTS {table}")
+        for statement in WEB_CHANGES if review_server.LISTS_ON else WEB_CHANGES[:1]:
             if not statement.startswith("CREATE TRIGGER") or statement.split(" ON ")[1].split()[0] in have:
-                db.execute(statement)   # (a table not made yet: its triggers later, and the refresh reads it whole till then)
+                db.execute(statement)   # (a table not made yet: its triggers later)
 
 
 def trim_web_changes():
@@ -691,14 +659,11 @@ def record_sales():
                 state["rebuild"], state["last_rebuild"] = False, time.time()
                 # (every sale and every scan's session worked out again: millions of log rows for what one mark says;
                 #  the triggers are back with the marks below, in the same transaction)
-                for (name,) in DB.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name GLOB 'web_*' OR "
-                                          "name GLOB 'fp_*' OR name GLOB 'sid_*')").fetchall():
+                for (name,) in DB.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'web_*'").fetchall():
                     DB.execute(f"DROP TRIGGER {name}")
                 sales.rebuild(DB, error_share=0.01)
                 ensure_web_changes(DB)   # (a rebuild of an older layout dropped the sales table and its triggers)
                 DB.execute("INSERT INTO web_changes (tbl, row_id) VALUES ('*', 0)")   # every sale: the store filled again
-                DB.execute("INSERT INTO fp_changes (jd) VALUES (-1e18)")   # (and the refresh's whole past changed)
-                DB.execute("INSERT INTO sid_changes DEFAULT VALUES")
                 DB.execute("DELETE FROM sales_rules")
                 DB.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(),))
             else:
@@ -736,8 +701,7 @@ def trim_live(keep_h=None, batch=TRIM_BATCH):
     """Room visits older than keep_h (LIVE_KEEP_H) deleted, oldest first in batches, with their shops-per-room; each
     PC's last room visit trimmed noted (trimmed: a shop read sent again later that points at one is taken without it).
     PC and channel log lines older than that too, each PC's last line kept (the PCs tab lists the PCs heard from in 7
-    days by it). The hourly refresh's change log isn't told (a room visit going isn't its past changing: fair.py
-    PAST_CHANGED would hold it for a build from the start). {what: rows deleted}."""
+    days by it). {what: rows deleted}."""
     keep_h = LIVE_KEEP_H if keep_h is None else keep_h
     cut = time.time() / 86400.0 + 2440587.5 - keep_h / 24.0
     gone = {"room visits": 0, "shops found": 0, "log lines": 0}
@@ -754,14 +718,11 @@ def trim_live(keep_h=None, batch=TRIM_BATCH):
                     upto[machine] = max(upto.get(machine, local_id), local_id)
             if not ids:
                 break
-            for (name,) in DB.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'fp_crawls_*'").fetchall():
-                DB.execute(f"DROP TRIGGER {name}")
             q = ",".join("?" * len(ids))
             gone["shops found"] += DB.execute(f"DELETE FROM crawl_shops WHERE crawl_id IN ({q})", ids).rowcount
             gone["room visits"] += DB.execute(f"DELETE FROM crawls WHERE id IN ({q})", ids).rowcount
             DB.executemany("INSERT INTO trimmed (machine, tbl, upto) VALUES (?, 'crawls', ?) ON CONFLICT(machine, tbl) "
                            "DO UPDATE SET upto = max(upto, excluded.upto)", list(upto.items()))
-            ensure_web_changes(DB)   # (the triggers back, in the same transaction)
             DB.commit()
         time.sleep(0.5)   # (uploads in between)
     since = datetime.fromtimestamp((cut - 2440587.5) * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -796,10 +757,6 @@ def worker():
         if time.time() - last_cleanup > 3600:
             try:
                 trim_web_changes()
-                with write_lock:
-                    DB.execute("DELETE FROM fp_changes WHERE at < julianday('now') - ?", (FP_KEEP_D,))
-                    DB.execute("DELETE FROM sid_changes WHERE at < julianday('now') - ?", (FP_KEEP_D,))
-                    DB.commit()
             except Exception as e:   # noqa: BLE001
                 print(f"web_changes trim: {type(e).__name__}: {e}", flush=True)
             try:
@@ -986,8 +943,6 @@ ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_
 # that copy; purpose: "npc" for a buy to sell to an NPC (the only things ever sold there: store.npc_sell)
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
-ORDER_SAME_MIN = 30   # (NOT USED since 2026-10-15: no skip after a buy) the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:
-                      # dropped (an order that ended without a buy doesn't block it: owner, 2026-10-14)
 
 
 def _blocked_seller(name):
@@ -1029,7 +984,7 @@ def post_orders(body):
                     raise ValueError("an order needs its channel and room")
                 # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.
                 # Owner, 2026-10-15: "never skipped. always check": an offer bought in the last 30 min is ordered again (was:
-                # skipped for ORDER_SAME_MIN); a wrong order is a data point to fix the sending PC's logic)
+                # skipped); a wrong order is a data point to fix the sending PC's logic)
                 same = db.execute(
                     "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
                     "AND price IS ? AND status != 'done' "
@@ -2230,7 +2185,7 @@ def pc_accounts(db):
 def _first_since(db, table, col, ts, slack=5000):
     """An id at or before the first row of table whose col is at or after ts: a binary search on its ids (rows come
     about in time order; PCs upload late, so slack ids earlier), instead of reading every row's time."""
-    lo, hi = db.execute(f"SELECT min(id), max(id) FROM {table}").fetchone()
+    lo, hi = db.execute(f"SELECT (SELECT min(id) FROM {table}), (SELECT max(id) FROM {table})").fetchone()
     if lo is None:
         return 0
     while lo < hi:
@@ -2337,16 +2292,6 @@ def pc_dot_spans(odb):
     return out
 
 
-def refresh_held():
-    """What the price refresh holds for the owner (research/lean/fair.py's held.json: late rows left out, or a build from
-    the start waiting for their OK; owner, 2026-12-02: "there should never be any full rebuilds without my approval")."""
-    try:
-        with open(os.path.join(review_server.FAIR, "held.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
-
-
 def _pcs_make():
     """The PCs view (owner, 2026-12-06: "we need much less than we use for pc tab"): each PC heard from in the last 7 days,
     its name and account; a scraper's last room read (scraping when under PCS_SCRAPING_S); a buyer/seller's state (in its
@@ -2400,7 +2345,7 @@ def _pcs_make():
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
     order = {"signin": 0, "order": 1, "store": 1, "fm": 1, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "dots_every_s": PCS_DOTS_EVERY_S,
-            "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower())), "held": refresh_held()}
+            "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view
 

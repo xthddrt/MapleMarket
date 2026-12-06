@@ -41,7 +41,10 @@ for _p in (HERE, REPO):
         sys.path.insert(0, _p)
 import equip_feed as EF  # noqa: E402
 import trade_items  # noqa: E402
-from fair import KIND, RECHARGE, kind_of, meta, ms, rnd, set_meta  # noqa: E402
+from fair_item import line_since  # noqa: E402,F401  (deviation.py reads an item's line with it)
+from trade_items import RECHARGE  # noqa: E402
+
+KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
 
 HL_MIN, HL_SHARE, WINDOW_MIN = 5.0, 0.1, 20
 KEEP_MIN = 30           # (the window is never more than max(30, the last 24 h's sales): what is kept)
@@ -65,7 +68,35 @@ WHERE x.id > ? AND x.id <= ? ORDER BY x.id"""
 
 
 def jd_ms(jd):
-    return ms(jd)
+    """A julian day as ms since 1970 (None for none)."""
+    return None if jd is None or not math.isfinite(jd) else int(round((float(jd) - 2440587.5) * DAY))
+
+
+def rnd(x, sig=4):
+    """x to sig significant digits (whole mesos at and above 10^sig), None for NaN."""
+    if x is None or not math.isfinite(float(x)):
+        return None
+    x = float(x)
+    if x == 0:
+        return 0
+    d = max(0, sig - 1 - int(math.floor(math.log10(abs(x)))))
+    v = round(x, d)
+    return int(v) if d == 0 or v == int(v) else v
+
+
+def kind_of(category, is_cash):
+    if is_cash is None or is_cash:   # (an item the game's table doesn't have: NX)
+        return "NX"
+    return "equipment" if category == "Equip" else "stackable"
+
+
+def meta(st, k, default=None):
+    r = st.execute("SELECT v FROM meta WHERE k = ?", (k,)).fetchone()
+    return default if r is None else json.loads(r[0])
+
+
+def set_meta(st, k, v):
+    st.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, json.dumps(v)))
 
 
 def wmed(x, w):
@@ -267,6 +298,13 @@ def equip_tab(db, groups, gi, perm, out, snap, gen):
     eq_ids = [i for i, (_, cat, cash) in gi.items() if cat == "Equip" and cash != 1]
     since = snap - TAB_H * 3_600_000
     cells, cell_no, rows, seen, unpriced, timed = {}, {}, [], set(), 0, 0
+    # (each worked out once a run, not once a row: a group's label and spread, an item's sales in 24 h, a copy's group)
+    label, spread, day_sales, key_of = {}, {}, {}, {}
+
+    def copy_key(stats):
+        if stats not in key_of:
+            key_of[stats] = EF.copy_key(stats)
+        return key_of[stats]
 
     def row(t, m, ch, rm, seller, item, price, serial, ck, sold):
         nonlocal unpriced
@@ -276,14 +314,19 @@ def equip_tab(db, groups, gi, perm, out, snap, gen):
         if p is None:
             unpriced += 1
             return
+        if ck not in label:
+            label[ck] = _label(ck)
         c = cell_no.setdefault((item, ck), len(cells.setdefault(str(item), [])))
         if c == len(cells[str(item)]):
-            cells[str(item)].append(_label(ck))
-        gi_ = groups.get(str(item))
+            cells[str(item)].append(label[ck])
+        if (item, ck) not in spread:
+            spread[(item, ck)] = round(100 * (10 ** sigma(g) - 1), 1)
+        if item not in day_sales:
+            gi_ = groups.get(str(item))
+            day_sales[item] = sum(1 for r in gi_["s"] if r[0] > snap - DAY) if gi_ else 0
         rows.append([datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M"), m, ch, rm, seller, gi.get(item, ("?",))[0],
-                     _label(ck), "copy", round(price), round(p["sell"]), None, None, round(p["N"], 3), "sales", p["n"],
-                     round(100 * (10 ** sigma(g) - 1), 1), int(sold),
-                     sum(1 for r in gi_["s"] if r[0] > snap - DAY) if gi_ else 0, t, c, -1, -1, item,
+                     label[ck], "copy", round(price), round(p["sell"]), None, None, round(p["N"], 3), "sales", p["n"],
+                     spread[(item, ck)], int(sold), day_sales[item], t, c, -1, -1, item,
                      f"{seller}|{ch}|{rm}", {}])
     for jd, m, ch, rm, seller, item, price, serial, stats, exp in db.execute(
             TAB_LISTINGS, ((since / DAY) + 2440587.5, json.dumps(eq_ids))):
@@ -292,7 +335,7 @@ def equip_tab(db, groups, gi, perm, out, snap, gen):
         if exp is not None and item in perm:
             timed += 1
             continue
-        ck, sk = EF.copy_key(stats), EF.serial_key(serial)
+        ck, sk = copy_key(stats), EF.serial_key(serial)
         if ck is None or (item, sk, seller) in seen:
             continue
         seen.add((item, sk, seller))
@@ -303,7 +346,7 @@ def equip_tab(db, groups, gi, perm, out, snap, gen):
             "FROM scans c CROSS JOIN sales x ON x.scan_id = c.id LEFT JOIN listings l ON l.id = x.listing_id "
             "WHERE julianday(c.scanned_at) >= ? AND x.item_id IN (SELECT value FROM json_each(?))",
             ((since / DAY) + 2440587.5, json.dumps(eq_ids))):
-        ck = EF.copy_key(stats)
+        ck = copy_key(stats)
         if ck is not None and price:
             row(jd_ms(jd), m, ch, rm, seller, item, price, EF.serial_key(serial), ck, True)
     sales = {}   # (the evidence: each item's kept sales of every group, [seen, price, cell, -1, -1, seller, shop, ch, rm, after])

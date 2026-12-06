@@ -25,7 +25,7 @@ for _p in (HERE, REPO):
         sys.path.insert(0, _p)
 import buy_rule  # noqa: E402
 import deviation  # noqa: E402  (the items that stack, kept between runs)
-import fair  # noqa: E402
+import sales_fair as fair  # noqa: E402  (its state's meta, rnd, an item's line)
 import trade_items  # noqa: E402
 from trade_items import NX_LIKE, RECHARGE  # noqa: E402
 

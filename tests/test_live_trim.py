@@ -35,7 +35,6 @@ db.execute("INSERT INTO pc_log (machine, at, line) VALUES ('pc', ?, 'old'), ('pc
 db.execute("INSERT INTO channel_log (at, event, channel, machine, local_id) VALUES (?, 'read', 5, 'pc', 1), (?, 'read', 5, 'pc', 2)",
            (iso(30), iso(1)))
 db.commit()
-fp = db.execute("SELECT count(*) FROM fp_changes").fetchone()[0]
 gone = cs.trim_live()
 count = lambda t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0]  # noqa: E731
 checks.append(("24 h: the 30-hour-old room visit and its shop found deleted, the 2-hour-old one kept",
@@ -44,9 +43,6 @@ checks.append(("...the quote and the shop read it belongs to kept (kept for good
 checks.append(("...PC log: the old line gone, the new one kept, a resting PC's last line kept (the PCs tab lists it)",
                sorted(db.execute("SELECT machine, line FROM pc_log").fetchall()), [("pc", "new"), ("resting", "its last line")]))
 checks.append(("...channel log: the old line gone", count("channel_log"), 1))
-checks.append(("...the hourly refresh's change log not told; its triggers back",
-               (count("fp_changes") == fp, {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
-                >= {"fp_crawls_ins", "fp_crawls_del", "fp_scans_ins"}), (True, True)))
 checks.append(("...how far the PC's room visits were trimmed, noted", db.execute("SELECT machine, tbl, upto FROM trimmed").fetchall(),
                [("pc", "crawls", 1)]))
 try:

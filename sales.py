@@ -82,8 +82,12 @@ def one_set(li):
 
 
 def sets_as_one(db):
-    """The stored listings and sales of star and bullet sets as one item each (one_set's rule; idempotent)."""
+    """The stored listings and sales of star and bullet sets as one item each (one_set's rule; idempotent). Run at every
+    start (schema.ensure): an index of only the rows still to fix (none, once fixed: empty) finds them, where each start
+    read both tables whole (the server's listings and sales: ~2 GB off a cold disk)."""
     ids = " OR ".join(f"item_id / 10000 = {r}" for r in RECHARGE)
+    for table in ("listings", "sales"):
+        db.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_sets ON {table}(id) WHERE ({ids}) AND bundle_size > 1")
     fix = "raw_price = CASE WHEN raw_price GLOB '[0-9]* for *' THEN '1' || substr(raw_price, instr(raw_price, ' for ')) ELSE raw_price END"
     db.execute(f"UPDATE listings SET quantity = CASE WHEN quantity > 0 THEN max(1, CAST(round(1.0 * quantity / bundle_size) AS INTEGER)) "
                f"ELSE quantity END, bundle_size = 1, {fix} WHERE ({ids}) AND bundle_size > 1")
@@ -91,7 +95,6 @@ def sets_as_one(db):
                f"ELSE quantity END, bundle_size = 1, {fix} WHERE ({ids}) AND bundle_size > 1")
 VISIT_ORDER_DESC = "julianday(scanned_at) DESC, id DESC"
 BEFORE = "julianday(scanned_at) <= julianday(:at) AND (julianday(scanned_at), id) < (julianday(:at), :id)"
-SINCE = "julianday(scanned_at) >= :jd AND (julianday(scanned_at), id) >= (:jd, :id)"   # at or after (:jd, :id)
 SALE_COLUMNS = ("kind", "quantity", "quantity_assumed", "unit_price", "bundle_size", "mesos", "raw_price",
                 "seller", "shop_title", "channel", "room", "sign_x", "sign_y",
                 "item_name", "item_id", "category", "item_type", "is_cash", "req_level",
@@ -235,14 +238,6 @@ def _same_text(a, b, both_checked):
         if m and _norm(full).startswith(_norm(m.group(1))) and not re.search(r"(\.\.+|…)$", full or ""):
             return True
     return not both_checked and difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio() >= SIMILAR
-
-
-def another_shop(prev_scan, cur_scan):
-    """True when the game server says the two scans are of different shops: both read from its data, and the channel,
-    seller id or shop number differ (a seller gets a new shop number each time they open a shop; of 207,735 sold copies
-    with a serial, 67 showed sold in two shops of one seller, 2026-11-22). False when either scan doesn't say."""
-    a, b = [(_get(s, "channel"), _get(s, "seller_id"), _get(s, "shop_id")) for s in (prev_scan, cur_scan)]
-    return None not in a[1:] and None not in b[1:] and a != b
 
 
 def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
@@ -443,14 +438,6 @@ def _first_sight_quantity(db, row):
     return (row["bundle_size"] or 1), True   # at least one bundle sold
 
 
-def _capped(p, c):
-    """What the previous reading had left of a slot, at most what the server's data says it was put up with (a screen
-    misread of 7 as 70 made a 68-item "exact" sale: review 2026-11-15)."""
-    if p["quantity"] is not None and _get(c, "listed_quantity"):
-        return min(p["quantity"], c["listed_quantity"])
-    return p["quantity"]
-
-
 def same_slots(prev_rows, rows):
     """{id of a row in rows: the row of prev_rows that is the same slot}, one for one: the same copy (serial), else the
     same item, price and bundle, put up with as many (listed_quantity, when both know it), with no more left now than
@@ -488,35 +475,6 @@ def same_slots(prev_rows, rows):
                 taken.add(i)
                 out[c["id"]] = prev_rows[i]
     return out
-
-
-def _sold_before(sold_before, sold_now):
-    """The ids of the rows in sold_now that are rows of sold_before (same price and bundle, names as
-    same_session compares them), one for one, as many as can be paired. Not first come first served: a
-    cut-off name listed first ("Scroll for Helmet for...") took the earlier DEF scroll and left the exact
-    DEF row unpaired, counted again; swapped, the same rows paired (2026-10-09). So the rows are paired
-    the most ways possible (augmenting paths; a shop has a handful of rows), the same reading tried first."""
-    options = [sorted((i for i, p in enumerate(sold_before)
-                       if (p["price"], p["bundle_size"]) == (c["price"], c["bundle_size"])
-                       and _same_text(p["item_name"], c["item_name"], bool(p["name_checked"]) and bool(c["name_checked"]))),
-                      key=lambda i: (_norm(sold_before[i]["item_name"]) != _norm(c["item_name"]),
-                                     -difflib.SequenceMatcher(None, _norm(sold_before[i]["item_name"]), _norm(c["item_name"])).ratio()))
-               for c in sold_now]
-    paired = {}   # index in sold_before -> index in sold_now
-
-    def pair(j, tried):
-        for i in options[j]:
-            if i not in tried:
-                tried.add(i)
-                if i not in paired or pair(paired[i], tried):
-                    paired[i] = j
-                    return True
-        return False
-    # Unverified readings paired first (a row paired stays paired): a row left over is recorded as a sale
-    # under its own name, so that's a verified one when it can be.
-    for j in sorted(range(len(sold_now)), key=lambda j: bool(sold_now[j]["name_checked"])):
-        pair(j, set())
-    return {sold_now[j]["id"] for j in paired.values()}
 
 
 def record_for_scan(db, scan_id):
@@ -623,47 +581,6 @@ def rebuild(db, error_share=0.0):
         raise RuntimeError(f"{len(errors)} of {len(scan_ids)} scans not worked out (scan {errors[0][0]}: {errors[0][1]}); "
                            "sales left as they were")
     db.commit()
-
-
-def record_new(db, max_redo=None):
-    """Work out the scans not worked out yet (session_note IS NULL: new or corrected uploads on the
-    central server), in visit order, in the caller's transaction (commit after). What a scan means
-    depends on the scans visited before it, so if one of these was visited before scans already
-    recorded (it arrived late), those are worked out again too: every scan from its visit on. A scan
-    visited before that, excluded automatically by one of them, gets back what it had recorded
-    (auto_exclusions): the exclusion may not hold any more, and nothing visited before it changed.
-    (Going back to it and redoing everything since instead reached back through the whole history:
-    exclusions of different shops overlap in time, so one led to the next; a scan 2 minutes late
-    redid 34,885 of 35,161 scans, 2026-10-09.) The result is the same as a rebuild. Returns how many
-    scans were worked out, or None (nothing done) when that would mean working out more than max_redo
-    scans already recorded."""
-    unplaced = [scan_id for (scan_id,) in db.execute("SELECT id FROM scans WHERE session_note IS NULL "
-                                                     "AND julianday(scanned_at) IS NULL")]
-    _record_each(db, unplaced)   # left out (record_for_scan): nothing goes by them
-    first = db.execute("SELECT julianday(scanned_at), id FROM scans WHERE session_note IS NULL "
-                       f"AND julianday(scanned_at) IS NOT NULL ORDER BY {VISIT_ORDER} LIMIT 1").fetchone()
-    if first is None:
-        return len(unplaced)
-    start = {"jd": first[0], "id": first[1]}
-    if max_redo is not None and db.execute(f"SELECT COUNT(*) FROM scans WHERE {SINCE} AND session_note IS NOT NULL",
-                                           start).fetchone()[0] > max_redo:
-        return None
-    for scan_id, session_id, note, taken_back in db.execute(
-            "SELECT a.scan_id, a.session_id, a.session_note, a.sales FROM auto_exclusions a "
-            "JOIN scans q ON q.id = a.by_scan_id JOIN scans p ON p.id = a.scan_id "
-            "WHERE (julianday(q.scanned_at), q.id) >= (:jd, :id) AND (julianday(p.scanned_at), p.id) < (:jd, :id)",
-            start).fetchall():
-        db.execute("UPDATE scans SET excluded = NULL, session_id = ?, session_note = ? WHERE id = ?", (session_id, note, scan_id))
-        db.executemany(f"INSERT INTO sales ({', '.join(SALE_COLUMNS)}) VALUES ({', '.join('?' * len(SALE_COLUMNS))})",
-                       json.loads(taken_back))
-        db.execute("DELETE FROM auto_exclusions WHERE scan_id = ?", (scan_id,))
-    scan_ids = [scan_id for (scan_id,) in db.execute(f"SELECT id FROM scans WHERE {SINCE} ORDER BY {VISIT_ORDER}", start)]
-    db.execute(f"DELETE FROM sales WHERE scan_id IN (SELECT id FROM scans WHERE {SINCE})", start)
-    db.execute(f"DELETE FROM auto_exclusions WHERE scan_id IN (SELECT id FROM scans WHERE {SINCE})", start)
-    db.execute(f"UPDATE scans SET excluded = NULL WHERE excluded LIKE 'auto:%' AND {SINCE}", start)   # worked out again
-    db.execute(f"UPDATE scans SET session_id = NULL, session_note = NULL WHERE {SINCE}", start)
-    _record_each(db, scan_ids)
-    return len(scan_ids)
 
 
 def summary(db):
