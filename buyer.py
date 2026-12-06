@@ -214,6 +214,25 @@ def stock_held(item_id):
 
 
 def order_units(order):
+    """_order_units; a buy-rule decline on our pricing feed where the order's own fair (the sending PC's feed) differs:
+    the feed pulled now and the order checked once more. An idle buyer's feed is pulled only as an order comes, and that
+    order was checked on the copy held (feed()): order 1521, 2026-12-05 23:37 UTC, Bandage Strip at 120,000, declined by
+    Brahma on a fair of 162,912 (bid 119,773), the scraper's newer feed 167,841 (bid 123,397), Brahma's last order 17 min
+    before."""
+    want, why = _order_units(order)
+    if want == 0 and why.startswith("declined by the buy rule here") and order.get("fair"):
+        row = (_feed["items"] or {}).get(order.get("item_id")) or {}
+        if row.get("fair") is not None and round(row["fair"]) != round(order["fair"]) and sync_client.configured():
+            _feed["pulled"] = time.time()
+            try:
+                _pull_feed()
+            except SystemExit:   # (config.local.json incomplete: the check stands)
+                return want, why
+            want, why = _order_units(order)
+    return want, why
+
+
+def _order_units(order):
     """(units the buy rule takes of a buy order's offer with this PC's own stack, why) before going for it: the
     sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
     travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
