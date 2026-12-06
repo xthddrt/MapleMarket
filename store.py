@@ -1206,6 +1206,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # nx and scrolls then equipments + stars. so you would never list it if you can list anything else"). Until
     # 2026-11-30 the Etc items, the bullets and the rest were in the first tier.)
     npc_ = [e for e in cands if e["npc"]]
+    first = not KIND_TIERS and bool(_local_cfg().get("store_scrolls_equip_first"))   # (scroll_or_gear)
     if KIND_TIERS:
         gear = [e for e in cands if not first_tier(e) and not e["npc"]]
         rest = [e for e in cands if first_tier(e) and not e["npc"]]
@@ -1214,7 +1215,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
         #  that is most full when you list") left Counterfeits' Work Gloves, Shinkita and Emerald Earrings, about 1M of
         #  profit, out of its 12 slots for Use scrolls bringing 7k-12k each)
         #  A 30-slot tab nearly full (NEARLY_FULL) goes first, its dearest first (owner, 2026-12-04).
-        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: (e["tab"] not in full, -e["proceeds"], -e["profit"]))
+        #  With config.local.json's "store_scrolls_equip_first" (owner, 2026-12-05, both buyer/sellers in shop sell
+        #  only mode: "make them sell scrolls and equipments only if that can fill out the shop"): the stat scrolls and
+        #  the equipment (stars and bullets with it, is_gear) take the slots first, the rest only the slots they leave.
+        gear, rest = [], sorted((e for e in cands if not e["npc"]),
+                                key=lambda e: (first and not scroll_or_gear(e), e["tab"] not in full, -e["proceeds"], -e["profit"]))
         for t, k in full.items():
             if any(e["tab"] == t for e in rest):
                 notes.append(f"the {t} tab holds {k} items ({NEARLY_FULL}+ of its 30 slots): its items get the slots first")
@@ -1224,7 +1229,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
     left = slots - len(chosen)
     chosen += npc_[:left]
     for e in rest[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
+        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold"
+                     + ("" if not first or scroll_or_gear(e) else " (stat scrolls and equipment first)"))
     for e in gear[room:]:
         notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
     for e in npc_[left:]:
@@ -1244,6 +1250,14 @@ def plan(inventory, feed, buys, listed=(), split=()):
 def is_gear(e):
     """A listing of equipment, throwing stars or bullets (trade_items.RECHARGE): shown first."""
     return e["kind"] == "equip" or e["item_id"] // 10000 in trade_items.RECHARGE
+
+
+def scroll_or_gear(e):
+    """A stat scroll or a piece of equipment (stars and bullets with it): the slots' first pick with config.local.json's
+    "store_scrolls_equip_first" (owner, 2026-12-05: "make them sell scrolls and equipments only if that can fill out the
+    shop"); NX, the Etc items and the other stackables only in the slots they leave."""
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    return is_gear(e) or lo <= e["item_id"] <= hi
 
 
 def first_tier(e):
