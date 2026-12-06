@@ -1,6 +1,7 @@
 """The sales-only fair (research/lean/sales_fair.py; owner, 2026-12-06): runs that each read only the new sales end where
 one run over all of them ends; a shop read again replaces its slot's sale; an equipment group in the buyer's table has
-its sales and no asks, and equip_feed.price prices from it. Made-up sales in a temp folder; ends with "FAILURES: n".
+its sales and its copies' listings (the cheapest unsold copy caps the bid until it is seen sold; under 10 sales the
+cheapest other ask is the price to sell at), and equip_feed.price prices from it. Made-up sales in a temp folder; ends with "FAILURES: n".
 
     python tests/test_sales_fair.py
 """
@@ -48,6 +49,14 @@ def sale(db, i, item, price, seller="s", shop=None, pos=0, stats=None, serial=No
                "VALUES (?,?,?,?,1,1,?,'sold_on_first_sight',1,2)", (sid, lid, item, price, t))
 
 
+def listing(db, i, item, price, seller, stats, serial):
+    """A copy read unsold in a shop at minute i."""
+    sid = db.execute("INSERT INTO scans (scanned_at, machine, channel, room, seller) VALUES (?,?,?,?,?)",
+                     (f"2026-12-01T{i // 60:02d}:{i % 60:02d}:00", "pc", 1, 2, seller)).lastrowid
+    db.execute("INSERT INTO listings (scan_id, position, item_id, price, quantity, listed_quantity, sold, serial, stats) "
+               "VALUES (?,0,?,?,1,1,0,?,?)", (sid, item, price, serial, stats))
+
+
 def table(out):
     return {r["key"]: (r["fair"], r["sales"], r["sigma_pct"]) for r in json.load(open(os.path.join(out, "fair_web", "items.json")))["items"]}
 
@@ -93,6 +102,38 @@ for i in range(8, 16):
 SF.run(db3, SF.open_state(os.path.join(TMP, "e")), os.path.join(TMP, "oe"), log=lambda m: None)
 checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 3 left out)",
                table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
+
+# the buyer's table: a group's listings. The cheapest copy unsold caps the bid and, under 10 sales, is the price to sell
+# at; our own store's copy is an offer to match but no cap; a copy seen sold leaves
+db4 = make_db(os.path.join(TMP, "f.db"))
+OURS = sorted(SF.trade_items.OUR_SELLERS)[0]
+for i in range(5):
+    sale(db4, i, 1002000, 500_000, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
+for i, (price, seller) in enumerate(((450_000, "dear"), (200_000, "cheap"), (300_000, OURS))):
+    listing(db4, 10 + i, 1002000, price, seller, STATS, f"{0xa0 + i:016x}")
+listing(db4, 13, 1002000, 100_000, "other", GOOD, f"{0xb0:016x}")   # (another group's copy: not this one's)
+st4, o4 = SF.open_state(os.path.join(TMP, "f")), os.path.join(TMP, "of")
+group = lambda: json.load(open(os.path.join(o4, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]   # noqa: E731
+SF.run(db4, st4, o4, log=lambda m: None)
+g = group()
+now = SF.meta(st4, "ask_now")
+p = EF.price(g, "x", None, now_ms=now)
+checks.append(("a group's unsold copies: each seller's cheapest, ours left out; its live asks: ours too",
+               ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
+checks.append(("...the cheapest unsold copy caps the bid", (p["raw"]["stood"], p["bid"] < 200_000 * p["chance"]), (200_000, True)))
+checks.append(("...under 10 sales the price to sell at is the cheapest other ask", round(p["sell"]), round(200_000 * p["demand"])))
+SF.tabs(db4, st4, o4, log=lambda m: None)
+q = json.load(open(os.path.join(o4, "equip_deviation_web", "quotes.json")))
+row = next(dict(zip(q["cols"], r)) for r in q["rows"] if r[q["cols"].index("seller")] == "dear")
+checks.append(("...the Equipment tab's row of another copy shows both", (row["c1"], row["w"]), (200_000, 200_000)))
+sale(db4, 20, 1002000, 200_000, seller="cheap", stats=STATS, serial=f"{0xa1:016x}")
+SF.run(db4, st4, o4, log=lambda m: None)
+checks.append(("...seen sold, it leaves: the next unsold copy is the cap", [w[:2] for w in group()["w"]], [[450_000, "dear"]]))
+for i in range(30, 36):   # (10+ sales: the fair alone to sell at)
+    sale(db4, i, 1002000, 500_000, seller=f"z{i}", stats=STATS, serial=f"{i:016x}")
+SF.run(db4, st4, o4, log=lambda m: None)
+p = EF.price(group(), "x", None, now_ms=now)
+checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["raw"]["c1"] == 300_000, True))
 
 bad = 0
 for name, got, want in checks:

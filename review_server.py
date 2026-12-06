@@ -46,6 +46,7 @@ PASSWORD = os.environ.get("REVIEW_PASSWORD")   # set: every page asks for it (HT
 BACKTEST = os.path.join(ROOT, "backtest_web")
 CHART_JS = os.path.join(CODE, "review", "chart.js")   # the two tabs' shared chart code
 COLFILTER_JS = os.path.join(CODE, "review", "colfilter.js")   # the tabs' Excel-style column filters
+TABSREFRESH_JS = os.path.join(CODE, "review", "tabsrefresh.js")   # the Deviation and Equipment tabs' Refresh button
 FAIR = os.path.join(ROOT, "fair_web")   # the Fair price tab (research/fairprice/export_fair.py)
 FAIR_PAGE = os.path.join(CODE, "review", "fair.html")
 # The Store spots tab: the store search's room looks (deploy/export_spots.py -> MARKET_ROOT/spots_web) for the owner to
@@ -86,28 +87,52 @@ def ask_refit(body=None):
     """The page's Refit: records a request (state "requested", with the page's ceiling and floors) unless one is waiting
     or running and not stale; the refit PC takes it, sets "running", then "done" (with the new curve.json) or "failed".
     Returns the state."""
+    return _ask(REFIT_FILE, REFIT_STALE_S, bounds=refit_bounds(body or {}))
+
+
+def _ask(path, stale, **more):
+    """A request recorded in the state file at path (state "requested") unless one is waiting or running and not stale
+    (stale: {state: seconds}); returns the state."""
     with _refit_lock:
         try:
-            with open(REFIT_FILE, encoding="utf-8") as fh:
+            with open(path, encoding="utf-8") as fh:
                 cur = json.load(fh)
         except (OSError, ValueError):
             cur = {}
         at = cur.get("started_at" if cur.get("state") == "running" else "requested_at")
-        if cur.get("state") in REFIT_STALE_S and at:
+        if cur.get("state") in stale and at:
             try:
-                if (datetime.now().astimezone() - datetime.fromisoformat(at)).total_seconds() < REFIT_STALE_S[cur["state"]]:
+                if (datetime.now().astimezone() - datetime.fromisoformat(at)).total_seconds() < stale[cur["state"]]:
                     return dict(cur, already=True)
             except ValueError:
                 pass
-        new = {"state": "requested", "requested_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-               "bounds": refit_bounds(body or {}),
+        new = {"state": "requested", "requested_at": datetime.now().astimezone().isoformat(timespec="seconds"), **more,
                "previous": {k: cur.get(k) for k in ("state", "finished_at", "machine") if cur.get(k)} or None}
-        os.makedirs(CURVE_DIR, exist_ok=True)
-        tmp = f"{REFIT_FILE}.{threading.get_ident()}.tmp"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(new, f, indent=1)
-        os.replace(tmp, REFIT_FILE)
+        os.replace(tmp, path)
         return new
+
+
+# The Deviation and Equipment deviation tabs are made only when asked for from their pages (owner, 2026-12-06: "deviations
+# and equipments page we only refresh if i click it and request it"; the Deviation tab took ~200 s of every hourly
+# refresh on the server). The pages' button records the request here; writing the request file starts the job on this
+# machine (deploy/setup_refresh_server.py: mm-refresh-tabs.path watches it, research/lean/refresh.py --tabs runs under
+# the hourly refresh's lock and caps and sets "running", then "done" or "failed" in the state file).
+TABS_DIR = os.path.join(ROOT, "tabs_refresh")
+TABS_STATE, TABS_REQUEST = os.path.join(TABS_DIR, "state.json"), os.path.join(TABS_DIR, "request")
+TABS_STALE_S = {"requested": 3600, "running": 3600}   # (a request waits for a running hourly refresh; a run takes minutes)
+
+
+def ask_tabs():
+    """The pages' Refresh: the request recorded and the job started, unless one is waiting or running. Returns the state."""
+    s = _ask(TABS_STATE, TABS_STALE_S)
+    if not s.get("already"):
+        with open(TABS_REQUEST, "w", encoding="utf-8") as fh:
+            fh.write(s["requested_at"])
+    return s
 EQUIP_DEVIATION_PAGE = os.path.join(CODE, "review", "equip_deviation.html")
 
 
@@ -769,8 +794,9 @@ class Handler(BaseHTTPRequestHandler):
             page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/deviation": DEVIATION_PAGE,
                     "/equip-deviation": EQUIP_DEVIATION_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
-        elif url.path in ("/chart.js", "/colfilter.js"):
-            self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
+        elif url.path in ("/chart.js", "/colfilter.js", "/tabsrefresh.js"):
+            path = {"/chart.js": CHART_JS, "/colfilter.js": COLFILTER_JS}.get(url.path, TABSREFRESH_JS)
+            self.send(open(path, "rb").read(), "text/javascript; charset=utf-8")
         elif url.path in ("/api/fair/items", "/api/fair/item"):   # as exported (JSON)
             folder = FAIR
             path = os.path.join(folder, "items.json") if url.path.endswith("items") else backtest_file(query.get("key", [""])[0], folder)
@@ -801,8 +827,9 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, ValueError, KeyError):
                     pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
-        elif url.path in ("/api/deviation/curve", "/api/deviation/refit"):   # the S-curve's fit and its refit's state
-            path = CURVE_FILE if url.path.endswith("/curve") else REFIT_FILE
+        elif url.path in ("/api/deviation/curve", "/api/deviation/refit", "/api/tabs/refresh"):   # the S-curve's fit, its
+            # refit's state, and the state of the two tabs' refresh
+            path = {"/api/deviation/curve": CURVE_FILE, "/api/deviation/refit": REFIT_FILE}.get(url.path, TABS_STATE)
             try:
                 with open(path, "rb") as fh:
                     self.send(fh.read())
@@ -851,6 +878,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 body = {}
             return self.send(ask_refit(body if isinstance(body, dict) else {}))
+        if urlparse(self.path).path == "/api/tabs/refresh":
+            return self.send(ask_tabs())
         target = {"/api/feedback": FEEDBACK, "/api/spots/feedback": SPOT_FEEDBACK}.get(urlparse(self.path).path)
         if target is None:
             return self.send({"error": "not found"}, code=404)

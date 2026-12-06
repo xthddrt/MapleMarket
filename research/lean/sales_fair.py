@@ -8,7 +8,7 @@ The rule, one for every group (an item; an equipment copy's group also its item,
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
 Each group keeps its recent sales (the last 24 h, at least 30) and misses; each run reads the sales added since the last
 one (by id), puts each in its groups in time order and works their fair out again. Nothing before is worked out again.
-No asks, no links between shop reads, no equipment model, no smoothing. A shop read again (sales.py per read: its new
+No asks in any fair, no links between shop reads, no equipment model, no smoothing. A shop read again (sales.py per read: its new
 sale replaces the earlier one of the same slot) replaces that slot's kept sale here too.
 
 Measured on the local copy to 2026-12-03 (non-equipment, the next sale's miss over 7 days): today's fair 3.96% median,
@@ -17,10 +17,17 @@ this rule 4.00%; a fixed last-20 rule 4.29%.
 Writes what the live processes read, in the shapes they read:
   <out>/fair_web/items.json, item/<key>.json, hist/<key>.jsonl   the Fair price tab (fair_item.assemble), a line a run
   <out>/equip_deviation_web/equip_feed.json                       the buyer's equipment table (equip_feed.price): a
-                                                                  group's last 20 sales, no asks ("a", "w" empty)
-and refresh.py makes <out>/feed_web from the table (feed.py, as before).
+                                                                  group's last 20 sales, and the listings its two
+                                                                  rules read (owner, 2026-12-06: "add the buy cap at
+                                                                  cheapest copy unsold in 3 days and under 10 identical
+                                                                  list at cheapest other ask we wouldn't buy rules"):
+                                                                  "w" the copies read in the last 3 days and not seen
+                                                                  sold, "a" those read in the last 6 h
+and refresh.py makes <out>/feed_web from the table (feed.py, as before). The Equipment deviation tab (equip_tab) only
+when asked for (tabs(); owner, 2026-12-06: "deviations and equipments page we only refresh if i click it").
 
-    state: <state>/sales_fair.db (meta, grp)
+    state: <state>/sales_fair.db (meta, grp; ask: each equipment copy's latest unsold listing, kept 4 days, from the
+           listings added since the last run, by id)
 """
 import bisect
 import json
@@ -58,7 +65,14 @@ FAIR_MODEL = ("sales only, every item and equipment group (owner 2026-12-06): th
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS grp (key TEXT PRIMARY KEY, g TEXT);
+CREATE TABLE IF NOT EXISTS ask (item INTEGER, serial TEXT, seller TEXT, ck TEXT, t INTEGER, price REAL,
+                                PRIMARY KEY (item, serial)) WITHOUT ROWID;
 """
+LIVE_H = 6              # a copy read this recently is listed now (equip_feed.price's "a"; research/lean/equip.py's LIVE_H)
+NEW_ASKS = """
+SELECT l.item_id, l.serial, l.stats, l.price, l.expires_at, c.seller, julianday(c.scanned_at)
+FROM listings l CROSS JOIN scans c ON c.id = l.scan_id
+WHERE l.id > ? AND l.sold = 0 AND l.price > 0 AND l.serial IS NOT NULL AND l.stats IS NOT NULL AND l.item_id IS NOT NULL"""
 NEW_SALES = """
 SELECT x.id, x.item_id, x.unit_price, x.bundle_size, x.quantity, x.quantity_assumed, julianday(x.seen_at),
        julianday(x.sold_after), x.kind, x.channel, x.room, c.seller, c.seller_id, c.shop_id, l.position, l.serial, l.stats,
@@ -191,7 +205,7 @@ def run(db, st, out, log=print, whole=False, upto=None):
     last_listing = db.execute("SELECT MAX(id) FROM listings").fetchone()[0] or 0
     perm |= {r[0] for r in db.execute("SELECT DISTINCT item_id FROM listings WHERE id > ? AND listed_quantity IS NOT NULL "
                                       "AND expires_at IS NULL AND item_id IS NOT NULL", (meta(st, "last_listing", 0),))}
-    changed, lines, n, newest = set(), {}, 0, last
+    changed, lines, n, newest, sold = set(), {}, 0, last, []
     for (sid, item, price, bundle, qty, assumed, seen, after, kind, ch, rm, seller, seller_id, shop_id, pos, serial, stats,
          exp) in db.execute(NEW_SALES, (last, 1 << 62 if upto is None else upto)):
         newest = sid
@@ -214,6 +228,8 @@ def run(db, st, out, log=print, whole=False, upto=None):
             # shortcut: the normal copy is the item's most-sold group, not the middle of its clean sales' stats
             # (equip.normal_copy); upgrade if an item's scrolled copy ever outsells its clean one.
             ck = EF.copy_key(stats)
+            if serial:
+                sold.append((item, EF.serial_key(serial), t))
             if ck is None:
                 continue
             top = g.setdefault("top", [ck, 0])
@@ -270,25 +286,105 @@ def run(db, st, out, log=print, whole=False, upto=None):
     _write_json(os.path.join(fair_out, "items.json"), {
         "meta": {"generated_ms": gen, "snapshot_ms": snap, "fair_model": FAIR_MODEL,
                  "first_ms": min((r["first_seen"] for r in rows), default=snap), "n_priced": len(rows)}, "items": rows})
-    # the buyer's equipment table: each group with IDENT_MIN sales, its last EQ_LAST_N [price, seller, serial, t]
-    eq = {}
+    # the buyer's equipment table: each group with IDENT_MIN sales, its last EQ_LAST_N [price, seller, serial, t], and
+    # the listings of its copies (asks_of)
+    t1 = time.time()
+    n_asks = update_asks(db, st, gi, perm, sold, last_listing)
+    asks, eq = asks_of(st), {}
     for k, g in groups.items():
         if "|" in k and len(g["s"]) >= EF.IDENT_MIN:
             item, ck = k.split("|", 1)
-            eq.setdefault(item, {})[ck] = {"s": [[round(10 ** r[1]), r[3], r[4], r[0]] for r in g["s"]], "a": [], "w": []}
+            a, w = asks.get(k, ((), ()))
+            eq.setdefault(item, {})[ck] = {"s": [[round(10 ** r[1]), r[3], r[4], r[0]] for r in g["s"]], "a": list(a), "w": list(w)}
+    del asks
+    t_asks = time.time() - t1
     _write_json(os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
         "meta": {"snapshot_ms": snap, "generated_ms": gen, "curve": EF.CURVE, "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N,
                  "last_n": EQ_LAST_N, "fair_model": FAIR_MODEL}, "items": eq})
-    n_tab = equip_tab(db, groups, gi, perm, out, snap, gen)
     st.execute("BEGIN")
     st.executemany("INSERT OR REPLACE INTO grp VALUES (?, ?)",
                    [(k, json.dumps(groups[k], separators=(",", ":"))) for k in changed])
     for k, v in (("last_sale", newest), ("run", run_no), ("perm", sorted(perm)), ("last_listing", last_listing)):
         set_meta(st, k, v)
     st.execute("COMMIT")
-    log(f"sales fair: {n:,} new sales, {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment groups, "
-        f"{n_tab:,} equipment tab rows in {time.time() - t0:.1f} s")
+    log(f"sales fair: {n:,} new sales, {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment groups "
+        f"({n_asks:,} new listings of copies, {t_asks:.1f} s) in {time.time() - t0:.1f} s")
     return {"sales": n, "items": len(rows), "s": time.time() - t0}
+
+
+def update_asks(db, st, gi, perm, sold, last_listing):
+    """The ask table brought up to the newest listing: each equipment copy's latest unsold listing (who lists it now, at
+    what), from the listings added since the last run; the first time from those of the last STOOD_D + 1 days. Then the
+    copies seen sold in this run taken out (sold: [(item, serial, when)]; a copy listed again after its sale stays), and
+    those not read for STOOD_D + 1 days. Returns the listings read.
+    shortcut: a copy's listing uploaded in a later run than its sale comes back as unsold until it ages out; upgrade
+    (check a group's kept sales in asks_of) if the PCs' late uploads ever show in the buy cap."""
+    now = _newest_scan(db)
+    cur = meta(st, "ask_listing")
+    if cur is None:   # (scans and listings get their ids in upload order: the first scan of those days, its first listing)
+        first = db.execute("SELECT MIN(id) FROM listings WHERE scan_id = (SELECT MIN(scan_id) FROM listings WHERE scan_id >= "
+                           "(SELECT MIN(id) FROM scans WHERE julianday(scanned_at) >= ?))",
+                           ((now - (EF.STOOD_D + 1) * DAY) / DAY + 2440587.5,)).fetchone()[0]
+        cur = (first or 1) - 1
+    key_of, n = {}, 0
+
+    def rows():
+        nonlocal n
+        for item, serial, stats, price, exp, seller, jd in db.execute(NEW_ASKS, (cur,)):
+            cat, cash = gi.get(item, (None, None, None))[1:]
+            if cat != "Equip" or cash == 1 or (exp is not None and item in perm):
+                continue
+            if stats not in key_of:
+                if len(key_of) > 50_000:   # (the same copy read again has the same text: kept small)
+                    key_of.clear()
+                key_of[stats] = EF.copy_key(stats)
+            if key_of[stats] is not None:
+                n += 1
+                yield item, EF.serial_key(serial), seller or "", key_of[stats], jd_ms(jd), price
+    st.execute("BEGIN")
+    st.executemany("INSERT INTO ask VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item, serial) DO UPDATE SET seller = excluded.seller, "
+                   "ck = excluded.ck, t = excluded.t, price = excluded.price WHERE excluded.t >= ask.t", rows())
+    st.executemany("DELETE FROM ask WHERE item = ? AND serial = ? AND t <= ?", sold)
+    st.execute("DELETE FROM ask WHERE t < ?", (now - (EF.STOOD_D + 1) * DAY,))
+    set_meta(st, "ask_listing", last_listing)
+    set_meta(st, "ask_now", now)
+    st.execute("COMMIT")
+    return n
+
+
+def _newest_scan(db):
+    return jd_ms(db.execute("SELECT julianday(scanned_at) FROM scans ORDER BY id DESC LIMIT 1").fetchone()[0])
+
+
+def asks_of(st):
+    """{group key: (a, w)} for equip_feed.price, each [[price, seller, serial]] cheapest first, as of the newest scan the
+    ask table has: w the group's copies read in the last STOOD_D days (not seen sold; our own stores' left out: no offer
+    to us), each seller's cheapest, 3 sellers (the buyer leaves out the offering seller's and the offered copy's, so 3
+    cover it); a its copies read in the last LIVE_H hours (our own too: a real offer buyers pick from).
+    shortcut: a copy counts as listed now if read in the last LIVE_H hours, not if in its shop's latest reading
+    (equip.py's); a copy taken down shows as a sale and leaves anyway."""
+    now, out = meta(st, "ask_now", 0), {}
+    for item, serial, seller, ck, t, price in st.execute(
+            "SELECT item, serial, seller, ck, t, price FROM ask WHERE t >= ? ORDER BY price", (now - EF.STOOD_D * DAY,)):
+        a, w = out.setdefault(f"{item}|{ck}", ([], {}))
+        if seller not in trade_items.OUR_SELLERS:
+            w.setdefault(seller, [round(price), seller, serial])
+        if t >= now - LIVE_H * 3_600_000:
+            a.append([round(price), seller, serial])
+    return {k: (a, list(w.values())[:3]) for k, (a, w) in out.items()}
+
+
+def tabs(db, st, out, log=print):
+    """The Equipment deviation tab from the state as the last run left it (no sale read): only when asked for."""
+    t0 = time.time()
+    groups = {k: json.loads(g) for k, g in st.execute("SELECT key, g FROM grp")}
+    gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
+        "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
+    gen = int(time.time() * 1000)
+    snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id = ?", (meta(st, "last_sale", 0),)).fetchone() or (None,))[0])
+    n = equip_tab(db, groups, gi, set(meta(st, "perm", [])), asks_of(st), out, snap or gen, gen)
+    log(f"equipment tab: {n:,} rows in {time.time() - t0:.1f} s")
+    return n
 
 
 TAB_H = 24
@@ -306,10 +402,11 @@ def _label(ck):
     return ", ".join(f"{k} {v}" for k, v in stats) + f", {left} slots left"
 
 
-def equip_tab(db, groups, gi, perm, out, snap, gen):
+def equip_tab(db, groups, gi, perm, asks, out, snap, gen):
     """The Equipment deviation tab (review/equip_deviation.html) on the sales-only fairs: every equipment copy first seen
-    listed in the last TAB_H hours by another seller, and every one seen sold then, each priced as the buyer would have
-    then (equip_feed.price on its group's kept sales before it)."""
+    listed in the last TAB_H hours by another seller, and every one seen sold then, each priced as the buyer would
+    (equip_feed.price on its group's kept sales before it, and the group's listings as they are now, asks_of: now's
+    cheapest other listing and unsold copy, not that moment's)."""
     eq_ids = [i for i, (_, cat, cash) in gi.items() if cat == "Equip" and cash != 1]
     since = snap - TAB_H * 3_600_000
     cells, cell_no, rows, seen, unpriced, timed = {}, {}, [], set(), 0, 0
@@ -325,7 +422,8 @@ def equip_tab(db, groups, gi, perm, out, snap, gen):
         nonlocal unpriced
         g = groups.get(f"{item}|{ck}")
         before = [[round(10 ** r[1]), r[3], r[4], r[0]] for r in (g["s"] if g else ()) if r[0] < t]
-        p = EF.price({"s": before, "a": [], "w": []}, seller, serial, now_ms=t)
+        a, w = asks.get(f"{item}|{ck}", ((), ()))
+        p = EF.price({"s": before, "a": a, "w": w}, seller, serial, now_ms=t)
         if p is None:
             unpriced += 1
             return
@@ -340,7 +438,8 @@ def equip_tab(db, groups, gi, perm, out, snap, gen):
             gi_ = groups.get(str(item))
             day_sales[item] = sum(1 for r in gi_["s"] if r[0] > snap - DAY) if gi_ else 0
         rows.append([datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M"), m, ch, rm, seller, gi.get(item, ("?",))[0],
-                     label[ck], "copy", round(price), round(p["sell"]), None, None, round(p["N"], 3), "sales", p["n"],
+                     label[ck], "copy", round(price), round(p["sell"]), p["raw"]["c1"], p["raw"]["stood"], round(p["N"], 3),
+                     "sales", p["n"],
                      spread[(item, ck)], int(sold), day_sales[item], t, c, -1, -1, item,
                      f"{seller}|{ch}|{rm}", {}])
     for jd, m, ch, rm, seller, item, price, serial, stats, exp in db.execute(

@@ -1,5 +1,6 @@
-"""The website's Fair price, Deviation and Equipment deviation tabs and the PCs' pricing feed refreshed ON the central
-server every hour, so no PC has to (owner, 2026-11-24: "can you see if you can just add in there to automatically update
+"""The website's Fair price tab and the PCs' pricing feed refreshed ON the central server every hour, and its Deviation
+and Equipment deviation tabs when asked for from their pages (mm-refresh-tabs: started by the request file's writing;
+owner, 2026-12-06: "deviations and equipments page we only refresh if i click it and request it"), so no PC has to (owner, 2026-11-24: "can you see if you can just add in there to automatically update
 deviations and equipments and fair price tabs as well? ... and the pricing feed which is so stale"; "why can't we just
 update fair price tab and immediately just use that for substitute for fair price feed").
 
@@ -64,12 +65,29 @@ RandomizedDelaySec=120
 [Install]
 WantedBy=timers.target
 """
+# A job started by a file being written, not by the clock: the website's request for the two tabs (review_server.ask_tabs)
+PATH = """[Unit]
+Description=MapleMarket website refresh, when asked for: {what}
+
+[Path]
+PathChanged={when}
+
+[Install]
+WantedBy=paths.target
+"""
 LEAN, LOCK = "/srv/market/lean", "/srv/market/refresh.lock"
-JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the lock, when)
-    "mm-refresh-fair": ("Fair price, Deviation and Equipment deviation tabs, and the pricing feed",
+TABS_DIR = "/srv/market/data/tabs_refresh"   # (review_server.TABS_DIR on the server)
+JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the lock, when: a
+    #        calendar time, or the file whose writing starts it)
+    "mm-refresh-fair": ("Fair price tab, the buyers' equipment table and the pricing feed",
                         f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --feed",
                         "market", "", 1800, "*-*-* *:20:00"),
+    # (owner, 2026-12-06: "deviations and equipments page we only refresh if i click it and request it")
+    "mm-refresh-tabs": ("Deviation and Equipment deviation tabs",
+                        f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --tabs",
+                        "market", "", 1800, f"{TABS_DIR}/request"),
 }
+trigger = lambda when: ".path" if when.startswith("/") else ".timer"   # noqa: E731
 RETIRED = ("mm-refresh-feed",)   # (the old pipeline's feed job: stopped and switched off at each install)
 
 SETUP = f"""set -e
@@ -80,6 +98,7 @@ if [ -z "$(swapon --show --noheadings)" ]; then
 fi
 sudo mkdir -p {APP} && sudo chown ubuntu:ubuntu {APP}
 sudo mkdir -p {LEAN} && sudo chown market:market {LEAN}
+sudo mkdir -p {TABS_DIR} && sudo chown market:market {TABS_DIR}
 sudo touch {LOCK} && sudo chmod 666 {LOCK}
 tar -xzf /tmp/mm_refresh_code.tar.gz -C {APP} && rm -f /tmp/mm_refresh_code.tar.gz
 [ -x {PY} ] || python3 -m venv {APP}/.venv-research
@@ -101,11 +120,11 @@ def install():
     sh(SETUP)
     for name, (what, args, user, env, wait, when) in JOBS.items():
         unit = UNIT.format(what=what, app=APP, user=user, env=env, wait=wait, lock=LOCK, py=PY, args=args)
-        timer = TIMER.format(what=what, when=when)
-        for suffix, text in ((".service", unit), (".timer", timer)):
+        start = (PATH if trigger(when) == ".path" else TIMER).format(what=what, when=when)
+        for suffix, text in ((".service", unit), (trigger(when), start)):
             subprocess.run(SSH + [f"sudo tee /etc/systemd/system/{name}{suffix} >/dev/null"], input=text.encode(),
                            check=True)
-    sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(f"{n}.timer" for n in JOBS)
+    sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(n + trigger(JOBS[n][5]) for n in JOBS)
        + "; " + "; ".join(f"sudo systemctl disable --now {n}.timer 2>/dev/null; sudo systemctl stop {n}.service 2>/dev/null" for n in RETIRED)
        + "; true")
     print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][5]} UTC)" for n in JOBS))
@@ -132,7 +151,7 @@ def seed(state, out):
 
 
 def status():
-    sh("systemctl list-timers " + " ".join(f"{n}.timer" for n in JOBS) + " --no-pager; "
+    sh("systemctl list-timers " + " ".join(f"{n}.timer" for n in JOBS if trigger(JOBS[n][5]) == ".timer") + " --no-pager; "
        + "; ".join(f"echo '== {n}'; systemctl show {n}.service -p ActiveState -p Result -p ExecMainExitTimestamp; "
                    f"journalctl -u {n}.service -n 4 --no-pager -o cat" for n in JOBS)
        + f"; echo '== feed log'; tail -3 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")

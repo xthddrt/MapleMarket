@@ -79,7 +79,7 @@
   <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button class="on">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
 </header>
 <main>
-  <div class="card"><div id="meta" class="muted">Loading the offers…</div></div>
+  <div class="card"><div id="meta" class="muted">Loading the offers…</div><div id="tabsrefresh" style="margin-top:8px"></div></div>
 
   <div class="card">
     <h2>S-curve buy rule</h2>
@@ -140,6 +140,7 @@
     room and when ("seen sold": the visit that saw it sold; "sold after": the visit to that shop before, so it sold between the two).
     Code: research/optimize/export_equip_deviation.py, refreshed with the Fair price tab.</p>
 </main>
+<script src="/tabsrefresh.js"></script>
 <script>
 const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
   ["price", "Price"], ["fair", "Our list fair"], ["c1", "Cheapest other listing"], ["w", "Cheapest unsold, 3 d"], ["chance", "Chance it sells"], ["fu", "Base"], ["pf", "Price ÷ base"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
@@ -277,7 +278,7 @@ fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.statu
   DATA = every.filter(r => r.src === "sales" && r.n >= 3);
   $("meta").innerHTML = `Every equipment copy first seen listed (what we could have bought; <i>All sold</i> under Show: every copy seen sold, most bought before a visit saw them listed), from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, of which <b>${fmt(DATA.length)}</b> priced from 3 or more identical sales (the ones we trade) are shown. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +
-    `Left out: ${fmt(m.n_unpriced)} copies with fewer than 3 identical sales (not traded)${m.n_timed ? ` and ${fmt(m.n_timed)} time-limited copies` : ""}. Updated ${esc(m.generated)}.`;
+    `Left out: ${fmt(m.n_unpriced)} copies with fewer than 3 identical sales (not traded)${m.n_timed ? ` and ${fmt(m.n_timed)} time-limited copies` : ""}. Updated ${esc(m.generated)}${tabsAge(m.generated)}.`;
   $("spread").innerHTML = "Measured σ % (and the sales it is from): " + Object.entries(m.spread || {}).map(([k, v]) =>
     `<b>${esc(k)}</b> ` + Object.entries(v).map(([s, [p, n]]) => `${s} ${p}% (${fmt(n)})`).join(", ")).join("; ") + ".";
   recompute();
