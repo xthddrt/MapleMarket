@@ -60,9 +60,24 @@ def send(*uploads):
         cs.ingest({"machine": machine, "table": "scans", "rows": [b for _, b in group]})
 
 
+def own_ids(db):
+    """(table, central id) -> (machine, its own id), from each row's own key (central_server.own_keys): a quote as
+    (machine, (its scan's own id, its slot))."""
+    o = {}
+    for t in ("scans", "crawls", "channel_log"):
+        for c, m, l in db.execute(f"SELECT id, machine, local_id FROM {t}"):
+            o[(t, c)] = (m, l)
+    for c, m, l in db.execute("SELECT cs.rowid, c.machine, cs.local_id FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id"):
+        o[("crawl_shops", c)] = (m, l)
+    for c, s, p in db.execute("SELECT id, scan_id, position FROM listings"):
+        if ("scans", s) in o:
+            o[("listings", c)] = (o[("scans", s)][0], (o[("scans", s)][1], p))
+    return o
+
+
 def result(db):
     """Sessions and sales with every id as (machine, its own id): comparable whatever order rows arrived in."""
-    o = {(t, c): (m, l) for m, t, l, c in db.execute("SELECT machine, tbl, local_id, central_id FROM origin")}
+    o = own_ids(db)
     ref = lambda t, c: None if c is None else o[(t, c)]
     scans = sorted((ref("scans", i), ref("scans", s), note, exc)
                    for i, s, note, exc in db.execute("SELECT id, session_id, session_note, excluded FROM scans"))
@@ -75,12 +90,12 @@ def result(db):
 
 def brief(db):
     """(kind, item, quantity, seen by (machine, id)) for each sale."""
-    o = {c: (m, l) for m, l, c in db.execute("SELECT machine, local_id, central_id FROM origin WHERE tbl = 'scans'")}
+    o = {c: (m, l) for c, m, l in db.execute("SELECT id, machine, local_id FROM scans")}
     return sorted((k, n, q, o[s]) for k, n, q, s in db.execute("SELECT kind, item_name, quantity, scan_id FROM sales"))
 
 
 def excluded(db):
-    o = {c: (m, l) for m, l, c in db.execute("SELECT machine, local_id, central_id FROM origin WHERE tbl = 'scans'")}
+    o = {c: (m, l) for c, m, l in db.execute("SELECT id, machine, local_id FROM scans")}
     return sorted(o[i] for (i,) in db.execute("SELECT id FROM scans WHERE excluded IS NOT NULL"))
 
 
@@ -267,7 +282,7 @@ try:
 except ValueError as err:
     refused = str(err)
 checks.append(("scan of a crawl not here yet: refused", refused, "scans.crawl_id = 7: desk1's crawls row 7 hasn't arrived yet"))
-checks.append(("...nothing of that upload kept", [db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("scans", "listings", "origin")],
+checks.append(("...nothing of that upload kept", [db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("scans", "listings", "crawls")],
                [0, 0, 0]))
 cs.ingest({"machine": "desk1", "table": "crawls", "rows": [crawl]})
 send(g1, g2)
@@ -280,7 +295,8 @@ try:
     refused = None
 except ValueError as err:
     refused = str(err)
-checks.append(("a row copied from a listing not here yet: refused", refused, "listings.reused_from = 55: desk1's listings row 55 hasn't arrived yet"))
+checks.append(("a row copied from a listing not here yet (a screen-era link, no longer kept): taken, without the link",
+               (refused, db.execute("SELECT count(*) FROM listings WHERE reused_from IS NOT NULL").fetchone()[0]), (None, 0)))
 
 # A visit time that can't be read can't be placed: left out (no sales), the same incrementally and in a rebuild.
 db = server()

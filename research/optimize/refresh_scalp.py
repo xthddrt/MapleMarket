@@ -109,11 +109,7 @@ TRIM = (
     ("crawl_shops", "DELETE FROM crawl_shops WHERE crawl_id NOT IN (SELECT id FROM crawls)"),
     ("channel_log", "DELETE FROM channel_log WHERE julianday(at) < :cut"),
     ("auto_exclusions", "DELETE FROM auto_exclusions WHERE scan_id NOT IN (SELECT id FROM scans)"),
-    ("origin", "DELETE FROM origin WHERE (tbl = 'scans' AND central_id NOT IN (SELECT id FROM scans)) "
-               "OR (tbl = 'listings' AND central_id NOT IN (SELECT id FROM listings)) "
-               "OR (tbl = 'crawls' AND central_id NOT IN (SELECT id FROM crawls)) "
-               "OR (tbl = 'crawl_shops' AND central_id NOT IN (SELECT rowid FROM crawl_shops)) "
-               "OR (tbl = 'channel_log' AND central_id NOT IN (SELECT id FROM channel_log))"),
+
 )
 KEEP_WHOLE = {"game_items", "item_kinds", "nx_boxes", "nx_box_items", "sales_rules", "uploads", "corrections",
               "deleted"}

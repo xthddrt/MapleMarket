@@ -1,7 +1,7 @@
 import sqlite3, pandas as pd, numpy as np, sys
 D=sys.argv[1]
 c=sqlite3.connect('file:/Users/sallyliu/MapleMarket/central/research.db?mode=ro',uri=True)
-cr=pd.read_sql("select c.*, o.machine from crawls c left join origin o on o.tbl='crawls' and o.central_id=c.id",c)
+cr=pd.read_sql("select c.* from crawls c",c)   # (the crawl's machine is on the row since 2026-12-06)
 print('crawls', len(cr), cr.machine.value_counts(dropna=False).to_dict())
 def ts(s): return pd.to_datetime(s, utc=True, format='mixed')
 cr['a']=ts(cr.started_at); cr['b']=ts(cr.finished_at)

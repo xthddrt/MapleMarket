@@ -56,7 +56,7 @@ cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 claim("busy", [34])
 cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')"); cs.ops().commit()
 cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 34, 1, 3)")
-cs.DB.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES ('busy', 'crawls', 99, ?)", (cur.lastrowid,)); cs.DB.commit()
+cs.DB.execute("UPDATE crawls SET machine = 'busy', local_id = 99 WHERE id = ?", (cur.lastrowid,)); cs.DB.commit()
 checks.append(("...one that crawled there since its first claim keeps it", claim("desk1", [34, 5]), 5))
 # (owner, 2026-11-29: "channel 17 at 65min how come nobody is scraping that next": linux2 crawled channel 17 once after
 #  claiming it, then its game was lost, and the claim held 30 min): the crawl must be recent, not merely since the claim
@@ -68,12 +68,12 @@ claim("busy", [35])
 moved = cs.ops().execute("SELECT channel, first_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes') FROM channel_claims "
                          "WHERE machine = 'busy'").fetchone()
 checks.append(("...and a claim of another channel starts its clock again", tuple(moved), (35, 1)))
-cs.DB.execute("DELETE FROM crawls"); cs.DB.execute("DELETE FROM origin"); cs.DB.commit()
+cs.DB.execute("DELETE FROM crawls"); cs.DB.commit()
 # a room crawl started in a channel by another PC doesn't make it taken (the channel queue, 2026-12-05: the claim
 # alone decides; a buyer's trip into a channel kept the scrapers off it for 3 min)
 cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 9, 3, 10)")
-cs.DB.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES ('mac', 'crawls', 1, ?)", (cur.lastrowid,)); cs.DB.commit()
+cs.DB.execute("UPDATE crawls SET machine = 'mac', local_id = 1 WHERE id = ?", (cur.lastrowid,)); cs.DB.commit()
 checks.append(("a channel another PC started a room crawl in 1 min ago, unclaimed: not taken", claim("mac", [9]), 9))
 checks.append(("...claimed by it: taken", claim("desk1", [9, 10]), 10))
 checks.append(("...but not for that PC itself", claim("mac", [9, 10]), 9))

@@ -1,8 +1,9 @@
 """The central server: every scraping PC uploads its data here (sync_client.py), and the review page is
 served from here, password-protected.
 
-Data: one SQLite database, MARKET_ROOT/central.db, with the same tables as each PC's market.db, plus
-`origin`, which maps each machine's own row ids to the central ones. Screenshots go to
+Data: one SQLite database, MARKET_ROOT/central.db, with the same tables as each PC's market.db. Each uploaded row is
+found again by its own key: a shop read, room visit or channel log line by its PC and that PC's row id (machine,
+local_id), a quote by its shop read and slot, a shop-per-room by its room visit and its PC's row id. Screenshots go to
 MARKET_ROOT/images/<machine>/captures/... (the same layout as on the PC) and are kept IMAGE_DAYS days.
 
 Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
@@ -93,10 +94,6 @@ def open_db():
         CREATE TABLE IF NOT EXISTS channel_log (
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, event TEXT NOT NULL,
             channel INTEGER, expected INTEGER, note TEXT);
-        CREATE TABLE IF NOT EXISTS origin (       -- a machine's row id -> the central row id
-            machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL, central_id INTEGER NOT NULL,
-            PRIMARY KEY (machine, tbl, local_id));
-        CREATE INDEX IF NOT EXISTS idx_origin_central ON origin(tbl, central_id);
         CREATE TABLE IF NOT EXISTS uploads (      -- when each machine last sent something
             machine TEXT PRIMARY KEY, last_at TEXT, rows INTEGER DEFAULT 0, files INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sales_rules (version TEXT);   -- the sales.py (and game_items) every sale was
@@ -157,17 +154,57 @@ def open_db():
         db.execute("ALTER TABLE buy_orders ADD COLUMN passed_by TEXT")   # the money accounts that couldn't afford it
     if "for_account" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
         db.execute("ALTER TABLE buy_orders ADD COLUMN for_account TEXT")   # only this money account may take it
+    own_keys(db)
     db.commit()
     return db
+
+
+CRAWL_SHOPS_KEYED = 2_000_000   # shops-per-room rows given their PC's row id from origin (the newest: a PC sends one
+                                # again only while its room visit's shops are still being read)
+
+
+def own_keys(db):
+    """Each uploaded row found again by its own key, on the row (owner, 2026-12-06: "isn't the data enough of time,
+    item, seller, pc, packet data enough to be one of one. if you upload the exact same data don't you just overwrite
+    the last one and its fine?"): shop reads, room visits and channel log lines carry their PC and its row id (machine,
+    local_id: what the PC's later rows and corrections point at), a shop-per-room its PC's row id within its room
+    visit, a quote its shop read and slot. The table that mapped every row (origin: 15M rows, 28% of central.db) is
+    filled in once from, then dropped."""
+    def add(tbl, col):
+        if col not in [r[1] for r in db.execute(f"PRAGMA table_info({tbl})")]:
+            db.execute(f"ALTER TABLE {tbl} ADD COLUMN {col}")
+    for tbl in ("scans", "crawls", "channel_log"):
+        add(tbl, "machine")
+        add(tbl, "local_id")
+    add("crawl_shops", "local_id")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'origin'").fetchone():
+        for tbl in ("scans", "crawls", "channel_log"):
+            db.execute(f"UPDATE {tbl} SET machine = o.machine, local_id = o.local_id FROM origin o "
+                       f"WHERE o.tbl = '{tbl}' AND o.central_id = {tbl}.id")
+        top = db.execute("SELECT max(rowid) FROM crawl_shops").fetchone()[0] or 0
+        db.execute("UPDATE crawl_shops SET local_id = o.local_id FROM origin o WHERE o.tbl = 'crawl_shops' "
+                   "AND o.central_id = crawl_shops.rowid AND crawl_shops.rowid > ?", (top - CRAWL_SHOPS_KEYED,))
+        db.execute("DROP TABLE origin")
+    for tbl in ("scans", "crawls", "channel_log"):
+        db.execute(f"CREATE INDEX IF NOT EXISTS idx_{tbl}_own ON {tbl}(machine, local_id)")
 
 
 DB = None
 
 
 def central_id(db, machine, tbl, local_id):
+    """The central row of a machine's row id (own_keys), or None: shop reads, room visits and channel log lines by their
+    own (machine, local_id); a shop-per-room by its PC's row id among that machine's room visits (a deletion: rare, no
+    index); a quote has none (its shop read and slot: upsert)."""
     if local_id is None:
         return None
-    r = db.execute("SELECT central_id FROM origin WHERE machine=? AND tbl=? AND local_id=?", (machine, tbl, local_id)).fetchone()
+    if tbl in ("scans", "crawls", "channel_log"):
+        r = db.execute(f"SELECT id FROM {tbl} WHERE machine = ? AND local_id = ?", (machine, local_id)).fetchone()
+    elif tbl == "crawl_shops":
+        r = db.execute("SELECT cs.rowid FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE c.machine = ? "
+                       "AND cs.local_id = ?", (machine, local_id)).fetchone()
+    else:
+        return None
     return r[0] if r else None
 
 
@@ -195,23 +232,20 @@ def was_deleted(db, machine, tbl, local_id):
                       (machine, tbl, local_id)).fetchone() is not None
 
 
-def forget(db, machine, tbl, central_ids):
-    """These central rows of a machine are being deleted: their machine ids are no longer theirs (origin),
-    and are noted as deleted (what still points at one on the PC points at nothing here)."""
-    for cid in central_ids:
-        for (local_id,) in db.execute("SELECT local_id FROM origin WHERE machine = ? AND tbl = ? AND central_id = ?",
-                                      (machine, tbl, cid)).fetchall():
-            db.execute("DELETE FROM origin WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))
-            db.execute("INSERT OR IGNORE INTO deleted (machine, tbl, local_id) VALUES (?, ?, ?)", (machine, tbl, local_id))
-            # A correction made here (correct) belonged to the row deleted: not to a later row the PC gives its id.
-            db.execute("DELETE FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))
+def forget(db, machine, tbl, local_ids):
+    """These rows of a machine (its own ids) deleted there and here: noted as deleted (what still points at one on the
+    PC points at nothing here), and a correction made here to one gone with it (not a later row the PC gives its id)."""
+    for local_id in local_ids:
+        db.execute("INSERT OR IGNORE INTO deleted (machine, tbl, local_id) VALUES (?, ?, ?)", (machine, tbl, local_id))
+        db.execute("DELETE FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))
 
 
 def drop_listings(db, machine, ids):
-    """Delete these central listings of a machine (a scan's rows deleted on the PC, or the scan itself)."""
-    forget(db, machine, "listings", ids)
+    """Delete these central listings (a scan's rows deleted on the PC, or the scan itself), with any correction kept
+    for one (keyed by its central id: correct)."""
     for lid in ids:
         db.execute("DELETE FROM listings WHERE id = ?", (lid,))
+        db.execute("DELETE FROM corrections WHERE tbl = 'listings' AND local_id = ?", (lid,))
         db.execute("UPDATE listings SET reused_from = NULL WHERE reused_from = ?", (lid,))   # a central id: may be used again
 
 
@@ -223,6 +257,8 @@ def upsert(db, machine, tbl, row, local_id):
     if tbl == "listings":
         sales.one_set(row)   # (a PC on older code sends a star set's charge as its bundle)
     for col, target in REFS.get(tbl, {}).items():
+        if col == "reused_from":   # (a screen-era listing's earlier reading, a PC's listing id: not kept, nothing reads it)
+            row[col] = None
         if row.get(col) is not None:
             mapped = central_id(db, machine, target, row[col])
             if mapped is None:
@@ -242,26 +278,36 @@ def upsert(db, machine, tbl, row, local_id):
             row[col] = os.path.join(IMAGES, machine, row[col].replace("\\", "/"))
     for col in COMPUTED.get(tbl, ()):
         row.pop(col, None)
+    # the row found again by its own key (own_keys): a quote by its shop read and slot, a shop-per-room by its PC's row
+    # id in its room visit, the others by their PC and its row id (kept on the row)
+    if tbl == "listings":
+        r = db.execute("SELECT id FROM listings WHERE scan_id = ? AND position IS ?", (row.get("scan_id"), row.get("position"))).fetchone()
+        existing = r[0] if r else None
+    elif tbl == "crawl_shops":
+        row["local_id"] = local_id
+        r = db.execute("SELECT rowid FROM crawl_shops WHERE crawl_id = ? AND local_id = ?", (row.get("crawl_id"), local_id)).fetchone()
+        existing = r[0] if r else None
+    else:
+        row["machine"], row["local_id"] = machine, local_id
+        existing = central_id(db, machine, tbl, local_id)
     # A correction made here (correct) stays while the machine still sends the value it replaced; if the
-    # machine changes that value itself, its own reading is taken.
-    for col, value, was in db.execute("SELECT col, value, was FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ?",
-                                      (machine, tbl, local_id)).fetchall():
+    # machine changes that value itself, its own reading is taken. (A quote's: by its central id.)
+    key_id = existing if tbl == "listings" else local_id
+    for col, value, was in (db.execute("SELECT col, value, was FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ?",
+                                       (machine, tbl, key_id)).fetchall() if key_id is not None else ()):
         if col in row and row[col] == was:
             row[col] = value
-    if tbl == "scans":
-        row["machine"] = machine
-        if (row.get("excluded") or "").startswith("auto:"):
-            row["excluded"] = None   # sales.py works these out again here
+    if tbl == "scans" and (row.get("excluded") or "").startswith("auto:"):
+        row["excluded"] = None   # sales.py works these out again here
     add_columns(db, tbl, row)
     cols = list(row)
     names = [f'"{c}"' for c in cols]   # (checked by add_columns, or the table's own)
-    existing = central_id(db, machine, tbl, local_id)
     if existing is None:
         cur = db.execute(f"INSERT INTO {tbl} ({', '.join(names)}) VALUES ({', '.join('?' * len(cols))})",
                          [row[c] for c in cols])
         cid = cur.lastrowid
-        db.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES (?, ?, ?, ?)", (machine, tbl, local_id, cid))
-        db.execute("DELETE FROM deleted WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))   # id used again
+        if tbl != "listings":
+            db.execute("DELETE FROM deleted WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))   # id used again
         return cid, True
     key = "rowid" if tbl == "crawl_shops" else "id"
     db.execute(f"UPDATE {tbl} SET {', '.join(n + ' = ?' for n in names)} WHERE {key} = ?", [row[c] for c in cols] + [existing])
@@ -328,16 +374,15 @@ def delete_rows(body):
         try:
             for local_id in ids:
                 cid = central_id(db, machine, tbl, local_id)
-                db.execute("INSERT OR IGNORE INTO deleted (machine, tbl, local_id) VALUES (?, ?, ?)", (machine, tbl, local_id))
+                forget(db, machine, tbl, [local_id])
                 if cid is None:
                     continue
-                forget(db, machine, tbl, [cid])
                 if tbl == "scans":
                     forget_scan(db, machine, cid)
                 elif tbl == "crawls":
                     db.execute("UPDATE scans SET crawl_id = NULL, session_note = NULL WHERE crawl_id = ?", (cid,))
-                    shops = [i for (i,) in db.execute("SELECT rowid FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()]
-                    forget(db, machine, "crawl_shops", shops)
+                    forget(db, machine, "crawl_shops", [i for (i,) in db.execute(
+                        "SELECT local_id FROM crawl_shops WHERE crawl_id = ? AND local_id IS NOT NULL", (cid,)).fetchall()])
                     db.execute("DELETE FROM crawl_shops WHERE crawl_id = ?", (cid,))
                     db.execute("DELETE FROM crawls WHERE id = ?", (cid,))
                 elif tbl == "crawl_shops":
@@ -369,15 +414,9 @@ def ingest(body):
                     as_read = existing and _scan_as_read(db, existing)
                     cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
                     kept = set()
-                    for li in r.get("listings", []):
-                        before = central_id(db, machine, "listings", li["id"])
-                        was_in = before and db.execute("SELECT scan_id FROM listings WHERE id = ?", (before,)).fetchone()
+                    for li in r.get("listings", []):   # (each by its scan and slot: one sent again is overwritten)
                         lid, _ = upsert(db, machine, "listings", li, li["id"])
                         kept.add(lid)
-                        if was_in and was_in[0] != cid:
-                            # The PC used this listing id again for another scan's row (its newest row deleted
-                            # by hand): the scan it was in changed too, and is worked out again.
-                            db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (was_in[0],))
                     # A scan comes with all its listings: those it had here and no longer has were deleted on
                     # the PC (a misread row removed by hand). They stayed here, in the sales and the current
                     # offers, for good (audit 2026-10-09).
@@ -435,7 +474,9 @@ def correct(body):
             for c in body["corrections"]:
                 tbl = "scans" if "scan" in c else "listings"
                 lid, values = int(c["scan" if tbl == "scans" else "listing"]), c["set"]
-                o = db.execute("SELECT machine, local_id FROM origin WHERE tbl = ? AND central_id = ?", (tbl, lid)).fetchone()
+                o = (db.execute("SELECT machine, local_id FROM scans WHERE id = ?", (lid,)).fetchone() if tbl == "scans" else
+                     db.execute("SELECT s.machine, l.id FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.id = ?",
+                                (lid,)).fetchone())   # (a quote's correction: keyed by its central id, kept over re-uploads)
                 allowed = CORRECTABLE_SCANS if tbl == "scans" else CORRECTABLE
                 if o is None or not values or any(col not in allowed for col in values):
                     raise ValueError(f"{tbl} {lid}: not here, or a column that can't be corrected")
@@ -846,7 +887,7 @@ def ops():
 
 
 def _central_ro():
-    """A read-only connection to the main database (crawls, origin: never waits for the sales worker in WAL)."""
+    """A read-only connection to the main database (crawls and their machines: never waits for the sales worker in WAL)."""
     return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
 
 
@@ -1533,8 +1574,8 @@ def live_claims(db):
                 #  stuck held its channel the whole CLAIM_S; owner, 2026-11-29: "channel 17 at 65min how come nobody is
                 #  scraping that next": linux2 read rooms 17-13 at 02:33 UTC, lost its game to a VPN exit drift, and
                 #  kept channel 17 to 03:03)
-                if central.execute("SELECT 1 FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
-                                   "WHERE o.machine = ? AND c.channel = ? AND julianday(c.started_at) >= "
+                if central.execute("SELECT 1 FROM crawls c "
+                                   "WHERE c.machine = ? AND c.channel = ? AND julianday(c.started_at) >= "
                                    "julianday(?) - 60 / 86400.0 AND julianday(c.started_at) >= julianday('now') - ? / 86400.0 "
                                    "LIMIT 1", (m, ch, at, CLAIM_IDLE_S)).fetchone():
                     out.append((ch, m, at))
@@ -2236,8 +2277,8 @@ def pc_uptime(db, now):
         _UPTIME["log_id"] = top
         ctop = db.execute("SELECT max(id) FROM crawls").fetchone()[0] or 0
         cstart = _UPTIME["crawl_id"] if _UPTIME["crawl_id"] is not None else _first_since(db, "crawls", "started_at", since)
-        for machine, at in db.execute("SELECT o.machine, c.started_at FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND "
-                                      "o.central_id = c.id WHERE c.id > ? AND c.id <= ?", (cstart, ctop)):
+        for machine, at in db.execute("SELECT c.machine, c.started_at FROM crawls c WHERE c.id > ? AND c.id <= ?",
+                                      (cstart, ctop)):
             try:
                 mi = int(datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()) // 60
             except (TypeError, ValueError):
@@ -2324,8 +2365,8 @@ def _pcs_make():
         #  the hours of the last 12 / 24 h in PCS_SLOT_S slots with a room visit; owner, 2026-11-28: "how many hours in
         #  the last 12 hours they were active and scraping"; "just a hour value not percentage")
         slots = {}
-        for machine, at in db.execute("SELECT o.machine, c.started_at FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND "
-                                      "o.central_id = c.id WHERE c.id >= ? AND julianday(c.started_at) >= julianday(?)",
+        for machine, at in db.execute("SELECT c.machine, c.started_at FROM crawls c "
+                                      "WHERE c.id >= ? AND julianday(c.started_at) >= julianday(?)",
                                       (_first_since(db, "crawls", "started_at", day), day)):
             p = pcs.get(machine)
             if p is None or not at:
@@ -2512,7 +2553,7 @@ def scraping_now():
         db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
         try:
             return sorted(m for (m,) in db.execute(
-                "SELECT DISTINCT o.machine FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+                "SELECT DISTINCT c.machine FROM crawls c "
                 "WHERE c.id > (SELECT MAX(id) - 400 FROM crawls) AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
                 (SCRAPING_S,)) if m)
         finally:
@@ -3502,9 +3543,8 @@ class Handler(review_server.Handler):
             try:
                 rows = fresh_rooms(db)
                 active = db.execute(
-                    "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
-                    "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
-                    "WHERE julianday(c.started_at) >= julianday('now') - ? / 86400.0 GROUP BY c.channel, o.machine",
+                    "SELECT c.channel, c.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
+                    "WHERE julianday(c.started_at) >= julianday('now') - ? / 86400.0 GROUP BY c.channel, c.machine",
                     (ACTIVE_S,)).fetchall()   # (for runners from before the channel queue: their busy channels)
                 try:   # each PC's claimed channel (claim_channel) counts as active too (claims in ops.db)
                     odb = _ops_ro()
@@ -3725,7 +3765,7 @@ class Handler(review_server.Handler):
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
                 rows = db.execute(
-                    "SELECT c.id, (SELECT o.machine FROM origin o WHERE o.tbl = 'crawls' AND o.central_id = c.id) AS machine, "
+                    "SELECT c.id, c.machine, "
                     "c.channel, c.room, c.started_at, c.finished_at, c.shops_found, c.shops_logged, c.shops_known, c.shops_failed, "
                     "c.finished_all, c.channel_confirmed, c.server_shop_count, "
                     "(SELECT COUNT(*) FROM scans s WHERE s.crawl_id = c.id) AS scans, "

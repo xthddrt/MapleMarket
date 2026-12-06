@@ -10,8 +10,8 @@ db = sqlite3.connect("file:/home/bob/MapleMarket/central/central.db?mode=ro", ur
 ts = lambda s: datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp() if s else None
 FRESH = ("(COALESCE(c.shops_found, 0) = 0 OR COALESCE(c.shops_logged, 0) + COALESCE(c.shops_known, 0) >= 0.75 * (c.shops_found - "
          "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = c.id AND f.outcome IN ('full', 'being_set_up'))))")
-rows = db.execute(f"SELECT o.machine, c.channel, c.room, c.started_at, c.finished_at, {FRESH}, COALESCE(c.channel_confirmed, 1) "
-                  "FROM crawls c JOIN origin o ON o.tbl='crawls' AND o.central_id=c.id WHERE c.channel BETWEEN 1 AND 40 "
+rows = db.execute(f"SELECT c.machine, c.channel, c.room, c.started_at, c.finished_at, {FRESH}, COALESCE(c.channel_confirmed, 1) "
+                  "FROM crawls c WHERE c.channel BETWEEN 1 AND 40 "
                   "AND c.room BETWEEN 1 AND 20 AND c.started_at >= '2026-11-26T12:00'").fetchall()
 cr = sorted((m, ch, rm, ts(s), ts(f), bool(fr) and conf != 0 and f is not None) for m, ch, rm, s, f, fr, conf in rows)
 cr.sort(key=lambda r: r[3])

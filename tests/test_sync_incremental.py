@@ -119,9 +119,25 @@ def scan(at, items, seller="Baggie", crawl_id=None):
     return sid
 
 
+def own_ids(db):
+    """(table, central id) -> (machine, its own id), from each row's own key (central_server.own_keys): a quote as
+    (machine, (its scan's own id, its slot))."""
+    o = {}
+    for t in ("scans", "crawls", "channel_log"):
+        for c, m, l in db.execute(f"SELECT id, machine, local_id FROM {t}"):
+            o[(t, c)] = (m, l)
+    for c, m, l in db.execute("SELECT cs.rowid, c.machine, cs.local_id FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id"):
+        o[("crawl_shops", c)] = (m, l)
+    for c, s, p in db.execute("SELECT id, scan_id, position FROM listings"):
+        if ("scans", s) in o:
+            o[("listings", c)] = (o[("scans", s)][0], (o[("scans", s)][1], p))
+    return o
+
+
 def server_rows(machine):
-    """The central rows of one machine, by its own ids (scans with their listings, crawl_shops, crawls, channel_log)."""
-    o = {(t, c): l for m, t, l, c in cs.DB.execute("SELECT machine, tbl, local_id, central_id FROM origin") if m == machine}
+    """The central rows of one machine, by its own ids (scans with their listings, crawl_shops, crawls, channel_log; a
+    quote by its scan's own id and its slot)."""
+    o = {k: l for k, (m, l) in own_ids(cs.DB).items() if m == machine}
     out = {}
     for tbl in ("scans", "listings", "crawls", "crawl_shops", "channel_log"):
         cols = [r[1] for r in cs.DB.execute(f"PRAGMA table_info({tbl})")]
@@ -135,7 +151,7 @@ def server_rows(machine):
             for c, t in (("scan_id", "scans"), ("crawl_id", "crawls")):
                 if d.get(c) is not None:
                     d[c] = o.get((t, d[c]), ("?", d[c]))
-            d.pop("id", None), d.pop("machine", None)   # (the machine's own name, and its images' folder, aside)
+            d.pop("id", None), d.pop("machine", None), d.pop("local_id", None)   # (the machine's own name and id, aside)
             rows.append((local, tuple(sorted((k, repr(v).replace(machine, "PC")) for k, v in d.items()))))
         out[tbl] = sorted(rows)
     return out

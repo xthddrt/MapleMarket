@@ -1,4 +1,4 @@
-"""Channel staleness and allocation over the last H hours, from central.db (crawls + origin + crawl_shops + pc_log)."""
+"""Channel staleness and allocation over the last H hours, from central.db (crawls with their machine + crawl_shops + pc_log)."""
 import re, sqlite3, sys, statistics as st
 from collections import defaultdict, Counter
 from datetime import datetime, timezone
@@ -10,8 +10,8 @@ T0 = NOW - H * 3600
 PRE = T0 - 3 * 3600   # history for the ages at the window start
 FRESH = ("(COALESCE(c.shops_found, 0) = 0 OR COALESCE(c.shops_logged, 0) + COALESCE(c.shops_known, 0) >= 0.75 * (c.shops_found - "
          "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = c.id AND f.outcome IN ('full', 'being_set_up'))))")
-rows = db.execute(f"SELECT o.machine, c.channel, c.room, c.started_at, c.finished_at, {FRESH}, COALESCE(c.channel_confirmed, 1), "
-                  "c.shops_found, c.shops_logged, c.shops_known FROM crawls c JOIN origin o ON o.tbl='crawls' AND o.central_id=c.id "
+rows = db.execute(f"SELECT c.machine, c.channel, c.room, c.started_at, c.finished_at, {FRESH}, COALESCE(c.channel_confirmed, 1), "
+                  "c.shops_found, c.shops_logged, c.shops_known FROM crawls c "
                   "WHERE c.channel IS NOT NULL AND c.room BETWEEN 1 AND 20 AND julianday(c.started_at) >= julianday(?, 'unixepoch')",
                   (PRE,)).fetchall()
 cr = sorted([(m, ch, rm, ts(s), ts(f), fr and conf != 0 and f is not None, sf or 0, sl or 0, sk or 0)

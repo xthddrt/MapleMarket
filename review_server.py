@@ -163,12 +163,10 @@ def sale_key(kind, channel, room, seen_at, seller, position):
 
 def crawl_roots(db, crawl):
     """The screenshot folders a crawl's pictures can be in: on the central server only the copy of the
-    machine that ran it (origin), else every machine's: with two PCs in the same room on the same day, the
+    machine that ran it (the crawl's machine), else every machine's: with two PCs in the same room on the same day, the
     other PC's room picture was shown (audit 2026-10-09)."""
-    if crawl is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name = 'origin'").fetchone():
-        r = db.execute("SELECT machine FROM origin WHERE tbl = 'crawls' AND central_id = ?", (crawl["id"],)).fetchone()
-        if r:
-            return [os.path.abspath(os.path.join(ROOT, "images", r[0], "captures"))]
+    if crawl is not None and "machine" in crawl.keys() and crawl["machine"]:
+        return [os.path.abspath(os.path.join(ROOT, "images", crawl["machine"], "captures"))]
     return capture_roots()
 
 

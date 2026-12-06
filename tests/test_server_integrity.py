@@ -109,12 +109,35 @@ class PC:
             st.close()
 
 
+def own_ids(db):
+    """(table, central id) -> (machine, its own id), from each row's own key (central_server.own_keys): a quote as
+    (machine, (its scan's own id, its slot))."""
+    o = {}
+    for t in ("scans", "crawls", "channel_log"):
+        for c, m, l in db.execute(f"SELECT id, machine, local_id FROM {t}"):
+            o[(t, c)] = (m, l)
+    for c, m, l in db.execute("SELECT cs.rowid, c.machine, cs.local_id FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id"):
+        o[("crawl_shops", c)] = (m, l)
+    for c, s, p in db.execute("SELECT id, scan_id, position FROM listings"):
+        if ("scans", s) in o:
+            o[("listings", c)] = (o[("scans", s)][0], (o[("scans", s)][1], p))
+    return o
+
+
 def origin(db):
-    return {(t, c): (m, l) for m, t, l, c in db.execute("SELECT machine, tbl, local_id, central_id FROM origin")}
+    return own_ids(db)
+
+
+def pc_ids(db):
+    """The PC's own ids the same way: scans and crawls ("desk1", id), a quote ("desk1", (its scan, its slot))."""
+    o = {(t, c): ("desk1", c) for t in ("scans", "crawls") for (c,) in db.execute(f"SELECT id FROM {t}")}
+    o.update({("listings", c): ("desk1", (s, p)) for c, s, p in db.execute("SELECT id, scan_id, position FROM listings")})
+    return o
 
 
 def sales_as_ids(db, o=None):
-    """Sales with every id as (machine, its id) (o: origin), or as the PC's own ids ("desk1", id)."""
+    """Sales with every id as (machine, its own id) (o: own_ids), or as the PC's own (pc_ids)."""
+    o = pc_ids(db) if o is None else o
     refs = {"scan_id": "scans", "prev_scan_id": "scans", "session_id": "scans", "listing_id": "listings",
             "prev_listing_id": "listings", "crawl_id": "crawls"}
     out = []
@@ -122,7 +145,7 @@ def sales_as_ids(db, o=None):
         d = dict(zip(sales.SALE_COLUMNS, r))
         for c, t in refs.items():
             if d[c] is not None:
-                d[c] = o[(t, d[c])] if o is not None else ("desk1", d[c])
+                d[c] = o.get((t, d[c]), ("gone", d[c]))
         out.append(tuple(sorted(d.items())))
     return sorted(out, key=repr)
 
@@ -169,17 +192,15 @@ checks.append(("image path from another folder stored (not NULL)",
 checks.append(("sales = rebuild", equals_rebuild(pc), True))
 ore = pc.db.execute("SELECT id FROM listings WHERE scan_id = ? AND item_name = 'Iron Ore'", (s2,)).fetchone()[0]
 o = {v: k for k, v in origin(cs.DB).items()}
-c_ore = o[("desk1", ore)][1]
+c_ore = o[("desk1", tuple(pc.db.execute("SELECT scan_id, position FROM listings WHERE id = ?", (ore,)).fetchone()))][1]
 before = count("SELECT COUNT(*) FROM current_offers WHERE listing_id = ?", (c_ore,))
 pc.db.execute("DELETE FROM listings WHERE id = ?", (ore,))
 pc.db.commit()
 r = pc.sync()
 checks.append(("listing deleted on the PC: its scan goes up again, the listing is gone from the server and the offers",
                (before, r, count("SELECT COUNT(*) FROM listings WHERE id = ?", (c_ore,)),
-                count("SELECT COUNT(*) FROM current_offers WHERE listing_id = ?", (c_ore,)),
-                count("SELECT COUNT(*) FROM origin WHERE tbl = 'listings' AND local_id = ?", (ore,)),
-                count("SELECT COUNT(*) FROM deleted WHERE tbl = 'listings' AND local_id = ?", (ore,))),
-               (1, (0, 1, 0), 0, 0, 0, 1)))
+                count("SELECT COUNT(*) FROM current_offers WHERE listing_id = ?", (c_ore,))),
+               (1, (0, 1, 0), 0, 0)))
 checks.append(("...and the sales are worked out again (= rebuild)", equals_rebuild(pc), True))
 
 # ---- M1(c): whole rows deleted on the PC are deleted on the server ----
@@ -200,7 +221,7 @@ checks.append(("scan (and a channel_log row) deleted on the PC: deleted on the s
                (had > 0, r[2], count("SELECT COUNT(*) FROM scans WHERE id = ?", (c_s3,)),
                 count("SELECT COUNT(*) FROM listings WHERE scan_id = ?", (c_s3,)),
                 count("SELECT COUNT(*) FROM sales WHERE scan_id = ?", (c_s3,)),
-                count("SELECT COUNT(*) FROM origin WHERE tbl = 'scans' AND local_id = ?", (s3,)),
+                count("SELECT COUNT(*) FROM scans WHERE machine = 'desk1' AND local_id = ?", (s3,)),
                 count("SELECT COUNT(*) FROM channel_log")),
                (True, 2, 0, 0, 0, 0, 1)))
 checks.append(("...the next scan's sales worked out again (= rebuild)", equals_rebuild(pc), True))
@@ -245,12 +266,12 @@ except sync_client.Refused as e:
 checks.append(("highest scans id below what was sent: refused, nothing sent, nothing marked",
                (res, pc.sent() == sent, len(posted) == n_posted), ("refused", True, True)))
 r = pc.sync(accept=True)
-checks.append(("--accept-deletions: the newest scan deleted on the server too", (r[2], count("SELECT COUNT(*) FROM origin WHERE tbl = 'scans' AND local_id = ?", (s4,))), (1, 0)))
+checks.append(("--accept-deletions: the newest scan deleted on the server too", (r[2], count("SELECT COUNT(*) FROM scans WHERE machine = 'desk1' AND local_id = ?", (s4,))), (1, 0)))
 pc.db.close()
 shutil.copy(pc.path + ".now", pc.path)   # s4 back, as a new row (its id deleted on the server)
 pc.db = sqlite3.connect(pc.path)
 r = pc.sync(accept=True)
-checks.append(("its id used again: arrives as a new row", (r[1] >= 1, count("SELECT COUNT(*) FROM origin WHERE tbl = 'scans' AND local_id = ?", (s4,))), (True, 1)))
+checks.append(("its id used again: arrives as a new row", (r[1] >= 1, count("SELECT COUNT(*) FROM scans WHERE machine = 'desk1' AND local_id = ?", (s4,))), (True, 1)))
 cs.record_sales()
 old, sync_client.MAX_DELETIONS = sync_client.MAX_DELETIONS, 1
 extra = [pc.scan(f"2026-10-09T14:0{i}:00-06:00", [("Arrows", 4, 100, 0)], seller=f"S{i}") for i in range(3)]
@@ -535,11 +556,13 @@ checks.append(("a start tries failed scans at its first round", cs.state["last_r
 # ---- L4: a crawl's room picture only from its own machine's screenshots ----
 server()
 cs.ingest({"machine": "desk2", "table": "crawls", "rows": [{"id": 7, "started_at": "2026-10-09T10:00:00-06:00", "channel": 1, "room": 1}]})
-crawl = cs.DB.execute("SELECT id, started_at, channel, room FROM crawls").fetchone()
-crawl = dict(zip(("id", "started_at", "channel", "room"), crawl))
+crawl = cs.DB.execute("SELECT id, started_at, channel, room, machine FROM crawls").fetchone()
+crawl = dict(zip(("id", "started_at", "channel", "room", "machine"), crawl))
 checks.append(("central: the crawl's machine's folder only", review_server.crawl_roots(cs.DB, crawl),
                [os.path.abspath(os.path.join(TMP, "images", "desk2", "captures"))]))
-checks.append(("a PC (no origin): its own folders", review_server.crawl_roots(sqlite3.connect(":memory:"), crawl), review_server.capture_roots()))
+checks.append(("a PC (a crawl without its machine): its own folders",
+               review_server.crawl_roots(sqlite3.connect(":memory:"), {k: v for k, v in crawl.items() if k != "machine"}),
+               review_server.capture_roots()))
 
 # ---- a scan sent again with only its seller's capitals changed is not worked out again (2026-11-30: a 2-week-old scan
 #      renamed Pomzalp -> PomZalp held every upload behind a redo of 667,079 scans); a real change still is ----

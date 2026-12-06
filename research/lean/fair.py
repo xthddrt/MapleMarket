@@ -1051,10 +1051,10 @@ def _late(db, cut, log_from, log_to, last_scan):
     if scans:
         sales = db.execute(f"SELECT COUNT(*) FROM sales WHERE scan_id IN (SELECT s.id {late})", args).fetchone()[0]
         period = db.execute("SELECT COUNT(*) FROM scans WHERE julianday(scanned_at) BETWEEN ? AND ?", (s_lo, s_hi)).fetchone()[0]
-        try:   # (the central database's origin: which machine sent each row; not in every test database)
+        try:   # (the scan's machine: the central database keeps it on the row; not in every test database)
             machines = [[m, k, ms(a), ms(z)] for m, k, a, z in db.execute(
-                f"SELECT o.machine, COUNT(*), MIN(julianday(s.scanned_at)), MAX(julianday(s.scanned_at)) {late.replace('FROM scans s', 'FROM scans s JOIN origin o ON o.tbl = ? AND o.central_id = s.id')} "
-                "GROUP BY o.machine ORDER BY COUNT(*) DESC", ("scans",) + args)]
+                f"SELECT s.machine, COUNT(*), MIN(julianday(s.scanned_at)), MAX(julianday(s.scanned_at)) {late} "
+                "GROUP BY s.machine ORDER BY COUNT(*) DESC", args)]
         except sqlite3.OperationalError:
             machines = []
     hours = lambda d: None if d is None else round(d * 24, 1)
