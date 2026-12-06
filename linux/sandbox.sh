@@ -41,6 +41,15 @@ set -u
 N=${DISPLAY:-}; N=${N#:}; N=${N%%.*}
 case "$N" in [5-9]|1[0-9]) ;; *) echo "sandbox.sh: DISPLAY is '${DISPLAY:-}': only the game's own displays (:5-:19)" >&2; exit 1 ;; esac
 [ -n "${MM_IN_SANDBOX:-}" ] && exec "$@"   # (already inside)
+# Started from outside the Claude app (a keeper run as a systemd user service, cron, ssh): AppArmor labels it
+# "unconfined", and Ubuntu's kernel.apparmor_restrict_unprivileged_userns=1 then refuses bwrap and pasta their user
+# namespaces ("setting up uid map: Permission denied"). Run again under the Claude app's own profile, which allows them,
+# as everything started from a Claude session had before (2026-12-06, the app relaunched after a crash; owner: "push and
+# merge that so all future keepers can restart it"). Only when user namespaces are refused here and that profile takes.
+if [ -z "${MM_AA_EXEC:-}" ] && ! unshare --user --map-root-user true 2>/dev/null &&
+   aa-exec -p claude-desktop -- true 2>/dev/null; then
+    MM_AA_EXEC=1 exec aa-exec -p claude-desktop -- "$0" "$@"
+fi
 MM=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$N
 FIFO=$RUN/requests
