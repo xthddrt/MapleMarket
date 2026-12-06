@@ -4,7 +4,7 @@ the data of the last 1 hour. not something you need to recompute the previously 
 
 The rule, one for every group (an item; an equipment copy's group also its item, stats and slots left):
   fair = the weighted median of the group's recent sales (price each, in logs), a sale weighing half as much as the one
-         H sales newer, H = max(5, a tenth of the group's sales in the 24 h before), over its last max(6H, 20) sales
+         H sales newer, H = max(3, a tenth of the group's sales in the 24 h before), over its last max(6H, 20) sales
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
 Each group keeps its recent sales (the last 24 h, at least 30) and misses; each run reads the sales added since the last
 one (by id), puts each in its groups in time order and works their fair out again. Nothing before is worked out again.
@@ -46,13 +46,13 @@ from trade_items import RECHARGE  # noqa: E402
 
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
 
-HL_MIN, HL_SHARE, WINDOW_MIN = 5.0, 0.1, 20
+HL_MIN, HL_SHARE, WINDOW_MIN = 3.0, 0.1, 20   # (floor 3, was 5: thin items lagged; owner, 2026-12-06: "lets do floor 3")
 KEEP_MIN = 30           # (the window is never more than max(30, the last 24 h's sales): what is kept)
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table (equip_feed.price weighs them itself)
 DAY = 86_400_000
 FAIR_MODEL = ("sales only, every item and equipment group (owner 2026-12-06): the weighted median of the group's recent "
-              "sales, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales), "
+              "sales, a sale weighing half as much as the one H sales newer, H = max(3, a tenth of the last 24 h's sales), "
               "over its last max(6H, 20); sigma half the 16th-84th percentile gap of its last 50 misses; kept up from the "
               "new sales only")
 SCHEMA = """
@@ -203,7 +203,30 @@ def run(db, st, out, log=print, whole=False, upto=None):
         t, lp = jd_ms(seen), math.log10(pe)
         slot = f"{seller_id}|{shop_id}|{pos}" if seller_id is not None and shop_id is not None and pos is not None else None
         k = str(item)
+        name, cat, cash = gi.get(item, (None, None, None))
+        equip = cat == "Equip" and cash != 1
         g = groups.get(k) or groups.setdefault(k, new_group(t))
+        if equip:
+            # An equipment sale counts for its item as its normal copy's price (owner, 2026-12-06: "do the old stat
+            # adjusted model but use sales only fair price"): its price times the normal copy's sales-only fair over its
+            # own group's (item, stats and slots left), both as they stood before it; only a copy whose group has
+            # EF.IDENT_MIN sales, as before. Its group has the sale either way (the buyer's table).
+            # shortcut: the normal copy is the item's most-sold group, not the middle of its clean sales' stats
+            # (equip.normal_copy); upgrade if an item's scrolled copy ever outsells its clean one.
+            ck = EF.copy_key(stats)
+            if ck is None:
+                continue
+            top = g.setdefault("top", [ck, 0])
+            gc = groups.get(f"{item}|{ck}") or groups.setdefault(f"{item}|{ck}", new_group(t))
+            gn = gc if ck == top[0] else groups[f"{item}|{top[0]}"]
+            adj = (0.0 if gc is gn else gn["f"] - gc["f"] if gc["n"] >= EF.IDENT_MIN and gn["f"] is not None else None)
+            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False)
+            changed.add(f"{item}|{ck}")
+            if gc["n"] > top[1] or ck == top[0]:
+                top[:] = [ck, gc["n"]]
+            if adj is None:
+                continue
+            lp, pe = lp + adj, pe * 10 ** adj
         g["first"] = min(g["first"], t)
         before = add_sale(g, t, lp, qty, seller, serial, slot)
         changed.add(k)
@@ -212,14 +235,6 @@ def run(db, st, out, log=print, whole=False, upto=None):
         ln["f"].append([t, rnd(10 ** f), rnd(10 ** (f - sg)), rnd(10 ** (f + sg))])
         ln["s"].append([t, jd_ms(after), KIND.get(kind, kind), rnd(pe, 6), int(qty), int(bundle or 1), ch, rm,
                         rnd(10 ** before, 6) if before is not None else None, "a" if assumed == 1 else ""])
-        name, cat, cash = gi.get(item, (None, None, None))
-        if cat == "Equip" and cash != 1:
-            ck = EF.copy_key(stats)
-            if ck is not None:
-                kc = f"{item}|{ck}"
-                gc = groups.get(kc) or groups.setdefault(kc, new_group(t))
-                add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False)
-                changed.add(kc)
         n += 1
     gen = int(time.time() * 1000)
     snap = jd_ms(db.execute("SELECT julianday(seen_at) FROM sales ORDER BY id DESC LIMIT 1").fetchone()[0]) or gen

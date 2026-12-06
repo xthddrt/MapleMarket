@@ -83,6 +83,17 @@ sale(db2, 20, 4000000, 300, seller="z", shop=9, pos=2)
 SF.run(db2, st3, os.path.join(TMP, "oc"), log=lambda m: None)
 checks.append(("a shop read again: its slot's sale counted once", table(os.path.join(TMP, "oc"))["4000000"][1], 6))
 
+# equipment on the Fair tab: a scrolled copy's sale counts as the normal copy's price (its group's fair taken out)
+db3 = make_db(os.path.join(TMP, "e.db"))
+GOOD = json.dumps({"STR": {"value": 9}, "Remaining Enhancements": {"value": 0}})
+for i in range(8):
+    sale(db3, i, 1002000, 1000, seller=f"n{i}", stats=STATS, serial=f"{i:016x}")
+for i in range(8, 16):
+    sale(db3, i, 1002000, 50000, seller=f"g{i}", stats=GOOD, serial=f"{i:016x}")
+SF.run(db3, SF.open_state(os.path.join(TMP, "e")), os.path.join(TMP, "oe"), log=lambda m: None)
+checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 3 left out)",
+               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
