@@ -524,6 +524,7 @@ def edge_view(edge, ops, hours, group_of, now=None):
     not, newest first, at its whole listing's profit; since}. The market is everything we would buy (owner, 2026-12-05:
     "the market edge should be based on everything that we would buy"): the page adds these to our orders."""
     import buy_rule
+    import trade_items
     now = now or time.time()
     lo = iso(now - hours * 3600)
     ordered = {offer_key(seller, iid, price / max(bundle or 1, 1), serial) for seller, iid, price, bundle, serial in ops.execute(
@@ -533,7 +534,7 @@ def edge_view(edge, ops, hours, group_of, now=None):
     for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at in edge.execute(
             "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at FROM offers "
             "WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
-        if key in ordered:
+        if key in ordered or trade_items.cut_scroll(iid):   # (a stat scroll under the top-140 cut: owner, 2026-12-06)
             continue
         u = units or 1
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,

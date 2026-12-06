@@ -24,4 +24,18 @@ store.npc_only = lambda copy: False   # (no config.local.json here: no one-offs 
 assert store.npc_sell("use", cut) and not store.npc_sell("use", kept)
 inv = {"use": [{"item_id": cut, "name": "cut", "count": 2, "slot": 3}, {"item_id": kept, "name": "kept", "count": 1, "slot": 4}]}
 assert store.npc_bound(inv) == [("use", "cut", 2, 1)], store.npc_bound(inv)
+
+# The Buyers tab's "no order" rows leave the cut scrolls out (owner, 2026-12-06: "update the buyer tab so those ones cut
+# don't show up anymore either")
+import time  # noqa: E402
+import buyers  # noqa: E402
+edge, ops = sqlite3.connect(":memory:"), sqlite3.connect(":memory:")
+edge.execute("CREATE TABLE offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, "
+             "last_seen, sold_at)")
+edge.execute("CREATE TABLE meta (k, v)")
+ops.execute("CREATE TABLE buy_orders (seller, item_id, price, bundle_size, serial, created_at)")
+at = buyers.iso(time.time() - 60)
+edge.executemany("INSERT INTO offers VALUES (?, ?, 'x', 'stat scroll', 's', 1000, 1, 2000, 1, 1, ?, ?, NULL)",
+                 [("a", kept, at, at), ("b", cut, at, at)])
+assert [r["item_id"] for r in buyers.edge_view(edge, ops, 1, None)["unordered"]] == [kept]
 print("ok")
