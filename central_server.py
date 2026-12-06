@@ -98,6 +98,8 @@ def open_db():
             machine TEXT PRIMARY KEY, last_at TEXT, rows INTEGER DEFAULT 0, files INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sales_rules (version TEXT);   -- the sales.py (and game_items) every sale was
                                                                  -- last worked out with (rules_version)
+        CREATE TABLE IF NOT EXISTS trimmed (      -- a machine's rows up to its row id upto deleted here after LIVE_KEEP_H
+            machine TEXT NOT NULL, tbl TEXT NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (machine, tbl));
         CREATE TABLE IF NOT EXISTS deleted (      -- a machine's rows deleted there (and here): what points at one
             machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL,   -- points at nothing
             PRIMARY KEY (machine, tbl, local_id));
@@ -228,8 +230,12 @@ def add_columns(db, tbl, names):
 
 
 def was_deleted(db, machine, tbl, local_id):
-    return db.execute("SELECT 1 FROM deleted WHERE machine = ? AND tbl = ? AND local_id = ?",
-                      (machine, tbl, local_id)).fetchone() is not None
+    """Deleted on the PC, or trimmed here (trim_live: a room visit older than LIVE_KEEP_H): a row pointing at it is
+    taken without it (or not kept, when it can't be without), never refused as "not arrived yet" (a PC re-sending a
+    changed old shop read would be held up for good)."""
+    trimmed = db.execute("SELECT 1 FROM trimmed WHERE machine = ? AND tbl = ? AND upto >= ?", (machine, tbl, local_id)).fetchone()
+    return trimmed is not None or db.execute("SELECT 1 FROM deleted WHERE machine = ? AND tbl = ? AND local_id = ?",
+                                             (machine, tbl, local_id)).fetchone() is not None
 
 
 def forget(db, machine, tbl, local_ids):
@@ -709,9 +715,67 @@ def record_sales():
             raise
 
 
+# Records that serve only the live processes are kept LIVE_KEEP_H (owner, 2026-12-06: "lets make records that only server
+# live processes saved for just 24 hours"): room visits (with their rooms' shop lists) and the shops found in each, PC
+# log lines and channel log lines. Quotes, sales and the shop reads they belong to are kept for good.
+LIVE_KEEP_H = 24
+TRIM_BATCH = 2000          # room visits deleted under one hold of the write lock (uploads wait a second, not minutes)
+TRIM_AFTER_START_S = 1800  # not in the first half hour after a start: the server reads its cold disk then
+
+
+def trim_live(keep_h=None, batch=TRIM_BATCH):
+    """Room visits older than keep_h (LIVE_KEEP_H) deleted, oldest first in batches, with their shops-per-room; each
+    PC's last room visit trimmed noted (trimmed: a shop read sent again later that points at one is taken without it).
+    PC and channel log lines older than that too, each PC's last line kept (the PCs tab lists the PCs heard from in 7
+    days by it). The hourly refresh's change log isn't told (a room visit going isn't its past changing: fair.py
+    PAST_CHANGED would hold it for a build from the start). {what: rows deleted}."""
+    keep_h = LIVE_KEEP_H if keep_h is None else keep_h
+    cut = time.time() / 86400.0 + 2440587.5 - keep_h / 24.0
+    gone = {"room visits": 0, "shops found": 0, "log lines": 0}
+    while True:
+        with write_lock:
+            rows = DB.execute("SELECT id, julianday(started_at), machine, local_id FROM crawls ORDER BY id LIMIT ?",
+                              (batch,)).fetchall()
+            ids, upto = [], {}
+            for i, jd, machine, local_id in rows:   # (oldest first by id; a late upload, an old time under a new id, waits its turn)
+                if jd is not None and jd >= cut:
+                    break
+                ids.append(i)
+                if machine and local_id is not None:
+                    upto[machine] = max(upto.get(machine, local_id), local_id)
+            if not ids:
+                break
+            for (name,) in DB.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'fp_crawls_*'").fetchall():
+                DB.execute(f"DROP TRIGGER {name}")
+            q = ",".join("?" * len(ids))
+            gone["shops found"] += DB.execute(f"DELETE FROM crawl_shops WHERE crawl_id IN ({q})", ids).rowcount
+            gone["room visits"] += DB.execute(f"DELETE FROM crawls WHERE id IN ({q})", ids).rowcount
+            DB.executemany("INSERT INTO trimmed (machine, tbl, upto) VALUES (?, 'crawls', ?) ON CONFLICT(machine, tbl) "
+                           "DO UPDATE SET upto = max(upto, excluded.upto)", list(upto.items()))
+            ensure_web_changes(DB)   # (the triggers back, in the same transaction)
+            DB.commit()
+        time.sleep(0.5)   # (uploads in between)
+    since = datetime.fromtimestamp((cut - 2440587.5) * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for table in ("pc_log", "channel_log"):
+        while True:
+            with write_lock:
+                below = _first_since(DB, table, "at", since, slack=0)
+                keep = "AND id NOT IN (SELECT max(id) FROM pc_log GROUP BY machine) " if table == "pc_log" else ""
+                n = DB.execute(f"DELETE FROM {table} WHERE id IN (SELECT id FROM {table} WHERE id < ? {keep}LIMIT ?)",
+                               (below, batch * 25)).rowcount
+                DB.commit()
+            gone["log lines"] += n
+            if n < batch * 25:
+                break
+            time.sleep(0.5)
+    return gone
+
+
 def worker():
-    """Record sales (record_sales) every 5 seconds; delete screenshots older than IMAGE_DAYS once an hour."""
+    """Record sales (record_sales) every 5 seconds; delete screenshots older than IMAGE_DAYS once an hour, and the
+    records only the live processes read once they're LIVE_KEEP_H old (trim_live)."""
     last_cleanup = 0.0
+    started = time.time()
     while True:
         time.sleep(5)
         try:
@@ -735,6 +799,13 @@ def worker():
                 pc_dots_update()
             except Exception as e:   # noqa: BLE001
                 print(f"PCs tab dots: {type(e).__name__}: {e}", flush=True)
+            if time.time() - started >= TRIM_AFTER_START_S:
+                try:
+                    gone = trim_live()
+                    if any(gone.values()):
+                        print("trimmed (older than %d h): " % LIVE_KEEP_H + ", ".join(f"{v:,} {k}" for k, v in gone.items()), flush=True)
+                except Exception as e:   # noqa: BLE001  (tried again next hour)
+                    print(f"trim: {type(e).__name__}: {e}", flush=True)
             last_cleanup = time.time()
 
 
@@ -2177,7 +2248,12 @@ def pcs_view():
     return _PCS[1]
 
 
-def fresh_rooms(db, days=3):
+COVERAGE_H = 1   # the rooms' fresh visits /api/coverage reads (was 3 days: every scraper's call each minute read ~150k
+#                  crawls of ~1 KB; since the channel queue a scraper reads coverage only for the rooms crawled in the last
+#                  minute, room_mover.recently_crawled; and room visits are kept LIVE_KEEP_H only)
+
+
+def fresh_rooms(db, days=COVERAGE_H / 24):
     """[(channel, room, last fresh visit as UTC 'Z' time, None)]: every room's last finished visit in the last `days`
     that left it fresh (channel_age.fresh_sql: most of its shops read; finished crawls only, one that failed part-way
     doesn't make its room fresh) and wasn't on another channel. /api/coverage (the PCs' channel picker) and the PCs tab
@@ -3447,10 +3523,11 @@ class Handler(review_server.Handler):
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
                 rows = fresh_rooms(db)
-                active = db.execute(
+                since = (datetime.now(timezone.utc) - timedelta(seconds=ACTIVE_S)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                active = db.execute(   # (from the window's first crawl by id: it read every crawl at each call)
                     "SELECT c.channel, c.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
-                    "WHERE julianday(c.started_at) >= julianday('now') - ? / 86400.0 GROUP BY c.channel, c.machine",
-                    (ACTIVE_S,)).fetchall()   # (for runners from before the channel queue: their busy channels)
+                    "WHERE c.id >= ? AND julianday(c.started_at) >= julianday('now') - ? / 86400.0 GROUP BY c.channel, c.machine",
+                    (_first_since(db, "crawls", "started_at", since), ACTIVE_S)).fetchall()   # (for runners from before the channel queue)
                 try:   # each PC's claimed channel (claim_channel) counts as active too (claims in ops.db)
                     odb = _ops_ro()
                     try:
