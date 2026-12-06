@@ -68,7 +68,12 @@ CURVE = {"lo": 0.4303, "hi": 0.8858, "mid": 408_123, "g": 3.3806, "cap": _BR.S_C
 #  (OWNER_DECISIONS 62)
 HALF_D, CHANCE_A = 4, 2        # the buy rule: a sale's weight halves every HALF_D days; chance = N / (N + CHANCE_A)
 #  (MIN_FAIR is on sell, our list fair, since 2026-11-28 evening: one fair to buy and to sell; on the value that morning)
-DEMAND_K, DEMAND_D = 0.08, 3   # the demand discount (the list side's): fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
+# No demand discount since 2026-12-06 (owner: "remove the demand cut"): DEMAND_K 0, the factor 1. On all 50,058 equipment
+# sales with a 60k+ sales fair, 11-11 to 12-06, the fitted K was 0 on the 3-day count and on N, by mesos and by count; from
+# N 8 up copies sold at their fair, and under it a few % below in November and above since; K 0.08 left the middle sale
+# 4.7% over the cut fair (research/scurve_refit/demand_cut_n_all.py). CURVE above was fitted with K 0.08 in its base.
+# Before, K 0.08:
+DEMAND_K, DEMAND_D = 0.0, 3    # (was 0.08) the demand discount (the list side's): fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
 # days)), -8% with none, -6% with 1, -4% with 3, -2% at the table's 20 (owner, 2026-12-04: "3%, N/(N+2), K 0.08"; refit on
 # 43,697 sales 11-11 to 12-03, research/scurve_refit/demand_cut*.py: the K whose cut fair each group's middle sale meets,
 # fitted on the first 60% of the days and checked on the rest, 1.89% off against 0.14's 4.12%; a fair term in it gained
