@@ -7,6 +7,17 @@ import json
 import os
 
 
+def forward(pts):
+    """The fair line's points [t ms, fair, low, high] in place, each at its own time or the newest one's before it, if later:
+    a run's points for sales uploaded late carry those sales' first sight, hours before the line it adds to (2430045, run
+    19 on 2026-12-06: points at 01:48 UTC after 19:58, the chart running back flat; owner: "the fair line goes horizontal
+    multiple times? thats a bug right"). The fair is drawn where it was known, never back in time. Returns pts."""
+    m = 0
+    for p in pts:
+        p[0] = m = max(p[0], m)
+    return pts
+
+
 def assemble(out, key, asks=True):
     """export_fair.py's item/<key>.json from the item's history lines and its recent file; None: no such item. asks False:
     the sales and the fair line only, no quote points, offers or time-limited offers (the Fair tab, owner 2026-12-03: "it
@@ -56,7 +67,7 @@ def assemble(out, key, asks=True):
                 tq[row[0]] = row
     order = sorted(offers, key=lambda c: (offers[c][0], c))
     out_d = {"generated_ms": recent["generated_ms"], "key": recent["key"], "name": recent["name"], "fair_src": recent.get("fair_src"),
-             "q": q, "fair": fair, "buys": [], "fills": [], "sales": sales,
+             "q": q, "fair": forward(fair), "buys": [], "fills": [], "sales": sales,
              "quotes": [[offers[c][0]] + offers[c][1][2:] for c in order],
              "timed": sorted(timed + [[r[1], "offer"] + r[2:] for r in tq.values()])}
     if has_eq:
@@ -78,12 +89,12 @@ def line_since(out, key, since_ms):
         return []
     pts = recent.get("f", [])
     if pts and pts[0][0] <= since_ms:
-        return pts
+        return forward(pts)
     try:
         with open(os.path.join(out, "hist", f"{key}.jsonl"), "rb") as fh:
             lines = fh.read().split(b"\n")
     except OSError:
-        return pts
+        return forward(pts)
     for line in reversed(lines):
         if line:
             d = json.loads(line)
@@ -91,7 +102,7 @@ def line_since(out, key, since_ms):
                 pts = d.get("f", []) + pts
                 if pts and pts[0][0] <= since_ms:
                     break
-    return pts
+    return forward(pts)
 
 
 DAY_MS = 86_400_000
