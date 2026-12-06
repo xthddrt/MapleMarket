@@ -53,6 +53,8 @@ cs.DB.execute("INSERT INTO crawls (machine, channel, room, started_at, finished_
 cs.DB.commit()
 o = cs.ops()
 o.execute("INSERT INTO channel_claims (machine, channel, claimed_at) VALUES ('scr-on', 3, ?)", (ts_(1),))
+for ch, mins in ((3, 50), (5, 30), (6, 10)):   # (the channel line: 3 held by scr-on now, its pass from 1 min ago)
+    o.execute("INSERT INTO channel_line (channel, taken_at) VALUES (?, ?)", (ch, ts_(mins)))
 for account, machine, store_open in (("A", "buy-a", 0), ("B", "buy-b", 1), ("C", "buy-c", 1)):
     cs.trader_beat({"account": account, "machine": machine, "mesos": 1, "store_open": store_open, "in_game": True})
 o.execute("INSERT INTO buy_orders (created_at, channel, room, status, claimed_by) VALUES (?, 1, 1, 'claimed', 'buy-c')", (ts_(1),))
@@ -64,9 +66,11 @@ v = {p["machine"]: p for p in cs._pcs_make()["pcs"]}
 checks.append(("a scraper with a room read 1 min ago: scraping; one whose last is 20 min old: not scraping",
                (v["scr-on"]["status"], v["scr-off"]["status"]), ("scraping", "off")))
 R = cs._PCS[1]["rooms"]
-checks.append(("a scraper's channel and its rooms read in the last hour; the rooms' most stale and median, of 3 h",
-               (v["scr-on"]["channel"], v["scr-on"]["rooms_1h"], v["scr-off"]["rooms_1h"], R["n"], R["most"], R["most_at"], R["median_at"]),
-               (3, 2, 0, 3, "channel 2 room 9", ts_(120), ts_(40))))
+checks.append(("a scraper's channel and its rooms read in the last hour; the most stale channel (the free one the channel "
+               "line hands out next) and the median channel, a held one at its pass now (owner, 2026-12-06)",
+               (v["scr-on"]["channel"], v["scr-on"]["rooms_1h"], v["scr-off"]["rooms_1h"], R["n"], R["most"], R["most_at"],
+                R["median_at"], R["channels"]),
+               (3, 2, 0, 3, "channel 5", ts_(30), ts_(10), 3)))
 checks.append(("buyer/sellers: waiting in the FM, in its store (and since when), on the way to an order",
                (v["buy-a"]["status"], v["buy-b"]["status"], v["buy-b"]["store_since"] is not None, v["buy-c"]["status"]),
                ("fm", "store", True, "order")))

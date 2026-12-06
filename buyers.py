@@ -77,6 +77,13 @@ def from_result(o):
         return "waiting" if o.get("status") == "open" else "on_trip"
     if r.startswith("bought"):
         return "bought"
+    # (at once from the buyer's own result, the packet verdict replacing it ~5 min later: owner, 2026-12-06, order 1650:
+    #  "can we have a faster evaluation ... either stores not there or items not there when you open store or item sold
+    #  while you were in the shop or you never went for it and it expired 1h later")
+    if "sold before the click" in r or "sold before we got there" in r:
+        return "sold_before"   # (the packets found 41 of 45 "sold before the click" sold before we entered; they tell the rest)
+    if r.startswith("not seen"):
+        return "no_shop"
     return no_trip(r) or "not_judged"
 
 
@@ -611,6 +618,9 @@ def selfcheck():
     assert no_trip("not bought: the money account can't afford it") == "no_mesos"
     assert from_result({"status": "done", "result": "bought 1 at 5"}) == "bought"
     assert from_result({"status": "open"}) == "waiting"
+    for res, want in (("not bought: sold before the click", "sold_before"), ("not seen: the shop or the offer wasn't there",
+                      "no_shop"), ("not bought: sold before we got there (the server's list)", "sold_before")):
+        assert from_result({"status": "done", "result": res}) == want, res
     assert from_result({"status": "open", "created_at": "2026-01-01T00:00:00Z"}) == "too_old"
     assert _clip([[0, 10], [20, 30]], 5, 25) == 10
     h = holdings({"taken_at": "2026-12-01T00:00:00Z", "items": json.dumps([{"item_id": 1, "units": 1, "name": "a"},

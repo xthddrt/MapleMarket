@@ -195,9 +195,10 @@ try:
     _np = buyer.npc_price
     NPCP = {ORE2: 2_000}
     buyer.npc_price = lambda iid: NPCP.get(iid, 0)
-    scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": 2040000 + i} for i in range(18)]
+    B = sorted(TI.STAT_SCROLLS_BOUGHT)[:18]   # (scrolls we buy: one under the top-140 cut goes to an NPC)
+    scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": B[i]} for i in range(18)]
     feed2 = {SPORE: {"fair": 356_789.0}, STARS: {"fair": 45_000.0}, ORE2: {"fair": 3_119.0},
-             **{2040000 + i: {"fair": 50_000.0 + i} for i in range(18)}}
+             **{B[i]: {"fair": 50_000.0 + i} for i in range(18)}}
     inv = lambda n: {"use": scrolls[:n] + [{"slot": 30, "name": "Subi Throwing Stars", "count": 1, "item_id": STARS}],
                      "etc": [{"slot": 0, "name": "Mushmom Spore", "count": 3, "item_id": SPORE},
                              {"slot": 1, "name": "Black Crystal Ore", "count": 45, "item_id": ORE2}]}
@@ -211,7 +212,7 @@ try:
               "more mesos back than any) and the 17 dearest scrolls take the 18 slots, though Use holds the most; the "
               "18th scroll, the stars and the NPC buy left out",
               (store.KIND_TIERS, SPORE in [e["item_id"] for e in got],
-               sum(2040000 <= e["item_id"] <= 2040017 for e in got), STARS in [e["item_id"] for e in got],
+               sum(e["item_id"] in B for e in got), STARS in [e["item_id"] for e in got],
                ORE2 in [e["item_id"] for e in got], len(got), "Subi Throwing Stars" in out_, len(out_)),
               (False, True, 17, False, False, 18, True, 2))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
@@ -221,7 +222,7 @@ try:
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 346,999) brings more back than any; "
               "the stars and the ore get none",
-              (sorted(e["item_id"] for e in got) == list(range(2040000, 2040018)),
+              (sorted(e["item_id"] for e in got) == B,
                [n.split(":")[0] for n in notes if "only in the slots the NX and scrolls leave" in n]),
               (True, ["Mushmom Spore", "Subi Throwing Stars"]))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])

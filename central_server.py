@@ -2375,8 +2375,17 @@ def _pcs_make():
                 p["rooms_1h"], p["channel"] = rooms_1h.get(machine, 0), channel.get(machine)
         read = sorted(fresh_rooms(db, PCS_ROOMS_H / 24), key=lambda r: r[2])   # (oldest first)
         rooms = {"hours": PCS_ROOMS_H, "n": len(read)}
-        if read:
-            rooms.update(most_at=read[0][2], most=f"channel {read[0][0]} room {read[0][1]}", median_at=read[len(read) // 2][2])
+        # (owner, 2026-12-06: "instead of the most stale room, i want the most stale channel and median stale channel ... represent
+        #  our channel staleness allocation logic"): each channel's stamp as claim_channel weighs it, the start of its last
+        #  pass (channel_line), or of the pass on now for one a PC holds; the stalest free one is the next handed out
+        held = {ch for ch, _, _ in live_claims(odb)}
+        stamp = dict(odb.execute("SELECT channel, taken_at FROM channel_line"))
+        stamp.update((ch, at) for ch, at in odb.execute("SELECT channel, claimed_at FROM channel_claims") if ch in held)
+        free = sorted((at, ch) for ch, at in stamp.items() if ch not in held)
+        if stamp:
+            rooms.update(channels=len(stamp), median_at=sorted(stamp.values())[len(stamp) // 2])
+        if free:
+            rooms.update(most_at=free[0][0], most=f"channel {free[0][1]}")
         waits_from = _first_since(db, "pc_log", "at", (now - timedelta(seconds=PCS_SIGNIN_S)).strftime(_TS))
         for machine, p in pcs.items():
             w = pc_signin_wait(db, machine, waits_from)

@@ -79,8 +79,9 @@ function render() {
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
     `<span><b>${traders}</b> buyer/seller</span>` +
-    (R.n ? `<span>most stale room <b>${ago(R.most_at)}</b> (${esc(R.most)})</span><span>median room <b>${ago(R.median_at)}</b></span>`
-         : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
+    (R.most_at ? `<span>most stale channel <b>${ago(R.most_at)}</b> (${esc(R.most)}, next handed out)</span>` : "") +
+    (R.median_at ? `<span>median channel <b>${ago(R.median_at)}</b> (of ${R.channels})</span>` : "") +
+    (R.n ? "" : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
     `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td><td class="l">${esc(p.trader || p.account || "—")}</td>
