@@ -2,6 +2,9 @@
 flow. from character creation to in fm"). Each stage is its own tool, run in turn; any stage that stops, stops it all
 (nothing more pressed), and --from starts again at a stage:
 
+  select  new-to-fm/to_character_select.py    the launcher to character select: the game's download, PLAY, Login, the
+                                          WINDIA tab, a channel (owner, 2026-12-06, mini-5 :11: "why didnt you click
+                                          play i had to do it myself": create was started on the launcher and stopped)
   create  new-to-fm/create_character.py NAME   12/5/4/4, the name, OK (at character select)
   setup   new-to-fm/setup_character.py --slot N  log in, the owner's first-login set-up (Shift jump, C attack, ...)
   route   new-to-fm/replay_route.py           the tutorial maps 0 -> 40 by the owner's keys
@@ -46,7 +49,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-STAGES = ["create", "setup", "route", "fm"]
+STAGES = ["select", "create", "setup", "route", "fm"]
 RESUMABLE = {"fm"}       # stages that start again after a drift restart, from wherever the character is
 DRIFT_RESTARTS = 3       # at most this many drift restarts in one run
 STUCK_RESTARTS = 3       # at most this many restarts of a stage that stopped by itself (stuck): owner, 2026-12-04, mini-7 :5,
@@ -239,13 +242,14 @@ def main():
     ap.add_argument("name", nargs="?", help="the new character's name (12 letters at most, no digits; or NAME1,NAME2,...); none: a random "
                     "made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     ap.add_argument("--slot", type=int, default=1, help="its place at character select (1 on a new account)")
-    ap.add_argument("--from", dest="start", default="create", choices=STAGES)
+    ap.add_argument("--from", dest="start", default="select", choices=STAGES)
     a = ap.parse_args()
     py, tools = sys.executable, os.path.dirname(os.path.abspath(__file__))
     # (refused here, before any stage: a name with a digit, owner 2026-12-05, "can't have any ... numbers")
     if a.name and not all(0 < len(n) <= 12 and n.isascii() and n.isalpha() for n in a.name.split(",")):
         sys.exit("a name of 12 letters at most, no digits (or several, comma-separated); none: a random made-up one")
-    cmds = {"create": [py, "-W", "ignore", os.path.join(tools, "create_character.py")] + ([a.name] if a.name else []),
+    cmds = {"select": [py, "-W", "ignore", os.path.join(tools, "to_character_select.py")],
+            "create":[py, "-W", "ignore", os.path.join(tools, "create_character.py")] + ([a.name] if a.name else []),
             "setup": [py, "-W", "ignore", os.path.join(tools, "setup_character.py"), "--slot", str(a.slot)],
             "route": [py, "-W", "ignore", os.path.join(tools, "replay_route.py")],
             "fm": [py, "-W", "ignore", os.path.join(tools, "maple_island.py"), "to-fm"]}

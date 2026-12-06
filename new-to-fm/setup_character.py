@@ -60,7 +60,8 @@ SELECT = [("the character", "slot", 10), ("Select a character", (958, 257), 10)]
 CHECK_AT = (958, 345)
 PATCH = (110, 70)   # half width, half height of the screen compared around a point
 HAND = (-6, -6, 34, 40)   # the game's hand cursor around its point (left, top, right, bottom)
-SAME = 0.70   # (0.75 until 2026-12-05: the clouds behind the signboards move; :7 passed at 0.76, :9 read 0.72-0.75 on the right screen)
+SAME = 0.65   # (0.75 until 2026-12-05: the clouds behind the signboards move; :7 passed at 0.76, :9 read 0.72-0.75 on the right screen;
+#               0.70 until 2026-12-06: mini-5 :11 read 0.68 at "Select a character" on the right screen, its new character's stats box up)
 
 # --- the screen read (client coordinates) -----------------------------------------------------------------------------
 LIKE = 0.75          # a word read is the word looked for at this likeness (difflib), or when it holds it: "MENI" for MENU

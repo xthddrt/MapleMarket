@@ -37,7 +37,8 @@ Everything from **the display's own checkout** (its sandbox writes the game's me
 1. The game on the display, to character select. The launcher signed in once by the owner (Google, and on a new account
    Nexon's create pages: `linux/NEW_PC_SETUP.md` 4.4), then `to_character_select.py` does the rest: the game's first
    download on a new display, PLAY, the sign-in Chrome and the launcher closed, Login, the WINDIA tab, a channel; it
-   ends with `AT CHARACTER SELECT`:
+   ends with `AT CHARACTER SELECT`. `new_to_fm.py` runs it first by itself (its `select` stage, 2026-12-06), so step 2
+   alone does both; by itself:
    ```bash
    MM_DISPLAY=:9 systemd-run --user --scope --quiet --unit=mm9-tocs-$(date +%H%M%S) linux/own_display.sh .venv/bin/python new-to-fm/to_character_select.py
    ```
