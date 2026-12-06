@@ -1209,7 +1209,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # nx and scrolls then equipments + stars. so you would never list it if you can list anything else"). Until
     # 2026-11-30 the Etc items, the bullets and the rest were in the first tier.)
     npc_ = [e for e in cands if e["npc"]]
-    first = not KIND_TIERS and bool(_local_cfg().get("store_scrolls_equip_first"))   # (scroll_or_gear)
+    first = not KIND_TIERS   # (scroll_or_gear; every store since 2026-12-06, was config.local.json's "store_scrolls_equip_first")
     if KIND_TIERS:
         gear = [e for e in cands if not first_tier(e) and not e["npc"]]
         rest = [e for e in cands if first_tier(e) and not e["npc"]]
@@ -1221,8 +1221,15 @@ def plan(inventory, feed, buys, listed=(), split=()):
         #  With config.local.json's "store_scrolls_equip_first" (owner, 2026-12-05, both buyer/sellers in shop sell
         #  only mode: "make them sell scrolls and equipments only if that can fill out the shop"): the stat scrolls and
         #  the equipment (stars and bullets with it, is_gear) take the slots first, the rest only the slots they leave.
+        #  Then the Etc items and the rest, and the NX last (owner, 2026-12-06: "prioritize listing equip+stars+scrolls
+        #  first, then etc and only then nx"; "in general that is the item listing priority ... save that for general shop
+        #  listing logic": every store, not only those with the setting).
+        tier = lambda e: 0 if scroll_or_gear(e) else 2 if e["kind"] == "NX" else 1   # (stars are kind NX: tier 0)
         gear, rest = [], sorted((e for e in cands if not e["npc"]),
-                                key=lambda e: (first and not scroll_or_gear(e), e["tab"] not in full, -e["proceeds"], -e["profit"]))
+                                key=lambda e: (first and tier(e), e["tab"] not in full,
+                                               e["fair"] if first and tier(e) == 2 else -e["proceeds"], -e["profit"]))
+        # (the NX the cheapest by fair first (owner, 2026-12-06: "for nx ... we always list cheapest first not most
+        #  expensive ... you are choosing the cheapest items in terms of fair"); the store still shows the dearest first)
         for t, k in full.items():
             if any(e["tab"] == t for e in rest):
                 notes.append(f"the {t} tab holds {k} items ({NEARLY_FULL}+ of its 30 slots): its items get the slots first")
