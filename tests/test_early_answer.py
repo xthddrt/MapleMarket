@@ -1,5 +1,6 @@
 """A restart answers buy orders before the big database is open (owner, 2026-12-05: "answer buy orders right away"):
-main() serves EARLY paths at once; every other request waits for READY."""
+main() serves EARLY paths at once; every other request waits for READY. The price feed and the stock records too
+(files and ops.db only): a store opened during a deploy timed out on /api/feed (2026-12-05/06)."""
 import json
 import os
 import socket
@@ -11,6 +12,9 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP = tempfile.mkdtemp()
+os.makedirs(os.path.join(TMP, "feed_web"))   # (the price feed: a file, served before the big database is open)
+with open(os.path.join(TMP, "feed_web", "items.json"), "w") as fh:
+    fh.write('{"items": [], "meta": {"snapshot_ms": 0}}')
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 os.environ["INGEST_TOKEN"] = "t"
@@ -43,6 +47,10 @@ def get(path):
 checks = []
 early = get("/api/orders/pending")
 checks.append((f"buy orders answered while the database opens ({early:.2f} s)", early < 1.0))
+feed = get("/api/feed")
+checks.append((f"the price feed answered while the database opens ({feed:.2f} s)", feed < 1.0 and not cs.READY.is_set()))
+inv = get("/api/inventory")
+checks.append((f"stock records answered while the database opens ({inv:.2f} s)", inv < 1.0 and not cs.READY.is_set()))
 late = get("/api/status")
 checks.append((f"another request waits for it ({late:.2f} s)", late > 1.0 and cs.READY.is_set()))
 again = get("/api/status")

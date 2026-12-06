@@ -3364,7 +3364,11 @@ def nx_trade_labels(db):
 READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
-         "/api/rooms/spots", "/api/traders/beat", "/api/traders")   # (ops.db's only: buy orders, claims, beats)
+         "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/feed", "/api/equip-feed", "/api/inventory",
+         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo")
+# (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
+#  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
+#  /api/feed while the big database opened: 2026-12-05 07:31 and the night of 12-05/06)
 
 
 class Handler(review_server.Handler):
