@@ -23,16 +23,17 @@ async function getJSON(url) {
   if (!r.ok) { const err = new Error(r.status === 404 ? "not found (404)" : `HTTP ${r.status}`); err.status = r.status; throw err; }
   try { return await r.json(); } catch (e) { throw new Error("the answer was not JSON"); }
 }
-// An item's series from the same export as the items.json shown: every file carries the export's generated_ms;
-// when they differ (the export was replaced since the page loaded), items.json is loaded again first.
+// An item's series no newer than the items.json shown: every file carries its run's generated_ms; an item file newer
+// than the list (a refresh since the page loaded) loads items.json again first. An older one is fine: the lean refresh
+// rewrites an item's file only in a run with its new sales (sales_fair.run), so most items carry an earlier run's stamp.
 async function fetchItem(api, key, days) {
   // (days: only the last days the chart shows, the server's ?days=: the Fair tab, 2026-12-02)
   const url = `${api}/item?key=${encodeURIComponent(key)}` + (days ? `&days=${days}` : "");
   let d = await getJSON(url);
-  if (d.generated_ms !== S.meta.generated_ms) {
+  if (d.generated_ms > S.meta.generated_ms) {
     await reloadItems();
     d = await getJSON(url);
-    if (d.generated_ms !== S.meta.generated_ms) throw new Error("the data is being updated right now; click the item again in a moment");
+    if (d.generated_ms > S.meta.generated_ms) throw new Error("the data is being updated right now; click the item again in a moment");
   }
   return d;
 }
