@@ -42,6 +42,8 @@ checks.append(("park: below the cursor, give or take 40 px (cursor at x 600)",
 checks.append(("park: not one spot", len(set(moves)) > 50, True))
 src = open(store.__file__, encoding="utf-8").read()
 checks.append(("the client's put message's tab and slot checked", "(TAB_NO[e[\"tab\"]], e[\"slot\"] + 1)" in src, True))
+checks.append(("a listing's tab change wheels the tab to its top (owner, 2026-12-06: \"Always scroll to top\")",
+               "wheel_rows(hwnd, inv, -TAB_TOP_NOTCHES)" in src, True))
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import stop_runner  # noqa: E402
