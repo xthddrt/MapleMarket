@@ -67,6 +67,7 @@ SAME = 0.65   # (0.75 until 2026-12-05: the clouds behind the signboards move; :
 LIKE = 0.75          # a word read is the word looked for at this likeness (difflib), or when it holds it: "MENI" for MENU
                      # (0.75), "CAHCEL" for CANCEL (0.83), "Grareics" for Graphics (0.75), all read on mini-4 :8
 LOOK_S = 0.5         # between two looks while waiting for something
+STRIP_PX = 120       # a crop this thin is read as it comes, not enlarged (words())
 IN_GAME_S = 60       # character select to the map: the first login's loading, at most
 # The first-login key layout box: its text, and CONFIRM / CANCEL under it (the owner's recording: "... layout using WASD
 # for movement and ... Quickslots."; Classic Style is the choice it comes with)
@@ -106,7 +107,7 @@ HOLDS = 0.7   # a key's word is its action at this likeness ("JUme" for JUMP: 0.
 
 
 def log(s):
-    print(s, flush=True)
+    print(time.strftime("%H:%M:%S"), s, flush=True)   # (each step's time: where the 2 min of a set-up go)
 
 
 def stop(what, why):
@@ -168,7 +169,10 @@ def words(frame, box=None, scale=1):
         crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     pad = 12   # (a margin: words at the crop's edge are read too)
     crop = cv2.copyMakeBorder(crop, pad, pad, pad, pad, cv2.BORDER_REPLICATE)
-    res, _ = (sr.ocr_small if scale != 1 else sr.ocr)(crop)
+    # (a strip under STRIP_PX high: sr.ocr_small, as it comes. sr.ocr enlarges any image to 736 px on its short side first:
+    #  MENU_AREA's 33 px strip 22 times, 5.4 s a read on mini-5 :11 with the game running, 0.47 s as it comes, the same
+    #  words, 2026-12-06: owner, "there is huge slowness in the press login to getting a new account into the game")
+    res, _ = (sr.ocr_small if scale != 1 or min(y1 - y0, x1 - x0) < STRIP_PX else sr.ocr)(crop)
     return [(t.strip(), int(((b[0][0] + b[2][0]) / 2 - pad) / scale) + x0,
              int(((b[0][1] + b[2][1]) / 2 - pad) / scale) + y0) for b, t, _ in res or [] if t.strip()]
 

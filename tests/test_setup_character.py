@@ -85,6 +85,8 @@ label = sc.find(ws, "Graphic Quality", need=0.85)
 checks.append(("its Graphics tab: Graphic Quality at (560, 353), set to Very High",
                (near(label, 560, 353), sc.norm(sc.row_text(ws, label)).startswith("veryhigh") if label else None),
                (True, True)))
+menu = sc.find(sc.words(screen("menu_strip_850_735.png"), sc.MENU_AREA), "MENU")   # (mini-5 :11's status bar, 2026-12-06)
+checks.append(("MENU on the status bar, read as it comes (a thin strip, not enlarged)", near(menu, 975, 751, tol=25), True))
 game = screen("options_game_416_130.png")
 ws = sc.words(game, sc.OPTIONS_AREA)
 checks.append(("its Game tab: no Graphic Quality", sc.find(ws, "Graphic Quality", need=0.85), None))
