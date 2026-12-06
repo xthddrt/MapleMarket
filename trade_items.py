@@ -25,6 +25,22 @@ BLOCKED_SELLER_IDS = (198114893,)
 STAT_SCROLL_IDS = (2040000, 2049999)
 # 3. throwing stars and bullets (owner, 2026-11-19: "add stars and bullets to buying list with nx and scrolls for now"):
 #    item_id // 10000 in RECHARGE; a set is one item at its price (sales.one_set), bought and sold as a piece
+# The stat scrolls we BUY (owner, 2026-12-06: "lets cut it off at the top 140"): the 140 with the most mesos traded in
+# the 7 days to 12-06 (median price x units sold; research/scroll_cut/stat_scrolls_7d.md). The other 78 (27 that sold,
+# 51 that didn't) are no longer bought; one still held is listed and sold as before (tradeable_ids keeps them).
+STAT_SCROLLS_BOUGHT = frozenset((
+    2040000, 2040001, 2040002, 2040005, 2040300, 2040301, 2040302, 2040304, 2040305, 2040306, 2040308, 2040309,
+    2040310, 2040312, 2040313, 2040314, 2040315, 2040317, 2040318, 2040321, 2040401, 2040402, 2040403, 2040405,
+    2040409, 2040501, 2040502, 2040504, 2040505, 2040506, 2040509, 2040510, 2040513, 2040514, 2040517, 2040518,
+    2040601, 2040602, 2040603, 2040605, 2040609, 2040700, 2040701, 2040702, 2040704, 2040705, 2040706, 2040707,
+    2040709, 2040710, 2040711, 2040800, 2040801, 2040802, 2040804, 2040805, 2040806, 2040807, 2040808, 2040809,
+    2040810, 2040812, 2040813, 2040814, 2040815, 2040900, 2040901, 2040902, 2040904, 2040905, 2040906, 2040907,
+    2041005, 2041008, 2041009, 2041010, 2041011, 2041012, 2041013, 2041014, 2041015, 2041016, 2041017, 2041018,
+    2041019, 2041020, 2041021, 2041022, 2041023, 2041024, 2041025, 2041026, 2041027, 2043001, 2043002, 2043003,
+    2043101, 2043102, 2043103, 2043201, 2043202, 2043203, 2043300, 2043301, 2043302, 2043303, 2043700, 2043701,
+    2043702, 2043800, 2043801, 2043802, 2044000, 2044001, 2044002, 2044101, 2044102, 2044201, 2044202, 2044300,
+    2044301, 2044302, 2044400, 2044401, 2044402, 2044500, 2044501, 2044502, 2044600, 2044601, 2044602, 2044700,
+    2044701, 2044702, 2048000, 2048001, 2048002, 2048004, 2048005, 2048006))
 RECHARGE = (207, 233)
 NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeable items
 # Traded as NX pieces though the game data doesn't mark them NX (owner, 2026-10-16: "we should add Mystery Palette
@@ -178,10 +194,12 @@ def time_limited_ids(db):
 def buy_ids(db):
     """{item_id: "stat scroll" | "NX" | "stars" | "etc"} of the items we BUY: every tradeable item (owner, 2026-10-14:
     all stat scrolls again) and the owner's Etc items (ETC_IDS, 2026-11-30) except the time-limited ones (owner,
-    2026-10-17: "i plan on not trading time limited items period"; OWNER_DECISIONS 34). NX items untradable after a
+    2026-10-17: "i plan on not trading time limited items period"; OWNER_DECISIONS 34) and the stat scrolls outside
+    STAT_SCROLLS_BOUGHT (owner, 2026-12-06: the top 140 by mesos traded). NX items untradable after a
     transaction are left out by the buyer (nx_trade.py)."""
     limited = time_limited_ids(db)
-    return {i: k for i, k in tradeable_ids(db, etc=True).items() if i not in limited}
+    return {i: k for i, k in tradeable_ids(db, etc=True).items()
+            if i not in limited and (k != "stat scroll" or i in STAT_SCROLLS_BOUGHT)}
 
 
 def buy_ids_2026_10_12(db):
