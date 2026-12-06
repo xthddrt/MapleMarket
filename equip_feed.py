@@ -5,11 +5,12 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
 
   a copy's group: same item, same stats (the tooltip's, data.py's TIP) and same enhancement slots left (cells.py)
   n    = of its group's last 20 sales (the table holds only those; owner, 2026-11-24), the other sellers', other copies'
-  fair = n >= 3: the weighted median of those sales (each weighing half as much as the one 5 sales newer), in logs:
-         sales only (owner, 2026-12-06: "sales only pricing logic for all items including unique equipments"; until
-         then half of it the 10th percentile of 3+ live asks of its group by other sellers). An ask over 10x that
-         median is no offer (the cheapest-ask rule below never reads it; owner, 2026-11-25: a Fish Spear's two asks of
-         100,000,000,000)
+  fair = n >= 3: half the weighted median of those sales (each weighing half as much as the one 5 sales newer) and half
+         the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs; an ask
+         over 10x that weighted median is no offer and left out (owner, 2026-11-25: a Fish Spear priced 69,357 from
+         11,000 sales because two of its three asks were 100,000,000,000; backtest of 15 days: no buy changed).
+         Sales only for some hours of 2026-12-06, then as before (owner: "we need to have functionally the previous
+         one again"; "Yes, blend back"): on that day's table the two fairs were over 5% apart on 8% of the copies
   sell = what the copy is worth to sell (our store's price, an order's fair): under 10 identical sales, the lower of fair
          and the cheapest identical copy another seller lists now; else fair. An ask at or under our own bid on the fair
          is a bargain (bought, by us too), not an offer to match (owner, 2026-11-26: "i thought we always list or have a
@@ -179,7 +180,7 @@ def price(group, seller, serial, now_ms=None):
     s5 = wmedian(y, [0.5 ** ((n - 1 - k) / IDENT_HL) for k in range(n)])
     asks = [math.log10(p) for p, s, c in group["a"] if s != seller and (serial is None or serial_key(c) != serial)]
     asks = [a for a in asks if a <= s5 + math.log10(ASK_MAX)]
-    fair = s5   # (sales only since 2026-12-06; was half the 10th percentile, ASK_Q, of MIN_ASKS+ asks)
+    fair = 0.5 * s5 + 0.5 * percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else s5
     now = time.time() * 1000 if now_ms is None else now_ms
     times = [t[0] for _, t in used if t]
     n3 = sum(t > now - DEMAND_D * 86_400_000 for t in times) if len(times) == n else None   # (a table without times: no cut)

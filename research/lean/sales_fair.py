@@ -8,7 +8,8 @@ The rule, one for every group (an item; an equipment copy's group also its item,
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
 Each group keeps its recent sales (the last 24 h, at least 30) and misses; each run reads the sales added since the last
 one (by id), puts each in its groups in time order and works their fair out again. Nothing before is worked out again.
-No asks in any fair, no links between shop reads, no equipment model, no smoothing. A shop read again (sales.py per read: its new
+No asks in these fairs (the buyer's own rule, equip_feed.price, blends a copy's live asks into its list fair from the
+table below), no links between shop reads, no equipment model, no smoothing. A shop read again (sales.py per read: its new
 sale replaces the earlier one of the same slot) replaces that slot's kept sale here too.
 
 Measured on the local copy to 2026-12-03 (non-equipment, the next sale's miss over 7 days): today's fair 3.96% median,
