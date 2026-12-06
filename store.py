@@ -212,7 +212,8 @@ def close_inventory(hwnd):
 def click_tab(hwnd, anchor, tab):
     dx, dy = TABS[tab]
     sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=TAB_JITTER[0], jitter_y=TAB_JITTER[1])
-    TAB_ROW[0] = 0   # (a tab clicked opens at its top: :8, 2026-12-03, Deco scrolled 2 rows, Use, Deco again)
+    TAB_ROW[0] = 0   # (a tab clicked opens at its top: :8, 2026-12-03, Deco scrolled 2 rows, Use, Deco again; not always:
+                     #  2026-12-06 one row down, so a listing checks it, sync_row)
     time.sleep(0.3)
 
 
@@ -241,6 +242,30 @@ def show_slot(hwnd, anchor, slot):
         wheel_rows(hwnd, anchor, want - TAB_ROW[0])
         TAB_ROW[0] = want
     return slot - want * COLS
+
+
+def page_row(frame, anchor, slots):
+    """The row the shown page starts at, found by fitting its filled cells to the game server's filled slots of the tab
+    (0-based): the one row whose cells all fit (one cell off let the Equip page pass for a Deco row, :8's image of
+    2026-12-06). None: no row fits (another tab shown, or an icon misread) or two do."""
+    shown = [occupied(frame, anchor, i) for i in range(COLS * ROWS)]
+    held = set(slots)
+    fit = [r for r in range(max(held, default=0) // COLS + 1)
+           if all(shown[i] == (r * COLS + i in held) for i in range(COLS * ROWS))]
+    return fit[0] if len(fit) == 1 else None
+
+
+def sync_row(hwnd, anchor, tab):
+    """TAB_ROW set to the row the shown page really starts at, by the game server's slots of the tab, nothing clicked when
+    it fits. A tab click doesn't always show the tab's top, and tab_at_top can't tell one row down a long tab (:8,
+    2026-12-06: Deco one row down after a store closed, every drag 5 slots off; once the Deco click didn't take and
+    the drags hit the Equip tab). No fit (that, or icons misread): the tab clicked again and wheeled to its top."""
+    r = page_row(sr.grab(hwnd), anchor, [s["slot"] for s in server_tab(tab) or []])
+    if r is None:
+        click_tab(hwnd, anchor, tab)
+        wheel_rows(hwnd, anchor, -TAB_TOP_NOTCHES)
+        r = 0
+    TAB_ROW[0] = r
 
 
 TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the first page
@@ -1650,6 +1675,8 @@ def _add_listing(hwnd, e):
         if held is None:
             park(hwnd)
             time.sleep(0.2)
+        else:
+            sync_row(hwnd, inv, e["tab"])
     if held is not None:
         if held < e["count"]:
             return False, f"{e['tab']} slot {e['slot']} holds {held} of it by the game server, not {e['count']}: skipped"
