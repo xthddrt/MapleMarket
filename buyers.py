@@ -345,7 +345,11 @@ def store_listed(rep, rep_at):
     if (rep or {}).get("listed_since") is None or not rep_at:
         return None
     t = utc(rep_at)
-    return sum(1 for s in rep.get("listed") or [] if s[3] is not None and s[3] >= t - 120)
+    up = [s for s in rep.get("listed") or [] if s[3] is not None and s[3] >= t - 120]
+    # (the latest opening's rows only: a store closed and opened again within those 2 min had the earlier opening's
+    #  rows end then too, and both were counted: Illusionists 2026-12-06 23:28 and 23:30 UTC, "22/12 listed")
+    last = max((s[2] for s in up), default=None)
+    return sum(1 for s in up if s[2] == last)
 
 
 def view(ops, hours, fair_of, group_of, now=None):
@@ -663,7 +667,10 @@ def selfcheck():
     assert offer_key("Ab", 5, 10.0, None) == "ab|5|10.0" and offer_key("Ab", 5, 10.0, "ff") == "ab|5|ff"
     t = utc("2026-12-02T18:40:58Z")
     assert store_listed({"listed_since": 1, "listed": [[1, "a", t - 999, t], [2, "b", t - 999, t - 600],
-                                                       [3, "c", t - 50, t - 1]]}, "2026-12-02T18:40:58Z") == 2
+                                                       [3, "c", t - 999, t - 1]]}, "2026-12-02T18:40:58Z") == 2
+    # (closed at t - 100 and opened again at t - 5 with the same two items: two up, not four)
+    assert store_listed({"listed_since": 1, "listed": [[1, "a", t - 900, t - 100], [2, "b", t - 900, t - 100],
+                                                       [1, "a", t - 5, t], [2, "b", t - 5, t]]}, "2026-12-02T18:40:58Z") == 2
     assert store_listed({"listed": []}, "2026-12-02T18:40:58Z") is None
     # transfers: A bought 3 of item 1 (2 at 100, then 1 at 150) and 1 of item 2 at 40, sold 1 of item 1, then handed
     # B 2 of item 1, 1 of item 2 and 1 of item 3 (no buy on record); B sells 2 of item 1 later
