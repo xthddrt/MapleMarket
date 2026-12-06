@@ -151,7 +151,7 @@ function windows() {
 function render() {
   if (!data) return;
   const W = WINDOWS.find(w => w[0] === hours)?.[1] || `${hours} h`;
-  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every minute`;
+  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 5 min`;
   $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
     const h = a.holdings;
     // (green: takes buy orders; amber: up but not taking them, e.g. shop sell only mode; red: down)
@@ -297,14 +297,15 @@ document.querySelectorAll("details.sec").forEach(d => {
 });
 $("again").onclick = load;
 $("edgeBox").addEventListener("toggle", render);
-// (every minute while the page is in view, and at once when it comes back into view: every 30 min till 2026-12-06,
+// (every 5 min while the page is in view, and at once when it comes back into view: every 30 min till 2026-12-06,
 //  so a store's sales showed in Realized profit up to 35 min late; owner: "how come realized profit is not showing the
-//  sales that happened in counterfeit's store". The buyer PCs report every 5 min: buyer_report.py)
-const REFRESH_MS = 60 * 1000;
+//  sales that happened in counterfeit's store", then "just do every 5 min like for everything else". The buyer PCs
+//  report every 5 min too: buyer_report.py)
+const REFRESH_MS = 5 * 60 * 1000;
 load();
 setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && Date.now() - fetchedAt > REFRESH_MS && load());
-setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every minute`), 30000);
+setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 5 min`), 30000);
 </script>
 </body>
 </html>
