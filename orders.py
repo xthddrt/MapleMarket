@@ -281,13 +281,16 @@ def claim():
             return fresh
 
 
-def report(batch, results, passing=False, to_account=None, units=None, release=False):
+def report(batch, results, passing=False, to_account=None, units=None, release=False, retry=False):
     """results: {order id: text}. passing: this account couldn't afford them and leaves them to the other buyer (two
     buyers, neither the shop: the orders stay open for it; central_server.order_results). Returns {order id (str):
     [machines that have passed it]} for passed orders ({} otherwise, or if the server couldn't be told). release: we
-    can't afford them: open again for any account that can (central_server._goes_to)."""
+    can't afford them: open again for any account that can (central_server._goes_to). retry: our own trip was cut short
+    (a restart, an error) before it could look: open again for every account, this one too (central_server.order_results;
+    owner, 2026-12-06: "orders are never just dropped randomly ... after the restart the buyer should be going for it").
+    A retry is also sent as a release, so a server from before retry still opens it again, for the other accounts."""
     extra = {**({"pass": True} if passing else {}), **({"to_account": to_account} if passing and to_account else {}),
-             **({"release": True} if release else {})}
+             **({"release": True} if release or retry else {}), **({"retry": True} if retry else {})}
     units = units or {}   # ({order id: units left}: a partly bought order's whole bundles handed on, 2026-10-15)
     body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra,
                              **({"units": units[o["id"]]} if o["id"] in units else {})) for o in batch],
@@ -338,7 +341,12 @@ def resend_unreported(log=print):
     done = []
     for o, since in left:
         res = outcomes([o], since)
-        if report([o], res) is not None:
+        cut = res[o["id"]].startswith("not seen") or still_open(res[o["id"]])
+        if cut:   # (nothing in the buy log, or not got: the runner stopped before or during its trip, so nobody looked;
+            #  open again for every account, this one too: owner, 2026-12-06, order 1650 claimed 3 s before a restart and
+            #  closed "not seen" at the next start, the Black Yellow-Lined Shoes at 9,999 lost)
+            res = {o["id"]: f"open again: {('the runner stopped before its trip' if res[o['id']].startswith('not seen') else res[o['id']])}"}
+        if report([o], res, retry=cut) is not None:
             done.append(o["id"])
             log(f"  order {o['id']} ({o.get('item_name')}): its result sent again: {res[o['id']]}")
     return done

@@ -175,6 +175,25 @@ cs.order_results({"results": [{"id": f1, "result": "open again: Illusionists can
 checks.append(("it hands it back (release): open for the seller, not offered to it again",
                (pending(I), claim(I), pending(B), claim(B)), (0, [], 1, [f1])))
 orders_off()
+# an order its claimer's own trip didn't get to (a restart, an error: retry): open again for every account, its claimer
+# too (owner, 2026-12-06: "after the restart the buyer should be going for it"); after MAX_RETRIES, as a release
+f3 = order(300_000)
+checks.append(("an order the buyer claims, then its trip is cut short", claim(I), [f3]))
+retry = lambda: cs.order_results({"results": [{"id": f3, "result": "open again: the runner stopped before its trip",
+                                               "release": True, "retry": True}], "machine": MI})
+retry()
+checks.append(("retry: open again, the buyer offered it again and claims it", (pending(I), claim(I)), (1, [f3])))
+retry()
+claim(I)
+retry()
+claim(I)
+checks.append(("... a third retry: still the buyer's", (db.execute("SELECT retries FROM buy_orders WHERE id = ?", (f3,)).fetchone()[0],
+                                                       pending(I) or bool(db.execute("SELECT 1 FROM buy_orders WHERE id = ? AND claimed_by = ?", (f3, MI)).fetchone())),
+               (3, True)))
+retry()
+checks.append(("... past MAX_RETRIES a retry is a release: not offered to the buyer again, the seller's",
+               (pending(I), pending(B)), (0, 1)))
+orders_off()
 f2 = order(300_000)
 claim(I)
 db.execute("UPDATE buy_orders SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-700 seconds') WHERE id = ?", (f2,))

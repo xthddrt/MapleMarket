@@ -897,6 +897,8 @@ def open_ops_db(main=None):
     for col in ("serial", "purpose"):
         if col not in cols:
             db.execute(f"ALTER TABLE buy_orders ADD COLUMN {col} TEXT")
+    if "retries" not in cols:   # (the times its own claimer's trip was cut short and it opened again for all: MAX_RETRIES)
+        db.execute("ALTER TABLE buy_orders ADD COLUMN retries INTEGER")
     if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
         # (when the PC first claimed the channel it holds; a renewal of the same channel keeps it: live_claims)
         db.execute("ALTER TABLE channel_claims ADD COLUMN first_at TEXT")
@@ -1227,6 +1229,9 @@ def _affords(t, cost):
 
 
 MAX_TRIES = 3          # an order opened again (release) this many times is done
+MAX_RETRIES = 3        # an order opened again for every account, its claimer too (retry), at most this many times; after
+#                        that a retry is a release (not offered to that account again), so a runner that keeps failing on
+#                        it doesn't hold it for its hour
 CLAIM_STALE_S = 600    # a claimed order with no result this long after its claim (its runner stopped mid-trip) is open again
 
 
@@ -1523,6 +1528,10 @@ def order_results(body):
     buyer account"): the order stays claimed (the other can still take it), the account added to its passed_by; with
     "to_account" (the first pass): open again for that account only (for_account), shop or buyer (owner, 2026-10-15).
     "release": this account can't afford it: open again for any account (_goes_to: one whose mesos cover it).
+    "retry": this account's own trip was cut short before it could look (a restart, an error): open again for every
+    account, this one too, MAX_RETRIES times; then as a release (owner, 2026-12-06: "orders are never just dropped
+    randomly. they should always have someone that went for them before dropped ... after the restart the buyer should
+    be going for it"; order 1650 was claimed 3 s before a restart and closed "not seen").
     -> {"done": n, "passed": {order id: [machines that passed it]}}."""
     passed = {}
     machine = str(body.get("machine") or "")
@@ -1534,6 +1543,13 @@ def order_results(body):
                 old = db.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
                 if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
                     continue
+                if r.get("retry") and old and old[0] != "done":
+                    n = (db.execute("SELECT retries FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone() or [0])[0] or 0
+                    if n < MAX_RETRIES:
+                        db.execute("UPDATE buy_orders SET status = 'open', for_account = NULL, claimed_by = NULL, "
+                                   "claimed_at = NULL, result = ?, retries = ? WHERE id = ?", (new, n + 1, int(r["id"])))
+                        passed[str(r["id"])] = json.loads(old[2] or "[]")
+                        continue
                 if r.get("release") and not (old and old[0] == "done"):
                     # (not got, its offer maybe still up: open again for any account, _goes_to gives it to one that can;
                     #  after MAX_TRIES it's done, so a shop we can't buy from doesn't take every trip for its hour)

@@ -2624,6 +2624,7 @@ def order_trip(hwnd, batch, log=print, db=None):
             # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
             buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
             wrong = None   # (the room we found ourselves in instead, if the second try went wrong too)
+            failed = None   # (the error that ended the visit: the orders it never got to aren't "not seen")
             try:
                 left = room_crawler.fast_order_visit(hwnd, room, batch)
                 for attempt in (1, 2):
@@ -2652,6 +2653,7 @@ def order_trip(hwnd, batch, log=print, db=None):
             except room_crawler.login.Disconnected:
                 raise   # (the runner's next pass logs back in)
             except Exception as e:
+                failed = type(e).__name__   # (the name only: orders.still_open reads words like "sold" in a result)
                 log(f"  buy order visit failed: {e}")
                 room_crawler.dismiss_popup(hwnd)
                 room_crawler.leave_shop(hwnd)
@@ -2659,10 +2661,13 @@ def order_trip(hwnd, batch, log=print, db=None):
                 buyer.TEST_ORDERS.clear()
                 buyer.ORDERS.clear()
             results = orders.outcomes(batch, since)
-            if isinstance(wrong, int):   # (not "not seen": the offer was never looked at)
+            if failed is not None:   # (not "not seen": the offer was never looked at; open again, this account too:
+                #  _serve_orders, owner 2026-12-06: "orders are never just dropped randomly")
+                why = (f"failed: went into room {wrong}, not room {room}, twice" if isinstance(wrong, int)
+                       else f"failed: the visit ended early ({failed})")
                 for o in batch:
                     if (results.get(o["id"]) or "").startswith("not seen"):
-                        results[o["id"]] = f"failed: went into room {wrong}, not room {room}, twice"
+                        results[o["id"]] = why
         buyer.after_buy_pause()   # (the buying is done: the way out at a person's pace)
         # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
         if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
@@ -2819,14 +2824,36 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
         sr.RUSH = True   # (to the purchase at the scraper's speeds, the login too; a person's after: buyer.after_buy_pause)
         if buyer.top_speed(batch):
             log(f"  top speed: every input x {sr.TOP_PACE}")
-        if batch and before_trip is not None and not tripped:
-            before_trip()
-        tripped = tripped or bool(batch)
-        if batch and LOGGED_OUT[0] and LOG_IN[0] is not None:
-            # (back into the game only for a trip, straight into the order's channel: an order declined, or one we
-            #  can't afford, costs no login)
-            LOG_IN[0](batch[0]["channel"])
-        results = order_trip(hwnd, batch, log, db) if batch else {}
+        since = datetime.now().astimezone().isoformat(timespec="seconds")   # (this batch's buys, logs/buys.jsonl)
+        try:
+            if batch and before_trip is not None and not tripped:
+                before_trip()
+            tripped = tripped or bool(batch)
+            if batch and LOGGED_OUT[0] and LOG_IN[0] is not None:
+                # (back into the game only for a trip, straight into the order's channel: an order declined, or one we
+                #  can't afford, costs no login)
+                LOG_IN[0](batch[0]["channel"])
+            results = order_trip(hwnd, batch, log, db) if batch else {}
+        except Exception as e:   # (cut short between the claim and the report: disconnected, the game started again, an
+            # error. What the trip got is reported, the rest open again for every account, this one too, at once: it stood
+            # claimed CLAIM_STALE_S (10 min), then went to the others only; owner, 2026-12-06: "orders are never just
+            # dropped randomly ... after the restart the buyer should be going for it")
+            log(f"  the trip ended early: {type(e).__name__}: {e}")
+            got = orders.outcomes(batch, since)
+            bought = [o for o in batch if got[o["id"]].startswith("bought")]
+            if bought:
+                orders.report(bought, got)
+            rest = [o for o in batch if o not in bought]
+            if rest:
+                orders.report(rest, {o["id"]: f"open again: the trip ended early ({type(e).__name__})" for o in rest},
+                              retry=True)
+            raise
+        retry = [o for o in batch if (results.get(o["id"]) or "").startswith("failed: ")]
+        if retry:   # (our own trip cut short before it could look: open again for every account, this one too)
+            orders.report(retry, {o["id"]: f"open again: {results[o['id']]}" for o in retry}, retry=True)
+            for o in retry:
+                log(f"  order {o['id']} ({o['item_name']}): {results[o['id']]}: open again, for us too")
+            batch = [o for o in batch if o not in retry]
         for o in batch:   # (every miss on screen once: the ones not shot in the shop yet, as the trip ended)
             if not (results.get(o["id"]) or "").startswith("bought"):
                 buyer.miss_shot(hwnd, o["id"], results.get(o["id"]) or "no result")
