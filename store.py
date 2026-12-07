@@ -3269,7 +3269,7 @@ def count_free(room, signs):
                for _, _, w in spot_model.free_spots(room, fy, signs, CLIMB_SLACK if k else 0, [], SPOT_BIN))
 
 
-def report_room_spots(channel, room, signs, wait=False, stores=None, setup=None):
+def report_room_spots(channel, room, signs, wait=False, stores=None, setup=None, ids=None):
     """A room's free store spots, counted now from its stores' sign points, to the server's table of every channel's
     rooms (POST /api/rooms/spots; owner, 2026-11-25: "room data in the server ... how many spots is free for a new
     shop"), in the background: a crawl never waits for it (wait: for a test). The count sent, or None (not sent).
@@ -3277,7 +3277,9 @@ def report_room_spots(channel, room, signs, wait=False, stores=None, setup=None)
     too ("door": how far from the door it is, px; None: none free, or no list; room_space.door_spot).
     setup: the room's shops being set up by the game server's list, [[owner id, shop number]] ([]: none; None: no
     list): sent with it for the setup patrol (central_server.setup_shops; OWNER_DECISIONS 96), and alone for a room
-    the spot model doesn't count (12-20)."""
+    the spot model doesn't count (12-20).
+    ids: every shop number in the room by that list (None: no list), for the skip rule: the server tells a room's new
+    shops by them (central_server.room_seen; OWNER_DECISIONS 97)."""
     import sync_client
     try:
         free = count_free(room, signs) if channel is not None else None
@@ -3295,7 +3297,7 @@ def report_room_spots(channel, room, signs, wait=False, stores=None, setup=None)
             cfg = sync_client.load_config()
             sync_client.post(cfg, "/api/rooms/spots", {"machine": cfg.get("machine"), "rooms": [
                 {"channel": int(channel), "room": int(room), "free": free, "shops": len(signs), "door": door,
-                 **({} if setup is None else {"setup": setup})}]},
+                 **({} if setup is None else {"setup": setup}), **({} if ids is None else {"ids": ids})}]},
                              timeout=10)
         except Exception:   # noqa: BLE001  (the next visit sends the room's count again)
             pass

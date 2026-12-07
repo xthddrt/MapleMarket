@@ -855,6 +855,9 @@ def open_ops_db(main=None):
             channel INTEGER NOT NULL, room INTEGER NOT NULL, owner_id INTEGER NOT NULL, shop_id INTEGER NOT NULL,
             first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, looked_at TEXT, machine TEXT,
             PRIMARY KEY (channel, room, owner_id, shop_id));
+        CREATE TABLE IF NOT EXISTS room_skip (    -- each room as last visited, for the skip rule (room_seen, skip_rooms)
+            channel INTEGER NOT NULL, room INTEGER NOT NULL, at REAL NOT NULL, ids_at REAL, shops INTEGER, seen TEXT,
+            new TEXT, skipped INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel, room));
         CREATE TABLE IF NOT EXISTS vpn_exit_log (   -- each VPN exit's starts and drops, by IP (vpn_quality.py)
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT, display TEXT, ip TEXT NOT NULL, event TEXT NOT NULL,
             lived_s INTEGER, why TEXT, cc TEXT, city TEXT);
@@ -1830,7 +1833,8 @@ def claim_channel(body):
     by when they took them, the one handed out last), "n": the PCs scraping now}. With "patrol": true (a PC told to
     run the setup patrol, its config's "setup_patrol") the patrol's scraper gets a channel with a shop due a look and
     "rooms": every room of it with a shop being set up (patrol_pick; never a channel another PC is in; none due: the
-    line as usual).
+    line as usual). With "skip": true (a PC told to follow the skip rule, its config's "skip_rooms") the answer has
+    "skip_rooms": the rooms of its channel to leave out of this pass (skip_rooms; not on a patrol stop).
     One request at a time (ops_lock):
     two PCs asking at the same moment get different channels. A runner from before the queue sends no "scraped": the
     channel it leaves counts as scraped after LEFT_MIN_S in it; and its candidates' order (stalest first) only breaks
@@ -1873,6 +1877,7 @@ def claim_channel(body):
                            f"AND room IN ({', '.join('?' * len(rooms))})", (pick, *rooms))
         if rooms is None:
             pick = min((c for c in cands if c not in held), key=lambda c: (line.get(c, ""), place[c]), default=None)
+        skip = skip_rooms(db, pick) if rooms is None and pick is not None and body.get("skip") else []
         if pick is not None:
             db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) VALUES "
                        f"(?, ?, {UTC_NOW}, {UTC_NOW}) ON CONFLICT(machine) DO UPDATE SET claimed_at = excluded.claimed_at, "
@@ -1881,7 +1886,7 @@ def claim_channel(body):
         db.commit()
     order = sorted(dict.fromkeys(cands), key=lambda c: ("~" if c == pick else held.get(c) or line.get(c, ""), place[c]))
     return {"channel": pick, "taken": sorted(held), "line": order, "n": len({m for _, m, _ in live} | {machine}),
-            **({"rooms": rooms} if rooms else {})}
+            **({"rooms": rooms} if rooms else {}), **({"skip_rooms": skip} if skip else {})}
 
 
 # ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
@@ -1904,10 +1909,16 @@ def put_room_spots(body):
     #  doesn't count comes with no "free", for these alone)
     setups = [(int(r["channel"]), int(r["room"]), {(int(o), int(n)) for o, n in r["setup"]})
               for r in body.get("rooms") or [] if r.get("setup") is not None]
-    if not rows and not setups:
+    # ("ids": the room's shop numbers by the game server's list, for the skip rule; a report without them, an older
+    #  PC's or a room read without the list, still counts as the room's visit)
+    visits = [(int(r["channel"]), int(r["room"]), None if r.get("ids") is None else {int(x) for x in r["ids"]},
+               num(r.get("shops"))) for r in body.get("rooms") or []]
+    if not rows and not setups and all(ids is None for _, _, ids, _ in visits):
         raise ValueError("needs rooms: [{channel, room, free}]")
     with ops_lock:
         db = ops()
+        for ch, room, ids, shops in visits:
+            room_seen(db, ch, room, ids, shops)
         db.executemany("INSERT OR REPLACE INTO room_spots (channel, room, free, shops, at, machine, door) "
                        f"VALUES (?, ?, ?, ?, {UTC_NOW}, ?, ?)", rows)
         for ch, room, shops in setups:
@@ -1969,6 +1980,61 @@ def patrol_pick(rows, here=None):
         return None
     ch = max(sorted(due), key=lambda c: sum(near[c].values()) / ((c != here) * PATROL_CHANGE_S + PATROL_ROOM_S * len(near[c])))
     return ch, sorted(near[ch])
+
+
+# ---------- the skip rule (owner, 2026-12-07: "if we have a skip rule by new shops, how would you construct it. we'll
+# use the 30min ... zero new shop and zero shops period you might visit it once every N (large number) pass, then some
+# sort of fit ... smooth the fit with channel fullness", then on the points rule: "yes build this and push and merge and
+# deploy it"; OWNER_DECISIONS 97). A room costs a scraper ~6 s whatever is in it, and deals come with new shops: the
+# rooms with few shops and none new are left out of most passes, so the others come round sooner. Fitted and replayed in
+# research/no_order_trades/skip_rule.py (748 deals, 12-05..12-07: 26% fewer room visits, deals caught 51.6% -> 54.9%
+# with the rule knowing only what its own visits showed). The channel's fullness added nothing to the room's own. ----------
+SKIP_NEW_S = 1800           # new shops are counted over this long (owner: "we'll use the 30min")
+SKIP_MEMORY_S = 6 * 3600    # a shop number not listed in the room this long is new again
+SKIP_STALE_S = 2 * 3600     # a room nobody reported this long is not left out
+SKIP_PASSES = ((9, 1), (4, 2), (2, 3), (0, 12))   # (from this many points, every k-th pass); points = the shops
+#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S
+
+
+def skip_passes(shops, new):
+    """Every how many passes a room with `shops` standing and `new` new ones in the last SKIP_NEW_S is visited."""
+    return next(k for least, k in SKIP_PASSES if shops + 2 * new >= least)
+
+
+def room_seen(db, ch, room, ids, shops, now=None):
+    """A room's visit, for the skip rule: no pass skipped any more and, with its shop numbers `ids`, the shops standing
+    and the new ones (a number not listed there in the SKIP_MEMORY_S before; the room's first list: none new). Without
+    them (None) the room is unknown until a visit brings them: not left out."""
+    now = time.time() if now is None else now
+    if ids is None:
+        db.execute("INSERT INTO room_skip (channel, room, at, shops) VALUES (?, ?, ?, ?) ON CONFLICT (channel, room) DO "
+                   "UPDATE SET at = excluded.at, shops = COALESCE(excluded.shops, shops), skipped = 0", (ch, room, now, shops))
+        return
+    row = db.execute("SELECT seen, new FROM room_skip WHERE channel = ? AND room = ?", (ch, room)).fetchone()
+    seen = json.loads(row[0]) if row and row[0] else None
+    new = [[t, n] for t, n in (json.loads(row[1]) if row and row[1] else []) if t > now - SKIP_NEW_S]
+    came = 0 if seen is None else sum(1 for x in ids if now - seen.get(str(x), 0) > SKIP_MEMORY_S)
+    if came:
+        new.append([now, came])
+    seen = {x: t for x, t in (seen or {}).items() if now - t <= SKIP_MEMORY_S}
+    seen.update({str(x): now for x in ids})
+    db.execute("INSERT OR REPLACE INTO room_skip (channel, room, at, ids_at, shops, seen, new, skipped) "
+               "VALUES (?, ?, ?, ?, ?, ?, ?, 0)", (ch, room, now, now, len(ids), json.dumps(seen), json.dumps(new)))
+
+
+def skip_rooms(db, channel, now=None):
+    """The rooms of `channel` to leave out of the pass being handed out, each counted as skipped once more: a room
+    comes every skip_passes-th pass by its last visit's shops and its new shops of the last SKIP_NEW_S. Never a room
+    whose last visit came without its shop numbers, or one not reported for SKIP_STALE_S (unknown: every pass)."""
+    now = time.time() if now is None else now
+    out = []
+    for room, at, ids_at, shops, new, skipped in db.execute(
+            "SELECT room, at, ids_at, shops, new, skipped FROM room_skip WHERE channel = ?", (channel,)):
+        if ids_at == at and now - at <= SKIP_STALE_S and skipped + 1 < skip_passes(
+                shops or 0, sum(n for t, n in json.loads(new or "[]") if t > now - SKIP_NEW_S)):
+            out.append(room)
+    db.executemany("UPDATE room_skip SET skipped = skipped + 1 WHERE channel = ? AND room = ?", [(channel, r) for r in out])
+    return sorted(out)
 
 
 # ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the

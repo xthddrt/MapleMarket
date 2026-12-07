@@ -1091,3 +1091,20 @@ this file behind the live code); each cites the commit that carries the owner's 
    when one of its shops is due (1.5 to 3 min), and the stop is every room of it with a shop seen being set up in the
    last 3 min, a younger one too, walked in the route's order (17-20, 16-13, 7-12, 6-1) with no waiting; each of those
    shops has its one look then. Picked by all those shops per second of the trip.
+97. **The skip rule: rooms with few shops and none new come only every 2nd, 3rd or 12th pass (2026-12-07)**: on the
+   no-order trades (deals come with new shops: 6-7 deals per 1,000 new shops in every quarter of the rooms, and the new
+   shops of the last 20-30 min rank the deal's room best; research/no_order_trades): "if we have a skip rule by new
+   shops, how would you construct it. we'll use the 30min. i was thinking of depending on how empty it is, say zero new
+   shop and zero shops period you might visit it once every N (large number) pass, then some sort of fit based on to max
+   new shops in the time period that is optimal. But smooth the fit with channel fullness", then on the rule proposed:
+   "yes build this and push and merge and deploy it". A room's points = the shops standing in it + 2 x the new shops
+   seen there in the last 30 min; 9+ points: every pass, 4-8: every 2nd, 2-3: every 3rd, 0-1: every 12th
+   (central_server.SKIP_PASSES; the weights from a fit of a room's new shops of the next 30 min, the passes from the
+   catch model, N past 12 gains nothing; the channel's fullness added nothing to the room's own). Every scraper's room
+   report carries the room's shop numbers (store.report_room_spots "ids"); the server keeps each room's shops, its new
+   ones and the passes it was left out of (room_skip), and a PC told to follow the rule (config.local.json
+   "skip_rooms": true, read at every claim) gets the rooms to leave out with its channel claim (skip_rooms,
+   room_mover.SKIP). Never left out: a room whose last visit came without its shop numbers (an older PC), one not
+   reported for 2 hours, a patrol stop's rooms, every room of a channel. Off until a PC sets it.
+   Replay (748 deals, 12-05..12-07, the rule knowing only what its own visits showed): 26% fewer room visits, deals
+   caught 51.6% -> 54.9% (+4.5 points by mesos; +3.6 on the held-out half).

@@ -3326,6 +3326,15 @@ LINE = [None]   # the server's last answer: (the channels in its line, the one i
 PATROL = [None]   # ... and, when it made us the setup patrol's scraper for this stop: (the channel, its rooms to visit);
 #                   only those rooms are crawled there, and the channel isn't told as scraped (central_server.patrol_pick;
 #                   OWNER_DECISIONS 96)
+SKIP = [None]     # ... and, for a PC told to follow the skip rule: (the channel, its rooms to leave out of this pass: few
+#                   shops and none new; central_server.skip_rooms; OWNER_DECISIONS 97)
+
+
+def left_out(todo, on):
+    """The rooms of `todo` the server left out of this pass of channel `on` (SKIP), or none of them when that would be
+    every room."""
+    out = [r for r in todo if SKIP[0] is not None and SKIP[0][0] == on and r in SKIP[0][1]]
+    return out if len(out) < len(todo) else []
 
 
 def walk_line(cands):
@@ -3402,9 +3411,11 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
         body = {"machine": cfg.get("machine"), "candidates": list(order), "scraped": scraped,
                 # (the setup patrol's scraper: only a PC told to, config.local.json "setup_patrol": true, read at
                 #  every claim: on and off without a restart; OWNER_DECISIONS 96)
-                "patrol": keep_line and bool(cfg.get("setup_patrol"))}
+                "patrol": keep_line and bool(cfg.get("setup_patrol")),
+                # (the skip rule: only a PC told to, config.local.json "skip_rooms": true, read at every claim)
+                "skip": keep_line and bool(cfg.get("skip_rooms"))}
         if keep_line:
-            PATROL[0] = None
+            PATROL[0] = SKIP[0] = None
         try:
             r = sync_client.post(cfg, "/api/channels/claim", body, timeout=wait)
         except Exception as e:   # (a slow server may have made the claim all the same: asked again, briefly, it
@@ -3424,6 +3435,8 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
         return None, f"every channel is taken by another PC ({r.get('taken')})"
     if keep_line and r.get("rooms"):
         PATROL[0] = (int(r["channel"]), [int(x) for x in r["rooms"]])
+    if keep_line and r.get("skip_rooms"):
+        SKIP[0] = (int(r["channel"]), [int(x) for x in r["skip_rooms"]])
     return int(r["channel"]), None
 
 
@@ -3662,6 +3675,12 @@ def _main(argv=None):
             if fresh & set(rooms):
                 print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN:.0f} min: "
                       "not again")
+            # (the skip rule: the rooms the server left out of this pass, few shops and none new; never all of them,
+            #  a channel change for nothing)
+            out = left_out(todo, on) if oldest else []
+            if out:
+                todo = [r for r in todo if r not in out]
+                print(f"  rooms {out} left out of this pass (few shops, none new: the skip rule)")
         ROOMS_TODO[0] = (ROOMS_TODO[0] or 0) + len(todo)
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         if oldest:   # (a patrol stop isn't the channel scraped: it keeps its place in the server's line)

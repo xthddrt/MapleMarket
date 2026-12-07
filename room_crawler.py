@@ -1947,7 +1947,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                                     # (the shops being set up, not open yet: one scraper comes back for them, the
                                     #  setup patrol; OWNER_DECISIONS 96)
                                     setup=None if view is None else [[int(o), int(s["shop_id"])] for o, s in view.items()
-                                                                     if s.get("users") == 1])
+                                                                     if s.get("users") == 1],
+                                    # (every shop number in the room: the skip rule's new shops; OWNER_DECISIONS 97)
+                                    ids=None if view is None else [int(s["shop_id"]) for s in view.values()])
         except Exception as e:   # noqa: BLE001  (never the crawl's problem)
             print(f"  (the room's free spots weren't counted: {type(e).__name__}: {e})")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
