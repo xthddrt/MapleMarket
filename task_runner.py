@@ -704,6 +704,9 @@ try:
                     store.close_inventory(hwnd)
                     own_store = not gone
                     next_close = 0.0 if gone else time.time() + 60   # (tried again in a minute, not at once)
+                    next_store = 0.0   # (made the seller again, its store opens at once, not STORE_RETRY_S after the last
+                    #                    opening: Brahma 2026-12-07 00:07 UTC, closed as the buyer a minute after its store
+                    #                    stood, the seller again at once, and no store for 10 min)
                     if traders.account():
                         trader_tick()
                         traders.beat_now()
