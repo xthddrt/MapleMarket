@@ -1429,6 +1429,11 @@ def crawl_room(hwnd, db, room=None, targets=None, empty=False):
                          "VALUES (?, ?, ?, ?, 0, 0, 0, 1, 0, '[]', 0)", (now, now, sr.CHANNEL, room)).lastrowid
         db.commit()
         LAST_CRAWL[0] = (db, cid, set())
+        try:   # (the server learns the room stands empty: its free spots, and 0 shops for the skip rule)
+            import store
+            store.report_room_spots(sr.CHANNEL, room, [], stores=[], setup=[], ids=[])
+        except Exception:   # noqa: BLE001  (a report that fails never stops a crawl)
+            pass
         return
     sr.SKIP_BLANK = True
     sr.SCAN_INTERRUPT = INTERRUPT if targets is None else None   # (a shop is left mid-list for a buy order)

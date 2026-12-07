@@ -365,11 +365,13 @@ checks.append(("... no shops seen: fresh when the visit finished completely (or 
 db.execute("DROP TABLE crawls")
 db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at, finished_at, channel, room, shops_found, shops_logged, "
            "shops_failed, finished_all, server_shop_count, server_shops, shops_known)")
+import store  # noqa: E402
 saved_ch, sr.CHANNEL = sr.CHANNEL, 12
+saved_report, store.report_room_spots = store.report_room_spots, lambda *a, **kw: None   # (never a test's room to the server)
 try:
     rc.crawl_room(None, db, 9, empty=True)
 finally:
-    sr.CHANNEL = saved_ch
+    sr.CHANNEL, store.report_room_spots = saved_ch, saved_report
 checks.append(("crawl_room(empty=True): one complete crawl with no shops, fresh by FRESH_SQL",
                db.execute(f"SELECT channel, room, shops_found, finished_all, server_shop_count, {rm.FRESH_SQL} "
                           "FROM crawls").fetchall(), [(12, 9, 0, 1, 0, 1)]))

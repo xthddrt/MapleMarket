@@ -108,6 +108,26 @@ try:
     checks.append(("the room report carries the shop numbers when the game server's list was read",
                    [d["rooms"][0].get("ids") for _, d in sent], [[101, 102], None]))
     del sent[:]
+    import sqlite3
+    import room_crawler
+    import shop_reader
+    local = sqlite3.connect(":memory:")
+    local.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at, finished_at, channel, room, shops_found, shops_logged, "
+                  "shops_failed, finished_all, server_shop_count, server_shops, shops_known)")
+    calls = []
+    real, store.report_room_spots = store.report_room_spots, lambda *a, **kw: calls.append((a, kw))
+    was, shop_reader.CHANNEL = shop_reader.CHANNEL, 5
+    try:
+        room_crawler.crawl_room(None, local, 15, empty=True)
+    finally:
+        store.report_room_spots, shop_reader.CHANNEL = real, was
+    checks.append(("a room the game server lists no shop in is reported too, with an empty list of shop numbers",
+                   calls, [((5, 15, []), {"stores": [], "setup": [], "ids": []})]))
+    store.report_room_spots(5, 15, [], wait=True, stores=[], setup=[], ids=[])
+    cs.put_room_spots(sent[0][1])
+    checks.append(("the server then knows it stands empty (room 15: no free count, still a known visit with 0 shops)",
+                   cs.ops().execute("SELECT shops, ids_at = at FROM room_skip WHERE channel = 5 AND room = 15").fetchone(), (0, 1)))
+    del sent[:]
     room_mover.claim_channel([1, 8])
     checks.append(('a PC without "skip_rooms" in its config doesn\'t ask for the rule', sent[0][1]["skip"], False))
     del sent[:]
