@@ -98,6 +98,11 @@ LIST_EXTRA = {"NX": 0.05, "scroll": 0.05}   # (owner, 2026-10-17: "a 5% discount
 # ~2x faster at 6% off, scrolls ~1.2x at 3%: the model's best, about +10% profit per hour with the measured store downtime)
 
 
+PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon: its fair / 5 (rounded down to 3 digits and 9s) is the
+# lowest list price of any NX piece (owner, 2026-12-07: "the lowest floor selling price is whatever the Mystery Palette
+# Exchange Coupon's current fair price/5 ... ofcourse you still do. .975*fair rounded down to the 3 digit and 9s")
+
+
 def kind_of(item_id):
     """ "scroll" for a stat scroll's id, "NX" for anything else we list (NX pieces, the palette coupon), None if unknown."""
     import trade_items
@@ -1180,6 +1185,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
+            if tab in ("deco", "cash") and feed.get(PALETTE_COUPON):   # (an NX piece: never under the coupon's fair / 5)
+                price = max(price, buy_rule.store_price(feed[PALETTE_COUPON]["fair"] / 5, 1))
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then

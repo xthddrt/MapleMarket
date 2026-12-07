@@ -43,6 +43,24 @@ def strategy_rules():
     return out
 
 
+PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon (as store.PALETTE_COUPON)
+
+
+def nx_floor(items):
+    """The palette coupon's fair / 5, the lowest fair of any NX piece (owner, 2026-12-07: "that should also be the floor
+    price for all nx items in terms of their fairs as well. so that should also affect how we buy them"); None: no fair."""
+    c = next((r for r in items if str(r["key"]) == str(PALETTE_COUPON) and r.get("fair")), None)
+    return float(c["fair"]) / 5 if c else None
+
+
+def nx_fair(r, floor):
+    """r's fair; an NX piece's at least floor (stars, bullets and the coupon itself as they are)."""
+    f, iid = float(r["fair"]), int(r["key"])
+    if floor and r["kind"] == "NX" and iid // 10000 not in RECHARGE and iid != PALETTE_COUPON:
+        return max(f, floor)
+    return f
+
+
 def build(db, st, fair_out):
     table = json.load(open(os.path.join(fair_out, "items.json"), encoding="utf-8"))
     R = strategy_rules()
@@ -50,15 +68,16 @@ def build(db, st, fair_out):
     slot = dict(db.execute("SELECT item_id, stack_limit FROM game_items")) \
         if "stack_limit" in {r[1] for r in db.execute("PRAGMA table_info(game_items)")} else {}
     rows, recs = [], trade_items.item_records(db)   # (each item's group and sub-kinds: trade_items.item_group, item_tags)
+    floor = nx_floor(table["items"])
     for r in table["items"]:
         if not r.get("fair") or not r.get("sigma_pct") or not str(r["key"]).isdigit():
             continue   # (no fair price: nothing to buy by)
-        iid, f = int(r["key"]), float(r["fair"])
+        iid, f = int(r["key"]), nx_fair(r, floor)
         sg = math.log10(1 + r["sigma_pct"] / 100)
         kind = ("NX piece" if iid // 10000 in RECHARGE else "stackable" if iid in stack
                 else "NX piece" if r["kind"] == "NX" or iid in NX_LIKE else "equip piece")
         rows.append({
-            "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "fair": r["fair"], "sigma_log10": fair.rnd(sg, 4),
+            "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "fair": fair.rnd(f, 6), "sigma_log10": fair.rnd(sg, 4),
             "group": (recs.get(iid) or {}).get("group", "Unknown"), "tags": (recs.get(iid) or {}).get("tags", []),
             "buy_limit": fair.rnd(min(f * 10 ** (-R["B_KIND"][kind] * sg), f * (1 - R["MIN_EDGE"]),
                                       f / (1 + R["MIN_ROI_KIND"].get(kind, 0.0))), 6),
