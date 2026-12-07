@@ -1,5 +1,5 @@
 """NX floor (owner, 2026-12-07): no NX piece's fair under the Mystery Palette Exchange Coupon's fair / 5 (the feed,
-research/lean/feed.py); the store lists at 0.975 x that fair, as every item (owner: "it should be .975* fair. and fair is
+research/lean/feed.py); the store lists at that fair rounded down, as every item (owner, 2026-12-07: "no discount"; first "it should be .975* fair. and fair is
 the higher of fair originally or floor").
 
     python tests/test_nx_floor.py      ends with FAILURES: n

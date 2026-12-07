@@ -52,12 +52,12 @@ _inv = {"use": inventory["use"][:1],
         "equip": [{"slot": 0, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "good"}},
                   {"slot": 1, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "odd"}}]}
 chosen, notes = store.plan(_inv, {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
-checks.append(("an equipment piece: listed at 2.5% under its copy's fair, rounded down (not the feed's 5), one unit; a copy the "
+checks.append(("an equipment piece: listed at its copy's fair, rounded down (not the feed's 5), one unit; a copy the "
                "equipment table can't price: kept, not listed, and not to the NPC either (owner, 2026-11-29: \"make it such "
                "that only those ever bought for npc sell can ever be sold to npc\"; until then it went to the NPC)",
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
-               ([("Red Hat", "equip", 1, 85_399)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
+               ([("Red Hat", "equip", 1, 87_599)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
 _star = {"slot": 9, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070006, "why": "ok"}
 store.SLOTS = 5
 chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
@@ -237,32 +237,32 @@ store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
 # longer going to sell at a discount"; OWNER_DECISIONS 52; was the location table's factor x 0.95)
-checks.append(("location not known: 2.5% under fair, rounded down", store.sell_price(47_682), 46_399))
+checks.append(("location not known: fair, rounded down", store.sell_price(47_682), 47_599))
 # (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
 # 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair
 # (owner, 2026-11-27: "right now we do 2 digits before 9s. i want 3 now"): three leading digits, then 9s
-checks.append(("the store's price: 2.5% under fair, rounded down to three leading digits then 9s (owner, 2026-11-27)",
+checks.append(("the store's price: fair, rounded down to three leading digits then 9s (owner, 2026-11-27; no discount since 2026-12-07)",
                [store.sell_price(f) for f in (44_444, 2_903, 2_039, 32_392_993, 1_500, 1_000, 999, 18_186, 95, 0.5)],
-               [43_299, 2_829, 1_979, 31_499_999, 1_459, 975, 974, 17_699, 92, 1]))
-_two = lambda f, p: (int(0.975 * f) - 10 ** (len(str(int(0.975 * f))) - 3) < p <= 0.975 * f   # noqa: E731
-                      and (p + 1) % 10 ** (len(str(p + 1)) - 3) == 0)   # (under 97.5% of fair by less than one step; 3 digits, then 9s)
-checks.append(("... always at most 97.5% of fair, three leading digits then 9s, under it by less than one step; and the price "
+               [44_399, 2_899, 2_039, 32_299_999, 1_499, 999, 999, 18_099, 95, 1]))
+_two = lambda f, p: (int(f) - 10 ** (len(str(int(f))) - 3) < p <= f   # noqa: E731
+                      and (p + 1) % 10 ** (len(str(p + 1)) - 3) == 0)   # (under fair by less than one step; 3 digits, then 9s)
+checks.append(("... always at most fair, three leading digits then 9s, under it by less than one step; and the price "
                 "the buy rule's store_price gives at LIST_AT",
                (all(_two(f, store.sell_price(f)) for f in range(1_000, 3_000_000, 7_919)),
-                store.sell_price(47_682) == buy_rule.store_price(47_682, buy_rule.LIST_AT), buy_rule.LIST_AT), (True, True, 0.975)))
+                store.sell_price(47_682) == buy_rule.store_price(47_682, buy_rule.LIST_AT), buy_rule.LIST_AT), (True, True, 1.0)))
 # (the factors from the table file itself: it's rebuilt as data comes in, 2026-10-14 twice; the prices it gives are
 # checked here: the table, the ...999 rounding)
 TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]
 store.set_store_location(1, 1, "test", log=lambda *a: None)
 f11 = TABLE["1"]["1"]
-checks.append((f"channel 1 room 1 (the table's x{f11}): still 2.5% under fair, rounded down", store.sell_price(47_682), 46_399))
+checks.append((f"channel 1 room 1 (the table's x{f11}): still fair, rounded down", store.sell_price(47_682), 47_599))
 store.set_store_location(10, 9, "test", log=lambda *a: None)
 f109 = TABLE["10"]["9"]
-checks.append((f"channel 10 room 9 (the table's x{f109}): still 2.5% under fair, rounded down", store.sell_price(47_682), 46_399))
+checks.append((f"channel 10 room 9 (the table's x{f109}): still fair, rounded down", store.sell_price(47_682), 47_599))
 checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
-checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 46_399))
+checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 47_599))
 store.set_store_location(None, None, "test", log=lambda *a: None)
-checks.append(("location cleared: the same", store.sell_price(47_682), 46_399))
+checks.append(("location cleared: the same", store.sell_price(47_682), 47_599))
 checks.append(("rounding (owner, 2026-10-17): the first 3 digits, then 9s",
                [buy_rule.store_price(f, 0.94) for f in (2_000_000, 200_000, 47_682, 6_377, 800)],
                [1_879_999, 187_999, 44_799, 5_989, 752]))
@@ -354,10 +354,10 @@ checks.append(("the list check: all there ok; B missing ok (left out, named); B 
 import store as _st  # noqa: E402
 _loc = _st.store_location
 _st.store_location = lambda: None   # (fair x 0.94 when not known)
-_ok = [(_st.sell_price(100_000, kind="NX"), 97_499), (_st.sell_price(50_000, item_id=2040506), 48_699),
-       (_st.sell_price(50_000, item_id=1057098), 48_699), (_st.sell_price(50_000), 48_699)]
+_ok = [(_st.sell_price(100_000, kind="NX"), 99_999), (_st.sell_price(50_000, item_id=2040506), 49_999),
+       (_st.sell_price(50_000, item_id=1057098), 49_999), (_st.sell_price(50_000), 49_999)]
 _st.store_location = _loc
-checks.append(("listing price: NX, scrolls and unknown kinds alike at 2.5% under fair, rounded down",
+checks.append(("listing price: NX, scrolls and unknown kinds alike at fair, rounded down",
                [a for a, _ in _ok], [b for _, b in _ok]))
 
 # The feed's LP factors never change the list price (owner, 2026-10-17: the saved rule only; was tests/test_factors_rule.py)

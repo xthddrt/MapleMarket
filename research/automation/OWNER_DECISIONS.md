@@ -1057,3 +1057,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    24,968, Piece of Ice 36,944 -> 38,571, Two-Handed 37,382 -> 38,915; 1.75% of the lots' mesos at or under the bid
    before, 1.94% now (target 2%). The Deviation tab's built-in Etc curve and text follow, and it buys Black Crystal Ore
    at any fair as the buyer does (buy_rule.min_fair_ok, trade_items.ANY_FAIR; the export's meta.any_fair).
+95. **Our store lists at fair, and an offer needs 10,000 profit (2026-12-07)**: "i want to set no discount so sell is
+   just based on fair rounded down", then, on the replay: "lets implement rule C. list at fair rounded to 3 digit then
+   9s and 10k min-profit". buy_rule.LIST_AT is 1.0 (was 0.975 from 2026-12-03): store.sell_price is fair rounded down to
+   three leading digits then 9s, every kind, equipment too; the S-curve cap, 0.80 x our list price, is 0.80 x fair with
+   it (was 0.78), and the expected profit logged with a buy counts the list at fair. buy_rule.MIN_PROFIT is 10,000 (was
+   15,000, decision 81), every kind; an NPC lot's own minimum too, buyer.NPC_MIN_PROFIT ("lets set NPC trip to 10k as
+   well"; was 15,000, decision 81): a lot 25% under the NPC price needs 40,000 there. The S-curves themselves are
+   unchanged. Replay of 23.2 days to 12-04 on the live fair (research/scurve_refit/2026-12-07, assess_all.py: every offer
+   bought as if a buyer and the mesos were free, no selling time counted): live 1,021 trips, 134.8M profit, 28 losers
+   (-0.4M); this rule 1,271 trips, 146.3M, 33 losers (-0.4M), the same 5 never resold. Not taken: the 3% refit under a
+   0.85 cap (2,121 trips, 167.1M, 109 losers -4.1M) and under 0.80 (1,781, 154.9M, 57 losers -1.1M).

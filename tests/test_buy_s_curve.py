@@ -18,19 +18,19 @@ def check(name, got, want):
 
 def share(st, F):   # (the formula written out again, from the Deviation tab's page: review/deviation.html BUILTIN)
     lo, top, mid, g = (0.0, 0.802, 1453, 0.5485) if st else (0.7352, 1.2, 766961, 8.0)
-    return min(0.78, lo + (top - lo) / (1 + (mid / F) ** g))
+    return min(0.80, lo + (top - lo) / (1 + (mid / F) ** g))
 
 
 MF = dict(BR.SAVED)
 check("the S-curve is the live rule", BR.USE_S_CURVE, True)
-check("its numbers are the all-data 2% refit of 2026-12-04 under the cap 0.80 x our list price (0.78 at 0.975) "
+check("its numbers are the all-data 2% refit of 2026-12-04 under the cap 0.80 x our list price (0.80: the list price is fair since 2026-12-07) "
       "(cap, each kind's floor / half-way / steepness, tops)",
-      (BR.S_CEILING, BR.S_CURVE[True], BR.S_CURVE[False], BR.S_TOP), (0.78, (0.0, 1_453, 0.5485), (0.7352, 766_961, 8.0), {True: 0.802, False: 1.2}))
+      (BR.S_CEILING, BR.S_CURVE[True], BR.S_CURVE[False], BR.S_TOP), (0.80, (0.0, 1_453, 0.5485), (0.7352, 766_961, 8.0), {True: 0.802, False: 1.2}))
 check("s_share = the formula, both kinds, 1k .. 10m",
       all(abs(BR.s_share(st, F) - share(st, F)) < 1e-12 for st in (True, False) for F in (1e3, 1e4, 3e4, 1e5, 1e6, 1e7)), True)
 check("bid / fair at 10k, 100k, 1m: stackable, non-stackable",
       ([round(BR.s_share(True, F), 2) for F in (1e4, 1e5, 1e6)], [round(BR.s_share(False, F), 2) for F in (1e4, 1e5, 1e6)]),
-      ([0.6, 0.73, 0.78], [0.74, 0.74, 0.78]))
+      ([0.6, 0.73, 0.78], [0.74, 0.74, 0.8]))
 lim = BR.limit_price(MF, True, 166_872, 4e6)
 check("limit_price is the S-curve bid (a 166,872-fair scroll: 124,594)", round(lim), 124_594)
 check("is_buy: at the bid yes, a mesos over no (stackable)",
@@ -38,8 +38,8 @@ check("is_buy: at the bid yes, a mesos over no (stackable)",
 nl = BR.limit_price(MF, False, 35_030, 4e6)
 check("non-stackable (Tourist T, fair 35,030): bid 25,754; 6,000 a buy, 26,000 not",
       (round(nl), BR.is_buy(MF, False, 35_030, 6_000, 4e6), BR.is_buy(MF, False, 35_030, 26_000, 4e6)), (25_754, True, False))
-check("the old triggers are off under it: 0.60 x fair and -10 sd don't buy above the bid (a 1m scroll, bid 0.78, the cap)",
-      (BR.is_buy(MF, True, 1_000_000, 780_001, 4e6, 0.001), BR.is_buy(MF, True, 1_000_000, 600_000, 4e6)), (False, True))
+check("the old triggers are off under it: 0.60 x fair and -10 sd don't buy above the bid (a 1m scroll, bid 780,333)",
+      (BR.is_buy(MF, True, 1_000_000, 780_400, 4e6, 0.001), BR.is_buy(MF, True, 1_000_000, 600_000, 4e6)), (False, True))
 check("units_trigger: a scroll stack whole, an NX piece 1, over the bid 0",
       (BR.units_trigger(MF, True, 7, 166_872, 500, 4e6), BR.units_trigger(MF, False, 3, 35_030, 6_000, 4e6),
        BR.units_trigger(MF, True, 7, 166_872, 200_000, 4e6)), (7, 1, 0))
@@ -54,41 +54,43 @@ check("a stackable at fair 9,999: never a buy, no bid, no units; at 10,000 its b
 check("... a non-stackable under it is this rule's as before", BR.is_buy(MF, False, 9_999, 4_000, 4e6), True)
 check("describe() says the S-curve", BR.describe(MF, 4e6).startswith("S-curve: "), True)
 
-# the expected profit logged with a buy and sent with an order: at our store's real list price (2% under fair, rounded
+# the expected profit logged with a buy and sent with an order: at our store's real list price (fair since 2026-12-07, rounded
 # down to 3 leading digits then 9s), after the 3% fee (owner, 2026-11-28: "Only fix the profit"; it was counted at fair)
-check("list_profit: 47,682 fair (lists 46,399) bought at 30,000", round(BR.list_profit(47_682, 30_000), 2),
-      round(0.97 * 46_399 - 30_000, 2))
-check("... 2 units: twice", round(BR.list_profit(47_682, 30_000, 2), 2), round(2 * (0.97 * 46_399 - 30_000), 2))
+check("list_profit: 47,682 fair (lists 47,599) bought at 30,000", round(BR.list_profit(47_682, 30_000), 2),
+      round(0.97 * 47_599 - 30_000, 2))
+check("... 2 units: twice", round(BR.list_profit(47_682, 30_000, 2), 2), round(2 * (0.97 * 47_599 - 30_000), 2))
 check("... under the old count at fair (0.97 x fair - price)", BR.list_profit(47_682, 30_000) < 0.97 * 47_682 - 30_000, True)
 
-# An offer is a buy only when the units bought bring MIN_PROFIT (15,000) or more at our list, every kind (owner,
-# 2026-12-03: "ok add the 15k scroll minimum", then "no i want it for all items"; OWNER_DECISIONS 81): by list_profit,
-# so it follows LIST_AT
-F, P = 100_000, 60_000   # (a scroll at fair 100,000 bought at 60,000: one unit brings ~33k, a buy)
+# An offer is a buy only when the units bought bring MIN_PROFIT or more at our list, every kind (owner, 2026-12-03: "ok
+# add the 15k scroll minimum", then "no i want it for all items"; OWNER_DECISIONS 81; 10,000 since 2026-12-07, "lets
+# implement rule C ... 10k min-profit", decision 95): by list_profit, so it follows LIST_AT
+M = BR.MIN_PROFIT
+check("the minimum profit is 10,000 (owner, 2026-12-07)", M, 10_000)
+F, P = 100_000, 60_000   # (a scroll at fair 100,000 bought at 60,000: one unit brings ~37k, a buy)
 one = BR.list_profit(F, P)
-check("lot minimum: one unit bringing 15,000+ at our list: a buy, all its units", (one >= 15_000, BR.units_trigger(MF, True, 3, F, P, 4e6)),
+check("lot minimum: one unit bringing 10,000+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
       (True, 3))
-F2 = 20_000
-p_hi = int(F2 * BR.LIST_AT * 0.97 - 15_000 / 2) + 50   # (2 units bring a little under 15,000; 3 bring more)
-check("... a stackable at fair 20,000: 2 units bringing under 15,000 not a buy, 3 units of the same price are",
-      (BR.is_buy(MF, True, F2, p_hi, 4e6), BR.list_profit(F2, p_hi, 2) < 15_000 <= BR.list_profit(F2, p_hi, 3),
+F2 = 10_000
+p_hi = int(F2 * BR.LIST_AT * 0.97 - M / 2) + 50   # (2 units bring a little under 10,000; 3 bring more)
+check("... a stackable at fair 10,000: 2 units bringing under 10,000 not a buy, 3 units of the same price are",
+      (BR.is_buy(MF, True, F2, p_hi, 4e6), BR.list_profit(F2, p_hi, 2) < M <= BR.list_profit(F2, p_hi, 3),
        BR.units_trigger(MF, True, 2, F2, p_hi, 4e6), BR.units_trigger(MF, True, 3, F2, p_hi, 4e6)), (True, True, 0, 3))
 check("... lot_pays: no units known counts as one",
       BR.lot_pays(True, F2, p_hi, 0) == BR.lot_pays(True, F2, p_hi, 1), True)
-_p15 = BR.list_profit(F2, 0) - 15_000   # (one unit bought at this price brings exactly 15,000)
-check("... at exactly 15,000: a buy; a mesos under: not", (BR.lot_pays(True, F2, _p15, 1), BR.lot_pays(True, F2, _p15 + 1, 1)),
+_pm = int(BR.list_profit(F, 0) - M)   # (one unit bought at this price brings 10,000 or a little more)
+check("... at 10,000: a buy; a mesos under: not", (BR.lot_pays(True, F, _pm, 1), BR.lot_pays(True, F, _pm + 1, 1)),
       (True, False))
 check("... every kind (owner: \"so including nx, equip, etc, use everything\"): an NX piece under the S-curve's bid but "
-      "bringing under 15,000: not a buy; one bringing more: 1",
-      (BR.is_buy(MF, False, 50_000, 36_000, 4e6), BR.list_profit(50_000, 36_000) < 15_000,
-       BR.units_trigger(MF, False, 1, 50_000, 36_000, 4e6), BR.units_trigger(MF, False, 1, 50_000, 30_000, 4e6)), (True, True, 0, 1))
+      "bringing under 10,000: not a buy; one bringing more: 1",
+      (BR.is_buy(MF, False, 40_000, 29_000, 4e6), BR.list_profit(40_000, 29_000) < M,
+       BR.units_trigger(MF, False, 1, 40_000, 29_000, 4e6), BR.units_trigger(MF, False, 1, 40_000, 28_000, 4e6)), (True, True, 0, 1))
 import trade_items  # noqa: E402
 _etc = 2100010   # (Black Sack: Mano, an Etc-curve item: trade_items.is_etc)
-check("... an Etc item of the owner's the same: its lot under 15,000 not a buy, 3 units of it are",
+check("... an Etc item of the owner's the same: its lot under 10,000 not a buy, 3 units of it are",
       (BR.lot_pays(True, F2, p_hi, 2, _etc), BR.lot_pays(True, F2, p_hi, 3, _etc)), (False, True))
 check("... a piece's lot is its one unit, whatever the offer's quantity",
-      (BR.lot_pays(False, 50_000, 36_000, 5), BR.lot_pays(False, 50_000, 36_000, 1)), (False, False))
-check("describe() says the minimum", "every offer only when it brings 15,000+ at our list" in BR.s_describe(), True)
+      (BR.lot_pays(False, 40_000, 29_000, 5), BR.lot_pays(False, 40_000, 29_000, 1)), (False, False))
+check("describe() says the minimum", "every offer only when it brings 10,000+ at our list" in BR.s_describe(), True)
 
 bad = 0
 for name, got, want in checks:

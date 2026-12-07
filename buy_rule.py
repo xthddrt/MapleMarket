@@ -22,10 +22,12 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
-LIST_AT = 0.975   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-12-03: "lets set sell price
+LIST_AT = 1.0     # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-12-07: "i want to set no
+                  # discount so sell is just based on fair rounded down", then "lets implement rule C"; OWNER_DECISIONS
+                  # 95; the S-curve cap, 0.80 x our list price, is 0.80 x fair with it). Was 0.975 from 2026-12-03 ("lets set sell price
                   # to be .975 x fair rounded down", after the 1-2 h price forecast came out too weak to price by,
                   # research/trend_sell/README.md: the market cooled at noon on 2026-12-01, a listing selling ~2.5x slower,
-                  # and 1% of price is 13-15% of speed). Was 0.98 for a few hours that day ("make selling to be .98*fair"),
+                  # and 1% of price is 13-15% of speed), 0.98 for a few hours that day ("make selling to be .98*fair"),
                   # 0.99 from 2026-12-01 ("it is now 1% discount rounded down 3 digits + 999s"), 0.98 from 2026-11-25
                   # ("lets do 2% under fair and lets do rounded down to 9s with 3 leading digits").
 
@@ -51,7 +53,7 @@ def margin(mf, fair, price):
 
 def list_profit(fair, price, units=1):
     """What units bought at price each bring when our store sells them at its real list price (store_price at LIST_AT:
-    LIST_AT under fair, rounded down), after the fee: the expected profit logged with a buy and sent with an order (owner,
+    LIST_AT x fair, rounded down), after the fee: the expected profit logged with a buy and sent with an order (owner,
     2026-11-28: "Only fix the profit"; it was counted at fair, ~4% high). The bids stay on fair; margin() is the old
     rules' own (SAVED's loc 1.0) and decides nothing under USE_S_CURVE."""
     return units * ((1 - SAVED["fee"]) * store_price(fair, LIST_AT) - price)
@@ -237,8 +239,9 @@ USE_S_CURVE = True
 #  21,000, 0.96), (0.50, 318,700, 1.35); before that ceiling 0.75, (0.25, 20,000, 0.93), (0.50, 78,800, 0.67).)
 S_CAP_OF_LIST = 0.80   # the cap is this x our list price (owner, 2026-12-04: "can you see the S curve 0.8 limit is based on
                        # fair or our listed price which is .975*fair? i want to make it .8*.975*fair"; OWNER_DECISIONS 82)
-S_CEILING = round(S_CAP_OF_LIST * LIST_AT, 4)   # the cap: never a bid over this x fair, every kind (0.78 at LIST_AT 0.975;
-                                                # 0.80 x fair from 2026-10-14 to 2026-12-04)
+S_CEILING = round(S_CAP_OF_LIST * LIST_AT, 4)   # the cap: never a bid over this x fair, every kind (0.80 since the list
+                                                # price is fair, 2026-12-07; 0.78 at LIST_AT 0.975 from 2026-12-04; 0.80
+                                                # x fair from 2026-10-14 to 2026-12-04)
 # (Refit 2026-12-04 on all the data, 11-10 to 12-03, under the 0.78 cap, the same recipe (the mesos-weighted 2% pinball
 #  loss of min(S, cap), floor, top, half-way and steepness fitted, kept to a real S: floor 0..cap, top under 1.2,
 #  steepness 0.3..8); owner: "the 0.78 cap with the all-data refit is what looks like it makes the most sense"; OWNER_DECISIONS
@@ -278,11 +281,14 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # effectively 15k profit min. so including nx, equip, etc, use everything"; OWNER_DECISIONS 81): an offer is a buy only
 # when the units we'd buy bring this much or more at our list (list_profit: the store's price, the fee taken): a stat
 # scroll's or an Etc item's whole offer, an NX piece, a star set, an equipment copy (its table's sell price as the fair),
-# on top of each kind's least fair above (and an NPC lot's own: buyer.NPC_MIN_PROFIT, the same 15,000). The buy orders of
-# 2026-11-27 to 12-04, both accounts (954 orders, 806 trips, 116 a day): 253 orders were under 15,000 (scrolls 215, Etc
-# 19, NX 12, equipment 4, NPC 3); without them 29 fewer trips a day (25%) for 281k a day, 3.0% of all the expected profit.
-# Scroll lots under it also sold slowest (1-2k realized per slot-hour against 12-86k for 20k+ lots).
-MIN_PROFIT = 15_000
+# on top of each kind's least fair above (an NPC lot has its own: buyer.NPC_MIN_PROFIT, 10,000 too). 10,000 since 2026-12-07
+# (owner: "lets implement rule C. list at fair rounded to 3 digit then 9s and 10k min-profit"; OWNER_DECISIONS 95): in a
+# replay of 23 days (research/scurve_refit/2026-12-07) it added ~190 trips (+18%) for +2.5M over 15,000 at the list
+# price at fair, no more losers. 15,000 from 2026-12-03: the buy orders of 2026-11-27 to 12-04, both accounts (954
+# orders, 806 trips, 116 a day): 253 orders were under 15,000 (scrolls 215, Etc 19, NX 12, equipment 4, NPC 3); without
+# them 29 fewer trips a day (25%) for 281k a day, 3.0% of all the expected profit. Scroll lots under it also sold slowest
+# (1-2k realized per slot-hour against 12-86k for 20k+ lots).
+MIN_PROFIT = 10_000
 
 
 def lot_pays(stackable, fair, price, units=1, item_id=None):
@@ -351,7 +357,7 @@ def trigger_fair(row, now_ms=None):
 def min_fair_ok(stackable, fair, item_id=None):
     """True when the item's fair is enough to buy at all: a piece always (its own minimum is the buyer's, PIECE_MIN_FAIR),
     a stackable at STACK_MIN_FAIR or more, an item of trade_items.ANY_FAIR at any fair (owner, 2026-12-05: Black Crystal
-    Ore, fair ~3,300, "make sure its integrated properly"; the 15,000 an offer must bring, MIN_PROFIT, decides)."""
+    Ore, fair ~3,300, "make sure its integrated properly"; the profit an offer must bring, MIN_PROFIT, decides)."""
     import trade_items
     try:
         any_fair = item_id is not None and int(item_id) in trade_items.ANY_FAIR

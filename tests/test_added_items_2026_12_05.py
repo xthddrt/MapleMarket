@@ -45,17 +45,17 @@ checks.append(("... on the buy list as 'etc' (Black Crystal Ore kept off the not
                (["etc"] * 5, False, True, False)))
 checks.append(("... on the Etc S-curve", [BR.s_curve(True, i) for i in (ORE, MANO)], [(0.226, 1.2, 2_384, 1.219)] * 2))
 
-# ---- Black Crystal Ore under a stackable's 10,000 minimum: the 15,000 an offer must bring decides
+# ---- Black Crystal Ore under a stackable's 10,000 minimum: the profit an offer must bring (buy_rule.MIN_PROFIT) decides
 MF = dict(BR.SAVED)
 F = 3_307.0
 lim = BR.limit_price(MF, True, F, 4e6, item_id=ORE)
 checks.append(("min_fair_ok at fair 3,307: Black Crystal Ore yes, Iron Ore (not on the list) no, a piece yes",
                (BR.min_fair_ok(True, F, ORE), BR.min_fair_ok(True, F, IRON_ORE), BR.min_fair_ok(False, F)), (True, False, True)))
-checks.append(("its bid: the Etc curve's cap, 0.78 x 3,307 (2,579); Iron Ore's none", (round(lim), BR.limit_price(MF, True, F, 4e6, item_id=IRON_ORE)),
-               (round(0.78 * F), 0.0)))
-checks.append(("100 at 2,000: bought whole (they bring 15,000+); 5 at 2,000: not (under 15,000); 100 at 2,600: over the bid",
+checks.append(("its bid: the Etc curve's cap, 0.80 x 3,307 (2,646; the list price is fair since 2026-12-07); Iron Ore's none", (round(lim), BR.limit_price(MF, True, F, 4e6, item_id=IRON_ORE)),
+               (round(0.80 * F), 0.0)))
+checks.append(("100 at 2,000: bought whole (they bring 10,000+); 5 at 2,000: not (under 10,000); 100 at 2,700: over the bid",
                (BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=ORE), BR.units_trigger(MF, True, 5, F, 2_000, 4e6, item_id=ORE),
-                BR.units_trigger(MF, True, 100, F, 2_600, 4e6, item_id=ORE)), (100, 0, 0)))
+                BR.units_trigger(MF, True, 100, F, 2_700, 4e6, item_id=ORE)), (100, 0, 0)))
 checks.append(("... and Iron Ore at the same: never", BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=IRON_ORE), 0))
 checks.append(("the others keep a stackable's 10,000 minimum: the One-Handed Catalyst or Piece of Ice at 9,999 no, at 23,929 yes",
                (BR.min_fair_ok(True, 9_999, 4130000), BR.min_fair_ok(True, 9_999, ICE), BR.min_fair_ok(True, 23_929, 4130000)),

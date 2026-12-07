@@ -117,10 +117,11 @@ def _live_factors():
 
 
 def sell_price(fair, where=None, item_id=None, kind=None):
-    """Our store's price: 2.5% under fair, rounded down to three leading digits followed by 9s (owner, 2026-12-03: "lets
-    set sell price to be .975 x fair rounded down"; 2% earlier that day, 1% from 2026-12-01, 2% from 2026-11-25;
+    """Our store's price: fair, rounded down to three leading digits followed by 9s (owner, 2026-12-07: "i want to set no
+    discount so sell is just based on fair rounded down"; 2.5% under fair from 2026-12-03, 2% earlier that day, 1% from
+    2026-12-01, 2% from 2026-11-25;
     2026-11-27: "right now we do 2 digits before 9s. i want 3 now"): buy_rule.store_price(fair, buy_rule.LIST_AT).
-    44,444 -> 43,299; 2,903 -> 2,829; 32,392,993 -> 31,499,999; 18,186 -> 17,699; 999 -> 974; under
+    44,444 -> 44,399; 2,903 -> 2,899; 32,392,993 -> 32,299,999; 18,186 -> 18,099; 999 -> 999; under
     1,000 the whole mesos. Was 2 leading digits 2026-11-25 23:4x to 11-27, 3 before that. Why 2%, for every kind of item: research/sell_price/README.md (sale speed is flat under fair and collapses over
     it; a price right at fair sits on the edge). Was (2026-11-25, earlier) the first two digits of fair then 9s; before
     that fair rounded down to the nearest ...999, three leading digits at fair (OWNER_DECISIONS 52), fair x the room's

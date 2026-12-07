@@ -43,7 +43,7 @@ def strategy_rules():
     return out
 
 
-PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon (the store lists every item at 0.975 x this fair, floored)
+PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon (the store lists every item at this fair, rounded down)
 
 
 def nx_floor(items):
