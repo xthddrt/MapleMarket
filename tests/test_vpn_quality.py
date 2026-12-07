@@ -107,9 +107,16 @@ except ValueError:
 # -- linux/vpn_netns.sh's is_bad on that file
 src = open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()
 fn = next(line for line in src.splitlines() if line.startswith("is_bad()"))
-out = subprocess.run(["bash", "-c", f'BAD_FILE={vq.BAD_FILE}\n{fn}\nfor ip in 174.115.1.2 7.7.7.7 174.115.1.20 ""; do '
-                      'is_bad "$ip" && echo y || echo n; done'], capture_output=True, text=True).stdout.split()
-checks.append(("vpn_netns.sh is_bad: listed ones only, whole lines", out, ["y", "y", "n", "n"]))
+def is_bad(switch):
+    return subprocess.run(["bash", "-c", f'BAD_FILE={vq.BAD_FILE}\n{switch}\n{fn}\nfor ip in 174.115.1.2 7.7.7.7 '
+                           '174.115.1.20 ""; do is_bad "$ip" && echo y || echo n; done'],
+                          capture_output=True, text=True).stdout.split()
+
+
+checks.append(("vpn_netns.sh is_bad, switched on: listed ones only, whole lines", is_bad("BAD_SKIP=1"), ["y", "y", "n", "n"]))
+# (owner, 2026-12-07: "lets remove the unreliable exit list. i think thats stale. just toggle it off")
+checks.append(("vpn_netns.sh is_bad as the script has it (BAD_SKIP=0): none passed over",
+               is_bad(next(line for line in src.splitlines() if line.startswith("BAD_SKIP="))), ["n", "n", "n", "n"]))
 
 bad = 0
 for name, got_, want in checks:

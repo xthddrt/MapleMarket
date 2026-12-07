@@ -242,7 +242,10 @@ HIST=$CONF/exit-history
 # such connects, not counted in ATTEMPTS_MAX; past that, kept as any other.
 BAD_FILE=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.local/state/maplemarket/vpn_bad_exits.txt
 BAD_SKIPS_MAX=4
-is_bad() { [ -n "${1:-}" ] && [ -s "$BAD_FILE" ] && grep -qxF "$1" "$BAD_FILE"; }
+# Off (owner, 2026-12-07: "lets remove the unreliable exit list. i think thats stale. just toggle it off"): no exit is
+# passed over for being on the list. The record itself is still kept (vpn_quality.py). 1 turns the skipping back on.
+BAD_SKIP=0
+is_bad() { [ "$BAD_SKIP" = 1 ] && [ -n "${1:-}" ] && [ -s "$BAD_FILE" ] && grep -qxF "$1" "$BAD_FILE"; }
 # No exit is passed over for having been another account's (owner, 2026-12-07: "im ok with overlap mysterium vpn ip
 # addresses. please do not have a rule against that in the future"). The rule of 2026-12-05 (a new display never on an exit
 # any display of any PC had; an old one past up to 4 of them) cost a connect for each one passed over: on 12-07 :11 found
