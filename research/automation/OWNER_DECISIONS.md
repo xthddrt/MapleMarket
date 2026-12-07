@@ -1085,3 +1085,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    central_server.PATROL_DUE_S, PATROL_MAX_S). None due, or fewer than 8 PCs scraping: the stalest channel as before.
    Replay (one patrol at a buyer's pace, looks 2 to 4 min after the sighting, 12-05..12-06): +3.9 points of market
    share; a scraper taken off the stalest channels costs about 1.7 at 15 displays.
+   Then (2026-12-07): "the code for the patrol scraper should choose 1 channel. then scrape all the rooms in that channel
+   that had a setting up shop in the efficent path. and you don't wait around until perfectly next time between rooms.
+   you just go room to room. then after assess another channel if it was 1.5min to 3min between": a channel is a stop
+   when one of its shops is due (1.5 to 3 min), and the stop is every room of it with a shop seen being set up in the
+   last 3 min, a younger one too, walked in the route's order (17-20, 16-13, 7-12, 6-1) with no waiting; each of those
+   shops has its one look then. Picked by all those shops per second of the trip.

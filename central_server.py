@@ -1828,8 +1828,9 @@ def claim_channel(body):
     None (refused, or just started)} -> {"channel": the first candidate in line no other PC is in, now this PC's claim
     (None: every one is another PC's), "taken": [the others' channels], "line": the candidates in line (the others'
     by when they took them, the one handed out last), "n": the PCs scraping now}. With "patrol": true (a PC told to
-    run the setup patrol, its config's "setup_patrol") the patrol's scraper gets the channel with the most shops due a
-    look and "rooms": those rooms only (patrol_pick; never a channel another PC is in; none due: the line as usual).
+    run the setup patrol, its config's "setup_patrol") the patrol's scraper gets a channel with a shop due a look and
+    "rooms": every room of it with a shop being set up (patrol_pick; never a channel another PC is in; none due: the
+    line as usual).
     One request at a time (ops_lock):
     two PCs asking at the same moment get different channels. A runner from before the queue sends no "scraped": the
     channel it leaves counts as scraped after LEFT_MIN_S in it; and its candidates' order (stalest first) only breaks
@@ -1867,8 +1868,8 @@ def claim_channel(body):
             job = patrol_pick([r for r in db.execute(f"SELECT channel, room, {age} FROM setup_shops WHERE looked_at IS NULL")
                                if r[0] in place and r[0] not in held], mine[0] if mine else None)
             if job:
-                pick, rooms = job   # (its due shops have had their look; a younger one in the room is due later)
-                db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND {age} >= {PATROL_DUE_S} "
+                pick, rooms = job   # (every shop in its rooms has had its one look, a younger one too)
+                db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND looked_at IS NULL "
                            f"AND room IN ({', '.join('?' * len(rooms))})", (pick, *rooms))
         if rooms is None:
             pick = min((c for c in cands if c not in held), key=lambda c: (line.get(c, ""), place[c]), default=None)
@@ -1931,7 +1932,7 @@ def put_room_spots(body):
 # before (research/no_order_trades): 16% of such shops are open 1.3 min after the sighting, 40% by 2.3, 56% by 3.4, and
 # a deal lasts ~4.3 min ----------
 SETUP_KEEP_H = 24        # a row kept this long at most
-PATROL_DUE_S = 90        # a shop is due its one look this long after it was first seen being set up ...
+PATROL_DUE_S = 90        # a channel is due a stop when one of its shops was first seen being set up this long ago ...
 PATROL_MAX_S = 180       # ... until this long after (owner, 2026-12-07: "a shop is due 1.5 to 3m after it was first seen.
 #                          and no more because we already staleness channel is 6min so we will get to it. but we can
 #                          tune this in the future to see what works best")
@@ -1952,17 +1953,22 @@ def patroller(machine, now=None):
 
 def patrol_pick(rows, here=None):
     """The patrol's next stop from rows [(channel, room, seconds since the shop was first seen being set up)], the
-    shops the patrol hasn't gone for yet: (channel, its rooms with a shop due a look), the channel with the most due
-    shops per second of the trip (no channel change for `here`), or None: none due."""
-    due = {}
+    shops the patrol hasn't gone for yet: (a channel with a shop due a look, every room of it with a shop seen being set
+    up in the last PATROL_MAX_S, a younger one too: one channel, all its rooms in one walk, no waiting for a shop to
+    come due; owner, 2026-12-07: "choose 1 channel. then scrape all the rooms in that channel that had a setting up
+    shop in the efficent path. and you don't wait around until perfectly next time between rooms ... then after assess
+    another channel if it was 1.5min to 3min between"), the one with the most such shops per second of the trip (no
+    channel change for `here`), or None: none due."""
+    near = {}
     for ch, room, age in rows:
-        if PATROL_DUE_S <= age <= PATROL_MAX_S:
-            due.setdefault(ch, {}).setdefault(room, 0)
-            due[ch][room] += 1
+        if age <= PATROL_MAX_S:
+            near.setdefault(ch, {}).setdefault(room, 0)
+            near[ch][room] += 1
+    due = {ch for ch, room, age in rows if PATROL_DUE_S <= age <= PATROL_MAX_S}
     if not due:
         return None
-    ch = max(sorted(due), key=lambda c: sum(due[c].values()) / ((c != here) * PATROL_CHANGE_S + PATROL_ROOM_S * len(due[c])))
-    return ch, sorted(due[ch])
+    ch = max(sorted(due), key=lambda c: sum(near[c].values()) / ((c != here) * PATROL_CHANGE_S + PATROL_ROOM_S * len(near[c])))
+    return ch, sorted(near[ch])
 
 
 # ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the

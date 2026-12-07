@@ -2,8 +2,9 @@
 database (don't store forever just say 24h max)", "just one scraper going at scraper speed goes to revisit all the
 setting up shop channels/rooms"; OWNER_DECISIONS 96): every scraper's room report carries the room's shops being set
 up (store.report_room_spots), the server keeps them (central_server.setup_shops) and hands one scraper, with its
-channel claim, the channel and rooms with the most of them due a look (patrol_pick; the PC told to patrol, its config's
-"setup_patrol"), and that scraper crawls only those rooms (room_mover.PATROL). Temp folder, no game, no network.
+channel claim, a channel with one due a look and every room of it with a shop being set up, young ones too (patrol_pick;
+the PC told to patrol, its config's "setup_patrol"; owner, 2026-12-07: "choose 1 channel. then scrape all the rooms in
+that channel that had a setting up shop"), and that scraper crawls only those rooms (room_mover.PATROL). Temp folder, no game, no network.
 Run: python tests/test_setup_patrol.py"""
 import os
 import sys
@@ -55,6 +56,11 @@ checks.append(("three shops a channel change away beat one here (3 / 14.5 s vs 1
 checks.append(("four here in two rooms beat three a channel change away (4 / 13 s vs 3 / 14.5 s); its rooms in order",
                cs.patrol_pick([(5, 8, 150), (5, 8, 150), (5, 3, 150), (5, 3, 150), (9, 4, 150), (9, 4, 150), (9, 4, 150)],
                               here=5), (5, [3, 8])))
+checks.append(("a due channel brings every room of it with a shop being set up, a young one too (room 8, 20 s), not one "
+               "past 3 min (room 1)", cs.patrol_pick([(5, 3, 150), (5, 8, 20), (5, 1, 400)]), (5, [3, 8])))
+checks.append(("a channel with only young shops isn't a stop yet", cs.patrol_pick([(5, 3, 40), (5, 8, 20)]), None))
+checks.append(("its young shops count for the pick: 3 shops in 2 rooms here beat 1 a channel change away",
+               cs.patrol_pick([(5, 3, 100), (5, 8, 30), (5, 8, 30), (9, 4, 150)], here=5), (5, [3, 8])))
 
 # ---- the claim: the patrol's scraper gets the channel and rooms; everyone else the line as usual
 cs.ops().execute("DELETE FROM setup_shops")
@@ -74,8 +80,8 @@ r = claim("pc2")
 checks.append(("the PC told to patrol: channel 8 (3 shops due), its two rooms",
                (r["channel"], r.get("rooms")), (8, [4, 15])))
 looked = dict(cs.ops().execute("SELECT owner_id, looked_at IS NOT NULL FROM setup_shops WHERE channel = 8"))
-checks.append(("its due shops have had their one look; the one seen just now in room 4 is still to come",
-               looked, {21: 1, 22: 1, 23: 1, 25: 0}))
+checks.append(("every shop in its rooms has had its one look, the one seen just now in room 4 too",
+               looked, {21: 1, 22: 1, 23: 1, 25: 1}))
 r3 = claim("pc3")
 checks.append(("a second PC told to patrol meanwhile: one patrol at a time, the line (3; 1, 2 and 8 are held)",
                (r3["channel"], r3.get("rooms")), (3, None)))
