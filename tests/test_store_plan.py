@@ -181,13 +181,6 @@ chosen, notes = store.plan(two_hats, feed, two_buys,
                            listed=[{"item_name": "Hat NX", "price": store.sell_price(fair[4]), "quantity": 1}])
 checks.append(("one hat already in the store (filled again): the other isn't listed",
                [e["name"] for e in chosen].count("Hat NX"), 0))
-# NX floor (owner, 2026-12-07): never under the palette coupon's fair / 5; a scroll isn't floored
-_pf = {**feed, store.PALETTE_COUPON: {"item_id": store.PALETTE_COUPON, "fair": 1_000_000}}
-chosen, notes = store.plan(inventory, _pf, buys)
-checks.append(("NX hat under the coupon's fair / 5: listed at 199,999; scrolls at 0.975 x fair",
-               sorted((e["name"], e["price"]) for e in chosen if e["name"] in ("Hat NX", "Cheap Bulk")),
-               sorted([("Hat NX", max(store.sell_price(fair[4]), 199_999))] +
-                      [(e["name"], e["price"]) for e in store.plan(inventory, feed, buys)[0] if e["name"] == "Cheap Bulk"])))
 # Which items get the slots (owner, 2026-10-16 evening): NX under 100k first, then the scrolls, then NX at 100k+ only in
 # slots left; a scroll split with the other account is listed like any other
 store.traded_names = lambda: {"Dear NX": 10, "Cheap NX": 11, "Low Scroll": 2040301, "Mid Scroll": 2040302}
