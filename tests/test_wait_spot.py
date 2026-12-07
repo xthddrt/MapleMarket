@@ -26,7 +26,7 @@ def change(hwnd, y, log=print, **k):
 rm.change_floor = change
 checks = []
 for name, start, want in (("on floor 2 away from the portal: stays, no walk", (90.0, F), (True, [])),
-                          ("on the ground: up to floor 2, then stays where it lands", (10.0, rm.FLOORS[0]), (True, ["floor"])),
+                          ("on the ground: stays, no walk up (owner, 2026-12-07)", (10.0, rm.FLOORS[0]), (True, [])),
                           ("on a floor above: down to floor 2, then stays", (70.0, rm.FLOORS[-1]), (True, ["floor"]))):
     calls.clear()
     dot[0] = start

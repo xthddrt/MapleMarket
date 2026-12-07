@@ -782,10 +782,10 @@ WAIT_FLOOR = 1   # (FLOORS index) the no-store buyer waits on this floor, where 
 def to_wait_spot(hwnd, log=print):
     """Where the buyer with no store waits for orders (traders.no_store; owner, 2026-12-04: "brahma to just be at the fm
     room now not listed shop ... stay at the portal area of the second floor so where you go up a portal to second
-    floor"): in the Entrance, on floor WAIT_FLOOR (the owner's second floor), where it lands there (by its up portal when
-    it came up from the ground; since 2026-12-05 no walk to it). An order in
-    another channel isn't helped: a channel change always puts us at the Entrance's spawn, x 627 in the air, falling to
-    the ground (:6's recordings, 2026-12-04: 44 of 44, from any floor). Out of a room first (the store's room). An order
+    floor"): in the Entrance, on the ground or floor WAIT_FLOOR where it is (since 2026-12-07 no walk up from the
+    ground), dropped to WAIT_FLOOR from above. An order in another channel isn't helped: a channel change puts us at the
+    Entrance's spawn, x 627 falling to the ground, or (4% of 4,179, mostly from an upper floor) x 525 landing on floor 1
+    (all PCs' recordings, 2026-12-03..06). Out of a room first (the store's room). An order
     that comes meanwhile ends the walk (WalkInterrupted). True there."""
     global WALK_INTERRUPT
     import orders
@@ -802,7 +802,9 @@ def to_wait_spot(hwnd, log=print):
         # (on the floor: it stays where it landed, no walk to the portal; owner, 2026-12-05: "you just drop to or go to
         #  second floor and you stay there the moment you get there. so if its portal up from first floor then you stay
         #  at portal")
-        if pos is None or pos[1] == FLOORS[WAIT_FLOOR]:
+        # (the ground counts too: no walk up from it; owner, 2026-12-07: "i'm ok with us being in the first or ground
+        #  floor ... if we were in 2nd or 3rd floor then yes drop down". A channel change lands on either)
+        if pos is None or pos[1] >= FLOORS[WAIT_FLOOR]:
             return pos is not None
         log(f"=== the buyer waits on floor {WAIT_FLOOR}, where it lands")
         WALK_INTERRUPT = orders.pending
