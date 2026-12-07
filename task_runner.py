@@ -561,7 +561,7 @@ try:
                 room_mover.LOGGED_OUT[0], capped = True, True
                 online.note(False)
                 print("=== on the game's login screens: out of the game", flush=True)
-        STORE_RETRY_S = 10 * 60   # after a store that didn't come up (nothing to list, no spot in 5 rooms)
+        STORE_RETRY_S = 5 * 60   # (owner, 2026-12-07: "make it 5min instead of 10min") after a store that didn't come up (nothing to list, no spot in 5 rooms)
         if not money_swap.dual():
             store.STOP_SEARCH, store.SEARCH_ROOMS, store.ROOMY_ONLY = orders.pending, 5, True
 
