@@ -1,4 +1,4 @@
-"""A room with an order worth HOT_PROFIT (200k) or more, once claimed, goes to every other live buyer that can afford it too, at
+"""A room with an order worth HOT_PROFIT (250k) or more, once claimed, goes to every other live buyer that can afford it too, at
 once, as a race; the first there buys (owner, 2026-12-05: "remove the 20 second race logic. if there is a 100k+ order just
 go directly for it no delays from anyone involved if they are a buyer who can afford it"). Any other room: the claimer's
 alone. The server's claim and pending count against a temp database and a server on 127.0.0.1. No game.
@@ -77,7 +77,7 @@ def reset():
 # Brahma (the top buyer) and Illusionists live, both in their stores; a room of three, one of them high profit
 beat(B, MB, 55_000_000, top=True, store_open=True)
 beat(I, MI, 1_747_407, store_open=True)
-o1, o2, o3 = order(70_000, profit=20_000), order(35_000, profit=9_000), order(480_000, profit=229_000)
+o1, o2, o3 = order(70_000, profit=20_000), order(35_000, profit=9_000), order(480_000, profit=279_000)
 first, other = (B, MB), (I, MI)
 got = claim(*first)
 if not got:
@@ -94,13 +94,13 @@ cs.order_results({"results": [{"id": o3, "result": "not seen: the shop or the of
 checks.append(("the racer bought it: credited to it, the claimer's later 'not seen' doesn't replace it",
                (row(o3)[0], row(o3)[1], row(o3)[3]), ("done", other[1], "bought 1 at 480000")))
 
-# a room with no 200k+ order: the claimer's alone, however long
+# a room with no 250k+ order: the claimer's alone, however long
 reset()
 o4 = order(50_000, profit=40_000)
 got = claim(B, MB) or claim(I, MI)
 age_claim([o4], 60)
 racer = I if row(o4)[1] == MB else B
-checks.append(("a room under 200k claimed 60 s ago: never raced", (pending(racer), claim(racer, MI if racer == I else MB)),
+checks.append(("a room under 250k claimed 60 s ago: never raced", (pending(racer), claim(racer, MI if racer == I else MB)),
                (0, [])))
 
 # a high-profit room the other's mesos don't cover: not its

@@ -1,6 +1,6 @@
 """Two or more buyer/seller accounts (traders.py, central_server.py /api/traders*; owner, 2026-12-05, "lets do this"): one
 buyer chosen by the server, the rest sellers; a room goes whole to the buyer if it can take it, else the seller with the
-most room; a room with a 200k+ order to every account that can take it; an account that can't take an order after all
+most room; a room with a 250k+ order to every account that can take it; an account that can't take an order after all
 isn't offered it again; the buyer swapped when it's full (25 in a tab) or can't afford what a seller can. The server's
 routing, pending counts and claims, and the runner side (its beat, role, store rule, whole-order split, release)
 against a server on 127.0.0.1. Temp folder, no game. Prints each check and ends with "FAILURES: n"."""
@@ -153,7 +153,7 @@ checks.append(("a room with a scroll and an equipment order: not whole (no Use s
                (pending(B), claim(B)), (1, [d7])))
 orders_off()
 
-# rule 2: a room with a 200k+ order goes to every account that can take it
+# rule 2: a room with a 250k+ order goes to every account that can take it
 beat(B, 57_000_000, fullest=10)
 beat(I, 2_000_000, fullest=20)
 e1, e2 = order(300_000, room=8, profit=250_000), order(100_000, room=8)
