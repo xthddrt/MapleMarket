@@ -3,12 +3,13 @@
 # its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes; stop the runner, the
 # sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black, or when
 # its log moves but no room was read in NO_ROOM_MIN (sign-in or launcher tries going round) or since the runner's own fix
-# failed (ALERT account_fix_stuck) or since SKIPS_IN_A_ROW rooms skipped, and it waits on nothing. At
-# most MAX_RESTARTS restarts in a row that didn't get a room read, RESTART_GAP_S apart, then it gives up (a restart after which
-# the runner read a room counts the restarts from 0 again). A VPN exit that moved (its address seen from inside mm<N> not
-# the one the sandbox started under) and is still so a minute later, or one that reaches nothing on DEAD_LOOKS looks in a
-# row: the runner, the sandbox and the display restarted at once, past the RESTART_GAP_S wait, a dead one onto a new exit (a
-# moved exit not counted as a restart that didn't help; a dead one counted, so a VPN that stays down ends in giving up). Not after a stop on purpose
+# failed (ALERT account_fix_stuck) or since SKIPS_IN_A_ROW rooms skipped, and it waits on nothing. MAX_RESTARTS
+# restarts in a row that didn't get a room read, RESTART_GAP_S apart, then one every SLOW_GAP_MIN until rooms are read
+# again: never given up (a restart after which the runner read a room counts the restarts from 0 again). A VPN exit that
+# moved (its address seen from inside mm<N> not the one the sandbox started under) and is still so a minute later, or one
+# that reaches nothing on DEAD_LOOKS looks in a row: the runner, the sandbox and the display restarted at once, past the
+# RESTART_GAP_S wait, a dead one onto a new exit (a moved exit not counted as a restart that didn't help; a dead one
+# counted, so a VPN that stays down slows the restarts to SLOW_GAP_MIN). Not after a stop on purpose
 # (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. Nor for an account
 # Nexon blocked (account_block.py; the login saw its box): the keeper ends at its next look. At the end the runner is left running.
 #
@@ -83,6 +84,14 @@ DEAD_LOOKS=3        # (looks a minute apart: the runner's own restart for a dead
 #  room read for NO_ROOM_MIN (was 20) is one too. The 10-minute wait between restarts that didn't help still holds.)
 NO_ROOM_MIN=10
 SKIPS_IN_A_ROW=2
+# (mini-8 :5, 2026-12-07: the VPN exit went dead at 03:37 and Mysterium took ~20 min to connect one again; every restart
+#  at 03:37-03:45 found "no sandbox: its VPN isn't connected", the 6 were used up in 8 min, and the keeper gave up for
+#  good. The runner's own sandbox start got the tunnel at 03:58 and read rooms until 04:17, when the Xwayland hung on the
+#  GPU (i915 "context reset due to GPU hang") and drew only black: with no keeper left to restart the display, the runner
+#  tried Esc for 3.5 h. Owner: "fix this in the code where you trigger a wayland restart in these situations". So the
+#  limit no longer ends the keeper: past MAX_RESTARTS it restarts once every SLOW_GAP_MIN (fewer sign-ins while nothing
+#  helps), and any room read brings the count, and the 1-minute gap, back.)
+SLOW_GAP_MIN=10
 waits_on_purpose() {   # $1: the crawl log; its last lines say the runner waits for something a restart can't hurry
   tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|stopped for the owner|=== buy order trip|=== the buyer waits'
 }
@@ -152,6 +161,7 @@ say "watching $D until $(date -d @$END '+%F %T')"
 #  runners in". A runner already up at the start writes its stop into the newest log: that one counts)
 before=""; runner_up || before=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
 rooms=""; room_at=$(date +%s)   # (the newest crawl log and its rooms read, and when that last changed)
+slow=""   # (set once MAX_RESTARTS in a row didn't help: restarts SLOW_GAP_MIN apart)
 while [ "$(date +%s)" -lt "$END" ]; do
   # (mini-5 :8, 2026-12-05 03:29-05:58: Nexon blocked the account, and 7 restarts in 2.5 h each signed in and logged in
   #  again under the box before the keeper gave up. Owner: "why didn't you restart sooner ... see if you can improve
@@ -212,9 +222,13 @@ while [ "$(date +%s)" -lt "$END" ]; do
     fi
   fi
   [ -z "$why" ] && continue
-  if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; fi
-  if [ "$drift" != moved ] && [ $n -ge $MAX_RESTARTS ]; then say "$why; $n restarts in a row without a room read: giving up"; exit 1; fi
-  if [ -z "$drift" ] && [ $(( $(date +%s) - last )) -lt $RESTART_GAP_S ]; then say "$why; last restart under $RESTART_GAP_S s ago, waiting"; continue; fi
+  if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; slow=""; fi
+  if [ "$drift" != moved ] && [ $n -ge $MAX_RESTARTS ]; then
+    if [ -z "$slow" ]; then
+      say "$why; $n restarts in a row without a room read: from now on one every $SLOW_GAP_MIN min until rooms are read"; slow=1
+    fi
+    [ $(( $(date +%s) - last )) -lt $(( SLOW_GAP_MIN * 60 )) ] && continue
+  elif [ -z "$drift" ] && [ $(( $(date +%s) - last )) -lt $RESTART_GAP_S ]; then say "$why; last restart under $RESTART_GAP_S s ago, waiting"; continue; fi
   say "$why: restarting"
   runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
   if [ -n "$display" ]; then   # (as for the login limit above: the game and Chrome go with the sandbox and display)
