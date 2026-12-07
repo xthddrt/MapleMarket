@@ -140,9 +140,41 @@ def _room(b):
         return None
 
 
-def judge(o, ev, me=None):
+def own_buy(o, buys, items, mates=None):
+    """When order o's own buy was clicked (time_ns), of a visit's buy clicks buys [(time_ns, slot from 0)] in the shop
+    whose list (ps.parse_items) was items. Every order of a visit had the visit's last click until 2026-12-07 (owner:
+    "does the buyer tab accurately reflect that": Illusionists' 6 buys in TwilySpark's shop all showed 19.2 s, the
+    first one made at 10.9 s). The order's slot when it has one (o["slot"], from 1); else the slots holding its item at
+    its price (and serial), in the order they were first clicked, the bought orders of the trip with that same item
+    and price (mates) taking them in id order: the 2nd of three identical orders the 2nd such slot clicked. A slot's
+    last click (a stack bought in several clicks). The visit's last click when none matches (no list read)."""
+    if not buys:
+        return None
+    if o.get("slot"):
+        mine = [t for t, s in buys if s == o["slot"] - 1]
+        if mine:
+            return mine[-1]
+    items, serial = items or [], (o.get("serial") or "").lower()
+    last, slots = {}, []
+    for t, s in buys:
+        it = items[s] if s < len(items) else None
+        if it and it["item_id"] == o.get("item_id") and it["price"] == o.get("price") and (
+                not serial or not it.get("serial") or it["serial"].lower() == serial):
+            if s not in last:
+                slots.append(s)
+            last[s] = t
+    if not slots:
+        return buys[-1][0]
+    twins = sorted(m["id"] for m in (mates or []) if _bought_units(m.get("result")) and m.get("item_id") == o.get("item_id")
+                   and m.get("price") == o.get("price") and (m.get("serial") or "").lower() == serial)
+    k = twins.index(o["id"]) if o["id"] in twins else 0
+    return last[slots[min(k, len(slots) - 1)]]
+
+
+def judge(o, ev, me=None, mates=None):
     """{verdict, detail, entered_at, bought_at, others, sold_after_s} of order o (a buy_orders row) from ev, the
-    messages (time_ns, name, conn, body) around its trip. me: our character's name (not one of the others)."""
+    messages (time_ns, name, conn, body) around its trip. me: our character's name (not one of the others). mates: the
+    orders claimed with it (the same trip), o too: which of identical offers was its own buy (own_buy)."""
     out = {"id": o["id"], "verdict": None, "detail": None, "entered_at": None, "bought_at": None, "others": None,
            "sold_after_s": None}
     lo = ns(o.get("claimed_at") or o["created_at"]) - 2e9
@@ -202,7 +234,7 @@ def judge(o, ev, me=None):
                 pass
     out["others"] = sorted(set(others + joins)) or None
     if out["verdict"] in ("bought", "bought_part"):
-        out["bought_at"] = buys[-1][0] if buys else None
+        out["bought_at"] = own_buy(o, buys, shop["items"], mates)
         return out
     items = shop["items"] or []
     want = [s for s in items if s["item_id"] == o.get("item_id")]
@@ -425,10 +457,13 @@ def main():
         hi = max(ns(o.get("done_at") or o["created_at"]) for o in orders) + PAD_S * 1e9
         ev = events(recordings(lo, hi, os.path.join(a.root, "captures", "packets")), lo, hi)
         at = [e[0] for e in ev]
+        trips = {}   # (the orders claimed together: one trip, for own_buy)
+        for o in orders:
+            trips.setdefault((o.get("claimed_at"), o.get("seller")), []).append(o)
         for o in orders:
             i = bisect.bisect_left(at, ns(o.get("claimed_at") or o["created_at"]) - 3e9)
             j = bisect.bisect_right(at, ns(o.get("done_at") or o["created_at"]) + PAD_S * 1e9)
-            v = judge(o, ev[i:j], account)
+            v = judge(o, ev[i:j], account, trips.get((o.get("claimed_at"), o.get("seller"))))
             for k in ("entered_at", "bought_at"):
                 v[k] = datetime.fromtimestamp(v[k] / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z" if v[k] else None
             verdicts.append(v)
@@ -459,6 +494,21 @@ def selfcheck():
     assert judge(o, [])["verdict"] == "no_mesos"
     o["result"] = "not seen: the shop or the offer wasn't there"
     assert judge(o, [])["verdict"] == "no_packets"
+    # own_buy: Illusionists in TwilySpark's shop, 2026-12-07 00:35 (slots from 0): the Syringe (slot 4) first, the
+    # Slippers (3), then three identical gloves (0, 1, 5) and the shoes (2); each order its own click, not the last
+    g, sh, sy, sl = 1087075, 1077089, 1702260, 1077234
+    items = [{"item_id": i, "price": 10000} for i in (g, g, sh, sl, sy, g)]
+    buys = [(25.4, 4), (26.8, 3), (28.3, 0), (30.4, 1), (31.7, 2), (33.1, 5)]
+    trip = [{"id": n, "item_id": i, "price": 10000, "result": "bought 1 at 10000"}
+            for n, i in ((1822, g), (1823, g), (1824, sh), (1825, sl), (1826, sy), (1827, g))]
+    got = [own_buy(m, buys, items, trip) for m in trip]
+    assert got == [28.3, 30.4, 31.7, 26.8, 25.4, 33.1], got
+    assert own_buy(dict(trip[0], slot=2), buys, items, trip) == 30.4   # (its slot, when the order has one)
+    two = [(28.3, 0), (33.1, 5)]   # (an identical order not bought doesn't take a click: 1823 the first glove bought)
+    lost = [dict(trip[0], result="not bought: sold before the click"), trip[1], trip[5]]
+    assert [own_buy(trip[1], two, items, lost), own_buy(trip[5], two, items, lost)] == [28.3, 33.1]
+    assert own_buy(trip[1], [(5, 0), (6, 1), (7, 1)], items, trip) == 7   # (a slot bought in two clicks: its last)
+    assert own_buy(trip[0], buys, [], trip) == 33.1 and own_buy(trip[0], [], items, trip) is None
     print("selfcheck: ok")
 
 
