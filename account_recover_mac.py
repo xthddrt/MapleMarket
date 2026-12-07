@@ -993,9 +993,14 @@ def play(log):
     launcher's next page (_launcher_next: the MapleStory tab, Classic World, the game's first download, waited for).
     Google's sign-in page still open meanwhile (no hand-back): looked at every 5 s, in front: the address or a check
     asked for, OwnersTurn (the owner's: _launch waits for them); open GOOGLE_STALL_S with nothing asked, Stuck (started
-    again) instead of the whole LAUNCHER_WAIT_S (180 s on a game display)."""
+    again) instead of the whole LAUNCHER_WAIT_S (180 s on a game display). PLAY clicked only once it has stayed at one
+    place STEADY_S, as _find_and_click's steady (owner, 2026-12-06, Illusionists on :9: "why is it not pressing play
+    sooner"): the launcher's page lays itself out after the sign-in, PLAY first dim and to the right (x 96-300 of 1024)
+    then sliding in to x 51-250, and a click before it settles is often lost: 6 of the 13 PLAYs clicked while it moved
+    (135 starts on linux-home-2, 2026-11-27 to 12-06) started no game and waited PLAY_AGAIN_S (45 s) for a second PLAY,
+    against 2 of about 100 clicked where it settles (:9 at 21:06:03, PLAY again at 21:06:50)."""
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
-    google_since, google_look = None, 0.0
+    google_since, google_look, play_seen, play_moved = None, 0.0, None, False
     navigated, classic, next_at, install_end, said_pct = False, False, 0.0, None, None
     download_at, downloading, popups = None, False, [0]
     while time.time() < end:
@@ -1048,9 +1053,16 @@ def play(log):
         step = _launcher_next(ws, size[1], size[0], pick_classic=navigated and not classic)
         p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
         if p and not (step and step[0] == "Classic World"):
+            at = (l + p[0], t + p[1])   # (where it is now, and since when: see the docstring)
+            if not play_seen or abs(play_seen[0][0] - at[0]) > STEADY_PX or abs(play_seen[0][1] - at[1]) > STEADY_PX:
+                play_moved = play_moved or play_seen is not None
+                play_seen = (at, time.time())
+            if time.time() - play_seen[1] < STEADY_S:
+                time.sleep(POLL_S)
+                continue
             _shot(img, "play")
-            log("  account fix: PLAY")
-            _click(l + p[0], t + p[1])
+            log("  account fix: PLAY" + (" (once it stopped moving)" if play_moved else ""))
+            _click(*at)
             break
         if step and step[0] == "wait":   # (the game's first download: as long as it goes on, up to INSTALL_MAX_S)
             install_end = install_end or time.time() + INSTALL_MAX_S

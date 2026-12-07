@@ -169,6 +169,23 @@ try:
     state.update(page="play", polls=0)
     got = ar.play(logs.append)
     checks.append(("an installed display: PLAY only", (got, list(clicks)), (99, [(151, 291)])))
+
+    # PLAY still sliding in when first read (owner, 2026-12-06: "why is it not pressing play sooner"; :9 at 21:06:03
+    # clicked it dim at x 201, the click lost, PLAY again 45 s later): clicked once, where it settles
+    looks = [0]
+
+    def moving_words(img):
+        looks[0] += 1
+        return PAGE + [("PLAY", 201 if looks[0] <= 2 else 176 if looks[0] <= 3 else 151, 291)]
+
+    GOES[(151, 291)]["moving"] = "started"
+    clicks.clear()
+    state.update(page="moving", polls=0)
+    ar._words, moved_logs = moving_words, []
+    got = ar.play(moved_logs.append)
+    checks.append(("PLAY sliding in: clicked once, where it settles", (got, list(clicks)), (99, [(151, 291)])))
+    checks.append(("  logged so", [m for m in moved_logs if "PLAY" in m], ["  account fix: PLAY (once it stopped moving)"]))
+    ar._words = words
 finally:
     for n, v in saved.items():
         setattr(ar, n, v)
