@@ -1068,3 +1068,20 @@ this file behind the live code); each cites the commit that carries the owner's 
    bought as if a buyer and the mesos were free, no selling time counted): live 1,021 trips, 134.8M profit, 28 losers
    (-0.4M); this rule 1,271 trips, 146.3M, 33 losers (-0.4M), the same 5 never resold. Not taken: the 3% refit under a
    0.85 cap (2,121 trips, 167.1M, 109 losers -4.1M) and under 0.80 (1,781, 154.9M, 57 losers -1.1M).
+96. **The setup patrol: one scraper goes back to the shops that were being set up (2026-12-07)**: on the no-order
+   trades (78% of the deals we missed sat in shops seen being set up the visit before; research/no_order_trades):
+   "have all the scrapers we have save the stores that were being set up in the database (don't store forever just say
+   24h max)", then, in place of the buyer doing it: "just one scraper going at scraper speed goes to revisit all the
+   setting up shop channels/rooms. with 15 scrapers, i imagine the most optimal allocation might be to have 14 just go
+   most stale and 1 go to check on stores that were in progress". Every scraper's room report carries the room's shops
+   being set up (store.report_room_spots "setup"; the game server's list, "users" 1); the server keeps them in ops.db
+   setup_shops, a room's list replaced at every visit (a shop open or gone leaves), 24 h at most. The patrol's scraper
+   is the PC told to: "setup_patrol": true in its config.local.json, read at every claim (owner: "i'll have work's
+   scraper ... run it so i can monitor"; two told to: one at a time). With its channel claim it gets, in place of the
+   stalest channel, the free channel with the most shops due a look per second of the trip, and only those rooms
+   (central_server patrol_pick, room_mover.PATROL); the channel keeps its place in the line. Due: once, 1.5 to 3 min
+   after the first sighting ("a shop is due 1.5 to 3m after it was first seen. and no more because we already staleness
+   channel is 6min so we will get to it. but we can tune this in the future to see what works best";
+   central_server.PATROL_DUE_S, PATROL_MAX_S). None due, or fewer than 8 PCs scraping: the stalest channel as before.
+   Replay (one patrol at a buyer's pace, looks 2 to 4 min after the sighting, 12-05..12-06): +3.9 points of market
+   share; a scraper taken off the stalest channels costs about 1.7 at 15 displays.

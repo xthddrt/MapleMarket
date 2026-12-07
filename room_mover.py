@@ -3323,6 +3323,9 @@ CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before sc
 CLAIM_REASK_S = 5   # the background pick's claim failed: asked once more at the channel change, this long (enter_stalest)
 LATE_CLAIM_WAIT_S = 30   # a channel entered unclaimed is claimed in the background, waiting this long for the server
 LINE = [None]   # the server's last answer: (the channels in its line, the one it handed us last; the PCs scraping)
+PATROL = [None]   # ... and, when it made us the setup patrol's scraper for this stop: (the channel, its rooms to visit);
+#                   only those rooms are crawled there, and the channel isn't told as scraped (central_server.patrol_pick;
+#                   OWNER_DECISIONS 96)
 
 
 def walk_line(cands):
@@ -3396,7 +3399,12 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
         # catch-up. Up to CLAIM_WAIT_S, then on unclaimed (owner, 2026-10-15: AMWF stood still 90 s at a channel's
         # start, "somethings wrong here. fix it"; was 60 s + 30 s): an overlap with another PC costs less, and the
         # coverage's busy channels are left out of the pick anyway)
-        body = {"machine": cfg.get("machine"), "candidates": list(order), "scraped": scraped}
+        body = {"machine": cfg.get("machine"), "candidates": list(order), "scraped": scraped,
+                # (the setup patrol's scraper: only a PC told to, config.local.json "setup_patrol": true, read at
+                #  every claim: on and off without a restart; OWNER_DECISIONS 96)
+                "patrol": keep_line and bool(cfg.get("setup_patrol"))}
+        if keep_line:
+            PATROL[0] = None
         try:
             r = sync_client.post(cfg, "/api/channels/claim", body, timeout=wait)
         except Exception as e:   # (a slow server may have made the claim all the same: asked again, briefly, it
@@ -3414,6 +3422,8 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
         LINE[0] = ([int(c) for c in r["line"]], int(r.get("n") or 1))
     if r.get("channel") is None:
         return None, f"every channel is taken by another PC ({r.get('taken')})"
+    if keep_line and r.get("rooms"):
+        PATROL[0] = (int(r["channel"]), [int(x) for x in r["rooms"]])
     return int(r["channel"]), None
 
 
@@ -3638,7 +3648,13 @@ def _main(argv=None):
             time.sleep(HOP_PAUSE_S)
             continue
         todo = rooms
-        if crawl is not None:
+        patrol = oldest and crawl is not None and PATROL[0] is not None and PATROL[0][0] == on
+        if patrol:
+            # (the setup patrol's stop: only the rooms with a shop that was being set up, whenever they were last
+            #  crawled; the rest of the channel is the stalest-channel scrapers')
+            todo = [r for r in rooms if r in PATROL[0][1]]
+            print(f"  the setup patrol: rooms {todo} only (shops that were being set up)")
+        elif crawl is not None:
             # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
             # minutes (a run restarted, or the store opened and closed, part way through a channel) isn't done again
             fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
@@ -3648,14 +3664,15 @@ def _main(argv=None):
                       "not again")
         ROOMS_TODO[0] = (ROOMS_TODO[0] or 0) + len(todo)
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
-        if oldest:
-            LAST_ROOM_HOOK[0] = lambda: nxt.__setitem__(0, _PICKER.submit(_pick_next, channels, set(refused), on))
+        if oldest:   # (a patrol stop isn't the channel scraped: it keeps its place in the server's line)
+            LAST_ROOM_HOOK[0] = lambda done=scraped if patrol else on: nxt.__setitem__(
+                0, _PICKER.submit(_pick_next, channels, set(refused), done))
         skipped = sweep(hwnd, todo, crawl)
         LAST_ROOM_HOOK[0] = None
-        if oldest and skipped is not None:
+        if oldest and skipped is not None and not patrol:
             scraped = on   # (a sweep stopped part-way isn't told: the channel keeps its place in the server's line)
         swept.update({on, ch} - {None})   # (for the log only: a swept channel can be picked again when it's the stalest)
-        if oldest and skipped is not None and todo and set(todo) <= set(skipped):
+        if oldest and skipped is not None and todo and set(todo) <= set(skipped) and not patrol:
             # (no room of it could be entered: its rooms stay the stalest, so without this it's picked again and again;
             #  2026-10-18, Thrifty: channel 7 picked ~190 times in 4 hours. Out until the end-of-pass retry, like a
             #  channel it couldn't change to)

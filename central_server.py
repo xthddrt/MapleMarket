@@ -851,6 +851,10 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS room_spots (   -- a Free Market room's free store spots, as last counted (put_room_spots)
             channel INTEGER NOT NULL, room INTEGER NOT NULL, free INTEGER NOT NULL, shops INTEGER, at TEXT NOT NULL,
             machine TEXT, PRIMARY KEY (channel, room));
+        CREATE TABLE IF NOT EXISTS setup_shops (  -- shops seen being set up, not open yet (put_room_spots; the patrol)
+            channel INTEGER NOT NULL, room INTEGER NOT NULL, owner_id INTEGER NOT NULL, shop_id INTEGER NOT NULL,
+            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, looked_at TEXT, machine TEXT,
+            PRIMARY KEY (channel, room, owner_id, shop_id));
         CREATE TABLE IF NOT EXISTS vpn_exit_log (   -- each VPN exit's starts and drops, by IP (vpn_quality.py)
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, machine TEXT, display TEXT, ip TEXT NOT NULL, event TEXT NOT NULL,
             lived_s INTEGER, why TEXT, cc TEXT, city TEXT);
@@ -1823,7 +1827,10 @@ def claim_channel(body):
     once): {"machine": name, "candidates": [the channels it may take], "scraped": the channel it has just scraped, or
     None (refused, or just started)} -> {"channel": the first candidate in line no other PC is in, now this PC's claim
     (None: every one is another PC's), "taken": [the others' channels], "line": the candidates in line (the others'
-    by when they took them, the one handed out last), "n": the PCs scraping now}. One request at a time (ops_lock):
+    by when they took them, the one handed out last), "n": the PCs scraping now}. With "patrol": true (a PC told to
+    run the setup patrol, its config's "setup_patrol") the patrol's scraper gets the channel with the most shops due a
+    look and "rooms": those rooms only (patrol_pick; never a channel another PC is in; none due: the line as usual).
+    One request at a time (ops_lock):
     two PCs asking at the same moment get different channels. A runner from before the queue sends no "scraped": the
     channel it leaves counts as scraped after LEFT_MIN_S in it; and its candidates' order (stalest first) only breaks
     ties and places the channels never taken (the line's start, the day the queue came)."""
@@ -1854,7 +1861,17 @@ def claim_channel(body):
         held = {ch: at for ch, m, at in live if m != machine}
         line = dict(db.execute("SELECT channel, taken_at FROM channel_line"))
         place = {c: i for i, c in reversed(list(enumerate(cands)))}
-        pick = min((c for c in cands if c not in held), key=lambda c: (line.get(c, ""), place[c]), default=None)
+        rooms = None
+        if body.get("patrol") and len({m for _, m, _ in live} | {machine}) >= PATROL_MIN_PCS and patroller(machine):
+            age = "(julianday('now') - julianday(first_seen)) * 86400.0"
+            job = patrol_pick([r for r in db.execute(f"SELECT channel, room, {age} FROM setup_shops WHERE looked_at IS NULL")
+                               if r[0] in place and r[0] not in held], mine[0] if mine else None)
+            if job:
+                pick, rooms = job   # (its due shops have had their look; a younger one in the room is due later)
+                db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND {age} >= {PATROL_DUE_S} "
+                           f"AND room IN ({', '.join('?' * len(rooms))})", (pick, *rooms))
+        if rooms is None:
+            pick = min((c for c in cands if c not in held), key=lambda c: (line.get(c, ""), place[c]), default=None)
         if pick is not None:
             db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) VALUES "
                        f"(?, ?, {UTC_NOW}, {UTC_NOW}) ON CONFLICT(machine) DO UPDATE SET claimed_at = excluded.claimed_at, "
@@ -1862,7 +1879,8 @@ def claim_channel(body):
                        "ELSE excluded.first_at END, channel = excluded.channel", (machine, pick))
         db.commit()
     order = sorted(dict.fromkeys(cands), key=lambda c: ("~" if c == pick else held.get(c) or line.get(c, ""), place[c]))
-    return {"channel": pick, "taken": sorted(held), "line": order, "n": len({m for _, m, _ in live} | {machine})}
+    return {"channel": pick, "taken": sorted(held), "line": order, "n": len({m for _, m, _ in live} | {machine}),
+            **({"rooms": rooms} if rooms else {})}
 
 
 # ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
@@ -1880,15 +1898,71 @@ def put_room_spots(body):
     machine = str(body.get("machine") or "")
     num = lambda v: None if v is None else int(v)   # noqa: E731
     rows = [(int(r["channel"]), int(r["room"]), int(r["free"]), num(r.get("shops")), machine, num(r.get("door")))
-            for r in body.get("rooms") or []]
-    if not rows:
+            for r in body.get("rooms") or [] if r.get("free") is not None]
+    # ("setup": the room's shops being set up [[owner id, shop number]], the patrol's table; a room the spot model
+    #  doesn't count comes with no "free", for these alone)
+    setups = [(int(r["channel"]), int(r["room"]), {(int(o), int(n)) for o, n in r["setup"]})
+              for r in body.get("rooms") or [] if r.get("setup") is not None]
+    if not rows and not setups:
         raise ValueError("needs rooms: [{channel, room, free}]")
     with ops_lock:
         db = ops()
         db.executemany("INSERT OR REPLACE INTO room_spots (channel, room, free, shops, at, machine, door) "
                        f"VALUES (?, ?, ?, ?, {UTC_NOW}, ?, ?)", rows)
+        for ch, room, shops in setups:
+            # (the room as this PC just saw it: a shop no longer being set up, open or gone, leaves the table; one
+            #  still at it keeps when it was first seen)
+            had = set(db.execute("SELECT owner_id, shop_id FROM setup_shops WHERE channel = ? AND room = ?", (ch, room)))
+            db.executemany("DELETE FROM setup_shops WHERE channel = ? AND room = ? AND owner_id = ? AND shop_id = ?",
+                           [(ch, room, o, n) for o, n in had - shops])
+            db.executemany("INSERT INTO setup_shops (channel, room, owner_id, shop_id, first_seen, last_seen, machine) "
+                           f"VALUES (?, ?, ?, ?, {UTC_NOW}, {UTC_NOW}, ?) ON CONFLICT (channel, room, owner_id, shop_id) "
+                           "DO UPDATE SET last_seen = excluded.last_seen", [(ch, room, o, n, machine) for o, n in shops])
+        if setups:
+            db.execute(f"DELETE FROM setup_shops WHERE julianday(first_seen) < julianday('now') - {SETUP_KEEP_H} / 24.0")
         db.commit()
     return {"ok": True, "rooms": len(rows)}
+
+
+# ---------- the setup patrol (owner, 2026-12-07: "have all the scrapers we have save the stores that were being set
+# up in the database (don't store forever just say 24h max)", then: "just one scraper going at scraper speed goes to
+# revisit all the setting up shop channels/rooms. with 15 scrapers ... 14 just go most stale and 1 go to check on stores
+# that were in progress"; OWNER_DECISIONS 96). 78% of the deals we missed were in shops seen being set up the visit
+# before (research/no_order_trades): 16% of such shops are open 1.3 min after the sighting, 40% by 2.3, 56% by 3.4, and
+# a deal lasts ~4.3 min ----------
+SETUP_KEEP_H = 24        # a row kept this long at most
+PATROL_DUE_S = 90        # a shop is due its one look this long after it was first seen being set up ...
+PATROL_MAX_S = 180       # ... until this long after (owner, 2026-12-07: "a shop is due 1.5 to 3m after it was first seen.
+#                          and no more because we already staleness channel is 6min so we will get to it. but we can
+#                          tune this in the future to see what works best")
+PATROL_CHANGE_S, PATROL_ROOM_S = 8.0, 6.5   # what a stop costs the scraper: the channel change, each room
+PATROL_MIN_PCS = 8       # no patrol with fewer PCs scraping: there one more on the stalest channels catches more
+PATROL_LEASE_S = 180     # two PCs told to patrol: the one that has it keeps it while it asks this often
+PATROLLER = [None, 0.0]  # (its machine, when it last asked)
+
+
+def patroller(machine, now=None):
+    """True when `machine` is the patrol's scraper: the one that has it and asked within PATROL_LEASE_S, else whoever
+    asks first (one patrol at a time; a display that rests or stops hands it on by itself)."""
+    now = time.time() if now is None else now
+    if PATROLLER[0] in (None, machine) or now - PATROLLER[1] > PATROL_LEASE_S:
+        PATROLLER[:] = [machine, now]
+    return PATROLLER[0] == machine
+
+
+def patrol_pick(rows, here=None):
+    """The patrol's next stop from rows [(channel, room, seconds since the shop was first seen being set up)], the
+    shops the patrol hasn't gone for yet: (channel, its rooms with a shop due a look), the channel with the most due
+    shops per second of the trip (no channel change for `here`), or None: none due."""
+    due = {}
+    for ch, room, age in rows:
+        if PATROL_DUE_S <= age <= PATROL_MAX_S:
+            due.setdefault(ch, {}).setdefault(room, 0)
+            due[ch][room] += 1
+    if not due:
+        return None
+    ch = max(sorted(due), key=lambda c: sum(due[c].values()) / ((c != here) * PATROL_CHANGE_S + PATROL_ROOM_S * len(due[c])))
+    return ch, sorted(due[ch])
 
 
 # ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the

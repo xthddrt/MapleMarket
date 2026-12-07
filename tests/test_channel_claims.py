@@ -126,7 +126,7 @@ sync_client.post = lambda cfg, path, body, timeout=None: posted.append(body) or 
 rm.LINE[0] = None
 checks.append(("a claim tells the server the channel just scraped, and keeps its line and its count of PCs",
                (rm.claim_channel([3, 7, 9], scraped=12), posted[-1], rm.LINE[0]),
-               ((7, None), {"machine": "linux2", "candidates": [3, 7, 9], "scraped": 12}, ([9, 3, 7], 4))))
+               ((7, None), {"machine": "linux2", "candidates": [3, 7, 9], "scraped": 12, "patrol": False}, ([9, 3, 7], 4))))
 sync_client.post = lambda cfg, path, body, timeout=None: {"channel": 5, "line": [5], "n": 4}
 rm.claim_channel([5], keep_line=False)
 checks.append(("...a late claim's line (of its one channel) isn't kept", rm.LINE[0], ([9, 3, 7], 4)))
