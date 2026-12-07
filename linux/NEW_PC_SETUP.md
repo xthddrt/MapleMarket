@@ -422,7 +422,8 @@ made to name the new place, each change shown. Then its runner starts from `~/Ma
 unique wayland sandbox to be saved and implemented each time we create a brand new wayland"; `linux/sandbox_identity.py`, details in
 `linux/RUN_ON_OWN_DISPLAY.md`): its Windows user name (`C:\users\<name>`, the build's profile folder renamed to it), its LAN address and router (pasta, DNS, the fence), a board, BIOS
 and install date of this PC's CPU generation, the graphics card's own Windows name, and its own machine-id, MAC, host name and
-MachineGuid; its first VPN exit is one no display on any PC ever had (`linux/vpn_netns.sh`, the build's own exits forgotten). An
+MachineGuid; its first VPN exit is a connection of its own, which may be an exit another display has or had (owner,
+2026-12-07: "im ok with overlap mysterium vpn ip addresses"; `linux/vpn_netns.sh`, the build's own exits forgotten). An
 account that already has an identity keeps it on a new display (the same account looks like the same machine); `rehardware`
 redoes one on the owner's word. Check it once the sandbox runs: `python3 linux/sandbox_audit.py :N` (`winuser`, `lan`,
 `board`, `gpu`, `walls`).

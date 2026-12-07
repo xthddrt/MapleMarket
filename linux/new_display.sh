@@ -379,12 +379,12 @@ fi
 #    database loaded from the server
 [ -n "$DRY" ] && { echo "== dry run: nothing changed"; exit 0; }
 end_build_display
-# (the build's exits carried Nexon's downloads, no account: forgotten, so the account's first start takes an exit no display
-#  on any PC ever had, a deleted one's included; owner, 2026-12-05: "make sure you choose a new vpn ip address when you make a
-#  new wayland sandbox vs the other ones or deleted ones". A rebuild keeps the account's own)
+# (the build's exits carried Nexon's downloads, no account: forgotten, so the account's first start makes its own connection.
+#  That exit may be one another display has or had: owner, 2026-12-07, "im ok with overlap mysterium vpn ip addresses. please
+#  do not have a rule against that in the future". A rebuild keeps the account's own)
 if [ "$MODE" = new ] && [ "$VPN" = 1 ]; then
-    (cd "$CHECKOUT" && .venv/bin/python vpn_quality.py refresh >/dev/null 2>&1)   # (every PC's exits, as the server has them)
-    vpn forget "$N" >/dev/null 2>&1 && say "mm$N's build exits forgotten: its first start takes an exit no display ever had" ||
+    (cd "$CHECKOUT" && .venv/bin/python vpn_quality.py refresh >/dev/null 2>&1)   # (the unreliable exits, as the server has them)
+    vpn forget "$N" >/dev/null 2>&1 && say "mm$N's build exits forgotten: its first start makes its own connection" ||
         say "mm$N's build exits couldn't be forgotten (sudo linux/vpn_netns.sh forget $N): its first start may take one of them"
 fi
 python3 "$WALLS" birth "$N" "$PREFIX" "$INSTALLER" | while read -r l; do say "$l"; done   # (the installer's sha256 recorded: one file for two displays shows)
@@ -404,5 +404,5 @@ cat <<EOF
    - a new account to the FM (new-to-fm/README.md), then the runner through the keeper with MM_DISPLAY=:$N
    - check it: MM_DISPLAY=:$N linux/setup_own_display.sh (in $CHECKOUT); once its sandbox runs, python3 linux/sandbox_audit.py :$N
      there: its own Windows user, LAN address, board of this CPU's era and the card's own name (winuser, lan, board, gpu),
-     all made for a new account at its first start, and an exit no display ever had
+     all made for a new account at its first start
 EOF
