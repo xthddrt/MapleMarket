@@ -652,7 +652,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             continue
         eq = None
         if is_equip(it["item_id"]):
-            # The Equipment tab's rule (equip_feed.py; owner, 2026-11-21): a copy priced from 3+ identical sales, fair
+            # The Equipment tab's rule (equip_feed.py; owner, 2026-11-21): a copy priced from 2+ identical sales (equip_feed.IDENT_MIN), fair
             # 60,000+ (equip_feed.MIN_FAIR), at or under its S-curve bid. Time-limited copies never; unread stats never (fail closed).
             tab = equip_table()
             if tab is None or not it.get("stats_checked"):

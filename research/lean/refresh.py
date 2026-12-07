@@ -27,8 +27,9 @@ import sales_fair  # noqa: E402
 
 
 def refresh(db_path, state, out, log=print, whole=False, pred_seed=None, with_feed=False, drop_late=False, tabs=False):
-    """Sales only since 2026-12-06 (sales_fair.py; owner: "a fully no link sales framework and sales only pricing logic
-    for all items including unique equipments ... only incrementally updated by the data of the last 1 hour"): the Fair
+    """sales_fair.py since 2026-12-06 (owner: "a fully no link sales framework and sales only pricing logic
+    for all items including unique equipments ... only incrementally updated by the data of the last 1 hour"), on the one
+    formula of sales and quotes since 2026-12-07 (fair_formula.py; owner: "lets keep this one formula"): the Fair
     price tab, the buyer's equipment table and the pricing feed. fair.py and equip.py: the model before.
     tabs: none of that; the Deviation and Equipment deviation tabs (the offers of the last day against the fairs the
     last run left), made only when asked for from their pages (owner, 2026-12-06: "deviations and equipments page we

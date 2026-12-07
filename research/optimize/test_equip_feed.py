@@ -3,6 +3,8 @@ prices the Equipment tab shows (export_equip_deviation.run; owner, 2026-11-21: "
 bought we buy and rest we dont"). For a sample of the last 24 h's copies priced from 3+ identical sales, the table is
 rebuilt as known just before the copy was seen, and the buyer's n, fair and cheapest other listing must equal the tab's;
 the group key from the raw stats must equal the tab's for every listing's stats.
+The fair no longer matches since 2026-12-07: export_equip_deviation is the model before's (half the 10th-percentile ask),
+equip_feed.price the one formula's (fair_formula.py; tests/test_sales_fair.py and equip_feed.self_check cover it).
 
     <repo>/.venv-research/bin/python research/optimize/test_equip_feed.py [--sample 1500]
 """

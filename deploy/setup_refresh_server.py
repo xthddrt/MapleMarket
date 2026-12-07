@@ -6,9 +6,18 @@ update fair price tab and immediately just use that for substitute for fair pric
 
     python deploy/setup_refresh_server.py            install or update (this checkout's committed code), enable the timer
     python deploy/setup_refresh_server.py --status   the timer, the last run and its log's last lines
-    python deploy/setup_refresh_server.py --seed STATE OUT   what a lean refresh on this PC kept (STATE/state.db) and wrote
+    python deploy/setup_refresh_server.py --seed STATE OUT   what a refresh on this PC kept (STATE/sales_fair.db) and wrote
                                                      (OUT/fair_web) put on the server, so its first run goes on from
-                                                     there instead of building it all (minutes, and the server's memory)
+                                                     there instead of building it all (minutes, and the server's memory;
+                                                     the local copy holds the server's own row ids). The server's own
+                                                     state and Fair tab files are kept beside, never deleted. Install the
+                                                     code first (refused otherwise: the code before has no model check,
+                                                     it would read on from this state and spoil it)
+    python deploy/setup_refresh_server.py --backup   the server's code as it runs now kept beside: once, before the install
+                                                     and the seed of a new model
+    python deploy/setup_refresh_server.py --revert   back to that code and to the state and Fair tab files the seed kept
+                                                     beside (the timer's job stopped meanwhile, then one run; the website
+                                                     restarted); the new ones kept beside in turn
     python deploy/setup_refresh_server.py --publish STATE OUT   a lean refresh made on this PC (refresh_lean.sh) put on the
                                                      website: the tabs' folders and the feed (only what changed is sent)
                                                      and what it kept, so the server's own runs go on from it
@@ -76,7 +85,10 @@ PathChanged={when}
 WantedBy=paths.target
 """
 LEAN, LOCK = "/srv/market/lean", "/srv/market/refresh.lock"
+STATE_FILE = "sales_fair.db"   # (the refresh's kept state, sales_fair.open_state; state.db was the model's before 2026-12-06)
 TABS_DIR = "/srv/market/data/tabs_refresh"   # (review_server.TABS_DIR on the server)
+WEB, KEPT = "/srv/market/app", "/srv/market/kept"   # (push_server.APP; --backup's copies of the code, by time)
+REVERT_APP = ("equip_feed.py", "review/fair.html")   # (the website's files a model's switch changes: all --revert puts back of it)
 JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the lock, when: a
     #        calendar time, or the file whose writing starts it)
     "mm-refresh-fair": ("Fair price tab, the buyers' equipment table and the pricing feed",
@@ -130,24 +142,76 @@ def install():
     print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][5]} UTC)" for n in JOBS))
 
 
-def seed(state, out):
-    """A lean refresh's kept state and Fair tab files, made on this PC, put on the server (the timer's job not running
-    meanwhile): /srv/market/lean/state.db and /srv/market/data/fair_web, switched in whole."""
-    for p in (os.path.join(state, "state.db"), os.path.join(out, "fair_web", "items.json"), os.path.join(out, "fair_web", "hist")):
+def model():
+    """This checkout's sales_fair.MODEL (read, not imported: no numpy needed here)."""
+    import re
+    with open(os.path.join(ROOT, "research", "lean", "sales_fair.py"), encoding="utf-8") as fh:
+        return re.search(r'^MODEL = "(\w+)"', fh.read(), re.M).group(1)
+
+
+def seed_tar(state, out):
+    """The tar of a local refresh's state (its log written into the file first) and Fair tab files, as a running process."""
+    import sqlite3
+    for p in (os.path.join(state, STATE_FILE), os.path.join(out, "fair_web", "items.json"), os.path.join(out, "fair_web", "hist")):
         if not os.path.exists(p):
             sys.exit(f"{p}: not there")
+    st = sqlite3.connect(os.path.join(state, STATE_FILE))
+    busy = st.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    made = (st.execute("SELECT v FROM meta WHERE k = 'model'").fetchone() or ("",))[0].strip('"')
+    st.close()
+    if busy:
+        sys.exit(f"{STATE_FILE}: in use by a refresh here; run this when it ends")
+    if made != model():
+        sys.exit(f"{STATE_FILE}: made by the model {made or 'before'}, this checkout's is {model()}: its runs would stop on it")
+    return subprocess.Popen(["tar", "-C", state, "-czf", "-", STATE_FILE, "-C", os.path.abspath(out), "fair_web"], stdout=subprocess.PIPE)
+
+
+def seed(state, out):
+    """A refresh's kept state and Fair tab files, made on this PC, put on the server (the timer's job not running
+    meanwhile): /srv/market/lean/sales_fair.db and /srv/market/data/fair_web, switched in whole; the server's own are
+    moved beside them under the time of the switch (owner: nothing deleted without their word)."""
+    tar = seed_tar(state, out)
+    # (the code before has no model check: on this state it would read on with its own fair and spoil it)
+    sh(f"grep -q 'MODEL = \"{model()}\"' {APP}/research/lean/sales_fair.py || {{ echo 'the server runs the code of another model: install this code first'; exit 1; }}")
     sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service; rm -f /tmp/mm_lean_seed.tar.gz")
-    tar = subprocess.Popen(["tar", "-C", state, "-czf", "-", "state.db", "-C", os.path.abspath(out), "fair_web"], stdout=subprocess.PIPE)
     subprocess.run(SSH + ["cat > /tmp/mm_lean_seed.tar.gz"], stdin=tar.stdout, check=True)
     if tar.wait():
         sys.exit("tar failed")
-    d = "/srv/market/data/fair_web"
-    sh(f"set -e; sudo rm -rf /tmp/mm_lean_seed {d}.new {d}.old; mkdir /tmp/mm_lean_seed; tar -C /tmp/mm_lean_seed -xzf /tmp/mm_lean_seed.tar.gz; "
-       f"sudo mkdir -p {LEAN}; sudo rm -f {LEAN}/state.db-wal {LEAN}/state.db-shm; sudo mv /tmp/mm_lean_seed/state.db {LEAN}/state.db; "
+    d, s = "/srv/market/data/fair_web", f"{LEAN}/{STATE_FILE}"
+    sh(f"set -e; was=before-$(date -u +%Y%m%d-%H%M%S); sudo rm -rf /tmp/mm_lean_seed {d}.new; mkdir /tmp/mm_lean_seed; "
+       "tar -C /tmp/mm_lean_seed -xzf /tmp/mm_lean_seed.tar.gz; "
+       f"sudo mkdir -p {LEAN}; for f in {s} {s}-wal {s}-shm; do if [ -e $f ]; then sudo mv $f $f.$was; fi; done; "
+       f"sudo mv /tmp/mm_lean_seed/{STATE_FILE} {s}; "
        f"sudo mv /tmp/mm_lean_seed/fair_web {d}.new; sudo chown -R market:market {LEAN} {d}.new; "
-       f"if [ -e {d} ]; then sudo mv {d} {d}.old; fi; sudo mv {d}.new {d}; sudo rm -rf {d}.old /tmp/mm_lean_seed /tmp/mm_lean_seed.tar.gz; "
-       "sudo systemctl start mm-refresh-fair.timer")
-    print(f"seeded: {LEAN}/state.db and {d}; start a run now: sudo systemctl start --no-block mm-refresh-fair.service")
+       f"if [ -e {d} ]; then sudo mv {d} {d}.$was; fi; sudo mv {d}.new {d}; sudo rm -rf /tmp/mm_lean_seed /tmp/mm_lean_seed.tar.gz; "
+       f"sudo systemctl start mm-refresh-fair.timer; echo \"the server's own kept as {s}.$was and {d}.$was\"")
+    print(f"seeded: {s} and {d}; start a run now: sudo systemctl start --no-block mm-refresh-fair.service")
+
+
+def backup():
+    """The server's code as it runs now kept beside under the time (the refresh job's less its Python packages, the
+    website's): what --revert puts back. Once, before the install and the seed of a new model."""
+    sh(f"set -e; d={KEPT}/$(date -u +%Y%m%d-%H%M%S); sudo mkdir -p $d; "
+       f"sudo tar -C {APP} --exclude=./.venv-research -czf $d/refresh.tgz .; sudo tar -C {WEB} -czf $d/app.tgz .; echo kept: $d; ls -la $d")
+
+
+def revert():
+    """Back to before the first --seed since the last --backup: the state and Fair tab files that seed kept beside and
+    the backup's code put back (the refresh job's whole; of the website's REVERT_APP alone, others may have deployed
+    since; the website restarted), the timer's job stopped meanwhile (the code before has no model check), then one
+    run: it goes on from where its state stopped. The seeded state and files are kept beside in turn."""
+    d, s = "/srv/market/data/fair_web", f"{LEAN}/{STATE_FILE}"
+    sh(f"set -e; code=$(ls -d {KEPT}/* | sort | tail -1); test -e $code/refresh.tgz; test -e $code/app.tgz; "
+       f"t=$(ls -d {s}.before-* | sed 's/.*\\.before-//' | sort | awk -v b=$(basename $code) '($1 \"\") >= (b \"\")' | head -1); "
+       f"test -n \"$t\"; test -e {d}.before-$t; now=new-$(date -u +%Y%m%d-%H%M%S); "
+       "sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service; "
+       f"for f in {s} {s}-wal {s}-shm; do if [ -e $f ]; then sudo mv $f $f.$now; fi; "
+       f"if [ -e $f.before-$t ]; then sudo mv $f.before-$t $f; fi; done; "
+       f"sudo mv {d} {d}.$now; sudo mv {d}.before-$t {d}; "
+       f"sudo tar -C {APP} -xzf $code/refresh.tgz; sudo tar -C {WEB} -xzf $code/app.tgz {' '.join('./' + f for f in REVERT_APP)}; "
+       "sudo systemctl restart market; sudo systemctl start mm-refresh-fair.service; sudo systemctl start mm-refresh-fair.timer; "
+       f"sleep 2; systemctl is-active market; echo \"back to the code of $code and the state of $t; the new kept as {s}.$now and {d}.$now\"; "
+       "journalctl -u mm-refresh-fair.service -n 3 --no-pager -o cat")
 
 
 def status():
@@ -181,5 +245,8 @@ if __name__ == "__main__":
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--seed", nargs=2, metavar=("STATE", "OUT"))
     ap.add_argument("--publish", nargs=2, metavar=("STATE", "OUT"))
+    ap.add_argument("--backup", action="store_true")
+    ap.add_argument("--revert", action="store_true")
     a = ap.parse_args()
-    sys.exit(status() if a.status else seed(*a.seed) if a.seed else publish(*a.publish) if a.publish else install())
+    sys.exit(status() if a.status else backup() if a.backup else revert() if a.revert else seed(*a.seed) if a.seed
+             else publish(*a.publish) if a.publish else install())

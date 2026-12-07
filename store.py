@@ -734,11 +734,8 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     table = buyer.equip_table()
     key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
-    mine = {equip_feed.serial_key(x) for x in ours if x}
-    if group and mine:
-        group = {k: ([e for e in v if equip_feed.serial_key(e[2]) not in mine] if k in ("s", "a", "w") else v)
-                 for k, v in group.items()}
-    p = equip_feed.price(group, None, copy.get("serial")) if group else None
+    mine = {equip_feed.serial_key(x) for x in ours if x}   # (price leaves them out of the sales, the asks and the group's N)
+    p = equip_feed.price(group, None, copy.get("serial"), ours=mine) if group else None
     if not p or listed_h < UNSOLD_H:
         return p["sell"] if p else None
     # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
