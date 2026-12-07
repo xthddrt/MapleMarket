@@ -530,7 +530,7 @@ try:
             on = traders.sell_only()
             if on != sell_mode[0]:
                 if on or sell_mode[0] is not None:
-                    print(f"=== {traders.sell_only_note()} (config shop_sell_only): no buy orders, our store only" if on
+                    print(f"=== {traders.sell_only_note()} (config shop_sell_only, or its shift's last hour): no buy orders, our store only" if on
                           else "=== shop sell only mode off: buy orders taken again", flush=True)
                 sell_mode[0] = on
 

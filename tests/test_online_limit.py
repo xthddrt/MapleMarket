@@ -13,6 +13,8 @@ checks = []
 T = 1_800_000_000.0   # (a fixed "now")
 near = lambda a, b: abs(a - b) < 61   # noqa: E731  (the minute steps)
 
+checks.append(("the live limit: 19 h in any 24 h (owner, 2026-12-07)", online.LIMIT_S, 19 * H))
+online.LIMIT_S = 16 * H   # (the rule itself, checked at the limit it was written for)
 checks.append(("nothing logged: 16 h may be spent", near(online.available(T, []), 16 * H), True))
 checks.append(("in the last 16 h straight: nothing left", online.available(T, [[T - 16 * H, T]]), 0.0))
 checks.append(("in 15 h straight up to now, out the 9 h before: 1 h left", near(online.available(T, [[T - 15 * H, T]]), H),

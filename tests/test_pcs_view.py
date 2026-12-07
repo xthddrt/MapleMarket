@@ -76,6 +76,28 @@ checks.append(("buyer/sellers: waiting in the FM, in its store (and since when),
                ("fm", "store", True, "order")))
 checks.append(("... the time of its last order bought", v["buy-a"]["order_at"] is not None, True))
 
+# the shifts on the tab (owner, 2026-12-07: "clump and group the scrapers into 2 buckets ... visually i need you to split
+# them into 2 on the pc tab as well"; "i want to remove home-1 buyer, and mini-3"; home-2-A and B: "Yes, remove both")
+for machine in ("linux", "linux7", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H"):
+    cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
+cs.DB.commit()
+cs.trader_beat({"account": "Brahma", "machine": "linux-home-2-H", "mesos": 1, "in_game": True})
+open(cs.SHIFTS_ON, "w").close()   # (the shifts switched on)
+cs._PCS[:] = [0.0, None]
+view = cs._pcs_make()
+os.remove(cs.SHIFTS_ON)
+v = {p["machine"]: p for p in view["pcs"]}
+checks.append(("each scraper's shift set on its row (none: no set given), the set on now in the view; the four old rows gone",
+               (v["linux"]["set"], v["linux7"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
+                sorted(m for m in ("linux4", "mini-3-5", "linux-home-2", "linux-home-2-B") if m in v)),
+               (1, 2, None, True, [])))
+checks.append(("a buyer/seller's row says when its shift ends; an account in no shift: nothing",
+               (sorted(v["linux-home-2-H"]["shift"]), v["buy-a"]["shift"]), (["on", "stage", "until"], None)))
+o.execute("DELETE FROM traders WHERE account = 'Brahma'")
+o.commit()
+cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux7', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', 'linux-home-2-H')")
+cs.DB.commit()
+
 # (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything else if down and
 #  some sort of color if no movement for say 5min like in shop"): closed once its beats stop, idle after 5 min with no move
 for machine in ("buy-d", "buy-e", "buy-f"):

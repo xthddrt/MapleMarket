@@ -89,8 +89,8 @@ def beat(log=print):
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(), "channel": _channel(),
             **STATUS}
-    if sell_only():   # (shop sell only mode: can't take orders, so the server routes none here and doesn't count it live)
-        body.update(available=False, note=sell_only_note())
+    if _cfg_sell_only():   # (shop sell only mode by config: can't take orders, so the server routes none here and doesn't
+        body.update(available=False, note=sell_only_note())   # count it live. Its shift's last hour: the server knows)
     try:
         st = sync_client.post(sync_client.load_config(), "/api/traders/beat", body, timeout=10)
     except Exception as e:   # noqa: BLE001  (an older server, or out of reach: buyer and seller here, role())
@@ -177,10 +177,22 @@ def may_list():
 # (task_runner, stop_after_pass.txt). Both read from the config as they're needed: no restart to turn it on or off.
 
 
-def sell_only():
-    """Shop sell only mode: config "role": "seller_only", or "shop_sell_only" (no buy orders; our store only)."""
+def _cfg_sell_only():
     c = _cfg()
     return c.get("role") == "seller_only" or bool(c.get("shop_sell_only"))
+
+
+def _shift_sell_only():
+    """The server's word that this account's 12 h shift is in its last hour or over (central_server.trade_shift; owner,
+    2026-12-07: "1h before to be seller only. That way they sell out all the inventory"): {"until": its logout, epoch
+    seconds}; None: not so, or nothing known from the server."""
+    return (state() or {}).get("sell_only")
+
+
+def sell_only():
+    """Shop sell only mode: config "role": "seller_only", or "shop_sell_only" (no buy orders; our store only), or its
+    shift's last hour (the server's word, then turned off at its logout time: sell_only_over)."""
+    return _cfg_sell_only() or bool(_shift_sell_only())
 
 
 def sell_only_until():
@@ -188,7 +200,11 @@ def sell_only_until():
     zone, or epoch seconds), as epoch seconds; None: not given, or not a time."""
     v = _cfg().get("shop_sell_only_until")
     if v is None or v == "" or isinstance(v, bool):
-        return None
+        s = _shift_sell_only()   # (none in the config: its shift's logout time, when the server gave one)
+        try:
+            return float(s["until"]) if s else None
+        except (KeyError, TypeError, ValueError):
+            return None
     if isinstance(v, (int, float)):
         return float(v)
     try:

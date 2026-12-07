@@ -1,0 +1,265 @@
+#!/bin/bash
+# This PC's displays follow the server's shifts (owner, 2026-12-07: "every 12 hours at say 8PM to 8AM regina Time you have
+# one set act as runner scraper. then at the 12h mark you swap it fully for the other set"; the three buyer/seller
+# accounts: "each takes 12h shift ... they stagger by 6 hours"; the automation: "Server schedule"). A timer asks the server
+# every 2 minutes (/api/shift, central_server.shift_plan) which of this PC's displays run now. One whose shift is over is
+# stopped fully (its keeper, runner, upload, sandbox and X server); then one whose shift began is started (its runner and
+# keeper), its tunnel first given the Mysterium sign-in of a stopped display of its group when it holds none (one sign-in
+# in two tunnels at once breaks both: linux/vpn_netns.sh take).
+#
+#   linux/shift_follow.sh GROUP [GROUP ...]             one look now
+#   linux/shift_follow.sh GROUP [GROUP ...] --status    what the server says for each display, what runs, the sign-ins
+#   linux/shift_follow.sh GROUP [GROUP ...] --dry-run   what a look would do; nothing changes
+#   linux/shift_follow.sh GROUP [GROUP ...] --install   a systemd user timer: a look every 2 minutes
+#   linux/shift_follow.sh --uninstall                   that timer removed (what runs keeps running)
+#
+# GROUP: displays that pass one Mysterium sign-in between them, joined by "+" (5+7); a display with a sign-in of its own
+# alone (9). HOME-1: 5+7 6+9 10+11. A sign-in never moves between groups.
+#
+# Left alone: a display with shift_hold.txt in its checkout (the owner signing in on it, a test); every display while
+# shift_follow_off.txt is in the PC's checkout (~/MapleMarket; a look by hand still goes); a display the server names no
+# shift for; all of them when the server doesn't answer or its shifts aren't switched on (what runs keeps running).
+# A buyer/seller's runner turns its account off itself at its logout time (store closed, logged out:
+# traders.sell_only_over); its display is stopped once that runner has ended, or GRACE_S after the logout time. Nothing is
+# started while a display that should be down is still up (memory for one more game, and its sign-in may be needed). A
+# display is started once a shift: one that is down again (stopped by hand, crashed past its keeper) stays down.
+# Runner arguments: a scraper's MM_RUNNER_ARGS (default as linux/keep_runner.sh's), a buyer/seller's MM_BUYER_ARGS
+# (default --orders-only); --install keeps the ones set then.
+# Setting a PC up (its Claude, on the owner's word): git pull in ~/MapleMarket; the old 12 h turn timer off, if on
+# (linux/display_turns.sh A B --uninstall); the groups from which tunnels hold a sign-in (--status shows each); --dry-run
+# read through; --install. A buyer/seller's runner must be on the code with the shifts first (traders.py, online.py).
+# Log: logs/shift_follow.log in the PC's checkout. Exit: 0 done (or nothing to do); 1 something didn't stop or start; 2 usage.
+set -u
+usage() { sed -n '10,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+NS=(); declare -A GROUP; MODE=look DRY= TIMER=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --status) MODE=status ;;
+        --dry-run) DRY=1 ;;
+        --timer) TIMER=1 ;;   # (the timer's own looks: the pause file honoured)
+        --install) MODE=install ;;
+        --uninstall) MODE=uninstall ;;
+        *) [[ "$1" =~ ^([5-9]|1[0-9])(\+([5-9]|1[0-9]))*$ ]] || usage
+           for n in ${1//+/ }; do [ -z "${GROUP[$n]:-}" ] || usage; NS+=("$n"); GROUP[$n]=${1//+/ }; done ;;
+    esac
+    shift
+done
+[ ${#NS[@]} -gt 0 ] || [ "$MODE" = uninstall ] || usage
+MAIN=$(realpath -m "${MM_MAIN:-$HOME/MapleMarket}")   # (the PC's own checkout: its log, its pause file, its sudo-allowed VPN script)
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+LOG=$MAIN/logs/shift_follow.log
+UNIT=mm-shift-follow
+KEEP_H=13      # (each keeper outlasts its 12 h shift; the shift's end stops it)
+GRACE_S=600    # (a buyer/seller's runner has this long after its logout time to close its store and end by itself)
+SCRAPER_ARGS=${MM_RUNNER_ARGS:---mover --channel 1-40 --next oldest --repeat}
+BUYER_ARGS=${MM_BUYER_ARGS:---orders-only}
+mkdir -p "$MAIN/logs"
+say() { local l; l="$(date '+%F %T') $*"; echo "$l"; [ -n "$DRY" ] || echo "$l" >> "$LOG"; }
+note() {   # a line that would repeat every look: logged when it changes ($1: what it is about)
+    local f="$MAIN/logs/shift_follow.$1.note"
+    [ "$(cat "$f" 2>/dev/null)" = "$2" ] && { echo "$2"; return; }
+    say "$2"; [ -n "$DRY" ] || echo "$2" > "$f"
+}
+do_() { if [ -n "$DRY" ]; then echo "  would: $*"; else "$@"; fi; }
+checkout() { python3 "$HERE/display_walls.py" checkout "$1" 2>/dev/null; }
+VPNS=
+vpn() {   # linux/vpn_netns.sh through sudo: whichever copy this PC's sudo allows (as linux/display_turns.sh)
+    if [ -z "$VPNS" ]; then
+        local s; for s in "$MAIN/linux/vpn_netns.sh" "$HERE/vpn_netns.sh"; do
+            [ -x "$s" ] && sudo -n "$s" signed_in "${NS[0]}" >/dev/null 2>&1 && { VPNS=$s; break; }
+        done
+        [ -n "$VPNS" ] || return 2
+    fi
+    sudo -n "$VPNS" "$@"
+}
+runner_in() {   # a runner (Python itself) whose working folder is this checkout
+    local p; for p in $(pgrep -f '^[^ ]*python[^ ]*( -[^ ]+)* ([^ ]*/)?task_runner\.py( |$)'); do
+        [ "$(readlink "/proc/$p/cwd")" = "$1" ] && return 0
+    done; return 1
+}
+keeper_in() { local p; for p in $(pgrep -f '^[^ ]*bash linux/keep_runner\.sh( |$)'); do [ "$(readlink "/proc/$p/cwd")" = "$1" ] && echo "$p"; done; }
+uploader_in() { pgrep -f "^[^ ]*python[^ ]* $1/sync_client\.py" >/dev/null; }
+sandbox_up() { local p; p=$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
+scopes() { systemctl --user list-units --type=scope --no-legend --plain 2>/dev/null | awk -v p="$1" 'index($1, p) == 1 {print $1}'; }
+up_in() { runner_in "$2" || sandbox_up "$1" || [ -n "$(keeper_in "$2")" ]; }   # anything of display $1 (checkout $2) up
+
+if [ "$MODE" = uninstall ]; then
+    D=$HOME/.config/systemd/user
+    do_ systemctl --user disable --now "$UNIT.timer" 2>/dev/null
+    do_ rm -f "$D/$UNIT.timer" "$D/$UNIT.service"
+    do_ systemctl --user daemon-reload
+    say "timer removed: this PC's displays no longer follow the server's shifts"
+    exit 0
+fi
+
+declare -A CO
+for n in "${NS[@]}"; do
+    CO[$n]=$(checkout "$n")
+    [ -n "${CO[$n]}" ] && [ -d "${CO[$n]}" ] || { echo "no checkout for :$n (python3 linux/display_walls.py checkout $n)" >&2; exit 1; }
+done
+
+if [ "$MODE" = install ]; then
+    D=$HOME/.config/systemd/user
+    groups=$(for n in "${NS[@]}"; do echo "${GROUP[$n]// /+}"; done | awk '!seen[$0]++' | tr '\n' ' ')
+    systemctl --user is-active -q mm-display-turns.timer 2>/dev/null &&
+        { echo "the old 12 h turn timer is still on (two timers would fight over the displays): linux/display_turns.sh A B --uninstall first" >&2; exit 1; }
+    if [ -n "$DRY" ]; then echo "  would: write $D/$UNIT.service and $D/$UNIT.timer (a look every 2 minutes: $groups), enable the timer"; exit 0; fi
+    mkdir -p "$D"
+    cat > "$D/$UNIT.service" <<EOF
+[Unit]
+Description=MapleMarket: this PC's displays follow the server's shifts (linux/shift_follow.sh)
+
+[Service]
+Type=oneshot
+Environment="MM_RUNNER_ARGS=$SCRAPER_ARGS" "MM_BUYER_ARGS=$BUYER_ARGS" "MM_MAIN=$MAIN"
+ExecStart=$HERE/shift_follow.sh $groups--timer
+TimeoutStartSec=900
+EOF
+    cat > "$D/$UNIT.timer" <<EOF
+[Unit]
+Description=MapleMarket: a look at the server's shifts every 2 minutes
+
+[Timer]
+OnCalendar=*:0/2
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+    systemctl --user daemon-reload && systemctl --user enable --now "$UNIT.timer" >/dev/null 2>&1 ||
+        { say "the timer couldn't be enabled (systemctl --user status $UNIT.timer)"; exit 1; }
+    say "timer installed: a look every 2 minutes for $groups"
+    exit 0
+fi
+
+# -- the server's word: a line a display: N machine kind run since (epoch) until (epoch); run 1, 0 or - (no shift for it)
+plan() {
+    (cd "${CO[${NS[0]}]}" && .venv/bin/python - "$@" <<'EOF'
+import calendar, json, sys, time, urllib.parse
+import sync_client
+rows = []
+for a in sys.argv[1:]:
+    n, co = a.split("=", 1)
+    rows.append((n, json.load(open(co + "/config.local.json", encoding="utf-8")).get("machine") or ""))
+got = sync_client.get(sync_client.load_config(), "/api/shift?machines=" + urllib.parse.quote(",".join(m for _, m in rows if m)),
+                      timeout=20)["displays"]
+ep = lambda ts: calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")) if ts else 0
+for n, m in rows:
+    d = got.get(m) or {}
+    print(n, m or "-", d.get("kind") or "-", {True: 1, False: 0}.get(d.get("run"), "-"), ep(d.get("since")), ep(d.get("until")))
+EOF
+    )
+}
+# (MM_SHIFT_PLAN: a file of such lines in the server's place, for a dry run or a test)
+PLAN=$( [ -n "${MM_SHIFT_PLAN:-}" ] && cat "$MM_SHIFT_PLAN" || plan $(for n in "${NS[@]}"; do echo "$n=${CO[$n]}"; done) 2>/dev/null) && [ -n "$PLAN" ] ||
+    { note server "the server gave no shifts (out of reach, or an older one): every display left as it is"; exit 0; }
+rm -f "$MAIN/logs/shift_follow.server.note"
+
+if [ "$MODE" = status ]; then
+    while read -r n machine kind run _ until; do
+        co=${CO[$n]}
+        printf ':%s  %-18s %-8s %-22s runner %s, keeper %s, sandbox %s, sign-in %s%s\n' "$n" "$machine" "$kind" \
+            "$(case "$run" in 1) echo "runs until $(date -d "@$until" +%H:%M)" ;; 0) echo "rests until $(date -d "@$until" +%H:%M)" ;; *) echo "no shift (left alone)" ;; esac)" \
+            "$(runner_in "$co" && echo up || echo off)" "$( [ -n "$(keeper_in "$co")" ] && echo up || echo off)" \
+            "$(sandbox_up "$n" && echo up || echo off)" "$(vpn signed_in "$n" 2>/dev/null || echo "?")" \
+            "$( [ -e "$co/shift_hold.txt" ] && echo ", HELD (shift_hold.txt)")"
+    done <<< "$PLAN"
+    [ -e "$MAIN/shift_follow_off.txt" ] && echo "paused: $MAIN/shift_follow_off.txt (the timer's looks do nothing)"
+    systemctl --user list-timers "$UNIT.timer" --no-legend 2>/dev/null | awk 'NF {print "next look (timer): " $1, $2, $3}'
+    exit 0
+fi
+
+if [ -n "$TIMER" ] && [ -e "$MAIN/shift_follow_off.txt" ]; then
+    echo "paused ($MAIN/shift_follow_off.txt): nothing done"
+    exit 0
+fi
+exec 9>> "$MAIN/logs/shift_follow.lock"
+flock -n 9 || { echo "another look is going now: nothing done"; exit 0; }
+
+stop_display() {   # $1 N, $2 its checkout: its keeper first (it would start the runner again), the runner, its last upload,
+    local n=$1 co=$2 u p   # the sandbox (the game, the launcher, Chrome) and its X server. 1: something of it still runs
+    say "== :$n stops: its shift is over$( [ -n "$DRY" ] && echo ' (dry run)')"
+    [ -n "$DRY" ] || echo "$(date '+%F %T') shifts: :$n's shift is over: stopped on purpose" >> "$co/logs/keep_runner_$n.log"
+    for u in $(scopes "mm$n-keeper-"); do do_ systemctl --user stop "$u"; done
+    for p in $(keeper_in "$co"); do do_ kill "$p"; done
+    if runner_in "$co"; then
+        [ -n "$DRY" ] && echo "  would: stop :$n's runner (tools/stop_runner.py)" ||
+            (cd "$co" && DISPLAY=:$n timeout 120 .venv/bin/python tools/stop_runner.py 2>&1 | tail -1 | sed "s/^/  :$n: /")
+    fi
+    if [ -z "$DRY" ]; then
+        for _ in $(seq 60); do uploader_in "$co" || break; sleep 2; done   # (its last readings uploaded, as after any stop)
+        uploader_in "$co" && say "  :$n's uploader still running after 2 min: going on"
+        runner_in "$co" && { say ":$n's runner didn't stop: its sandbox left up"; return 1; }
+    fi
+    do_ bash -c "cd '$co' && DISPLAY=:$n linux/sandbox.sh --stop >/dev/null 2>&1"
+    do_ pkill -TERM -u "$(id -u)" -f "^Xwayland :$n( |\$)"
+    for u in $(scopes "mm$n-"); do do_ systemctl --user stop "$u"; done
+    if [ -z "$DRY" ]; then
+        sleep 2
+        sandbox_up "$n" && { say ":$n's sandbox didn't stop"; return 1; }
+        say "  :$n stopped (keeper, runner, sandbox, X server)"
+    fi
+    return 0
+}
+
+start_display() {   # $1 N, $2 its checkout, $3 its kind: its runner, then its keeper (the runner's log says who started it:
+    local n=$1 co=$2 args=$SCRAPER_ARGS t   # not one of the keeper's unplanned restarts on the PCs tab). 1: didn't start
+    [ "$3" = buyer ] && args=$BUYER_ARGS
+    t=$(date +%H%M%S)
+    say "== :$n starts: its shift began$( [ -n "$DRY" ] && echo ' (dry run)')"
+    [ -n "$DRY" ] || echo "=== $(date '+%F %T') shifts: :$n's shift begins" >> "$co/logs/own_display_run.log"
+    # (9>&-: not this look's lock, which the runner and keeper would hold for their whole shift: linux/display_turns.sh)
+    do_ systemd-run --user --scope -q --unit="mm$n-runner-shift$t" bash -c \
+        "cd '$co' && MM_STARTED_BY='12 h shift' MM_DISPLAY=:$n setsid nohup linux/own_display.sh .venv/bin/python task_runner.py $args >> logs/own_display_run.log 2>&1 < /dev/null & disown" 9>&-
+    [ -n "$DRY" ] || sleep 3
+    do_ systemd-run --user --scope -q --unit="mm$n-keeper-shift$t" bash -c \
+        "cd '$co' && MM_RUNNER_ARGS='$args' MM_DISPLAY=:$n setsid nohup linux/keep_runner.sh $KEEP_H >/dev/null 2>&1 </dev/null & disown" 9>&-
+    [ -n "$DRY" ] && return 0
+    for _ in $(seq 60); do runner_in "$co" && break; sleep 2; done   # (after own_display.sh's pull, X server, sandbox, VPN)
+    runner_in "$co" && [ -n "$(keeper_in "$co")" ] && { say "  :$n started (runner and keeper, $KEEP_H h)"; return 0; }
+    say "  :$n's runner or keeper didn't start ($co/logs/own_display_run.log)"; return 1
+}
+
+# -- 1. the displays whose shift is over
+rc=0 waiting=
+while read -r n machine kind run since _ <&3; do
+    co=${CO[$n]}
+    [ "$run" = 0 ] && [ ! -e "$co/shift_hold.txt" ] && up_in "$n" "$co" || continue
+    if [ "$kind" = buyer ] && runner_in "$co" && [ $(( $(date +%s) - since )) -lt $GRACE_S ]; then
+        note "wait$n" ":$n ($machine): its shift ended $(date -d "@$since" +%H:%M); its runner is closing its store and logging out"
+        waiting=1; continue
+    fi
+    stop_display "$n" "$co" || { rc=1; waiting=1; }
+done 3<<< "$PLAN"   # (fd 3: what a stop or start runs mustn't read the plan from stdin)
+[ -z "$waiting" ] || { echo "a display that should be down is still up: nothing started this look"; exit $rc; }
+
+# -- 2. the displays whose shift began
+while read -r n machine kind run since _ <&3; do
+    co=${CO[$n]}
+    [ "$run" = 1 ] && [ ! -e "$co/shift_hold.txt" ] || continue
+    up_in "$n" "$co" && continue
+    # (started once a shift: one down again since, stopped by hand, crashed past its keeper or blocked, stays down)
+    f="$MAIN/logs/shift_follow.started$n"
+    [ "$(cat "$f" 2>/dev/null)" = "$since" ] &&
+        { note "down$n" ":$n was started for this shift and is down again: left as it is (start it by hand, or rm $f)"; continue; }
+    s=$(vpn signed_in "$n" 2>/dev/null) || { note "vpn$n" ":$n should run, but sudo -n linux/vpn_netns.sh signed_in didn't answer: not started"; rc=1; continue; }
+    if [ "$s" != yes ]; then   # (its group's sign-in: in the tunnel of one that is down and should be)
+        from=
+        for m in ${GROUP[$n]}; do
+            [ "$m" != "$n" ] && grep -q "^$m [^ ]* [^ ]* 0 " <<< "$PLAN" && ! up_in "$m" "${CO[$m]}" &&
+                [ "$(vpn signed_in "$m" 2>/dev/null)" = yes ] && { from=$m; break; }
+        done
+        [ -n "$from" ] || { note "vpn$n" ":$n should run, but mm$n holds no Mysterium sign-in and no stopped display of its group (${GROUP[$n]}) has one: not started (the owner: sudo linux/vpn_netns.sh auth $n)"; rc=1; continue; }
+        if [ -n "$DRY" ]; then echo "  would: sudo linux/vpn_netns.sh take $n $from"
+        else
+            out=$(vpn take "$n" "$from" 2>&1); trc=$?
+            say "  $(tail -1 <<< "$out")"
+            [ $trc = 0 ] && [ "$(vpn signed_in "$n" 2>/dev/null)" = yes ] ||
+                { say "the sign-in didn't move from mm$from to mm$n (exit $trc): :$n not started"; rc=1; continue; }
+        fi
+    fi
+    rm -f "$MAIN/logs/shift_follow.vpn$n.note" "$MAIN/logs/shift_follow.wait$n.note" "$MAIN/logs/shift_follow.down$n.note"
+    [ -n "$DRY" ] || echo "$since" > "$f"
+    start_display "$n" "$co" "$kind" || rc=1
+done 3<<< "$PLAN"
+exit $rc

@@ -1138,6 +1138,101 @@ def item_group(item_id):
         return None
 
 
+# THE SHIFTS (owner, 2026-12-07): one clock on the server; each PC's timer (linux/shift_follow.sh) asks it which of its
+# displays run now (shift_plan, /api/shift).
+# Scrapers: "clump and group the scrapers into 2 buckets. They are one of each 12 hour shift ... every 12 hours at say 8PM
+# to 8AM regina Time you have one set act as runner scraper. then at the 12h mark you swap it fully for the other set":
+# set 1 runs 8 PM to 8 AM Regina (UTC-6 all year: 02:00 to 14:00 UTC), set 2 the other 12 h. HOME-1's sets: "B C F / D E G".
+# Buyer/seller accounts: "there are 3. the logic is each takes 12h shift. and there is exactly 2 accounts playing at the
+# same time ... they stagger by 6 hours ... ALSO you trigger the will log out account 2h before log out to be Seller. and
+# 1h before to be seller only. That way they sell out all the inventory": one logs in every SHIFT_H hours, in
+# TRADE_SHIFTS' order, and stays two of them; the swap rules go on between the two not about to leave.
+SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
+SHIFT_H = 6
+SCRAPER_SETS = (
+    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-11", "mini-6", "mini-7-5", "mini-8-5", "mini-9-5", "mini-10",
+     "richard-linux-6", "linux-home-2-G", "linux", "linux2", "linux-F"},   # set 1: mini-1, mini-2, mini-3.1, mini-4.2,
+    #   mini-5.4, mini-6 ... mini-10, work-1.1.1, home-2-D, home-1-B, home-1-C, home-1-F (the ones up at night on 12-07)
+    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-10", "mini-6-2", "mini-7-6", "mini-8-6", "mini-9-6",
+     "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux7", "linux9", "linux-G"})   # set 2: mini-1.1, mini-2.1,
+#       mini-3.2, mini-4.3, mini-5.3, mini-6.1 ... mini-10.1, work-1.1, home-2-C, home-1-D, home-1-E, home-1-G
+TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order; Illusionists and Brahma were the two in
+#   on 2026-12-07, so Illusionists leaves first, at 8 AM Regina, and Counterfeits comes in)
+TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", "linux-home-2-D": "Counterfeits"}
+SELLER_S, SELL_ONLY_S = 2 * 3600, 3600   # before its logout: the seller from 2 h, our store only (no order) from 1 h
+SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "shifts_on")   # the switch, by hand on the server:
+#   the shifts run only while this file is there. Without it every PC's timer leaves its displays as they are and no
+#   account is wound down (a deploy changes nothing until the PCs' timers are in; and the way to stop it all at once)
+
+
+def scraper_set(machine):
+    """A scraper's shift set, 1 or 2; None: not in one (a buyer/seller, or a display no set was given)."""
+    return next((k + 1 for k, s in enumerate(SCRAPER_SETS) if machine in s), None)
+
+
+def scraper_shift(now=None):
+    """(the scraper set on now, when its 12 h end)."""
+    k = int(((now or datetime.now(timezone.utc)) - SHIFT_ZERO).total_seconds() // (2 * SHIFT_H * 3600))
+    return 1 + k % 2, SHIFT_ZERO + timedelta(hours=2 * SHIFT_H * (k + 1))
+
+
+def trade_shift(account, now=None):
+    """A buyer/seller account's shift by the clock: {"on", "since", "until" (its logout when on, its next login when
+    off), "stage"}; stage None, "seller" (SELLER_S before its logout), "sell_only" (SELL_ONLY_S before) or "off" (past
+    it: a runner still up turns itself off, traders.sell_only_over). None: not one of TRADE_SHIFTS, or the shifts are
+    not switched on (SHIFTS_ON)."""
+    if account not in TRADE_SHIFTS or not os.path.exists(SHIFTS_ON):
+        return None
+    now = now or datetime.now(timezone.utc)
+    k = int((now - SHIFT_ZERO).total_seconds() // (SHIFT_H * 3600))
+    done = (k - TRADE_SHIFTS.index(account)) % 3   # (the 6 h steps since its login: 0 and 1 in, 2 out)
+    at = lambda j: SHIFT_ZERO + timedelta(hours=SHIFT_H * j)   # noqa: E731
+    if done == 2:
+        return {"on": False, "since": at(k), "until": at(k + 1), "stage": "off"}
+    left = (at(k + 2 - done) - now).total_seconds()
+    return {"on": True, "since": at(k - done), "until": at(k + 2 - done),
+            "stage": "sell_only" if left <= SELL_ONLY_S else "seller" if left <= SELLER_S else None}
+
+
+def _stage(account):
+    return (trade_shift(account) or {}).get("stage")
+
+
+def shift_plan(machines, now=None):
+    """What each of a PC's displays (their machine names) does now, for the PC's timer: {"kind": "scraper" or "buyer",
+    "run", "since", "until"} each; one in no shift, and every one while the shifts aren't switched on (SHIFTS_ON):
+    {"kind": None, "run": None} (the timer leaves it as it is)."""
+    now = now or datetime.now(timezone.utc)
+    on, until = scraper_shift(now)
+    out = {}
+    for m in machines:
+        if not os.path.exists(SHIFTS_ON):
+            out[m] = {"kind": None, "run": None}
+        elif scraper_set(m):
+            out[m] = {"kind": "scraper", "set": scraper_set(m), "run": scraper_set(m) == on,
+                      "since": (until - timedelta(hours=2 * SHIFT_H)).strftime(_TS), "until": until.strftime(_TS)}
+        elif m in TRADE_MACHINES:
+            s = trade_shift(TRADE_MACHINES[m], now)
+            out[m] = {"kind": "buyer", "account": TRADE_MACHINES[m], "run": s["on"], "stage": s["stage"],
+                      "since": s["since"].strftime(_TS), "until": s["until"].strftime(_TS)}
+        else:
+            out[m] = {"kind": None, "run": None}
+    return {"now": now.strftime(_TS), "set": on, "set_until": until.strftime(_TS), "displays": out}
+
+
+def _wind_down(db, live):
+    """The buyer is within SELLER_S of its logout (or no buyer made yet) and an account that stays is live: the one that
+    stays with the most room is the buyer from now. Its account, or None: no swap."""
+    stay = [t for t in live if not _stage(t["account"])]
+    buyer = _buyer(live)
+    if len(stay) == len(live) or not stay or buyer in {t["account"] for t in stay}:
+        return None
+    to = _roomiest(stay)
+    _make_buyer(db, to["account"], f"{buyer} logs out within 2 h, a seller until then; {to['account']} stays" if buyer
+                else f"first pick: {to['account']} stays, the other logs out within 2 h")
+    return to["account"]
+
+
 def _buyer(live):
     """The buyer of two or more live accounts: the one made it last (chosen_at); None: fewer than two, or none made yet."""
     marked = [t for t in live if t.get("chosen_at")] if len(live) >= 2 else []
@@ -1217,8 +1312,8 @@ def _swap_for_mesos(db, live, account, cost):
     """`account`, a seller with room, takes orders the buyer's mesos don't cover: it is the buyer from now. True: swapped."""
     buyer = _buyer(live)
     me = next((t for t in live if t["account"] == account), None)
-    if buyer is None or buyer == account or me is None or _used(me) > ROOM_AT:
-        return False
+    if buyer is None or buyer == account or me is None or _used(me) > ROOM_AT or _stage(account):
+        return False   # (_stage: it logs out within 2 h, a seller until then)
     b = next(t for t in live if t["account"] == buyer)
     if _affords(b, cost):
         return False
@@ -1268,9 +1363,10 @@ def _has_slot(t, o):
 
 
 def _can_take(t, orders, tried=()):
-    """Account t can take these orders together: its mesos cover them, a slot free for each, none tried by it before."""
+    """Account t can take these orders together: its mesos cover them, a slot free for each, none tried by it before,
+    and it isn't in its shift's last hour (our store only, trade_shift)."""
     return (_affords(t, sum(order_cost(o) for o in orders)) and t["machine"] not in tried
-            and all(_has_slot(t, o) for o in orders))
+            and all(_has_slot(t, o) for o in orders) and _stage(t["account"]) not in ("sell_only", "off"))
 
 
 def reopen_stale_claims(db):
@@ -1372,8 +1468,13 @@ def trader_state(db, account=None):
     buyer = _buyer(live)
     roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
     made = next((t for t in rows if t["account"] == buyer), None)   # (the last swap: when the buyer was made it, and why)
+    shift = trade_shift(account) if account else None
     return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer, "roles": roles,
             "you": roles.get(account), "live_s": TRADER_LIVE_S, "mode": None if len(live) < 2 else "auto",
+            # (its shift's last hour, or past it: our store only until its logout, then its runner turns it off;
+            #  traders.sell_only, sell_only_until)
+            "sell_only": {"until": (shift["until"] if shift["on"] else shift["since"]).timestamp()}
+            if shift and shift["stage"] in ("sell_only", "off") else None,
             "full_at": FULL_AT, "room_at": ROOM_AT,
             "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}
 
@@ -1418,7 +1519,8 @@ def trader_beat(body):
                     TRADER_LIVE_S))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
-        swapped = _swap_if_full(db, live) or _swap_if_short(db, live)
+        stay = [t for t in live if not _stage(t["account"])]   # (one that logs out within 2 h is never made the buyer)
+        swapped = _wind_down(db, live) or _swap_if_full(db, stay) or _swap_if_short(db, stay)
         db.commit()
         state = trader_state(db, account)
     if (stale or swapped or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
@@ -2171,7 +2273,11 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-6-1-buyer",   # (mini-6.1-buyer; owner, 2026-12-05: "remove the rows". richard-linux-5, removed with it
                #                     as work-1.2.1, is back as work-1.1: WORK's :5 plays again since 14:31 CST; owner, via
                #                     WORK: "this should be called work-1.1 for the pc uploads")
-               "mini-5-8"}   # (mini-5, its chunkyliu168 account; owner, 2026-12-05: "remove the mini-5 ... row")
+               "mini-5-8",   # (mini-5, its chunkyliu168 account; owner, 2026-12-05: "remove the mini-5 ... row")
+               "linux4", "mini-3-5",   # (home-1.1-buyer, mini-3; owner, 2026-12-07: "i want to remove home-1 buyer, and
+               #                         mini-3 as they are no longer used")
+               "linux-home-2", "linux-home-2-B"}   # (home-2-A and home-2-B, now home-1-F and G; owner, 2026-12-07, asked
+#   whether to remove these two rows too: "Yes, remove both")
 #   (A PC's resting scraper set stays on the tab: each mini PC runs two sets, each home two sets of two, each work PC two;
 #    owner, 2026-12-05: "include all of those don't be deleting names from the pc tab". mini-8-5 was retired here at 16:26
 #    CST when it stopped for mini-8 :6, and is back.)
@@ -2379,7 +2485,8 @@ def _pcs_make():
         for machine, last_id in db.execute("SELECT machine, max(id) FROM pc_log GROUP BY machine").fetchall():
             at = db.execute("SELECT at FROM pc_log WHERE id = ?", (last_id,)).fetchone()[0]
             if at >= week and machine not in PCS_RETIRED:
-                pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "room_at": None}
+                pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "room_at": None,
+                                "set": scraper_set(machine)}
         accounts = pc_accounts(db)
         for p in pcs.values():
             p["account"] = accounts.get(p["machine"])
@@ -2401,6 +2508,8 @@ def _pcs_make():
             if machine in traders:
                 account, store_open, store_since, at, setup, moved_at = traders[machine]
                 p["trader"] = account
+                shift = trade_shift(account, now)   # (its 12 h shift: when it logs out, or in)
+                p["shift"] = shift and {"on": shift["on"], "until": shift["until"].strftime(_TS), "stage": shift["stage"]}
                 # (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything
                 #  else if down and some sort of color if no movement for say 5min like in shop": down once its beats
                 #  stop (not live: TRADER_LIVE_S); in its store or the FM with no move for PCS_IDLE_S, idle)
@@ -2455,6 +2564,7 @@ def _pcs_make():
              "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
+            "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS)))),
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view
@@ -3444,7 +3554,7 @@ def nx_trade_labels(db):
 READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
-         "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/feed", "/api/equip-feed", "/api/inventory",
+         "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
          "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
@@ -3733,6 +3843,10 @@ class Handler(review_server.Handler):
                 return self.send(activity_view(db, q.get("since", [None])[0], q.get("until", [None])[0]))
             finally:
                 db.close()
+        if url.path == "/api/shift":   # which of a PC's displays run now (linux/shift_follow.sh; ?machines=a,b,c)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            return self.send(shift_plan([m for m in (parse_qs(url.query).get("machines") or [""])[0].split(",") if m]))
         if url.path == "/api/traders":   # the buyer/seller accounts: their beats, who's live, the buyer (traders.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
