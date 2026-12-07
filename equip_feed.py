@@ -5,12 +5,15 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
 
   a copy's group: same item, same stats (the tooltip's, data.py's TIP) and same enhancement slots left (cells.py)
   n    = of its group's last 20 sales (the table holds only those; owner, 2026-11-24), the other sellers', other copies'
-  fair = n >= 3: half the weighted median of those sales (each weighing half as much as the one 5 sales newer) and half
-         the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs; an ask
-         over 10x that weighted median is no offer and left out (owner, 2026-11-25: a Fish Spear priced 69,357 from
-         11,000 sales because two of its three asks were 100,000,000,000; backtest of 15 days: no buy changed).
-         Sales only for some hours of 2026-12-06, then as before (owner: "we need to have functionally the previous
-         one again"; "Yes, blend back"): on that day's table the two fairs were over 5% apart on 8% of the copies
+  fair = n >= 3: fair_formula.py's, the one formula of every item (owner, 2026-12-07: "lets keep this one formula. lets
+         implement this across all aspects of the code. including fair, buy triggers, sell listing"):
+         S^w x (Q / 1.10)^(1 - w), w = Ns / (Ns + 10 Nq / (Nq + 30)); S the weighted median of those sales (half every
+         Ns / 8 sales, 3 at least), Ns the group's sales counted with a 4-day half-life (the table's, less the ones
+         left out), Q and Nq the group's quote median and N from the table (first-scan asks, the server's refresh).
+         A table without the quote side: S. Until 2026-12-07 half the weighted median of those sales (half every 5)
+         and half the 10th percentile of 3+ live asks.
+         An ask over 10x the sales median is no offer to match or undercut (c1, sell; owner, 2026-11-25: a Fish Spear
+         with two of its three asks at 100,000,000,000)
   sell = what the copy is worth to sell (our store's price, an order's fair): under 10 identical sales, the lower of fair
          and the cheapest identical copy another seller lists now; else fair. An ask at or under our own bid on the fair
          is a bargain (bought, by us too), not an offer to match (owner, 2026-11-26: "i thought we always list or have a
@@ -51,12 +54,18 @@ import time
 TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "MaxMP": "MP", "Weapon Attack": "WATK",
        "Magic Attack": "MATK", "Weapon Def.": "WDEF", "Magic Def.": "MDEF", "Accuracy": "ACC", "Evasion": "EVA",
        "Speed": "SPD", "Jump": "JMP", "Critical Rate": "CR", "Critical Damage": "CD"}   # (research/equip_scrolled/build.py)
-IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (model.py IDENT_MIN / IDENT_HL / MIN_ASKS; ask_comp's 10th)
+# IDENT_MIN: the identical sales by other sellers a copy's group needs. 2 since the one-formula fair (owner, 2026-12-07:
+# "lets choose 2+ identical sales with new fair and 60k minimum for fair as the equipment buying requirements. of course
+# 15k profit and excluding the ones in the list of not traded"; 3 before): in 14 days 5 buys from 2-sale groups made
+# +3.9M with no loser; 13 from 1-sale groups lost 7.5M net, the worst the highest fairs, so no fair floor saves them.
+IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 2, 5, 3, 10    # (the other three were the fair
+# before 2026-12-07's, half every 5 sales and the 10th percentile of 3+ asks: only its replays in research/ read them)
 MIN_FAIR, CONS_N = 60_000, 10                         # (the tab's MIN_FAIR and CONS_N; 60,000 since 2026-11-28, owner: "i
 # want to make each trip worthwhile": under it a trip made ~32k and its copy took ~13 h to sell, scrolls ~47k in under an
 # hour; was 40,000, which NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
+import fair_formula as F
 import buy_rule as _BR   # (its cap: the S-curves' own, 0.80 x our list price; buy_rule imports nothing at load)
 CURVE = {"lo": 0.4303, "hi": 0.8858, "mid": 408_123, "g": 3.3806, "cap": _BR.S_CEILING}   # the cheapest 3% of price / base,
 #  fitted under the 0.78 cap on every identical sale and the cheapest quarter of each group's listings under its base, all
@@ -168,36 +177,53 @@ def serial_key(serial):
     return serial[6:] if serial.startswith("000000") else serial[:10]
 
 
-def price(group, seller, serial, now_ms=None):
+def price(group, seller, serial, now_ms=None, ours=()):
     """{n, na, fair, c1, sell, stood, fair_used, bid, newest, stale, n3, demand, raw} of a copy of this group (fair, c1
     and stood after the demand discount, DEMAND_K: `demand` its factor, n3 the identical sales in the last DEMAND_D days,
-    raw the three before it) (the table's {"s": [[price,
+    raw the three before it; s_med, s_n, q_med, q_n, s_w: the formula's four numbers and the sales median's share)
+    (the table's {"s": [[price,
     seller, serial, t]] its sales in time order (t: ms; newest: the latest t of those counted, None without times), "a":
     [[price, seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold,
-    each at its latest listing}) offered by seller, or None under IDENT_MIN sales. now_ms: now (a test's)."""
-    serial = serial_key(serial)   # (the table's too, below: one made before 2026-11-22 holds whole serials)
-    used = [(p, t) for p, s, c, *t in group["s"] if s != seller and (serial is None or serial_key(c) != serial)]
+    each at its latest listing; "s0": its sales before those of "s", for the sales median alone (a group whose N asks
+    for more than the last 20); "ns", "nt": its sales N and that N's time; "q", "nq", "nqt": its quote median, N and
+    time}) offered by seller, or None under IDENT_MIN sales. ours: the serial keys of copies that are no sale, offer or
+    unsold copy to price by (store.equip_fair: the ones we hold). now_ms: now (a test's)."""
+    skip = (set(ours) | {serial_key(serial)}) - {None}   # (the table's too, below: one made before 2026-11-22 holds whole serials)
+    other = lambda s, c: s != seller and serial_key(c) not in skip   # noqa: E731
+    used = [(p, t) for p, s, c, *t in group["s"] if other(s, c)]
     sales = [p for p, _ in used]
     n = len(sales)
     if n < IDENT_MIN:
         return None
-    y = [math.log10(p) for p in sales]
-    s5 = wmedian(y, [0.5 ** ((n - 1 - k) / IDENT_HL) for k in range(n)])
-    asks = [math.log10(p) for p, s, c in group["a"] if s != seller and (serial is None or serial_key(c) != serial)]
-    asks = [a for a in asks if a <= s5 + math.log10(ASK_MAX)]
-    fair = 0.5 * s5 + 0.5 * percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else s5
     now = time.time() * 1000 if now_ms is None else now_ms
+    v, N = value([(p, t[0] if t else None) for p, t in used], now)
+    # the formula's sales side: N of the sales counted here, and of the group's sales older than the table's rows
+    ns = N
+    if group.get("ns") is not None:
+        ns += max(0.0, F.n_at(group["ns"], group["nt"], now) - value([(r[0], r[3] if len(r) > 3 else None) for r in group["s"]], now)[1])
+    # (the median's window: at a high N the formula asks for more than the table's last 20, its "s0" rows before them)
+    older = [math.log10(p) for p, s, c, *_ in group.get("s0", ()) if other(s, c)]
+    # (its half-life from N as of the group's newest sale, as the server and the research take it: a quiet group's
+    #  median stays where its last sale left it; faded to now it shrank the window: 1,000,000 to 400,000 in 8 quiet days)
+    nt = group.get("nt")
+    if nt is None:
+        nt = max((t[0] for _, t in used if t), default=None)
+    n_new = ns if nt is None else ns * 2 ** (max(0.0, now - nt) / F.HALF_MS)
+    s_med = F.wmedian(older + [math.log10(p) for p in sales], F.half_n(n_new, F.SALES))
+    q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
+    fair = F.fair(s_med, ns, math.log10(q) if q else None, nq, F.PREMIUM["equipment"])
+    asks = [math.log10(p) for p, s, c in group["a"] if other(s, c)]
+    asks = [a for a in asks if a <= s_med + math.log10(ASK_MAX)]
     times = [t[0] for _, t in used if t]
     n3 = sum(t > now - DEMAND_D * 86_400_000 for t in times) if len(times) == n else None   # (a table without times: no cut)
     d = 1 - DEMAND_K / math.sqrt(1 + n3) if n3 is not None else 1.0
     raw = {"fair": 10 ** fair, "c1": round(10 ** min(asks)) if asks else None}
     fair = raw["fair"] * d
     c1 = round(raw["c1"] * d) if asks else None
-    stood = [p for p, s, c in group.get("w", ()) if s != seller and (serial is None or serial_key(c) != serial)]
+    stood = [p for p, s, c in group.get("w", ()) if other(s, c)]
     raw["stood"] = min(stood) if stood else None
     stood = round(raw["stood"] * d) if stood else None
     # the buy rule: what we expect to get, our list fair (no higher than the cheapest unsold copy) x the chance it sells
-    v, N = value([(p, t[0] if t else None) for p, t in used], now)
     chance = N / (N + CHANCE_A)
     expect = lambda f: (min(f, raw["stood"]) if raw["stood"] is not None else f) * chance   # noqa: E731
     b0 = share(expect(fair)) * expect(fair)   # (the bid on fair before the rival cap: an ask at or under it is a bargain)
@@ -206,7 +232,8 @@ def price(group, seller, serial, now_ms=None):
     base = expect(sell)
     bid = share(base) * base
     return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "n3": n3, "demand": d, "raw": raw,
-            "value": v, "N": N, "chance": chance, "base": base, "fair_used": base, "bid": bid}
+            "value": v, "N": N, "chance": chance, "base": base, "fair_used": base, "bid": bid,
+            "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0}
 
 
 # The base copy of these items (the game's own stats, every upgrade slot left) is bought at any list fair, under MIN_FAIR
@@ -231,10 +258,10 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
         return False, "its stats or slots left not read", None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key)
     if group is None:
-        return False, "fewer than 3 identical sales", None
+        return False, f"fewer than {IDENT_MIN} identical sales", None
     p = price(group, seller, serial, now_ms)
     if p is None:
-        return False, "fewer than 3 identical sales by other sellers", None
+        return False, f"fewer than {IDENT_MIN} identical sales by other sellers", None
     if p["sell"] < MIN_FAIR and BASE_ANY_FAIR.get(int(item_id)) != key:   # (the owner's base copies: at any fair)
         return False, f"our list fair {p['sell']:,.0f} under {MIN_FAIR:,}", p
     if price_each > p["bid"]:
@@ -248,7 +275,8 @@ def self_check():
         key_of({"WATK": 7}, 0)
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0 and percentile([1.0, 2.0, 3.0, 4.0], 10) == 1.3
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
-    assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", "03") is None
+    assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", "03") is not None
+    assert price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (one sale left: under IDENT_MIN)
     # the unsold copies of the last days cap the buy limit, never the fair nor the price to sell at; the copy's own seller's
     # and its own reading don't count
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
@@ -328,6 +356,30 @@ def self_check():
     n9 = 5 * 0.5 ** (9 / HALF_D)
     assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - n9 / (n9 + CHANCE_A)) < 1e-6
     assert p["bid"] > 3_000_000 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
+    # the one formula (fair_formula.py): the table's quote side pulls the fair to Q / 1.10 by w = Ns / (Ns + 10 Nq / (Nq + 30));
+    # a table without it: the sales median
+    fq = {"s": [[100_000, "a", "01", 0], [100_000, "b", "02", 0], [100_000, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0,
+          "q": 220_000, "nq": 30.0, "nqt": 0}
+    p, w = price(fq, "x", None, now_ms=0), 3 / (3 + 10 * 30 / 60)
+    assert abs(p["s_w"] - w) < 1e-12 and abs(p["fair"] - 100_000 ** w * 200_000 ** (1 - w)) < 1e-3 and p["q_med"] == 220_000
+    assert round(price({k: v for k, v in fq.items() if k not in ("q", "nq", "nqt")}, "x", None, now_ms=0)["fair"]) == 100_000
+    # Ns: the group's sales older than the table's rows count (the table's N over its rows'), the ones left out don't;
+    # the copies we hold (ours) are left out as the offering seller's are
+    assert abs(price(dict(fq, ns=10.0), "x", None, now_ms=0)["s_n"] - 10) < 1e-9
+    four = dict(fq, s=fq["s"] + [[900_000, "x", "04", 0]], ns=11.0)
+    for q in (price(four, "x", None, now_ms=0), price(four, "y", None, now_ms=0, ours={"04"}), price(four, "y", "04", now_ms=0)):
+        assert abs(q["s_n"] - 10) < 1e-9 and q["n"] == 3 and round(q["s_med"]) == 100_000
+    assert price(four, "y", None, now_ms=0)["n"] == 4
+    # a busy group (N 200: the median's window 120): the table's rows before its last 20 ("s0") count for the sales median,
+    # so 9 bargains among the last 20 don't halve it (Work Gloves, order 1834, 2026-12-07: 505k by 20 rows, 836k by 120);
+    # every other number is of the last 20 as before
+    busy = {"s": [[800_000, "a", f"{i:02d}", 0] for i in range(11)] + [[250_000, "b", f"{i:02d}", 0] for i in range(11, 20)],
+            "a": [], "ns": 200.0, "nt": 0}
+    assert round(price(busy, "x", None, now_ms=0)["s_med"]) == 250_000
+    busy["s0"] = [[800_000, "c", f"1{i:02d}", 0] for i in range(100)]
+    p = price(busy, "x", None, now_ms=0)
+    assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 20) < 1e-9
+    assert round(price(busy, "x", None, now_ms=8 * 86_400_000)["s_med"]) == 800_000   # (8 quiet days: the same median)
     print("equip_feed self-check ok")
 
 

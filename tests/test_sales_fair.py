@@ -1,5 +1,7 @@
-"""The sales-only fair (research/lean/sales_fair.py; owner, 2026-12-06): runs that each read only the new sales end where
-one run over all of them ends; a shop read again replaces its slot's sale; an equipment group in the buyer's table has
+"""The server's fair (research/lean/sales_fair.py; the one formula, fair_formula.py, since 2026-12-07): runs that each read
+only the new sales and scans end where one run over all of them ends; a shop read again replaces its slot's sale; the
+quotes (a shop session's first scan, our own stores' left out) pull the fair by the formula; an earlier model's state is
+never read on; an equipment group in the buyer's table has
 its sales and its copies' listings (the cheapest unsold copy caps the bid until it is seen sold; under 10 sales the
 cheapest other ask is the price to sell at), and equip_feed.price prices from it. Made-up sales in a temp folder; ends with "FAILURES: n".
 
@@ -15,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "research", "lean"))
 sys.path.insert(0, ROOT)
 import equip_feed as EF  # noqa: E402
+import fair_formula as F  # noqa: E402
 import sales_fair as SF  # noqa: E402
 
 TMP = tempfile.mkdtemp()
@@ -29,7 +32,7 @@ def make_db(path):
     INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (4000000, 'Ore', 'Etc', 0, '100'),
         (1002000, 'Cap', 'Equip', 0, '1');
     CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT, machine TEXT, channel INTEGER, room INTEGER, seller TEXT,
-        seller_id INTEGER, shop_id INTEGER);
+        seller_id INTEGER, shop_id INTEGER, session_id INTEGER);
     CREATE TABLE listings (id INTEGER PRIMARY KEY, scan_id INTEGER, position INTEGER, item_id INTEGER, price INTEGER,
         quantity INTEGER, listed_quantity INTEGER, sold INTEGER, serial TEXT, stats TEXT, expires_at TEXT, bundle_size INTEGER);
     CREATE TABLE sales (id INTEGER PRIMARY KEY, scan_id INTEGER, listing_id INTEGER, item_id INTEGER, unit_price REAL,
@@ -49,10 +52,10 @@ def sale(db, i, item, price, seller="s", shop=None, pos=0, stats=None, serial=No
                "VALUES (?,?,?,?,1,1,?,'sold_on_first_sight',1,2)", (sid, lid, item, price, t))
 
 
-def listing(db, i, item, price, seller, stats, serial):
-    """A copy read unsold in a shop at minute i."""
-    sid = db.execute("INSERT INTO scans (scanned_at, machine, channel, room, seller) VALUES (?,?,?,?,?)",
-                     (f"2026-12-01T{i // 60:02d}:{i % 60:02d}:00", "pc", 1, 2, seller)).lastrowid
+def listing(db, i, item, price, seller, stats, serial, shop=None):
+    """A copy read unsold in a shop at minute i (shop: the shop's id, one opening; none: a scan without one, a shop of its own)."""
+    sid = db.execute("INSERT INTO scans (scanned_at, machine, channel, room, seller, seller_id, shop_id) VALUES (?,?,?,?,?,?,?)",
+                     (f"2026-12-01T{i // 60:02d}:{i % 60:02d}:00", "pc", 1, 2, seller, 7 if shop else None, shop)).lastrowid
     db.execute("INSERT INTO listings (scan_id, position, item_id, price, quantity, listed_quantity, sold, serial, stats) "
                "VALUES (?,0,?,?,1,1,0,?,?)", (sid, item, price, serial, stats))
 
@@ -100,8 +103,8 @@ for i in range(8):
 for i in range(8, 16):
     sale(db3, i, 1002000, 50000, seller=f"g{i}", stats=GOOD, serial=f"{i:016x}")
 SF.run(db3, SF.open_state(os.path.join(TMP, "e")), os.path.join(TMP, "oe"), log=lambda m: None)
-checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 3 left out)",
-               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
+checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 2 left out: equip_feed.IDENT_MIN)",
+               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 14)))
 
 # the buyer's table: a group's listings. The cheapest copy unsold caps the bid and, under 10 sales, is the price to sell
 # at; our own store's copy is an offer to match but no cap; a copy seen sold leaves
@@ -118,6 +121,8 @@ SF.run(db4, st4, o4, log=lambda m: None)
 g = group()
 now = SF.meta(st4, "ask_now")
 p = EF.price(g, "x", None, now_ms=now)
+checks.append(("...its sales N and its quote side for the formula: the two other sellers' first-scan asks",
+               (round(g["ns"]), g["q"], round(g["nq"])), (5, 200_000, 2)))
 checks.append(("a group's unsold copies: each seller's cheapest, ours left out; its live asks: ours too",
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
 checks.append(("...the cheapest unsold copy caps the bid", (p["raw"]["stood"], p["bid"] < 200_000 * p["chance"]), (200_000, True)))
@@ -134,6 +139,72 @@ for i in range(30, 36):   # (10+ sales: the fair alone to sell at)
 SF.run(db4, st4, o4, log=lambda m: None)
 p = EF.price(group(), "x", None, now_ms=now)
 checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["raw"]["c1"] == 300_000, True))
+
+# the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
+# left out) pull the fair to Q / premium by w = Ns / (Ns + 10 Nq / (Nq + 30))
+db5 = make_db(os.path.join(TMP, "g.db"))
+for i in range(4):
+    sale(db5, i, 4000000, 100, seller=f"x{i}")
+for i, (price, seller, shop) in enumerate(((150, "q1", 1), (150, "q2", 2), (999, "q1", 1), (150, "q3", 3), (5, OURS, 4))):
+    listing(db5, 10 + i, 4000000, price, seller, None, None, shop=shop)
+st5, o5 = SF.open_state(os.path.join(TMP, "g")), os.path.join(TMP, "og")
+r5 = SF.run(db5, st5, o5, log=lambda m: None)
+row = next(r for r in json.load(open(os.path.join(o5, "fair_web", "items.json")))["items"] if r["key"] == "4000000")
+want = 100 ** row["s_w"] * (150 / F.PREMIUM["stackable"]) ** (1 - row["s_w"])
+checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"], row["q_med"], round(row["q_n"]), round(row["s_n"])),
+               (3, 150, 3, 4)))
+checks.append(("...the fair: the formula on the four numbers", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - 4 / (4 + 30 / 33)) < 2e-3),
+               (True, True)))
+st6, o6 = SF.open_state(os.path.join(TMP, "i")), os.path.join(TMP, "oi")
+for upto, upto_scan in ((2, 6), (None, None)):
+    SF.run(db5, st6, o6, log=lambda m: None, upto=upto, upto_scan=upto_scan)
+checks.append(("...two runs, each the new sales and scans only, end where one ends", table(o6), table(o5)))
+st7 = SF.open_state(os.path.join(TMP, "h"))
+SF.set_meta(st7, "last_sale", 3)   # (a state the sales-only model left: no model named)
+try:
+    SF.run(db5, st7, os.path.join(TMP, "oh"), log=lambda m: None)
+    stopped = False
+except SystemExit:
+    stopped = True
+checks.append(("an earlier model's state: the run stops, nothing rebuilt on its own", (stopped, SF.meta(st7, "last_sale")), (True, 3)))
+
+# the quote cache: groups written out and read back in the middle of a run (QUOTES_HELD) end as when all were held
+db8 = make_db(os.path.join(TMP, "j.db"))
+for i in range(12):
+    listing(db8, i, 4000000 + i % 3, 100 + i, f"s{i}", None, None, shop=100 + i)
+for i in range(3):
+    sale(db8, 20 + i, 4000000 + i, 100, seller=f"x{i}")
+
+
+def quote_state(tag, held):
+    keep, SF.QUOTES_HELD = SF.QUOTES_HELD, held
+    st = SF.open_state(os.path.join(TMP, tag))
+    SF.run(db8, st, os.path.join(TMP, "o" + tag), log=lambda m: None)
+    SF.QUOTES_HELD = keep
+    return st.execute("SELECT key, pts, q, n, nt FROM quote ORDER BY key").fetchall(), table(os.path.join(TMP, "o" + tag))
+
+
+small, big = quote_state("k", 2), quote_state("l", 3000)
+checks.append(("the quote cache: 3 groups through a cache of 2 end as through one that holds them all", (small == big, len(big[0])), (True, 3)))
+# a busy copy group (N 30: its median's window 22): the table's "s" its last 20 sales, "s0" the 2 before them
+db9 = make_db(os.path.join(TMP, "m.db"))
+for i in range(30):
+    sale(db9, i, 1002000, 500_000, seller=f"z{i}", stats=STATS, serial=f"{i:016x}")
+st9, o9 = SF.open_state(os.path.join(TMP, "m")), os.path.join(TMP, "om")
+SF.run(db9, st9, o9, log=lambda m: None)
+g9 = next(iter(json.load(open(os.path.join(o9, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"].values()))
+checks.append(("a busy copy group: the table's last 20 sales, and the 2 before them for its median", (len(g9["s"]), len(g9.get("s0", ())), round(g9["ns"])), (20, 2, 30)))
+
+# the one-off ceiling: no sale or quote of Gloves Accuracy Scroll: Intermediate over 1M counts
+db10 = make_db(os.path.join(TMP, "n.db"))
+for i in range(12):
+    sale(db10, i, 2040809, 200_000, seller=f"x{i}")
+for i in range(12, 16):
+    sale(db10, i, 2040809, 1_700_000, seller=f"x{i}")
+for i in range(16, 40):
+    listing(db10, i, 2040809, 1_700_000, f"q{i}", None, None, shop=i)
+SF.run(db10, SF.open_state(os.path.join(TMP, "n")), os.path.join(TMP, "on"), log=lambda m: None)
+checks.append(("the one-off ceiling: Gloves Accuracy's sales and quotes over 1M left out", table(os.path.join(TMP, "on"))["2040809"][:2], (200_000, 12)))
 
 bad = 0
 for name, got, want in checks:

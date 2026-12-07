@@ -1,0 +1,119 @@
+"""The fair price of a group from its four numbers (owner, 2026-12-07: "lets keep this one formula. lets implement this
+across all aspects of the code. including fair, buy triggers, sell listing"):
+
+    fair = S^w x (Q / premium)^(1 - w),    w = Ns / (Ns + A x Nq / (Nq + C))
+
+  S, Q     the sales median and the quote median: the weighted median of the side's last points (price each, in logs),
+           each counting half as much as the one H points newer; H an eighth of that side's N, 3 at least, 20 at most
+           for sales and 50 for quotes; the last 6 x H points (20 at least) count
+  Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
+  premium  how far quotes run over the next sale, by kind
+No sales: Q / premium. No quotes: S.
+
+A group: a non-equipment item; an equipment copy its item, stats and slots left. A quote: an unsold listing of the first
+read of a shop (one opening: the game's seller and shop ids), our own stores' left out. Measured in research/four_metrics (RESULTS.md: every sale 11-09 to
+12-06, 4 expanding folds; the mean miss of the next sale 10.82% on S alone, 10.31% on this; equipment 21.7 -> 19.1%).
+
+The one place the rule lives: the server's refresh (research/lean/sales_fair.py: items) and every PC
+(equip_feed.price: equipment copies) work their fairs out with it. Standard library only; times in ms.
+
+    python fair_formula.py      its self-check
+"""
+import math
+
+HALF_D = 4.0
+HALF_MS = HALF_D * 86_400_000
+N_PER = 8.0                                 # half every N / 8 points ...
+SALES, QUOTES = (3.0, 20.0), (3.0, 50.0)    # ... inside these limits
+A, C = 10.0, 30.0                           # the quotes' say: about 3 quotes to a sale at low quote N, 10 sales' worth at most
+PREMIUM = {"stackable": 1.043, "scroll": 1.041, "NX": 1.100, "equipment": 1.100}
+# One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
+# 1mil. one off exception"): Gloves Accuracy Scroll: Intermediate sells at 200-240k beside a cluster of 1.5-1.8M asks.
+PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote of it counts at, each
+
+
+def kind(item_id, category, is_cash):
+    """The premium's kind (an item the game's table doesn't have: NX, as the Fair tab's)."""
+    if is_cash is None or is_cash:
+        return "NX"
+    if category == "Equip":
+        return "equipment"
+    return "scroll" if int(item_id) // 10000 == 204 else "stackable"
+
+
+def keep(limits):
+    """The points a side keeps: all a later, higher N can ask for."""
+    return int(6 * limits[1])
+
+
+def half_n(n, limits):
+    """How many points newer a point counts double: an eighth of the side's N, inside the side's limits."""
+    return min(limits[1], max(limits[0], n / N_PER))
+
+
+def wmedian(lps, half):
+    """The weighted median of the newest 6 x half (20 at least) of the log prices, oldest first, each counting half as
+    much as the one `half` newer: the value where the weights, the values sorted, first reach half."""
+    lps = lps[-max(int(6 * half), 20):]
+    n = len(lps)
+    pairs = sorted((x, 0.5 ** ((n - 1 - i) / half)) for i, x in enumerate(lps))
+    mid, c = sum(w for _, w in pairs) / 2, 0.0
+    for x, w in pairs:
+        c += w
+        if c >= mid:
+            return x
+    return pairs[-1][0]
+
+
+def n_at(n, n_t, now):
+    """N as of `now` from its value at its newest point's time n_t (None: no point yet)."""
+    return 0.0 if n_t is None or not n else n * 0.5 ** (max(0.0, now - n_t) / HALF_MS)
+
+
+def add_n(n, n_t, t):
+    """(N, its time) after a point at t; one uploaded late counts as of the newest."""
+    if n_t is None or t >= n_t:
+        return n_at(n, n_t, t) + 1.0, t
+    return n + 0.5 ** ((n_t - t) / HALF_MS), n_t
+
+
+def weight(ns, nq):
+    """The sales median's share of the fair."""
+    d = ns + A * nq / (nq + C)
+    return ns / d if d > 0 else 1.0
+
+
+def fair(s, ns, q, nq, premium):
+    """The fair (log10) from the sales median s and the quote median q (log10; None: none) and their N's as of now."""
+    if q is None:
+        return s
+    q -= math.log10(premium)
+    if s is None:
+        return q
+    w = weight(ns, nq)
+    return w * s + (1 - w) * q
+
+
+def self_check():
+    assert half_n(1.0, SALES) == 3.0 and half_n(80.0, SALES) == 10.0 and half_n(1e4, SALES) == 20.0 and half_n(1e4, QUOTES) == 50.0
+    assert keep(SALES) == 120 and keep(QUOTES) == 300
+    assert wmedian([1.0, 5.0], 3.0) == 5.0 and wmedian([3.0, 1.0, 2.0], 3.0) == 2.0
+    assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (only the newest 20 count at half 3)
+    day = 86_400_000
+    n, t = add_n(0.0, None, 0)
+    n, t = add_n(n, t, 4 * day)            # (the first one four days old: half)
+    assert (n, t) == (1.5, 4 * day) and n_at(n, t, 8 * day) == 0.75 and n_at(n, t, 0) == 1.5
+    assert add_n(n, t, 0) == (2.0, 4 * day)   # (a point uploaded late: its weight as of the newest)
+    assert fair(None, 0, None, 0, 1.1) is None and fair(5.0, 3, None, 0, 1.1) == 5.0
+    assert abs(fair(None, 0, 5.0, 9, 1.1) - (5.0 - math.log10(1.1))) < 1e-12
+    assert weight(10, 0) == 1.0 and weight(0, 0) == 1.0 and abs(weight(5, 30) - 0.5) < 1e-12   # (30 quotes: 5 sales' worth)
+    assert weight(128, 1e9) > 0.92                                                          # (never over 10 sales' worth)
+    f = fair(5.0, 5, 6.0 + math.log10(1.1), 30, 1.1)
+    assert abs(f - 5.5) < 1e-12
+    assert kind(2040000, "Use", 0) == "scroll" and kind(4000000, "Etc", 0) == "stackable" and kind(1002000, "Equip", 0) == "equipment"
+    assert kind(5000000, "Cash", 1) == "NX" and kind(1, None, None) == "NX" and kind(1002000, "Equip", 1) == "NX"
+    print("fair_formula self-check ok")
+
+
+if __name__ == "__main__":
+    self_check()

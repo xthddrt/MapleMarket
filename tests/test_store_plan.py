@@ -116,7 +116,8 @@ _got.append(round(_fair_of(1002000, _copy, 7)))
 _g["a"], _g["w"] = [[50_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
 _rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
 checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price",
-               (_rower[0] < 100_000, _rower[1]), (True, round(10 ** (0.5 * 5 + 0.5 * 5.079181246047625)))))
+               (_rower[0] < 100_000, _rower[1]), (True, 100_000)))   # (its fair, the sales median: this table has no quote
+# side; until 2026-12-07 half the 10th percentile of the three 120,000 asks, 109,545)
 checks.append(("listed 6 h+ unsold (owner, 2026-11-27; listed time and 6 h, 2026-12-07): the lowest of fair, the cheapest "
                "offer now and the cheapest unsold one of the last 3 days (97,000); under 6 h listed its fair (100,000); not "
                "listed yet: its fair; a cheaper live offer",
