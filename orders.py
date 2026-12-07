@@ -221,7 +221,7 @@ def _for_me():
 def pending():
     """True if orders are waiting (the money account only; with two money accounts, the one that takes the orders now:
     money_swap.serves_orders)."""
-    return _state["open"] > 0 and is_money() and _serves()
+    return (_state["open"] > 0 or bool(LATER)) and is_money() and _serves()
 
 
 FORCE_SERVE = [False]   # (money_swap: both accounts shops, the richer serves the buy orders: its store closed meanwhile)
@@ -241,20 +241,26 @@ def noticed_note():
     return f" (the poll saw it {time.time() - since:.2f}s ago)" if since else ""
 
 
-def claim():
+LATER = []   # batches claimed during a trip that it doesn't take (room_crawler.more_here): the next trips, _serve_orders
+
+
+def claim(shop=None):
     """The next trip's orders: the oldest open one and the others in its channel and room ([] if none). Orders older
     than max_age_s() are reported "skipped" (so they don't stay open) and the next batch claimed. None claimed by a
-    money account that doesn't take the orders now (two money accounts: money_swap.serves_orders)."""
+    money account that doesn't take the orders now (two money accounts: money_swap.serves_orders).
+    shop: {"channel", "room", "seller"}: that shop's open orders only (room_crawler.more_here, the buyer in it), one
+    try. A server from before 2026-12-07 doesn't know it and answers as for any claim: the caller checks."""
     if not _serves():
         return []
     while True:
         try:
             import money_swap
             import traders
-            r = sync_client.post(sync_client.load_config(), "/api/orders/claim",
-                                 {"machine": _cfg().get("machine"), "race": money_swap.races_orders(),
-                                  "max_age_s": max_age_s(), "account": money_swap.account() or traders.account() or None},
-                                 timeout=CLAIM_TIMEOUT_S)
+            body = {"machine": _cfg().get("machine"), "race": money_swap.races_orders(), "max_age_s": max_age_s(),
+                    "account": money_swap.account() or traders.account() or None}
+            if shop:
+                body["shop"] = shop
+            r = sync_client.post(sync_client.load_config(), "/api/orders/claim", body, timeout=CLAIM_TIMEOUT_S)
         except Exception as e:
             _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
             return []
@@ -263,13 +269,14 @@ def claim():
             import buyer
             buyer.take_prices(r["feed"], r.get("feed_snapshot_ms"))
         if not got:
-            _state["open"] = 0   # (none to take: the idle loop waits again, not claiming over and over; the poll
-            WAKE.clear()         #  tells the next one)
+            if not shop:   # (none in that one shop says nothing of the others)
+                _state["open"] = 0   # (none to take: the idle loop waits again, not claiming over and over; the poll
+                WAKE.clear()         #  tells the next one)
             return []
         _state["open"] = max(0, _state["open"] - len(got))
         if not _state["open"]:
             WAKE.clear()
-        _log({"claimed": got})
+        _log({"claimed": got, **({"in_shop": shop} if shop else {})})
         limit = max_age_s()
         age = {o["id"]: age_s(o) for o in got}   # (once: the report below can take minutes)
         stale = [o for o in got if age[o["id"]] > limit]
@@ -277,7 +284,7 @@ def claim():
             report(stale, {o["id"]: f"skipped: seen {age[o['id']] / 60:.0f} min before the money account got to it "
                                     f"(over {limit / 60:.0f} min old)" for o in stale})
         fresh = [o for o in got if age[o["id"]] <= limit]
-        if fresh:
+        if fresh or shop:
             return fresh
 
 

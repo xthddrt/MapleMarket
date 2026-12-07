@@ -1543,12 +1543,43 @@ def next_order(todo, feed):
     return max(todo, key=lambda o: o.get("expected_profit") or 0)   # (max keeps the first of equals: the list's order)
 
 
-def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
+TOP_UPS = 3   # more_here asked at most this many times in one shop visit
+
+
+def more_here(o0, trip):
+    """In the shop of order o0 with its orders bought: the ones made for that same shop since our claim (owner,
+    2026-12-07: "if its in one shop you always complete buying in that one shop"; Illusionists left TwilySpark's shop
+    at 00:35:35 with 6 of its 12 listings bought, the other 6's orders made a second after our claim, and walked out and
+    back in for them: 4.7 s, every one of them 7.6 s later), claimed now (orders.claim, this shop only) and added to the
+    trip (its batch, reported with it). [] at once when the poll knows of none open. What this visit doesn't take (an
+    old server's answer for another shop or room, one the buy rule declines, a test order, more than our mesos cover)
+    goes to orders.LATER, the next trip's, through the usual checks there."""
+    import buyer
+    import orders
+    import traders
+    if not orders.pending():
+        return []
+    key = lambda o: (o.get("channel"), o.get("room"), str(o.get("seller") or "").lower())   # noqa: E731
+    got = orders.claim(shop={"channel": o0["channel"], "room": o0["room"], "seller": o0["seller"]})
+    go = [o for o in got if key(o) == key(o0) and o.get("slot") and not buyer.is_test_order(o)
+          and buyer.order_units(o)[0] != 0]
+    if go and buyer.mesos_from_server() and buyer.mesos_confirmed():
+        go = traders.split_whole(go, buyer.LAST_MESOS[0])[0]
+    rest = [o for o in got if o not in go]
+    if rest:
+        orders.LATER.append(rest)
+    trip.extend(go)
+    return go
+
+
+def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None):
     """Buy orders' offers in the shop open now (its sign clicked at t0, time.time() before the click), the fast buy's
     way: each order's slot by the server's list of the shop, the list turned to its page one notch at a time, that row
     bought (unread when the server's list has it and the page turn was seen; else the row's reading decides). by_server:
-    packet_shop.order_slot's answers when already asked. Returns the orders it couldn't get to (another seller's shop,
-    the row not the offer, the window gone): the caller reads the room for those."""
+    packet_shop.order_slot's answers when already asked. more: called when the orders in hand are done, for any made
+    for this shop since (more_here; up to TOP_UPS times), bought in this same visit from where the list stands. Returns
+    the orders it couldn't get to (another seller's shop, the row not the offer, the window gone): the caller reads the
+    room for those."""
     import buyer
     import packet_shop
     left_over = []
@@ -1574,7 +1605,18 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
     per_page, page = max(1, len(rows)), 0
     on_page = True   # every wheel notch so far seen to move the list: the page shown is page (the row is k % per_page)
     marks = [(mark, time.time())]   # (where the seconds before the row go: printed with the buy)
-    while todo:
+    tops = 0
+    while True:
+        if not todo and more is not None and tops < TOP_UPS:   # (the window gone: the loop below hands them on)
+            tops += 1
+            todo = list(more())   # (made for this shop since our claim: bought now, never a second visit)
+            for x in todo:
+                by_server[x["id"]] = packet_shop.order_slot(t0, x, newest=True)
+            if todo:
+                print(f"  fast buy: {len(todo)} more order(s) for this shop since our claim: bought in this visit "
+                      f"({', '.join(str(x['id']) for x in todo)})", flush=True)
+        if not todo:
+            break
         o = next_order(todo, packet_shop.FEED)
         todo.remove(o)
         got = by_server[o["id"]]
@@ -1700,16 +1742,19 @@ def orders_by_server(hwnd, opened, t0, room):
     return seller
 
 
-def fast_order_visit(hwnd, room, batch):
+def fast_order_visit(hwnd, room, batch, trip=None):
     """Buy orders' offers the fastest way (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
     notice to the buy"): no look at the room: each order's shop is double-clicked at the sign point it was seen at (every
     PC enters a room at the same spot, so the view is the same: a full look matched it within TARGET_NEAR_PX); in the
     shop nothing is read: the list is turned to the order's slot and that row bought if it's the order's offer
     (buyer.buy_order_now; a row sold since is reported so). Nothing is saved (no scan, no crawl). Returns the orders it
-    couldn't get to (the shop didn't open there, or that row isn't the offer): the caller reads the room for those."""
+    couldn't get to (the shop didn't open there, or that row isn't the offer): the caller reads the room for those.
+    Before it leaves a shop, the orders made for it since the claim are bought too (more_here), added to trip (the
+    trip's batch: batch itself unless given)."""
     import buyer
     import packet_shop
     import room_mover
+    trip = batch if trip is None else trip
     packet_shop.start(lambda *_: None)   # (the server's list of the shop opened: packet_shop.order_slot)
     left_over, by_shop = [], {}
     for o in batch:
@@ -1753,7 +1798,8 @@ def fast_order_visit(hwnd, room, batch):
             left_over += shop_orders
             continue
         print(f"  fast buy: shop at ({x}, {y}) open in {time.time() - t0:.2f}s")
-        left_over += buy_in_shop(hwnd, anchor, shop_orders, t0, room)
+        left_over += buy_in_shop(hwnd, anchor, shop_orders, t0, room,
+                                 more=lambda o0=shop_orders[0]: more_here(o0, trip))
         if (x0, y0) == list(by_shop)[-1]:
             buyer.after_buy_pause()   # (nothing left to buy here: the way out at a person's pace)
         leave_shop(hwnd)

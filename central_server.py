@@ -1295,7 +1295,7 @@ def _hot_claims(db, account, live, max_age_s):
     if me is None:
         return []
     cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "claimed_by",
-            "passed_by")
+            "passed_by", "seller")
     rows = [dict(zip(cols, r)) for r in db.execute(
         f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'claimed' AND claimed_by != ? AND (for_account IS NULL "
         "OR for_account = ?) AND julianday(created_at) >= julianday('now') - ? / 86400.0 ORDER BY id",
@@ -1457,15 +1457,28 @@ def _most_profit(orders):
     return max(orders, key=lambda r: (r.get("expected_profit") or 0, -r["id"]))
 
 
+def _in_shop(shop):
+    """A test of an order row (a dict): in that shop, {"channel", "room", "seller"} (claim_orders' "shop"); every order
+    when none is given."""
+    if not shop:
+        return lambda r: True
+    at = (int(shop["channel"]), int(shop["room"]), str(shop.get("seller") or "").lower())
+    return lambda r: (r.get("channel"), r.get("room"), str(r.get("seller") or "").lower()) == at
+
+
 def claim_orders(body):
     """The money account takes the open order of highest expected profit (the oldest of equals; owner, 2026-12-05: "the
     next one queued is always the one with highest expected profit") and every other open one in its channel and room
     (one trip):
     {"machine": name} -> {"orders": [...]} (none: []). With "race": true (two money accounts, neither the shop: owner,
     2026-10-13, "both go for it. so its a race to see who gets it first") an order another account has already taken
-    can be taken too, once per account, while it isn't done."""
+    can be taken too, once per account, while it isn't done.
+    With "shop": {"channel", "room", "seller"} (a buyer in that shop with nothing left to buy: room_crawler.more_here)
+    only that shop's orders, by the same rules: the ones made for it since the trip's claim are bought before it leaves
+    (owner, 2026-12-07: "if its in one shop you always complete buying in that one shop")."""
     machine = str(body.get("machine") or "")
     race = bool(body.get("race"))
+    here = _in_shop(body.get("shop"))
     account = body.get("account")   # (an order for one account, for_account, goes only to a claim naming it)
     mine = lambda r: r["for_account"] is None or r["for_account"] == account
     with ops_lock:
@@ -1479,7 +1492,8 @@ def claim_orders(body):
                     "SELECT * FROM buy_orders WHERE status = 'open' OR (status = 'claimed' AND julianday(created_at) >= "
                     "julianday('now') - ? / 86400.0) ORDER BY id", (float(body.get("max_age_s") or 180),))]
                 held = _held_by(db, account)   # (a buyer/seller account racing: never a kind it holds back)
-                open_ = [r for r in open_ if not taken(r) and mine(r) and item_group(r.get("item_id")) not in held]
+                open_ = [r for r in open_ if not taken(r) and mine(r) and item_group(r.get("item_id")) not in held
+                         and here(r)]
                 if not open_:
                     return {"orders": []}
                 top = _most_profit(open_)
@@ -1493,15 +1507,15 @@ def claim_orders(body):
                     #  when fewer than two are live); with two or more, a claim naming no account, or one not live,
                     #  gets none of them. Only the columns routing needs read first: an order nobody can take waits open)
                     cols = ("id", "channel", "room", "for_account", "price", "bundle_size", "units", "item_id", "age_s",
-                            "expected_profit", "raced_by", "passed_by")
+                            "expected_profit", "raced_by", "passed_by", "seller")
                     cand = [dict(zip(cols, r)) for r in db.execute(
                         "SELECT id, channel, room, for_account, price, bundle_size, units, item_id, (julianday('now') - "
-                        "julianday(created_at)) * 86400.0, expected_profit, raced_by, passed_by FROM buy_orders WHERE "
-                        "status = 'open' AND (for_account IS NULL OR for_account = ?) ORDER BY id", (account,))]
-                    cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account)]
+                        "julianday(created_at)) * 86400.0, expected_profit, raced_by, passed_by, seller FROM buy_orders "
+                        "WHERE status = 'open' AND (for_account IS NULL OR for_account = ?) ORDER BY id", (account,))]
+                    cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account) and here(r)]
                     # (a room with a HOT_PROFIT order another account claimed: raced at once when it pays more than
                     #  what's routed here, _hot_claims)
-                    hot = _hot_claims(db, account, live, float(body.get("max_age_s") or 180))
+                    hot = [r for r in _hot_claims(db, account, live, float(body.get("max_age_s") or 180)) if here(r)]
                     profit = lambda rs: max((r.get("expected_profit") or 0) for r in rs)
                     if hot and (not cand or profit(hot) > profit(cand)):
                         ids = [r["id"] for r in hot]
@@ -1518,12 +1532,14 @@ def claim_orders(body):
                 else:
                     first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
                                        "OR for_account = ?) ORDER BY COALESCE(expected_profit, 0) DESC, id LIMIT 1",
-                                       (account,)).fetchone()
+                                       (account,)).fetchone() if not body.get("shop") else \
+                        {"channel": int(body["shop"]["channel"]), "room": int(body["shop"]["room"])}
                     if first is None:
                         return {"orders": []}
                     rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
                                                         "room = ? AND (for_account IS NULL OR for_account = ?) ORDER BY id",
                                                         (first["channel"], first["room"], account))]
+                    rows = [r for r in rows if here(r)]
         finally:
             db.row_factory = None
         for r in rows:

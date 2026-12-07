@@ -2651,7 +2651,7 @@ def order_trip(hwnd, batch, log=print, db=None):
                     room_crawler.leave_shop(hwnd)
                     if not leave_room(hwnd, log) or not enter_room_rush(hwnd, room, sign, log):
                         raise RuntimeError(f"couldn't get from room {here} into room {room}")
-                    left = room_crawler.fast_order_visit(hwnd, room, left)
+                    left = room_crawler.fast_order_visit(hwnd, room, left, trip=batch)
             except room_crawler.login.Disconnected:
                 raise   # (the runner's next pass logs back in)
             except Exception as e:
@@ -2772,6 +2772,8 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
     queue = [list(first)] if first else []   # (first: a batch claimed already, e.g. by a shop before closing its store)
     tripped = False
     while True:
+        if not queue and orders.LATER:   # (claimed in a shop on the last trip, not taken there: room_crawler.more_here)
+            queue.append(orders.LATER.pop(0))
         batch = queue.pop(0) if queue else orders.claim()
         if not batch:
             break
