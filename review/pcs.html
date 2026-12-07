@@ -8,7 +8,7 @@
   /* the look of deviation.html */
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
-    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --sign: #4ea1ff; --on-ink: #121212; color-scheme: dark;
+    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --sign: #4ea1ff; --down: #6f6f69; --on-ink: #121212; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -30,9 +30,11 @@
   th.l, td.l { text-align: left; }
   td.line { white-space: normal; min-width: 260px; max-width: 520px; color: var(--muted); font-size: 12px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
-  .scraping .dot, .store .dot, .order .dot, .fm .dot { background: var(--ok); } .off .dot { background: var(--bad); }
+  .scraping .dot, .store .dot, .order .dot, .fm .dot, .setup .dot { background: var(--ok); } .off .dot { background: var(--bad); }
+  /* a buyer/seller (owner, 2026-12-07): amber, up but no move for 5 min; grey, closed (its beats stopped) */
+  .store_idle .dot, .fm_idle .dot { background: var(--warn); } .down .dot { background: var(--down); }
   .signin .dot { background: var(--sign); } td.signin { color: var(--sign); font-weight: 600; } tr.signin td.line { color: var(--ink); }
-  tr.off td { opacity: .7; }
+  tr.off td { opacity: .7; } tr.down td { opacity: .55; }
   .err { color: var(--bad); }
   /* the uptime grid: a dot per 2 hours, GitHub's greens (owner, 2026-12-02) */
   .up { overflow-x: auto; }
@@ -70,27 +72,38 @@ function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from th
 }
 // (owner, 2026-12-06: "i care if its scraping"; a buyer/seller: "if it is in store, in route to order or in fm. and time til
 //  last order. or time since store has been up"; "keep the waiting for your sign-in flag")
+// (owner, 2026-12-07: "it really should show grey like everything else if down and some sort of color if no movement for say
+//  5min like in shop so i know the different status")
 const STATE = {scraping: "scraping", off: "not scraping", store: "in its store", order: "on the way to an order",
-               fm: "waiting in the FM", signin: "needs your sign-in"};
+               fm: "waiting in the FM", signin: "needs your sign-in", setup: "setting up its store",
+               store_idle: "in its store", fm_idle: "waiting in the FM", down: "off"};
+function stateText(p) {
+  const t = STATE[p.status] || esc(p.status);
+  if (p.status.endsWith("_idle")) return `${t} · no move ${ago(p.moved_at)}`;
+  if (p.status === "down") return `${t} · last heard ${ago(p.beat_at)} ago`;
+  return t;
+}
 function render() {
   if (!data) return;
-  const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, R = data.rooms;
+  const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, tradersUp = data.pcs.filter(p => p.trader && p.status !== "down").length, R = data.rooms;
   document.getElementById("sum").innerHTML =
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
-    `<span><b>${traders}</b> buyer/seller</span>` +
+    `<span><b>${tradersUp}</b> of ${traders} buyer/seller up</span>` +
     (R.most_at ? `<span>most stale channel <b>${ago(R.most_at)}</b> (${esc(R.most)}, next handed out)</span>` : "") +
     (R.median_at ? `<span>median channel <b>${ago(R.median_at)}</b> (of ${R.channels})</span>` : "") +
     (R.n ? "" : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
     `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td><td class="l">${esc(p.trader || p.account || "—")}</td>
-    <td class="l ${p.status}"><span class="dot"></span>${STATE[p.status] || esc(p.status)}</td>
+    <td class="l ${p.status}"><span class="dot"></span>${stateText(p)}</td>
     <td>${p.trader ? "" : p.channel ?? "—"}</td><td>${p.trader ? "" : p.rooms_1h ?? 0}</td><td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
     <td>${p.store_since ? ago(p.store_since) : ""}</td>
     <td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : ""}</td></tr>`).join("");
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
-    `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game.`;
+    `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game. ` +
+    `A buyer/seller: green while it moves (an order's trip, setting up its store, or a move in the last ${data.idle_s / 60} min), ` +
+    `amber when it has sat in its store or the FM longer, grey once it's closed (no word from it for ${data.live_s} s).`;
 }
 function upLevel(f) { return f <= 0 ? "" : f >= 0.9 ? "g4" : f >= 0.6 ? "g3" : f >= 0.3 ? "g2" : "g1"; }
 function renderUptime() {   // today and the 2 days before, in this browser's time: a dot per 2 hours, its green the share live

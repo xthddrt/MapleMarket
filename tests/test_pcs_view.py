@@ -75,11 +75,43 @@ checks.append(("buyer/sellers: waiting in the FM, in its store (and since when),
                (v["buy-a"]["status"], v["buy-b"]["status"], v["buy-b"]["store_since"] is not None, v["buy-c"]["status"]),
                ("fm", "store", True, "order")))
 checks.append(("... the time of its last order bought", v["buy-a"]["order_at"] is not None, True))
+
+# (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything else if down and
+#  some sort of color if no movement for say 5min like in shop"): closed once its beats stop, idle after 5 min with no move
+for machine in ("buy-d", "buy-e", "buy-f"):
+    cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
+cs.DB.commit()
+for account, machine, store_open, setup in (("D", "buy-d", 0, 0), ("E", "buy-e", 1, 0), ("F", "buy-f", 0, 1)):
+    cs.trader_beat({"account": account, "machine": machine, "mesos": 1, "store_open": store_open, "store_setup": setup,
+                    "in_game": True})
+o.execute("UPDATE traders SET moved_at = ? WHERE account IN ('A', 'B', 'D')", (ts_(10),))   # (their last move 10 min ago)
+o.execute("UPDATE traders SET at = ? WHERE account = 'E'", (ts_(3),))   # (E: closed 3 min ago, in its store then)
+o.execute("INSERT INTO buy_orders (created_at, channel, room, status, claimed_by, result, done_at) VALUES "
+          "(?, 1, 1, 'done', 'buy-d', 'not bought: sold before the click', ?)", (ts_(3), ts_(2)))   # (D: a trip 2 min ago)
+o.commit()
+cs._PCS[:] = [0.0, None]
+v = {p["machine"]: p for p in cs._pcs_make()["pcs"]}
+checks.append(("no move for 5 min: idle in its store (B), idle in the FM (A, its last trip 25 min ago); a trip 2 min ago is a "
+               "move (D); a store being set up (F); one claimed stays on the way (C)",
+               [v[m]["status"] for m in ("buy-b", "buy-a", "buy-d", "buy-f", "buy-c")],
+               ["store_idle", "fm_idle", "fm", "setup", "order"]))
+checks.append(("... closed (no beat for 3 min, over TRADER_LIVE_S): down, no store-up time, when it was last heard",
+               (v["buy-e"]["status"], v["buy-e"]["store_since"], v["buy-e"]["beat_at"]), ("down", None, ts_(3))))
+checks.append(("... the buyers/sellers stay together, a closed one too (after the sign-in, before the scrapers)",
+               [p["machine"] for p in cs._PCS[1]["pcs"]][:7], ["sign", "buy-a", "buy-b", "buy-c", "buy-d", "buy-e", "buy-f"]))
+moved = lambda a: o.execute("SELECT moved_at FROM traders WHERE account = ?", (a,)).fetchone()[0]  # noqa: E731
+cs.trader_beat({"account": "B", "machine": "buy-b", "mesos": 2, "store_open": 1, "in_game": True})
+checks.append(("a beat with the same state (its mesos changed): no move", moved("B"), ts_(10)))
+cs.trader_beat({"account": "E", "machine": "buy-e", "mesos": 1, "store_open": 1, "in_game": True})
+checks.append(("back after 3 min with no beat (a start): a move", moved("E") > ts_(1), True))
+cs.trader_beat({"account": "D", "machine": "buy-d", "mesos": 1, "store_open": 0, "in_game": True, "channel": 7})
+checks.append(("another channel: a move", moved("D") > ts_(1), True))
 checks.append(("a PC waiting for the owner's sign-in: signin, listed first", (v["sign"]["status"], cs._PCS[1]["pcs"][0]["machine"]),
                ("signin", "sign")))
 checks.append(("... no restarts, log lines or shops read any more", {"line", "starts_6h", "visits_1h", "active_24h"} & set(v["scr-on"]), set()))
 cs.trader_beat({"account": "B", "machine": "buy-b", "mesos": 1, "store_open": 0, "in_game": True})
 checks.append(("its store closed: no store-up time", o.execute("SELECT store_since FROM traders WHERE account = 'B'").fetchone()[0], None))
+checks.append(("... and a move", moved("B") > ts_(1), True))
 n = cs.pc_dots_update(force=True)
 spans = cs.pc_dot_spans(cs._ops_ro())
 checks.append(("dots: a scraper's shop reads and a buyer/seller's lines; a scraper's log lines not",

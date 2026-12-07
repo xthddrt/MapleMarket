@@ -886,6 +886,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN store_since TEXT")
     if "stock" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN stock INTEGER")   # (... and before the store rows its stock fills, 2026-12-06)
+    if "moved_at" not in tcols:   # (... and before its last move, the PCs tab's idle colour, 2026-12-07)
+        db.execute("ALTER TABLE traders ADD COLUMN moved_at TEXT")
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -1395,16 +1397,25 @@ def trader_beat(body):
         setup = int(bool(body.get("store_setup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
-                   "holds, setup, channel, fullest, tabs, stock, store_since) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
-                   "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END) ON CONFLICT(account) "
+                   "holds, setup, channel, fullest, tabs, stock, store_since, moved_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
+                   "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END, "
+                   "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
                    "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs, stock = excluded.stock, "
-                   "store_since = CASE WHEN excluded.store_open = 1 THEN COALESCE(traders.store_since, excluded.at) END",
+                   "store_since = CASE WHEN excluded.store_open = 1 THEN COALESCE(traders.store_since, excluded.at) END, "
+                   # (its last move, the PCs tab's idle colour: back after TRADER_LIVE_S with no beat (a start), its store
+                   #  opened, closed or being set up, in or out of the game, another channel; an order's trip is the
+                   #  buy order's own times)
+                   "moved_at = CASE WHEN traders.moved_at IS NULL OR julianday(excluded.at) - julianday(traders.at) > ? / "
+                   "86400.0 OR traders.store_open IS NOT excluded.store_open OR traders.setup IS NOT excluded.setup OR "
+                   "traders.in_game IS NOT excluded.in_game OR traders.channel IS NOT excluded.channel THEN excluded.at "
+                   "ELSE traders.moved_at END",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    holds, setup, num("channel"), fullest, tabs, num("stock"), int(bool(body.get("store_open")))))
+                    holds, setup, num("channel"), fullest, tabs, num("stock"), int(bool(body.get("store_open"))),
+                    TRADER_LIVE_S))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         swapped = _swap_if_full(db, live) or _swap_if_short(db, live)
@@ -2183,6 +2194,8 @@ def pc_signin_wait(db, machine, since_id):
 
 PCS_SCRAPING_S = 300   # a room read this recently: scraping (owner, 2026-12-06: "i care if its scraping if its not scraping
 #                        then its not alive to me")
+PCS_IDLE_S = 300   # a live buyer/seller in its store or the FM with no move this long: idle, its own colour (owner,
+#                    2026-12-07: "some sort of color if no movement for say 5min like in shop")
 
 
 def pc_accounts(db):
@@ -2352,21 +2365,34 @@ def _pcs_make():
             p["account"] = accounts.get(p["machine"])
         traders = {}
         try:
-            for account, machine, store_open, store_since, at in odb.execute(
-                    "SELECT account, machine, store_open, store_since, at FROM traders WHERE julianday(at) >= julianday('now') - 1"):
-                traders[machine] = (account, store_open, store_since)
+            for account, machine, store_open, store_since, at, setup, moved_at in odb.execute(
+                    "SELECT account, machine, store_open, store_since, at, setup, moved_at FROM traders "
+                    "WHERE julianday(at) >= julianday('now') - 1"):
+                traders[machine] = (account, store_open, store_since, at, setup, moved_at)
             busy = {r[0] for r in odb.execute("SELECT DISTINCT claimed_by FROM buy_orders WHERE status = 'claimed'")}
             last_order = dict(odb.execute("SELECT claimed_by, max(done_at) FROM buy_orders WHERE status = 'done' "
                                           "AND result LIKE 'bought%' GROUP BY claimed_by"))
+            last_trip = dict(odb.execute("SELECT claimed_by, max(done_at) FROM buy_orders WHERE status = 'done' "
+                                         "GROUP BY claimed_by"))   # (bought or not: a trip is a move)
         except sqlite3.OperationalError:   # (an ops.db from before the traders)
-            busy, last_order = set(), {}
+            busy, last_order, last_trip = set(), {}, {}
         recent = _first_since(db, "pc_log", "at", (now - timedelta(hours=3)).strftime(_TS))
         for machine, p in pcs.items():
             if machine in traders:
-                account, store_open, store_since = traders[machine]
+                account, store_open, store_since, at, setup, moved_at = traders[machine]
                 p["trader"] = account
-                p["state"] = "order" if machine in busy else "store" if store_open else "fm"
-                p["store_since"], p["order_at"] = (store_since if store_open else None), _utc(last_order.get(machine))
+                # (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything
+                #  else if down and some sort of color if no movement for say 5min like in shop": down once its beats
+                #  stop (not live: TRADER_LIVE_S); in its store or the FM with no move for PCS_IDLE_S, idle)
+                moved = max((_utc(t) for t in (moved_at, last_trip.get(machine)) if t), default=None)
+                live = _secs(_utc(at), now.strftime(_TS)) <= TRADER_LIVE_S
+                p["state"] = ("down" if not live else "order" if machine in busy else
+                              "setup" if setup and not store_open else "store" if store_open else "fm")
+                if p["state"] in ("store", "fm") and moved and _secs(moved, now.strftime(_TS)) >= PCS_IDLE_S:
+                    p["state"] += "_idle"
+                p["moved_at"], p["beat_at"] = moved, _utc(at)
+                p["store_since"] = store_since if store_open and live else None
+                p["order_at"] = _utc(last_order.get(machine))
             else:   # (a scraper: its newest room read, from its own log; the index walks back from its last line)
                 r = db.execute("SELECT at FROM pc_log WHERE machine = ? AND id >= ? AND line LIKE 'Room %' ORDER BY id DESC "
                                "LIMIT 1", (machine, recent)).fetchone()
@@ -2405,8 +2431,10 @@ def _pcs_make():
         p["uptime"] = spans.get(p["machine"], [])
         p["status"] = ("signin" if p["signin_at"] else p["state"] if p.get("trader")
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
-    order = {"signin": 0, "order": 1, "store": 1, "fm": 1, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers)
-    view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
+    order = {"signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
+             "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
+    view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
+            "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view
