@@ -678,7 +678,25 @@ def npc_bound(inventory, listing=()):
             and (tab, s.get("slot")) not in kept and (npc_only(s.get("copy")) or npc_sell(tab, s["item_id"], s.get("copy")))]
 
 
-UNSOLD_H = 24   # held this long unsold: priced down to the cheapest identical offer (equip_fair)
+UNSOLD_H = 6   # listed this long unsold: priced down to the cheapest identical offer (equip_fair). Owner, 2026-12-07:
+# "adjust it to listed time instead of held time", "build 6 h": 90% of our sold copies sold by 6.3 listed hours (190 of
+# 3 accounts), the market's median 2.7 h; was 24 h held
+
+
+def listed_hours(since):
+    """{item_id: hours its copies stood in our store since since[item_id] (epoch s: its latest buy; all of the log when
+    not there)}, from the Buyers tab's own record (buyer_report.listed_spans). {} when the logs can't be read: no cut."""
+    try:
+        import buyer_report
+        spans, _ = buyer_report.listed_spans()
+    except Exception:   # noqa: BLE001  (no logs: priced as fresh)
+        return {}
+    out = {}
+    for iid, _, f, t in spans:
+        f = max(f, since.get(iid, 0))
+        if t is not None and t > f:
+            out[iid] = out.get(iid, 0) + (t - f) / 3600
+    return out
 
 
 def npc_only(copy):
@@ -695,12 +713,12 @@ def npc_only(copy):
     return bool(copy and copy.get("serial") and equip_feed.serial_key(copy["serial"]) in keys)
 
 
-def equip_fair(item_id, copy, bought_at=None, ours=()):
+def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     """What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
     its serial): its fair, or with under 10 such sales the lower of that and the cheapest identical copy another seller
     lists now (equip_feed's "sell"; owner, 2026-11-26: a Steel Slain listed at 1,199,999 beside an identical one at
-    949,999). Held UNSOLD_H hours or more (bought_at: when the buyer bought it, epoch s; None: not known, held long): the
+    949,999). Listed UNSOLD_H hours or more (listed_h: hours in our store since its latest buy, listed_hours): the
     lowest of its fair, the cheapest identical copy listed now and the cheapest one listed in the last 3 days that
     didn't sell (owner, 2026-11-27: "if it hasn't sold in 24 hours, we will set the sell price to be the lower of fair
     and the current cheapest offer live or prev seen since we bought the item"). ours: the serials of every equipment
@@ -720,7 +738,7 @@ def equip_fair(item_id, copy, bought_at=None, ours=()):
         group = {k: ([e for e in v if equip_feed.serial_key(e[2]) not in mine] if k in ("s", "a", "w") else v)
                  for k, v in group.items()}
     p = equip_feed.price(group, None, copy.get("serial")) if group else None
-    if not p or (bought_at is not None and time.time() - bought_at < UNSOLD_H * 3600):
+    if not p or listed_h < UNSOLD_H:
         return p["sell"] if p else None
     # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
     # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
@@ -1066,7 +1084,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
                  for tab, rows in inventory.items()}
     names = traded_names()
     bought = {}
-    bought_at = {}   # shortcut: each item's latest buy, so a second copy of one item waits for the newer buy's 24 h
+    bought_at = {}   # shortcut: each item's latest buy, so a second copy of one item waits for its own UNSOLD_H listed
     for r in buys:
         if r.get("outcome") == "bought":
             b = bought.setdefault(r["item_id"], [0, 0.0])
@@ -1106,6 +1124,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
                 break
     lot = store_policy.lot_costs(held, buys)
     ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
+    listed_h = listed_hours(bought_at) if inventory.get("equip") else {}
     out = []
     for tab, slots in inventory.items():
         for s in slots:
@@ -1130,7 +1149,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
                 if npc_only(s.get("copy")):   # (the owner's one-off: only to an NPC, never listed)
                     notes.append(f"{s['name']}: sold to an NPC (config.local.json's npc_only)")
                     continue
-                fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid), ours)
+                fair_copy = equip_fair(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
                 npc = npc_sell(tab, iid, s.get("copy"))
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (bought to sell there)" if npc else

@@ -108,18 +108,19 @@ checks.append(("a copy's fair: the table's sales of copies with its stats, our o
 import time  # noqa: E402
 _g = _table["items"]["1002000"][_key]
 _g["a"], _g["w"] = [[120_000, "f", "06"], [80_000, "us", "aaaaaaaaaa"]], [[97_000, "e", "05"]]   # (ours: by its serial, no offer)
-_got = [round(_fair_of(1002000, _copy, time.time() - h * 3600) if h is not None else _fair_of(1002000, _copy)) for h in (23, 25, None)]
+_got = [round(_fair_of(1002000, _copy, h) if h is not None else _fair_of(1002000, _copy)) for h in (5, 7, None)]
 _g["a"][0] = [96_000, "f", "06"]
-_got.append(round(_fair_of(1002000, _copy, time.time() - 25 * 3600)))
+_got.append(round(_fair_of(1002000, _copy, 7)))
 # our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
 # is no offer to price this one by
 _g["a"], _g["w"] = [[50_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
-_rower = [round(_fair_of(1002000, _copy, None, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
+_rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
 checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price",
                (_rower[0] < 100_000, _rower[1]), (True, round(10 ** (0.5 * 5 + 0.5 * 5.079181246047625)))))
-checks.append(("held 24 h+ unsold (owner, 2026-11-27): the lowest of fair, the cheapest offer now and the cheapest unsold one "
-               "of the last 3 days (97,000); under 24 h its fair (100,000); no buy known: held long; a cheaper live offer",
-               _got, [100_000, 97_000, 97_000, 96_000]))
+checks.append(("listed 6 h+ unsold (owner, 2026-11-27; listed time and 6 h, 2026-12-07): the lowest of fair, the cheapest "
+               "offer now and the cheapest unsold one of the last 3 days (97,000); under 6 h listed its fair (100,000); not "
+               "listed yet: its fair; a cheaper live offer",
+               _got, [100_000, 97_000, 100_000, 96_000]))
 _buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of
 # The lone buyer scrapes while it holds nothing to sell (owner, 2026-11-25: "if there isn't any items at all the buyer
 # trigger runner also scrapes until the first buy"): nothing = every tab empty by the server's data, never "not known"
