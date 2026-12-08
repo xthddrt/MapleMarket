@@ -52,10 +52,29 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # under it, the profit an offer must bring (buy_rule.MIN_PROFIT) decides. Kept off the not-traded list (owner, 2026-12-06: "add back
 # black crystore ore from non-traded list").
 ANY_FAIR = {4020008: "Black Crystal Ore"}
-HOLD_IDS = {}   # (owner, 2026-11-19: "lets remove all items from hold list. right now there will be no hold list logic";
-                #  was White Label Ring 1112100, Angel Halo, Black Cat Beanie, White Choco Bunny, Starlight Heart Scepter,
-                #  Ink-and-Wash Thought Bubble Ring, Soft Chocolate Fondue Scepter, Ink-and-Wash Painting Name Tag Ring, Sky
-                #  Blue Cat Beanie)
+# (owner, 2026-12-08: "lets put a few items on the buy and hold list": the top pieces of each fashion crate by fair; both
+#  White Label Ring ids, the crate's 1112222 and 1112100, share the name; 2026-11-19 the list was emptied)
+HOLD_IDS = {
+            1007077: 'Angel Halo',
+            1112222: 'White Label Ring',
+            1112100: 'White Label Ring',
+            1027029: 'Frameless Glasses',
+            1107007: 'Michael Wings',
+            1702326: 'Cat Soul',
+            1702325: 'Evil Skull',
+            1007525: 'Devil Horns',
+            1702017: 'Pink Rabbit Puppet',
+            1702146: 'Tania Sword',
+            1107063: 'Tania Cloak',
+            1107024: 'Dark Musician Scarf',
+            1107025: 'Chained Princess Chain',
+            1112144: 'Frog Label Ring',
+            1702260: 'Pink Angel Syringe',
+            1702048: 'Soft Chocolate Fondue Scepter',
+            1112223: 'Ink-and-Wash Painting Name Tag Ring',
+            1702046: 'Starlight Heart Scepter',
+            1112227: 'Ink-and-Wash Thought Bubble Ring',
+}
 
 
 GROUPS = ("Equipment", "NX", "Pet", "Throwing Stars", "Bullets", "Scroll", "Use", "Setup", "Etc")

@@ -1177,3 +1177,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    not a standing rule (owner: "i don't want this to be a recurring logic. it really is just a one off logic for
    illusionist account"): the first time the Deco tab is read under 15 the runner takes the setting out of the config
    for good (store._end_nx_first), so it never comes back on.
+105. **The buy and hold list again: 18 crate pieces (2026-12-08)**: "lets put a few items on the buy and hold list" (the
+   list was emptied 2026-11-19, decision 14's): the top pieces by fair of each fashion crate, after the crate review
+   (every NX sold Nov 9 - Dec 8 by crate, rate and fair): Angel Halo, White Label Ring (both ids, 1112222 and 1112100),
+   Frameless Glasses, Michael Wings, Cat Soul, Evil Skull, Devil Horns, Pink Rabbit Puppet, Tania Sword, Tania Cloak,
+   Dark Musician Scarf, Chained Princess Chain, Frog Label Ring, Pink Angel Syringe, Soft Chocolate Fondue Scepter,
+   Ink-and-Wash Painting Name Tag Ring, Starlight Heart Scepter, Ink-and-Wash Thought Bubble Ring. Bought by the buy
+   rule as any NX piece, then held: never listed (store.plan), never sold to an NPC, never among a swap's items
+   (`trade_items.HOLD_IDS` with the names, `central_server.HOLD_IDS` the same ids).
