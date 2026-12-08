@@ -1779,6 +1779,12 @@ def fast_order_visit(hwnd, room, batch, trip=None):
         for by_list in (False, True):
             if not by_list and (y < TOP_BAR_H + 7 or x < 10):
                 continue
+            if by_list and room in room_mover.JUMP_ROOMS and not room_mover.JUMPED.get(room, True) and view_offset(room) is None:
+                # (in without the jump, the sign point missed, and this PC has no "-low" view of the room: the jump now,
+                #  and the shop placed by the server's list in the raised view every order used before)
+                sr.press_key("shift")
+                time.sleep(room_mover.JUMP_SETTLE_S)
+                room_mover.JUMPED[room] = True
             # (the sign point a couple of pixels off, as any click: the game's own mouse log had orders 69 and 70
             #  double-click one shop at the very same pixel, 2026-11-24)
             pt = order_click(hwnd, room, shop_orders[0]) if by_list else (x, y, sr.MOUSE_MARGIN, 2)

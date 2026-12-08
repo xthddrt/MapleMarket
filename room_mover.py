@@ -110,6 +110,8 @@ LATE_PASSES = 3   # at most this many more passes through a room for shops the s
 JUMPED = {}   # room -> whether its last entry jumped (an upstairs room without a shop on its top row isn't jumped in)
 JUMP_ROOMS = set(range(7, 13)) | set(range(17, 21))   # the rock layout's rooms (map data, 2026-11): jump (Shift) on
                                                      # arrival to see the top row of shops; 1-6, 13-16: the ground layout
+TOP_ROW_SIGN_Y = 100   # a sign point higher on screen than this is an upstairs room's top row (its signs at y 0-19 with
+#                        the jump, the next row from 180: HOME-1's scans 12-06/07): a buy order there jumps, one lower doesn't
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
 
 
@@ -968,13 +970,16 @@ def top_row_needs_jump():
     (owner, 2026-11-23: "only jump if there are stores in the top row AND atleast 1 store we didn't scrape yet that is
     a balloon. because if its not a balloon then you also don't need to jump to see it"): a booth shows from below; a
     shop read before isn't opened again (room_crawler.known_shops, this PC's and the server's). A sign of a permit
-    not known yet counts as a balloon. Each shop asked once per entry."""
+    not known yet counts as a balloon. A shop being set up (the server's "users" 1) doesn't: it ignores clicks, so the
+    crawl never opens it on this visit (owner, 2026-12-07: "i am seeing scrapers do the jump animation even when they
+    are not any shops they are looking to open in that top floor"; 12-06/07 on HOME-1: 1,306 of 3,271 jumps were for
+    one). Each shop asked once per entry."""
     import packet_shop
     import room_crawler
     asked, db = {}, []
 
     def needs(top):
-        new = {o: s for o, s in top.items() if o not in asked and packet_shop.sign_kind(s) != "booth"}
+        new = {o: s for o, s in top.items() if o not in asked and packet_shop.sign_kind(s) != "booth" and s.get("users") != 1}
         if new:
             if not db:
                 db.append(sqlite3.connect(sr.DB_PATH))
@@ -1296,8 +1301,14 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
         if not _new_map_after_rush(hwnd, room, t_rush, log, settle=0.0):   # (no extra wait for the fade's end: the
             return False                                                    #  view is checked below)
     t_in = time.time()
-    if room in JUMP_ROOMS:
-        sr.press_key("shift")   # (as enter_room: the shops' points were seen with the camera raised)
+    # (the jump only for an order's shop on the top row, which shows only with it; owner, 2026-12-07: "i actually see the
+    #  buyer do this too ... without consideration if they even need to jump". A lower row's sign point is mostly a
+    #  crawl's without the jump since 2026-11-23: the camera as it was then. JUMPED: the view order_click places by)
+    JUMPED[room] = room in JUMP_ROOMS and (sign is None or sign[1] < TOP_ROW_SIGN_Y)
+    if JUMPED[room]:
+        sr.press_key("shift")
+    elif room in JUMP_ROOMS:
+        log("  the order's shop is below the top row: no jump")
     if sign is not None and not PINNED and sign[0] < ROOM_MINIMAP_COVER[0] and sign[1] < ROOM_MINIMAP_COVER[1]:
         if not set_minimap(hwnd, "collapsed"):   # (pinned bottom right, the panel covers no sign there)
             log("  couldn't collapse the minimap")

@@ -32,6 +32,9 @@ try:
     checks.append(("balloons all read before: no jump", run({1: top(BALLOON), 2: top(BALLOON)}, {1, 2}), False))
     checks.append(("one of them unread: jump", run({1: top(BALLOON), 2: top(BALLOON)}, {1}), True))
     checks.append(("a permit not known yet counts as a balloon", run({3: top(5140001)}, set()), True))
+    checks.append(("an unread balloon being set up (no click opens it): no jump",
+                   run({1: dict(top(BALLOON), users=1), 2: top(BOOTH)}, set()), False))
+    checks.append(("... one open beside it: jump", run({1: dict(top(BALLOON), users=1), 2: dict(top(BALLOON), users=2)}, set()), True))
     needs = rm.top_row_needs_jump()
     rc.known_shops = lambda db, ch, view, log=print: (asked.append(sorted(view)), {})[1]
     asked.clear()

@@ -54,6 +54,29 @@ ok, careful, lines = run(7)
 check("another room: not entered", ok, False)
 check("another room: no Up pressed there", careful, 0)
 
+# The buy order's jump (owner, 2026-12-07: the buyer jumped in every upstairs room "without consideration if they even
+# need to"): only for a sign point on the top row, or none known; JUMPED says which view order_click places by.
+import numpy as np  # noqa: E402
+
+
+def run_jump(room, sign):
+    keys = []
+    rm.set_minimap = lambda h, want: True
+    floor = rm.entrance_floor(room)
+    rm.find_dot = lambda h, tries=4: (60.0, floor)
+    rm.rush_through_portal = lambda h, target, arrived, log=print, **k: False
+    rm.where_am_i = lambda h, fresh=False, log=print: room   # (in the room already: the rush's fade unseen)
+    sr.press_key = keys.append
+    sr.grab = lambda h: np.zeros((720, 1280, 3), np.uint8)
+    ok = rm.enter_room_rush(None, room, sign=sign, log=lambda m: None)
+    return ok, keys.count("shift"), rm.JUMPED.get(room)
+
+
+check("upstairs room, the order's shop on the top row: jump", run_jump(8, (500, 12)), (True, 1, True))
+check("upstairs room, the order's shop lower: no jump", run_jump(8, (500, 205)), (True, 0, False))
+check("upstairs room, no sign point: jump as before", run_jump(18, None), (True, 1, True))
+check("a ground-layout room: no jump", run_jump(4, (500, 12)), (True, 0, False))
+
 # Every room entry rushed (owner, 2026-10-16: "i hate this shuffle in front of portal"): enter_room's portal, the
 # Entrance's floor portal (change_floor) and a room's own floor portals (take_portal), the careful way only on a miss.
 import importlib  # noqa: E402

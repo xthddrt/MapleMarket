@@ -134,6 +134,23 @@ checks.append(("one our mesos don't cover: not bought here, the next trip's (han
                (list(bought), [[x["id"] for x in b] for b in orders.LATER]), ([1822, 3000], [[3001]])))
 orders.LATER.clear()
 
+# in an upstairs room without the jump (the order's shop below the top row), the sign point missed, no "-low" view
+# here: the jump now, then the shop placed by the server's list in the raised view (owner, 2026-12-07)
+import room_mover  # noqa: E402
+keep = (rc.shop_answer, rc.order_click, rc.view_offset, sr.press_key, room_mover.JUMP_SETTLE_S)
+answers, keys, placed_in = [None, (10, 10)], [], []
+rc.shop_answer = lambda hwnd, t0, timeout=None: answers.pop(0)
+rc.order_click = lambda hwnd, room, o: placed_in.append(room_mover.JUMPED.get(room)) or (450, 200, 3, 0)
+rc.view_offset = lambda room: None if not room_mover.JUMPED.get(room, True) else (-591, 975)
+sr.press_key, room_mover.JUMP_SETTLE_S = keys.append, 0.0
+bought.clear(), claims.clear()
+open_[0] = False
+room_mover.JUMPED[8] = False
+rc.fast_order_visit(None, 8, [o(4000, 1, room=8, sign_y=205)])
+checks.append(("upstairs, no jump, the sign point missed: jumped, placed in the raised view, bought",
+               (keys, placed_in, list(bought), room_mover.JUMPED[8]), (["shift"], [True], [4000], True)))
+rc.shop_answer, rc.order_click, rc.view_offset, sr.press_key, room_mover.JUMP_SETTLE_S = keep
+
 src = open(os.path.join(ROOT, "room_mover.py"), encoding="utf-8").read()
 checks.append(("_serve_orders takes orders.LATER before a new claim",
                "queue.append(orders.LATER.pop(0))" in src and "trip=batch" in src, True))
