@@ -1154,3 +1154,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    groups unchanged, 47 (0.7% of mesos) up 10%+, at most +18.5%, never down (busy groups, the 20 rows topped out near
    20). Replay of 24.3 days at the live 3.5% curve: 297 -> 315 buys, +77.0M -> +78.4M, losers 3 -> 5 (0.1M), never
    resold 22 -> 22 (research/scurve_refit/2026-12-08: n_variants.py, replay_nlive.txt, replay_nown.txt).
+102. **The runner's image library on one thread (2026-12-08)**: "lets put the cap on all the runners on this pc. and
+   push and merge this on github". task_runner.py sets OPENCV_FOR_THREADS_NUM=1 before OpenCV loads (a PC can set its
+   own number in the environment). OpenCV started 16 worker threads a runner on HOME-1 that spin while idle. Measured
+   on HOME-1, :6 capped beside :10 and :11 over the same minutes: the runner's Python 18-22% of a core against
+   92-154%, context switches 3k/s against 300-500k/s, the whole display 0.8 core against 1.4-1.6; the crawl as fast
+   (515 rooms an hour before and after, a shop opened in 0.31 s). A full-frame template match alone: 65 ms on one
+   thread, 73 ms on 16 (the PC loaded).
