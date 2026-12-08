@@ -4194,7 +4194,13 @@ def buyers_api(url):
         hours = float(q.get("hours", ["12"])[0])
         hours = min(max(hours, 1.0), 24 * 7) if math.isfinite(hours) else 12.0
         fairs = _feed_fair()
-        out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of)
+        central = _central_ro()   # (held equipment at its copy's fair now: its order's copy on the buyers' table)
+        try:
+            table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
+            out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of,
+                              copy_fair=lambda oid: buyers.order_copy_fair(db, central, table, oid))
+        finally:
+            central.close()
         st = trader_state(db)   # (each account's role now and the last swap: owner, 2026-12-05, "if they are designated
         for a in out["accounts"]:   # as buyer or seller. and the time of last swap and why")
             a["role"] = st["roles"].get(a["account"])

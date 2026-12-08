@@ -235,7 +235,7 @@ def listed_in(rep):
                                          for a, b in by_id.get(iid, []) + by_name.get(name, []))
 
 
-def holdings(inv, rep, fair_of, now, group_of=None):
+def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
     """What an account holds, by inventory slot (owner, 2026-12-02: "instead of units, it should first say slots. so
     stackables that are all in one stack is a slot"): its latest inventory record (taken as its store opens, before
     listing: everything back in its tabs) less its store's sales since and plus its buys since. Each item's slots,
@@ -285,6 +285,8 @@ def holdings(inv, rep, fair_of, now, group_of=None):
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
     _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [])
     listed_since = (rep or {}).get("listed_since")
+    # (a lot's order, by its buy's item and time as fifo keeps them: copy_fair prices its copy from it)
+    order_at = {(b.get("item_id"), utc(b.get("at"))): b.get("order_id") for b in (rep or {}).get("buys") or []}
     listed_secs = listed_in(rep)
     out, tabs, store = [], dict(other), 0
     for r in items.values():
@@ -301,20 +303,23 @@ def holdings(inv, rep, fair_of, now, group_of=None):
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
         worth = round(fair * r["units"]) if fair else None
         r["fair_of"] = "item"
-        if group_of is not None and group_of(r["item_id"]) == "equipment" and lot and all(x[3] for x in lot):
-            # (each copy at its own stats' value: the equipment rule's fair for them at its buy. Owner, 2026-12-02: the
-            #  tab had Serpent's Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy
-            #  a over priced equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was
-            #  valued 482,744 by 20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
+        if group_of is not None and group_of(r["item_id"]) == "equipment" and lot:
+            # (each copy at its own stats' value: the equipment rule's fair for them now, copy_fair on its order's copy
+            #  (owner, 2026-12-07, after the switch to the one-formula fair: "everything should go from new fair,
+            #  including all tabs and values"), else the one logged at its buy. Owner, 2026-12-02: the tab had Serpent's
+            #  Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy a over priced
+            #  equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was valued 482,744 by
+            #  20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
             have, left = [], r["units"]
             for x in reversed(lot):   # (the newest held: the oldest are sold first)
                 take = min(left, x[1])
                 if take:
-                    have.append((take, x[3]))
+                    have.append((take, (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3]))
                     left -= take
-            worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
-            if not left or fair:
-                fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
+            if all(f for _, f in have):
+                worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
+                if not left or fair:
+                    fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
         held = lot[0][0] if lot else None
         r.update(fair=fair, worth=worth, paid=lot[0][2] if lot else None,
                  held_h=round((now - held) / 3600, 1) if held else None)
@@ -352,7 +357,7 @@ def store_listed(rep, rep_at):
     return sum(1 for s in up if s[2] == last)
 
 
-def view(ops, hours, fair_of, group_of, now=None):
+def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
     now = now or time.time()
     lo = now - hours * 3600
@@ -405,7 +410,7 @@ def view(ops, hours, fair_of, group_of, now=None):
             status += f" · {t['note']}: no buy orders" if sell_only else " · not taking buy orders"
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
-        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of)
+        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair)
         f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [])
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
         #  None: no store opening logged on the account; from the first logged when bought before it)
@@ -570,6 +575,31 @@ def edge_view(edge, ops, hours, group_of, now=None):
 
 # ---------- an order's chart ----------
 
+def copy_now(central, table, item_id, serial, seller):
+    """An equipment copy's identical-copies key and its list fair now (equip_feed.price's sell on the buyers' table),
+    by its stats as last read under its serial: (key, sell); None for what isn't known.
+    shortcut: our other held copies count as other sellers' offers here (store.equip_fair leaves them out); pass them
+    if the tab's worth and our store's price ever need to agree to the meso."""
+    import equip_feed
+    stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
+                            "LIMIT 1", (serial,)).fetchone() if serial else None
+    key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
+    group = (((table or {}).get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
+    p = equip_feed.price(group, seller, serial) if group else None
+    return key, (p["sell"] if p else None)
+
+
+def order_copy_fair(ops, central, table, order_id):
+    """An order's equipment copy's list fair now (copy_now), None without the order or what it needs."""
+    if not order_id:
+        return None
+    try:
+        o = ops.execute("SELECT item_id, serial, seller FROM buy_orders WHERE id = ?", (int(order_id),)).fetchone()
+        return copy_now(central, table, *o)[1] if o else None
+    except Exception:   # noqa: BLE001  (the tab shows the copy at its buy's fair instead of failing whole)
+        return None
+
+
 def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=None):
     """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows): the last 7
     days of its item: the fair line and its sales (no quote points; equipment: only the copies with the same stats, and
@@ -591,9 +621,7 @@ def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=No
     out = {"name": name, "order": {"at": utc(at) * 1000, "price": price / max(bundle or 1, 1), "fair": fair},
            "fair": [], "sales": [], "note": None}
     if is_equip(iid):
-        stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
-                                "LIMIT 1", (serial,)).fetchone() if serial else None
-        key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
+        key, sell = copy_now(central, table, iid, serial, seller)
         if key is None:
             out["note"] = "its copy's stats aren't known: no identical copies to show"
             return out
@@ -606,10 +634,8 @@ def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=No
                 same = False
             if same:
                 out["sales"].append([utc(seen) * 1000, each / max(b or 1, 1), qty or 1])
-        group = (((table or {}).get("items") or {}).get(str(iid)) or {}).get(key)
-        p = equip_feed.price(group, seller, serial) if group else None
-        if p:
-            out["fair"] = [[lo_ms, p["sell"]], [now_ms, p["sell"]]]
+        if sell:
+            out["fair"] = [[lo_ms, sell], [now_ms, sell]]
         out["note"] = f"{len(out['sales'])} sales of copies with the same stats in 7 days; the line: their fair now"
         return out
     d = fair_item.assemble(fair_dir, str(iid))
@@ -664,6 +690,14 @@ def selfcheck():
     assert h["tabs"] == {"use": 1, "deco": 1, "etc": 1, "equip": 2} and h["slots"] == 5, h["tabs"]
     assert {r["item_id"]: (r["slots"], r["units"]) for r in h["items"]} == {2040001: (1, 7), 1002000: (1, 1),
                                                                             1302000: (2, 2)}
+    inv = {"taken_at": "2026-12-01T00:00:00Z", "items": "[]"}
+    rep = {"buys": [{"at": "2026-12-01T01:00:00Z", "item_id": 1302000, "units": 1, "price_each": 50, "fair": 100, "order_id": 7},
+                    {"at": "2026-12-01T01:30:00Z", "item_id": 1302000, "units": 1, "price_each": 50, "fair": 120}]}
+    eq = lambda i: "equipment"   # noqa: E731
+    h = holdings(inv, rep, lambda i: 90, utc("2026-12-01T02:00:00Z"), eq, copy_fair=lambda o: {7: 300}.get(o))
+    assert h["items"][0]["worth"] == 420 and h["items"][0]["fair_of"] == "copy", h   # (300 now by its order + 120 at its buy)
+    h = holdings(inv, rep, lambda i: 90, utc("2026-12-01T02:00:00Z"), eq)
+    assert h["items"][0]["worth"] == 220, h
     assert offer_key("Ab", 5, 10.0, None) == "ab|5|10.0" and offer_key("Ab", 5, 10.0, "ff") == "ab|5|ff"
     t = utc("2026-12-02T18:40:58Z")
     assert store_listed({"listed_since": 1, "listed": [[1, "a", t - 999, t], [2, "b", t - 999, t - 600],
