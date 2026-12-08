@@ -12,6 +12,10 @@ import time
 import traceback
 from datetime import datetime
 
+# The image library on one thread, set before it loads: its 16 idle worker threads spun through a core a runner and
+# sped nothing up (HOME-1 :6, 2026-12-08: the runner 90-150% of a core -> 18-22%, the crawl as fast).
+os.environ.setdefault("OPENCV_FOR_THREADS_NUM", "1")
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
 if sys.platform.startswith("linux"):
