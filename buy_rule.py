@@ -1,25 +1,16 @@
-"""The buy rule by trading mesos (owner, 2026-10-12): which offers of the traded items (stat scrolls, NX) to buy and how
-many units, for the mesos we trade with and one store's slots. The derivation, the measurements and the evidence are in
-research/optimize/mesos_filter.py; the feed carries the parameters (meta "mesos_filter", research/optimize/export_feed.py).
+"""THE BUY TRIGGER (owner, 2026-11-19: "adjust the live buyers logic to this S curve trigger exactly"; OWNER_DECISIONS
+56): which offers of the traded items (stat scrolls and other stackables, NX pieces, stars, the owner's Etc items) to buy,
+every PC alike. A unit is a buy at or under min(S_CEILING, S(fair)) x fair, S the kind's S-curve:
 
-    margin m = (1 - fee) x store_price(fair) - price     (what a unit really nets when our store sells it: loc x fair,
-                                                         loc 0.94 (fair - 6%), rounded down to the store's ...99 /
-                                                         ...999 price)
-    a piece (doesn't stack):  buy 1 iff  m >= (MU + NU x price) x (D + h_piece)
-    a stackable item, s0 units of it held:  the u units (u <= the offer, s0 + u <= s_max) that maximize
-        u x m - MU x (H[s0 + u] - H[s0] + (D if s0 == 0)) - NU x u x price x (D + H[s0 + u]),   bought when > 0
-    never above cap x fair.
-    MU(M) = mu_hi x M / (M + M_half)  (mesos per store slot-hour),  NU(M) = nu_ref x (1,000,000 / M)^alpha  (per
-    mesos-hour), M = the trading mesos (cash + stock at cost), capped at m_cap.
-h_piece = hours a piece takes to sell, H[s] = hours a stack of s holds its slot, D = hours from the buy to the listing.
+    S(fair) = floor + (top - floor) / (1 + (half_way / fair) ^ steepness)
+
+a stackable only at STACK_MIN_FAIR or more (an item of trade_items.ANY_FAIR at any fair), a piece at PIECE_MIN_FAIR or
+more (the buyer's check), an item only once MIN_SALES of its sales are known, and an offer only when the units we'd buy
+bring MIN_PROFIT or more at our list (list_profit). Equipment: its own base (equip_feed.py) under the same cap and
+MIN_PROFIT. The rules before it (the margin rule's slot charges, K_REF and 0.80 CAP; the sigma and ratio triggers; the
+LP's factors) were switched off 2026-11-19 and removed 2026-12-08 (owner: "remove all the dead code"): git history and
+research/optimize/mesos_filter.py have them.
 """
-
-
-def mu_nu(M, mf):
-    """(MU, NU) for trading mesos M."""
-    th = mf["theta"]
-    M = min(max(float(M), 1.0), mf["m_cap"])
-    return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
 LIST_AT = 1.0     # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-12-07: "i want to set no
@@ -37,7 +28,7 @@ def store_price(fair, loc):
     (owner, 2026-11-27: "right now we do 2 digits before 9s. i want 3 now"; was 2 leading digits 2026-11-25 to 11-27,
     3 from 2026-10-17 to 11-25): 188,600 -> 187,999; 1,880,000 -> 1,879,999; 47,682 -> 47,599; 5,996 -> 5,989;
     2,809 -> 2,809; under 1,000, the whole mesos. Always down (owner, 2026-11-16). The one definition:
-    store.sell_price lists at it, margin() counts it."""
+    store.sell_price lists at it, list_profit counts it."""
     p = int(fair * loc)
     step = 10 ** max(len(str(p)) - 3, 0)
     if step == 1:
@@ -45,176 +36,19 @@ def store_price(fair, loc):
     return (p + 1) // step * step - 1          # (the nearest such price at or under p)
 
 
-def margin(mf, fair, price):
-    """What a unit nets when our store sells it, after the fee: at the store's real price (rounded down; loc x fair
-    exactly overstates it by up to ~2% of fair, e.g. 43,999 for a fair of 47,682 is 0.923 x fair; 2026-10-12)."""
-    return (1 - mf["fee"]) * store_price(fair, mf["loc"]) - price
-
 
 def list_profit(fair, price, units=1):
     """What units bought at price each bring when our store sells them at its real list price (store_price at LIST_AT:
     LIST_AT x fair, rounded down), after the fee: the expected profit logged with a buy and sent with an order (owner,
-    2026-11-28: "Only fix the profit"; it was counted at fair, ~4% high). The bids stay on fair; margin() is the old
-    rules' own (SAVED's loc 1.0) and decides nothing under USE_S_CURVE."""
+    2026-11-28: "Only fix the profit"; it was counted at fair, ~4% high). The bids stay on fair."""
     return units * ((1 - SAVED["fee"]) * store_price(fair, LIST_AT) - price)
 
 
-def units(mf, stackable, qty, fair, price, s0, M):
-    """Units of an offer of qty units at price each (fair: the item's fair) to buy, s0 units of it held."""
-    if not fair or fair <= 0 or price <= 0 or price > mf["cap"] * fair:
-        return 0
-    m = margin(mf, fair, price)
-    if m <= 0:
-        return 0
-    mu, nu = mu_nu(M, mf)
-    D = mf["D"]
-    if not stackable:
-        h = mf["h_piece"]
-        return 1 if m >= (mu + nu * price) * (D + h) else 0
-    H = mf["H"]
-    s0 = max(0, int(s0))
-    room = min(int(qty), mf["s_max"] - s0)
-    best_u, best_v = 0, 0.0
-    h0 = H[s0] - (D if s0 == 0 else 0.0)       # (a new stack holds its slot from the buy: D + H)
-    for u in range(1, room + 1):
-        hu = H[s0 + u]
-        v = u * m - mu * (hu - h0) - nu * u * price * (D + hu)
-        if v > best_v:
-            best_u, best_v = u, v
-    return best_u
-
-
-STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of it were held; kept for the research code)
-
-# THE BUY TRIGGER (owner, 2026-10-16; was 2026-10-14's, see below): a unit is bought when what it nets at our store pays
-# for the store slot it will hold plus a return on the mesos it ties up:
-#     margin = 0.97 x store_price(fair) - price  >=  slot charge + K_REF x price,   and price <= CAP x fair
-#     slot charge = A x [1 + (sqrt(M / M_ANCHOR) - 1) x max(0, 1 - fair / FAIR_TAPER)]
-#     A = A_SCROLL_UNIT (each stat-scroll unit) or A_PIECE (an NX piece), the charges at M_ANCHOR; M = the trading
-#     mesos. More mesos -> a higher charge, but only for items under FAIR_TAPER fair and in proportion to how far
-#     under (owner, 2026-10-16: "if i increase it from 3M to 4M ... the 100k+ doesn't require higher discount to buy.
-#     but the 100k or less will have more discounts needed ... and more discounts needed the lower fair value it is";
-#     "consistent with the scrolls"): a slot holding a 100k+ item already earns well.
-# First principles (owner: "the relationship that discounts needed increase as total meso goes up should be a result of
-# the formulation. in no way does it make sense for you to be more incentivize to buy low fair price scrolls as you have
-# more mesos to allocate"): two scarce things. Capital: every mesos paid must earn K_REF, whatever M. Store slots: a
-# unit holds a slot for hours whatever its price (our stores and the market sell about the same units per slot-hour at
-# any price), a fixed charge per unit, so cheap items need deep discounts; more mesos -> more stock for the same 36
-# slots -> a slot-hour is worth more -> the charge grows with M (as its square root: more stock mostly displaces the
-# weakest listings). So the discount needed falls as fair rises and rises as M rises, most for cheap items.
-# Was (2026-10-14): A fixed, k = 0.20 x (1M / M)^0.6, never below 0.20 (looser with more mesos).
-K_REF = 0.20   # (owner, 2026-10-17 evening: 20%, OWNER_DECISIONS 39; 10% from the afternoon, decisions 32-33; 20% before that)
-M_ANCHOR = 2_000_000   # A_PIECE / A_SCROLL_UNIT are the slot charges at this M (the 2026-10-14 trigger's at 2M exactly)
-SLOT_POWER = 0.5
-FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with the mesos (owner, 2026-10-16)
-A_PIECE = 15_000        # (owner, 2026-10-17 afternoon, OWNER_DECISIONS 33: NX 15,000, scroll 6,000, with K_REF 0.10; first
-A_SCROLL_UNIT = 6_000   #  12,000 / 5,000, decision 32. The morning's 25,000 / 10,000 and 0.20 bought 7 of the 34,066
-#                          offers seen 00:00-12:15 with the stores near empty. Those came from our 3 stores' sales, 10-12 to 10-17, bt_store_sales.py: a slot-hour
-#                          earns ~3,350; an NX piece holds its slot ~7.8 h, a scroll unit ~2.8 h; with empty slots that's
-#                          too dear. Before: 9,000 / 2,000)
-A_SCROLL_LESSER = 3_000   # a Lesser stat scroll's unit (owner, 2026-10-18, OWNER_DECISIONS 46: "split lesser scrolls out as
-#   another slot hour price. and give it 3k instead of the 6k everything else has": our 3 stores' sales, all history,
-#   research/optimize/slot_charge_by_grade.py: a Lesser unit holds a slot 1.4-1.8 h, Greater 2.8-3.1, Intermediate 3.1-3.9)
-CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
-SIGMA_BUY = -4.0   # owner, 2026-11-16: "-4 and 0.8 or less AND 0.65 or less. and that is also buy trigger" (2026-11-15:
-                   # -3.0, "sigma -3 and 0.8 or better. instead of -4"; 2026-10-17,
-                   # OWNER_DECISIONS 38: -4.0, "always buy all items if they are -4 standard deviations or
-                   # less than fair price"): an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
-                   # whatever the margin, the slot charge, the cushion or the cap (the item checks stay: the buy list, 10+
-                   # known sales, NX tradable after a transaction, our mesos). None: off
-SIGMA_BUY_MAX_RATIO = 0.75   # owner, 2026-11-17: "-4std and 0.75" (2026-11-15: 0.80, "you must buy if -4 std should be -4std AND atleast 0.8 or less of
-                             # fair" (0.8, not 0.85: the owner's choice when asked): the SIGMA_BUY trigger also needs the
-                             # price at or under this x fair (an item with a tight sigma reaches SIGMA_BUY sd only a
-                             # little under fair). None: SIGMA_BUY sd alone
-RATIO_BUY = 0.65   # owner, 2026-11-16: "... AND 0.65 or less" (2026-11-15: 0.70, "you must buy if 0.7 or less of fair
-                   # instead of the 0.6"; 2026-10-17: 0.60, "if
-                   # price/fair is 0.6 or less then you automatically buy the item as well"): an offer at or under RATIO_BUY
-                   # x fair is a buy, whatever the margin, the slot charge, the cushion or the cap; the same item checks as
-                   # SIGMA_BUY stay. None: off
-# THE SAVED BUY PARAMETERS (owner, 2026-10-17: "no fall back on any old rules, we only use the parameters discussed. but
-# we will save one and update at my manual request"): the buyer decides with these and the constants above (CAP, K_REF,
-# A_PIECE, A_SCROLL_UNIT) only; never with parameters from the feed, and with none no item is bought. The list price
-# assumed for the margin is LOC x fair (our store's room factor ~0.97 x the 5% list discount, store.LIST_EXTRA). An item
-# is bought only once MIN_SALES of its sales are known (its fair needs them). Change these only at the owner's request.
-SAVED = {"rule": "mesos", "fee": 0.03, "loc": 1.0, "trading_mesos": 4_000_000}   # (trading_mesos: logs only now)
-# (loc 1.0: owner, 2026-11-16, "we are no longer going to sell at a discount": our store lists at fair, rounded down
-#  (store_price); was 0.92, the room factor ~0.97 x the 5% list discount)
+# THE SAVED BUY PARAMETERS (owner, 2026-10-17: "we will save one and update at my manual request"): the market's fee on a
+# sale and our list factor, passed along by the buyer (buyer.rule_params); trading_mesos: logs only. An item is bought
+# only once MIN_SALES of its sales are known (its fair needs them). Change these only at the owner's request.
+SAVED = {"rule": "mesos", "fee": 0.03, "loc": 1.0, "trading_mesos": 4_000_000}
 MIN_SALES = 10
-# (ALWAYS_BUY, 0.35 x fair always a buy: removed, owner 2026-10-17: "remove the 0.35 floor. We will just not buy some
-#  items")
-USE_FACTORS = False   # the LP's factors (feed meta "factors") decide buying and listing: off, owner 2026-10-17 ("lets go
-                      # back to the pre LP formulation"); the Factors tab keeps showing them
-
-
-def k_of(M):
-    """The return demanded per mesos paid: K_REF at any trading mesos (owner, 2026-10-16)."""
-    return K_REF
-
-
-def is_lesser(name):
-    """True for a Lesser stat scroll, by its game name ("Dagger Attack Scroll: Lesser")."""
-    return bool(name) and str(name).rstrip().endswith(": Lesser")
-
-
-def slot_charge(stackable, M, fair, name=None):
-    """The slot charge per unit: A_SCROLL_LESSER a Lesser stat scroll's unit (name: the item's game name), A_SCROLL_UNIT
-    any other scroll's, A_PIECE an NX piece; the same at any mesos and fair (owner, 2026-10-17: "drop it": the
-    sqrt(M / M_ANCHOR) growth under FAIR_TAPER fair is gone; A is measured from our store, a slot-hour's earnings x the
-    hours a unit holds the slot, which already reflects how scarce slots are). M and fair: kept for the callers. A name
-    not known (or cut short): the scroll charge (the dearer one)."""
-    if not stackable:
-        return float(A_PIECE)
-    return float(A_SCROLL_LESSER if is_lesser(name) else A_SCROLL_UNIT)
-
-
-# THE FACTORS (owner, 2026-10-17, OWNER_DECISIONS 27: "implement this buying and selling factor into our production
-# runners"): the simple LP's buy factor b(fair) and list factor r(fair) per kind (research/optimize/refresh_factors.py,
-# the website's Factors tab), carried by the feed (meta "factors": 13 anchors per kind on log fair). When the feed has
-# them they decide: buy at or under b(fair) x fair (no 0.80 cap, no 0.35 floor: owner, 2026-10-17); an item whose fair
-# is below the kind's first anchor is not bought (not worth a slot); above the last anchor, the last value. Without
-# them, the trigger below as before.
-def factor(factors, kind, fair, var):
-    """b or r at this fair from the feed's factors (kind 'nx' or 'scroll'), straight lines on log fair between the
-    anchors; None below the first anchor (or no factors)."""
-    import math
-    t = (factors or {}).get("anchors", {}).get(kind)
-    if not t or not fair or fair <= 0:
-        return None
-    xs, ys = t["fair"], t[var]
-    if fair < xs[0]:
-        return None
-    if fair >= xs[-1]:
-        return float(ys[-1])
-    lf = math.log10(fair)
-    for i in range(1, len(xs)):
-        if fair < xs[i]:
-            x0, x1 = math.log10(xs[i - 1]), math.log10(xs[i])
-            return float(ys[i - 1] + (ys[i] - ys[i - 1]) * (lf - x0) / (x1 - x0))
-    return float(ys[-1])
-
-
-def sd_below(fair, price, sigma):
-    """How many standard deviations the price is from fair (log10(price / fair) / sigma_log10; negative: below), or None."""
-    import math
-    try:
-        if fair and fair > 0 and price and price > 0 and sigma and sigma > 0:
-            return math.log10(price / fair) / sigma
-    except (TypeError, ValueError):
-        pass
-    return None
-
-
-def sigma_buy(fair, price, sigma):
-    """True if the price is SIGMA_BUY standard deviations or more below fair (OWNER_DECISIONS 38) and at or under
-    SIGMA_BUY_MAX_RATIO x fair (owner, 2026-11-15)."""
-    z = sd_below(fair, price, sigma) if SIGMA_BUY is not None else None
-    return (z is not None and z <= SIGMA_BUY
-            and (SIGMA_BUY_MAX_RATIO is None or price <= SIGMA_BUY_MAX_RATIO * fair))
-
-
-def ratio_buy(fair, price):
-    """True if the price is at or under RATIO_BUY x fair (owner, 2026-10-17)."""
-    return bool(RATIO_BUY is not None and fair and fair > 0 and price and price > 0 and price <= RATIO_BUY * fair)
 
 
 # THE S-CURVE TRIGGER, THE LIVE BUY RULE (owner, 2026-11-19: "now i want you to adjust the live buyers logic to this S curve
@@ -224,9 +58,7 @@ def ratio_buy(fair, price):
 # (an NX piece; stars / bullets, one set a slot). The Deviation tab's rule, the same numbers: the fit of 2026-11-19
 # (research/optimize/fit_bid_scurve.py; research/optimize/DEVIATION_SCURVE.md). The tab's Refit changes the website's
 # numbers only; these change at the owner's request ("we will save one and update at my manual request", 2026-10-17).
-# It replaces the margin rule (slot charge, K_REF, CAP), SIGMA_BUY and RATIO_BUY, kept below for USE_S_CURVE = False.
-# The item checks stay (the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos).
-USE_S_CURVE = True
+# The item checks: the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos.
 # (Refit 2026-11-27 at the cheapest 2% of the mesos, fitted UNDER THE CAP, owner: "i like the fit of C: fit with the cap
 #  in the fit. at 2%. please update all the buy trigger codes and website and everything with that new fit" (OWNER_DECISIONS
 #  62; research/optimize/scurve_cap_fit.py): every offer is bought at or under min(S_CEILING, the kind's S), S's floor, top,
@@ -377,34 +209,15 @@ def min_fair_ok(stackable, fair, item_id=None):
 
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
     """True if one unit at this price is a buy: at or under the S-curve's bid (item_id: the Etc curve for an item of
-    trade_items.is_etc), a stackable only at a fair of STACK_MIN_FAIR or more (USE_S_CURVE). Without it: the factors when
-    the feed has them, else the margin trigger above; or, with the item's sigma_log10, SIGMA_BUY standard deviations or
-    more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge)."""
-    if USE_S_CURVE:
-        return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair, item_id) * fair
-                    and min_fair_ok(stackable, fair, item_id))
-    if sigma_buy(fair, price, sigma) or ratio_buy(fair, price):
-        return True
-    if USE_FACTORS and (mf or {}).get("factors"):
-        b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
-        return b is not None and price > 0 and price <= b * fair
-    if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
-        return False
-    return margin(mf, fair, price) >= slot_charge(stackable, M, fair, name) + k_of(M) * price
+    trade_items.is_etc), a stackable only at a fair of STACK_MIN_FAIR or more. mf, M, sigma, name: kept for the callers."""
+    return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair, item_id) * fair
+                and min_fair_ok(stackable, fair, item_id))
 
 
 def limit_price(mf, stackable, fair, M, name=None, item_id=None):
     """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid (item_id: the Etc curve for an
-    item of trade_items.is_etc), 0 for a stackable under STACK_MIN_FAIR (USE_S_CURVE); else with the
-    factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit."""
-    if USE_S_CURVE:
-        return (s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id)
-                else 0.0)
-    if USE_FACTORS and (mf or {}).get("factors"):
-        b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
-        return 0.0 if b is None else b * fair
-    a = slot_charge(stackable, M, fair, name)
-    return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
+    item of trade_items.is_etc), 0 for a stackable under STACK_MIN_FAIR. mf, M, name: kept for the callers."""
+    return s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id) else 0.0
 
 
 def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None):
@@ -417,21 +230,6 @@ def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, ite
     if not lot_pays(stackable, fair, price, qty, item_id):
         return 0
     return int(qty) if stackable else 1
-
-
-def units_any_stack(mf, stackable, qty, fair, price, M):
-    """For a PC that doesn't hold the stock (it sends buy orders): the most units the rule would buy at any stack size
-    the money account might hold (0 .. s_max - 1). The money account decides again with its own stack."""
-    if not stackable:
-        return units(mf, False, qty, fair, price, 0, M)
-    return max(units(mf, True, qty, fair, price, s0, M) for s0 in range(mf["s_max"]))
-
-
-def describe(mf, M):
-    """One line for logs: the trigger's numbers at M."""
-    if USE_S_CURVE:
-        return s_describe()
-    return f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {A_PIECE:,} a piece / {A_SCROLL_UNIT:,} a scroll unit"
 
 
 def s_describe():

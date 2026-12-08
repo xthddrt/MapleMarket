@@ -62,10 +62,7 @@ COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list"
 
 def live_curve():
     """The live buyer's S-curves for the page (meta "live_curve"; OWNER_DECISIONS 56): the cap "hi" and each kind's floor,
-    half-way, steepness and top: "S" a stackable's, "N" a non-stackable's, "E" the owner's Etc items' (2026-11-30). None
-    when the S-curve isn't the live rule."""
-    if not getattr(BR, "USE_S_CURVE", False):
-        return None
+    half-way, steepness and top: "S" a stackable's, "N" a non-stackable's, "E" the owner's Etc items' (2026-11-30)."""
     side = lambda st: dict(zip(("lo", "top", "mid", "g"), BR.s_curve(st)))
     return {"hi": BR.S_CEILING, "S": side(True), "N": side(False),
             "E": dict(zip(("lo", "top", "mid", "g"), BR.s_curve(True, 4000048)))}   # (an Etc item: Mushmom Spore)

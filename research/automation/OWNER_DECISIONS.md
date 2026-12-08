@@ -1144,3 +1144,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    +217.6M at our list, 111 losing (1.6M lost), 22 never resold (0.8M paid); the old curves on the new fair 1,888 buys,
    +201.7M, 54, 24. In-sample; sell time, store slots and mesos not counted. buy_rule.S_CURVE, S_TOP, S_CURVE_ETC;
    equip_feed.CURVE; review/deviation.html BUILTIN.
+101. **Dead buy rules removed; the equipment chance on the fair's own N (2026-12-08)**: "remove all the dead code and see
+   if you use our N instead of the equipments own chance N if that makes sense. If it does i do want to unify the N",
+   then "if its not that big we might as well consolidate it". Removed, none of it live: buy_rule's margin rule (slot
+   charges, K_REF, CAP), the sigma and ratio triggers, the LP's factors and USE_S_CURVE; the buyer's unreachable feed
+   filters and their log fields; equip_feed's demand cut (K 0 since 12-06), stale cap and percentile. Equipment prices are
+   identical on all 13,480 groups of the live table. The equipment chance N / (N + 2) now takes the fair's sales N (Ns,
+   the group's sales, the seller's and ours left out) instead of the last 20 rows' own count: on the live table 89% of
+   groups unchanged, 47 (0.7% of mesos) up 10%+, at most +18.5%, never down (busy groups, the 20 rows topped out near
+   20). Replay of 24.3 days at the live 3.5% curve: 297 -> 315 buys, +77.0M -> +78.4M, losers 3 -> 5 (0.1M), never
+   resold 22 -> 22 (research/scurve_refit/2026-12-08: n_variants.py, replay_nlive.txt, replay_nown.txt).

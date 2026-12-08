@@ -612,7 +612,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
             gi_ = groups.get(str(item))
             day_sales[item] = sum(1 for r in gi_["s"] if r[0] > snap - DAY) if gi_ else 0
         rows.append([datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M"), m, ch, rm, seller, gi.get(item, ("?",))[0],
-                     label[ck], "copy", round(price), round(p["sell"]), p["raw"]["c1"], p["raw"]["stood"], round(p["N"], 3),
+                     label[ck], "copy", round(price), round(p["sell"]), p["c1"], p["stood"], round(p["N"], 3),
                      "sales", p["n"],
                      spread[(item, ck)], int(sold), day_sales[item], t, c, -1, -1, item,
                      f"{seller}|{ch}|{rm}", {}])

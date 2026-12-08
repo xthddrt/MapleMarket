@@ -17,27 +17,13 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger with the S-curve (buy_rule.USE_S_CURVE):
-a unit is bought at or under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's
-Etc items, trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC, 2026-11-30), a stackable only at a
-fair of buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and a
-offer of any kind only when the units bought bring buy_rule.MIN_PROFIT (10,000 since 2026-12-07; 15,000 from
-2026-12-03) or more at our list (owner,
-2026-12-03; equipment too, its table's sell price as the fair). Until 2026-11-19 (and
-with USE_S_CURVE off), as follows (owner, 2026-10-14; research/two_accounts/): when the feed's meta mesos_filter
-says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
-0.97 x our store price - price >= slot charge + K_REF x price, the slot charge buy_rule.A_PIECE an NX piece /
-A_SCROLL_UNIT a scroll unit (A_SCROLL_LESSER a Lesser scroll's: OWNER_DECISIONS 46), flat (owner 2026-10-17: 15,000 / 6,000, K_REF 0.10), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
-same answer on every PC.
-
-The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
->= buy_filter_net, a full store slot at this offer's edge >= buy_filter_slot_gain, this trade's ROI >= buy_filter_roi.
-Owner, 2026-10-11 night: only the slot filter is on (5,000); the NET and ROI filters are off.
-
-Equipment is priced by its stats (owner, 2026-10-11; equip_value.py): the feed's fair, buy limit and selling price
-are the item's typical copy's; this copy's are scaled by equip_value.copy_factor, scored with the feed's own factors
-(meta equip_factors, the ones its typical scores were made with; none: no equipment bought). Scrolled copies, copies without verified stats
-and items with too few sold copies to know their typical copy aren't bought.
+THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger, the S-curve: a unit is bought at or
+under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's Etc items,
+trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC), a stackable only at a fair of
+buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and an
+offer of any kind only when the units bought bring buy_rule.MIN_PROFIT (10,000) or more at our list (owner, 2026-12-03;
+equipment too, its table's sell price as the fair). An NX piece: 1; a stat scroll: the whole offer. The same answer
+on every PC. Equipment: equip_feed.decide, the Equipment tab's rule on a copy's identical sales (owner, 2026-11-21).
 
 An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
 (owner, 2026-10-11).
@@ -128,8 +114,7 @@ _GAME_NAME = {}   # item id -> its game name (sr.GAME_ITEMS turned round, built 
 
 
 def game_name(item_id, name=None):
-    """An item's full game name by its id (a listing's can be cut short: "Dagger Attack Scroll: Les..."), else name: the
-    buy rule tells a Lesser scroll by it (buy_rule.slot_charge, OWNER_DECISIONS 46)."""
+    """An item's full game name by its id (a listing's can be cut short: "Dagger Attack Scroll: Les..."), else name."""
     if not _GAME_NAME:
         for n, entries in sr.GAME_ITEMS.items():
             for e in entries:
@@ -217,7 +202,7 @@ def stock_held(item_id):
 
 def order_units(order):
     """(units the buy rule takes of a buy order's offer with this PC's own stack, why) before going for it: the
-    sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
+    sending PC decided too; 2026-10-12 08:00: two orders
     travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
     None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
     if order.get("item_id") is not None and is_equip(order["item_id"]):
@@ -700,7 +685,6 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         elif mf is not None:
             # The rule by trading mesos (buy_rule.py): how many units; 0 = not a buy. A PC that sends orders holds no
             # stock: the most the rule would buy at any stack the money account might hold.
-            # (A stat scroll as if buy_rule.STACK_HELD were held, on every PC: owner, 2026-10-12.)
             M = trading_mesos(mf)
             stackable = row["kind"] == "stackable"
             want = buy_rule.units_trigger(mf, stackable, int(available), buy_rule.trigger_fair(row), each, M, row.get("sigma_log10"),
@@ -740,32 +724,14 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "units": units, "cost": round(units * each), "expected_profit": round(buy_rule.list_profit(row["fair"], each, units)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor"), "equip": eq}
-        if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
-            rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
-                       rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M, row["fair"],
-                                                         game_name(it["item_id"], it["item_name"]))),
+        if mf is not None:   # (the S-curve's numbers, and the profit at our store's price)
+            rec.update(rule="mesos", rule_M=M,
                        rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.trigger_fair(row), M,
                                                              game_name(it["item_id"], it["item_name"]),
                                                              item_id=it["item_id"]), 1),
                        rule_units=want, margin_each=round(buy_rule.list_profit(row["fair"], each), 1),
-                       expected_profit=round(buy_rule.list_profit(row["fair"], each, units)))
-            _z = buy_rule.sd_below(row["fair"], each, row.get("sigma_log10"))   # (OWNER_DECISIONS 38)
-            rec.update(sd_below=None if _z is None else round(_z, 2),
-                       sigma_trigger=bool(buy_rule.sigma_buy(row["fair"], each, row.get("sigma_log10"))
-                                          and each > rec["rule_limit"]),   # (and <= 0.8 x fair: owner, 2026-11-15)
-                       price_to_fair=round(each / row["fair"], 4) if row["fair"] else None,   # (owner, 2026-10-17: the
-                       ratio_trigger=bool(buy_rule.ratio_buy(row["fair"], each) and each > rec["rule_limit"]))   # 0.7 one)
-        # The item filter (owner, 2026-10-11, second version; thresholds from the feed's meta, gains as sold at fair BEFORE
-        # the 3% fee): the item's NET over the last 24 h (the backtest) >= buy_filter_net; what one full store slot of it
-        # makes at this offer's edge, (fair - price) x slot_units (its stack limit; 1 for a piece), >= buy_filter_slot_gain;
-        # this offer's ROI, fair / price - 1, >= buy_filter_roi (buy_filter_roi_kind for its kind, e.g. equipment 50%)
-        meta = _feed["meta"]
-        f_net, f_slot, f_roi = meta.get("buy_filter_net"), meta.get("buy_filter_slot_gain"), meta.get("buy_filter_roi")
-        f_roi = (meta.get("buy_filter_roi_kind") or {}).get(row["kind"], f_roi)
-        item_net = row.get("net_24h")
-        slot_gain = (row["fair"] - each) * (row.get("slot_units") or 1)
-        rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"), slot_units=row.get("slot_units"),
-                   slot_gain=round(slot_gain), trade_roi=round(row["fair"] / each - 1, 4) if each else None)
+                       expected_profit=round(buy_rule.list_profit(row["fair"], each, units)),
+                       price_to_fair=round(each / row["fair"], 4) if row["fair"] else None)
         short = (f"not enough mesos ({mesos:,})" if mesos is not None else
                  f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
         min_sales = buy_rule.MIN_SALES   # (the saved parameter, owner 2026-10-17: kept; was the feed's min_sales)
@@ -775,16 +741,6 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         elif not units:
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
-        # (mf: the rule by trading mesos replaces the next four filters, not the mesos checks after them)
-        elif mf is None and eq is None and f_net is not None and item_net is None:
-            rec["skipped"] = "filter: no 24 h item stats in the feed"
-        elif mf is None and eq is None and f_net is not None and item_net < f_net:
-            rec["skipped"] = f"filter: item NET 24 h {item_net:,.0f} < {f_net:,}"
-        elif mf is None and eq is None and f_slot is not None and slot_gain < f_slot:
-            rec["skipped"] = (f"filter: a full slot ({row.get('slot_units') or 1:g}) at this edge makes {slot_gain:,.0f} "
-                              f"< {f_slot:,}")
-        elif mf is None and eq is None and f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
-            rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
         elif live and not keep_trying and mesos is not None and it["price"] > mesos:
             rec["skipped"] = short
         elif live and not keep_trying and mesos is None and _refused["cost"] is not None and rec["cost"] >= _refused["cost"]:

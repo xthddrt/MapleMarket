@@ -1,4 +1,4 @@
-"""The live buy rule since 2026-11-19, the S-curve (buy_rule.USE_S_CURVE; owner: "adjust the live buyers logic to this S
+"""The live buy rule since 2026-11-19, the S-curve (owner: "adjust the live buyers logic to this S
 curve trigger exactly"; OWNER_DECISIONS 56): a unit is a buy at or under fair x (floor + (ceiling - floor) / (1 +
 (half-way / fair)^steepness)), per kind, the Deviation tab's numbers; and its use in buyer.on_page. No game, no network.
 Prints each case and ends with "FAILURES: n"."""
@@ -22,7 +22,6 @@ def share(st, F):   # (the formula written out again, from the Deviation tab's p
 
 
 MF = dict(BR.SAVED)
-check("the S-curve is the live rule", BR.USE_S_CURVE, True)
 check("its numbers are the all-data 3.5% refit on the new fair of 2026-12-08 under the cap 0.80 x our list price (0.80: the list price is fair since 2026-12-07) "
       "(cap, each kind's floor / half-way / steepness, tops)",
       (BR.S_CEILING, BR.S_CURVE[True], BR.S_CURVE[False], BR.S_TOP), (0.80, (0.4656, 14_423, 1.1202), (0.7869, 337_403, 8.0), {True: 0.9472, False: 1.2}))
@@ -52,7 +51,7 @@ check("a stackable at fair 9,999: never a buy, no bid, no units; at 10,000 its b
        BR.is_buy(MF, True, 10_000, 3_900, 4e6), round(BR.limit_price(MF, True, 10_000, 4e6)), BR.units_trigger(MF, True, 50, 10_000, 3_900, 4e6)),
       (False, 0.0, 0, True, 6_577, 50))
 check("... a non-stackable under it is this rule's as before", BR.is_buy(MF, False, 9_999, 4_000, 4e6), True)
-check("describe() says the S-curve", BR.describe(MF, 4e6).startswith("S-curve: "), True)
+check("s_describe() says the S-curve", BR.s_describe().startswith("S-curve: "), True)
 
 # the expected profit logged with a buy and sent with an order: at our store's real list price (fair since 2026-12-07, rounded
 # down to 3 leading digits then 9s), after the 3% fee (owner, 2026-11-28: "Only fix the profit"; it was counted at fair)

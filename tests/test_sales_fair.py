@@ -125,8 +125,8 @@ checks.append(("...its sales N and its quote side for the formula: the two other
                (round(g["ns"]), g["q"], round(g["nq"])), (5, 200_000, 2)))
 checks.append(("a group's unsold copies: each seller's cheapest, ours left out; its live asks: ours too",
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
-checks.append(("...the cheapest unsold copy caps the bid", (p["raw"]["stood"], p["bid"] < 200_000 * p["chance"]), (200_000, True)))
-checks.append(("...under 10 sales the price to sell at is the cheapest other ask", round(p["sell"]), round(200_000 * p["demand"])))
+checks.append(("...the cheapest unsold copy caps the bid", (p["stood"], p["bid"] < 200_000 * p["chance"]), (200_000, True)))
+checks.append(("...under 10 sales the price to sell at is the cheapest other ask", round(p["sell"]), 200_000))
 SF.tabs(db4, st4, o4, log=lambda m: None)
 q = json.load(open(os.path.join(o4, "equip_deviation_web", "quotes.json")))
 row = next(dict(zip(q["cols"], r)) for r in q["rows"] if r[q["cols"].index("seller")] == "dear")
@@ -138,7 +138,7 @@ for i in range(30, 36):   # (10+ sales: the fair alone to sell at)
     sale(db4, i, 1002000, 500_000, seller=f"z{i}", stats=STATS, serial=f"{i:016x}")
 SF.run(db4, st4, o4, log=lambda m: None)
 p = EF.price(group(), "x", None, now_ms=now)
-checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["raw"]["c1"] == 300_000, True))
+checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["c1"] == 300_000, True))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
 # left out) pull the fair to Q / premium by w = Ns / (Ns + 10 Nq / (Nq + 30))
