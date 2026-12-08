@@ -1946,9 +1946,9 @@ def put_room_spots(body):
 # a deal lasts ~4.3 min ----------
 SETUP_KEEP_H = 24        # a row kept this long at most
 PATROL_DUE_S = 90        # a channel is due a stop when one of its shops was first seen being set up this long ago ...
-PATROL_MAX_S = 180       # ... until this long after (owner, 2026-12-07: "a shop is due 1.5 to 3m after it was first seen.
-#                          and no more because we already staleness channel is 6min so we will get to it. but we can
-#                          tune this in the future to see what works best")
+PATROL_MAX_S = 150       # ... until this long after (owner, 2026-12-08: "lets set it at 1.5 to 2.5min"; was 180, the
+#                          owner's 1.5 to 3 min of 2026-12-07, "we can tune this in the future to see what works best".
+#                          One patroller replays the same at either: research/channel_queue section 7)
 PATROL_CHANGE_S, PATROL_ROOM_S = 8.0, 6.5   # what a stop costs the scraper: the channel change, each room
 PATROL_MIN_PCS = 8       # no patrol with fewer PCs scraping: there one more on the stalest channels catches more
 PATROL_LEASE_S = 180     # two PCs told to patrol: the one that has it keeps it while it asks this often

@@ -47,17 +47,17 @@ aged(25 * 3600)
 cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 9, "room": 2, "free": 1, "shops": 5, "setup": [[15, 105]]}]})
 checks.append(("nothing kept past 24 hours", shops(), [(9, 2, 15, 105)]))
 
-# ---- the pick: shops due their look (1.5 to 3 min after the first sighting), the channel with the most of them per
+# ---- the pick: shops due their look (1.5 to 2.5 min after the first sighting), the channel with the most of them per
 # second of the trip
-checks.append(("none due: too young (under 1.5 min) or too old (over 3 min)",
-               cs.patrol_pick([(1, 1, 60), (2, 1, 200)]), None))
+checks.append(("none due: too young (under 1.5 min) or too old (over 2.5 min)",
+               cs.patrol_pick([(1, 1, 60), (2, 1, 151)]), None))
 checks.append(("three shops a channel change away beat one here (3 / 14.5 s vs 1 / 6.5 s)",
-               cs.patrol_pick([(5, 3, 150), (9, 4, 90), (9, 4, 120), (9, 4, 180)], here=5), (9, [4])))
+               cs.patrol_pick([(5, 3, 150), (9, 4, 90), (9, 4, 120), (9, 4, 150)], here=5), (9, [4])))
 checks.append(("four here in two rooms beat three a channel change away (4 / 13 s vs 3 / 14.5 s); its rooms in order",
                cs.patrol_pick([(5, 8, 150), (5, 8, 150), (5, 3, 150), (5, 3, 150), (9, 4, 150), (9, 4, 150), (9, 4, 150)],
                               here=5), (5, [3, 8])))
 checks.append(("a due channel brings every room of it with a shop being set up, a young one too (room 8, 20 s), not one "
-               "past 3 min (room 1)", cs.patrol_pick([(5, 3, 150), (5, 8, 20), (5, 1, 400)]), (5, [3, 8])))
+               "past 2.5 min (room 1)", cs.patrol_pick([(5, 3, 150), (5, 8, 20), (5, 1, 400)]), (5, [3, 8])))
 checks.append(("a channel with only young shops isn't a stop yet", cs.patrol_pick([(5, 3, 40), (5, 8, 20)]), None))
 checks.append(("its young shops count for the pick: 3 shops in 2 rooms here beat 1 a channel change away",
                cs.patrol_pick([(5, 3, 100), (5, 8, 30), (5, 8, 30), (9, 4, 150)], here=5), (5, [3, 8])))
@@ -67,7 +67,7 @@ cs.ops().execute("DELETE FROM setup_shops")
 cs.put_room_spots({"machine": "pc1", "rooms": [{"channel": 8, "room": 4, "free": 1, "shops": 9, "setup": [[21, 201], [22, 202]]},
                                                {"channel": 8, "room": 15, "setup": [[23, 203]]},
                                                {"channel": 3, "room": 2, "free": 1, "shops": 9, "setup": [[24, 204]]}]})
-aged(150)
+aged(120)
 cs.put_room_spots({"machine": "pc1", "rooms": [{"channel": 8, "room": 4, "free": 1, "shops": 9,
                                                "setup": [[21, 201], [22, 202], [25, 205]]}]})   # (25: seen just now)
 cs.PATROL_MIN_PCS = 2
@@ -95,7 +95,7 @@ checks.append(("channel 3 free again: its shop due a look", (r["channel"], r.get
 line = dict(cs.ops().execute("SELECT channel, taken_at FROM channel_line"))
 checks.append(("a patrol stop doesn't move its channel to the back of the line", 8 in line or 3 in line, False))
 cs.PATROL_MIN_PCS = 50
-aged(150)
+aged(120)
 cs.ops().execute("UPDATE setup_shops SET looked_at = NULL")
 cs.ops().commit()
 checks.append(("too few PCs scraping: no patrol", claim("pc2").get("rooms"), None))

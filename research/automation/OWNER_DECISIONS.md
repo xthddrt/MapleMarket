@@ -1091,6 +1091,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    when one of its shops is due (1.5 to 3 min), and the stop is every room of it with a shop seen being set up in the
    last 3 min, a younger one too, walked in the route's order (17-20, 16-13, 7-12, 6-1) with no waiting; each of those
    shops has its one look then. Picked by all those shops per second of the trip.
+   Then (2026-12-08), the patrol live on one scraper (HOME-1 :10): "lets set it at 1.5 to 2.5min": PATROL_MAX_S 150,
+   for the due window and the stop's rooms alike. One patroller replays the same at any window from 0.5-2 to 2.5-7 min
+   (43.1-43.7% of opened shops read in time, 41.8% without it: it always has more due shops than it can reach;
+   research/channel_queue section 7).
 97. **The skip rule: rooms with few shops and none new come only every 2nd, 3rd or 12th pass (2026-12-07)**: on the
    no-order trades (deals come with new shops: 6-7 deals per 1,000 new shops in every quarter of the rooms, and the new
    shops of the last 20-30 min rank the deal's room best; research/no_order_trades): "if we have a skip rule by new
