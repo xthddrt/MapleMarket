@@ -1058,19 +1058,45 @@ def is_nx_listing(tab, item_id):
     return tab in ("deco", "cash") or item_id in trade_items.NX_LIKE
 
 
-NX_FIRST_KEY = "nx_first_while_deco"   # config.local.json: the NX first while the Deco tab holds this many items
+NX_FIRST_KEY = "nx_first_while_deco"   # config.local.json: a one-off, Illusionists' NX first while its Deco tab is full
 
 
 def nx_first_now(inventory):
-    """The Deco tab's item count when this account lists its NX ahead of everything now (config.local.json's
-    "nx_first_while_deco": N, the tab holding N items or more; owner, 2026-12-08, Illusionists: "until the decorations
-    tab inventory is lower than 15, you will list all nx items first"), else 0."""
+    """A one-off for Illusionists (owner, 2026-12-08: "until the decorations tab inventory is lower than 15, you will
+    list all nx items first", then "i don't want this to be a recurring logic. it really is just a one off logic for
+    illusionist account"): with config.local.json's "nx_first_while_deco": N, the Deco tab's item count while it holds
+    N or more (its NX listed first), else 0. The first time the tab is read under N the setting is taken out of the
+    config for good (_end_nx_first): it never comes back on, however full the tab gets again."""
     try:
         at = int(_local_cfg().get(NX_FIRST_KEY) or 0)
     except (TypeError, ValueError):
         return 0
-    held = len((inventory or {}).get("deco") or [])
-    return held if at > 0 and held >= at else 0
+    deco = (inventory or {}).get("deco")
+    if at <= 0 or deco is None:   # (no setting; or the Deco tab not read: the usual order, the setting kept)
+        return 0
+    if len(deco) >= at:
+        return len(deco)
+    _end_nx_first(len(deco), at)
+    return 0
+
+
+def _end_nx_first(held, at):
+    """The one-off over: "nx_first_while_deco" out of config.local.json (every other setting kept as it is)."""
+    try:
+        import sync_client
+        with open(sync_client.CONFIG, encoding="utf-8") as f:
+            cfg = json.load(f)
+        if cfg.pop(NX_FIRST_KEY, None) is None:
+            return
+        tmp = sync_client.CONFIG + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+        os.replace(tmp, sync_client.CONFIG)
+        print(f"   the Deco tab holds {held} items, under {at}: the NX-first one-off is over "
+              f"({NX_FIRST_KEY} taken out of config.local.json)", flush=True)
+    except (OSError, ValueError) as e:
+        print(f"   the NX-first one-off is over (the Deco tab holds {held}), but the config couldn't be changed: {e}",
+              flush=True)
 
 
 def plan(inventory, feed, buys, listed=(), split=()):
@@ -1090,7 +1116,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
     full = {t: len(inventory.get(t) or []) for t in LIMITED_TABS if len(inventory.get(t) or []) >= NEARLY_FULL}
-    nx_first = nx_first_now(inventory)   # (this account's NX ahead of everything while its Deco tab is this full)
+    nx_first = nx_first_now(inventory)   # (Illusionists' one-off: its NX ahead of everything while its Deco tab is full)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
@@ -1262,9 +1288,9 @@ def plan(inventory, feed, buys, listed=(), split=()):
         #  Then the Etc items and the rest, and the NX last (owner, 2026-12-06: "prioritize listing equip+stars+scrolls
         #  first, then etc and only then nx"; "in general that is the item listing priority ... save that for general shop
         #  listing logic": every store, not only those with the setting).
-        #  With config.local.json's "nx_first_while_deco" (owner, 2026-12-08, Illusionists: "until the decorations tab
-        #  inventory is lower than 15, you will list all nx items first", "and you list nx by cheapest first"): while
-        #  the Deco tab holds that many items or more, the NX go ahead of everything, still the cheapest by fair first.
+        #  A one-off for Illusionists (nx_first_now; owner, 2026-12-08: "until the decorations tab inventory is lower
+        #  than 15, you will list all nx items first", "and you list nx by cheapest first"): while its Deco tab is that
+        #  full the NX go ahead of everything, still the cheapest by fair first; over for good once it's under.
         nx_tier = -1 if nx_first else 2
         tier = lambda e: 0 if scroll_or_gear(e) else nx_tier if e["kind"] == "NX" else 1   # (stars are kind NX: tier 0)
         gear, rest = [], sorted((e for e in cands if not e["npc"]),

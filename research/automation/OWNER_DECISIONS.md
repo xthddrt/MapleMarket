@@ -1173,4 +1173,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    nx items first", then "and you list nx by cheapest first". config.local.json "nx_first_while_deco": 15 on
    Illusionists' checkout (HOME-2 :9) only: store.plan puts the NX ahead of equipment, stars and scrolls while the Deco
    tab holds that many items or more, still the cheapest by fair first (decision of 2026-12-06); under it, the usual
-   order (equipment, stars and scrolls, then Etc, then NX). Other accounts: no setting, nothing changes.
+   order (equipment, stars and scrolls, then Etc, then NX). Other accounts: no setting, nothing changes. A one-off,
+   not a standing rule (owner: "i don't want this to be a recurring logic. it really is just a one off logic for
+   illusionist account"): the first time the Deco tab is read under 15 the runner takes the setting out of the config
+   for good (store._end_nx_first), so it never comes back on.

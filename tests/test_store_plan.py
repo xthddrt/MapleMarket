@@ -372,7 +372,9 @@ checks.append(("the feed's factors don't change the list price", _with, _st.sell
 # The NX first while the Deco tab holds N items or more (config.local.json "nx_first_while_deco"; owner, 2026-12-08,
 # Illusionists: "until the decorations tab inventory is lower than 15, you will list all nx items first", "and you list
 # nx by cheapest first")
-_cfg_was, _slots_was, _tiers_was = store._local_cfg, store.SLOTS, store.KIND_TIERS
+_cfg_was, _slots_was, _tiers_was, _end_was = store._local_cfg, store.SLOTS, store.KIND_TIERS, store._end_nx_first
+_ended = []
+store._end_nx_first = lambda held, at: _ended.append((held, at))   # (never this checkout's real config)
 store.SLOTS, store.KIND_TIERS = 18, False
 store._local_cfg = lambda: {"nx_first_while_deco": 15}
 _nxf = {"deco": _nx(20), "use": _two["use"]}   # (20 NX at 20k-20.019k; 25 scrolls at 5k fill Use nearly full)
@@ -381,15 +383,29 @@ checks.append(("nx first: Deco holds 20 (15+): 18 NX listed, the cheapest 18 by 
                (sorted(e["name"] for e in _c), any("the NX get the slots first" in n for n in _n)),
                (sorted(f"NX {k}" for k in range(18)), True)))
 _c, _ = store.plan({"deco": _nx(14), "use": _two["use"]}, _fs, [])
-checks.append(("nx first: Deco holds 14 (under 15): back to the usual order, 18 scrolls (Use nearly full), no NX",
-               sorted({e["tab"] for e in _c}), ["use"]))
+checks.append(("nx first: Deco holds 14 (under 15): back to the usual order, 18 scrolls (Use nearly full), no NX; "
+               "and the one-off ended for good (owner: \"just a one off logic for illusionist account\")",
+               (sorted({e["tab"] for e in _c}), list(_ended)), (["use"], [(14, 15)])))
+_ended.clear()
+_c, _ = store.plan({"use": _two["use"]}, _fs, [])
+checks.append(("nx first: the Deco tab not read: the usual order, the one-off kept", list(_ended), []))
 _c, _ = store.plan({"deco": _nx(15), "use": _two["use"]}, _fs, [])
 checks.append(("nx first: Deco holds exactly 15: NX first (15 NX, then 3 scrolls)",
                sorted(e["tab"] for e in _c).count("deco"), 15))
 store._local_cfg = lambda: {}
 _c, _ = store.plan(_nxf, _fs, [])
 checks.append(("nx first: no setting (every other account): the usual order, no NX", sorted({e["tab"] for e in _c}), ["use"]))
-store._local_cfg, store.SLOTS, store.KIND_TIERS = _cfg_was, _slots_was, _tiers_was
+store._local_cfg, store.SLOTS, store.KIND_TIERS, store._end_nx_first = _cfg_was, _slots_was, _tiers_was, _end_was
+# (the ending itself: the key out of a config, every other setting kept)
+import sync_client as _sc
+_tmpcfg = os.path.join(tempfile.mkdtemp(), "config.local.json")
+with open(_tmpcfg, "w") as _f:
+    json.dump({"store_slots": 18, "nx_first_while_deco": 15, "npc_only": ["x"]}, _f)
+_cfg_path, _sc.CONFIG = _sc.CONFIG, _tmpcfg
+store._end_nx_first(14, 15)
+_sc.CONFIG = _cfg_path
+checks.append(("nx first ended: the key out of the config, the rest kept", json.load(open(_tmpcfg)),
+               {"store_slots": 18, "npc_only": ["x"]}))
 
 bad = 0
 for name, got, want in checks:
