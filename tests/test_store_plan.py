@@ -369,6 +369,28 @@ _with = _st.sell_price(100_000, kind="scroll")
 _st._live_factors = _lf
 checks.append(("the feed's factors don't change the list price", _with, _st.sell_price(100_000, kind="scroll")))
 
+# The NX first while the Deco tab holds N items or more (config.local.json "nx_first_while_deco"; owner, 2026-12-08,
+# Illusionists: "until the decorations tab inventory is lower than 15, you will list all nx items first", "and you list
+# nx by cheapest first")
+_cfg_was, _slots_was, _tiers_was = store._local_cfg, store.SLOTS, store.KIND_TIERS
+store.SLOTS, store.KIND_TIERS = 18, False
+store._local_cfg = lambda: {"nx_first_while_deco": 15}
+_nxf = {"deco": _nx(20), "use": _two["use"]}   # (20 NX at 20k-20.019k; 25 scrolls at 5k fill Use nearly full)
+_c, _n = store.plan(_nxf, _fs, [])
+checks.append(("nx first: Deco holds 20 (15+): 18 NX listed, the cheapest 18 by fair, no scroll, and the plan says why",
+               (sorted(e["name"] for e in _c), any("the NX get the slots first" in n for n in _n)),
+               (sorted(f"NX {k}" for k in range(18)), True)))
+_c, _ = store.plan({"deco": _nx(14), "use": _two["use"]}, _fs, [])
+checks.append(("nx first: Deco holds 14 (under 15): back to the usual order, 18 scrolls (Use nearly full), no NX",
+               sorted({e["tab"] for e in _c}), ["use"]))
+_c, _ = store.plan({"deco": _nx(15), "use": _two["use"]}, _fs, [])
+checks.append(("nx first: Deco holds exactly 15: NX first (15 NX, then 3 scrolls)",
+               sorted(e["tab"] for e in _c).count("deco"), 15))
+store._local_cfg = lambda: {}
+_c, _ = store.plan(_nxf, _fs, [])
+checks.append(("nx first: no setting (every other account): the usual order, no NX", sorted({e["tab"] for e in _c}), ["use"]))
+store._local_cfg, store.SLOTS, store.KIND_TIERS = _cfg_was, _slots_was, _tiers_was
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

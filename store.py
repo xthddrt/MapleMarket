@@ -1058,6 +1058,21 @@ def is_nx_listing(tab, item_id):
     return tab in ("deco", "cash") or item_id in trade_items.NX_LIKE
 
 
+NX_FIRST_KEY = "nx_first_while_deco"   # config.local.json: the NX first while the Deco tab holds this many items
+
+
+def nx_first_now(inventory):
+    """The Deco tab's item count when this account lists its NX ahead of everything now (config.local.json's
+    "nx_first_while_deco": N, the tab holding N items or more; owner, 2026-12-08, Illusionists: "until the decorations
+    tab inventory is lower than 15, you will list all nx items first"), else 0."""
+    try:
+        at = int(_local_cfg().get(NX_FIRST_KEY) or 0)
+    except (TypeError, ValueError):
+        return 0
+    held = len((inventory or {}).get("deco") or [])
+    return held if at > 0 and held >= at else 0
+
+
 def plan(inventory, feed, buys, listed=(), split=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
@@ -1075,6 +1090,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
     full = {t: len(inventory.get(t) or []) for t in LIMITED_TABS if len(inventory.get(t) or []) >= NEARLY_FULL}
+    nx_first = nx_first_now(inventory)   # (this account's NX ahead of everything while its Deco tab is this full)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
@@ -1246,10 +1262,17 @@ def plan(inventory, feed, buys, listed=(), split=()):
         #  Then the Etc items and the rest, and the NX last (owner, 2026-12-06: "prioritize listing equip+stars+scrolls
         #  first, then etc and only then nx"; "in general that is the item listing priority ... save that for general shop
         #  listing logic": every store, not only those with the setting).
-        tier = lambda e: 0 if scroll_or_gear(e) else 2 if e["kind"] == "NX" else 1   # (stars are kind NX: tier 0)
+        #  With config.local.json's "nx_first_while_deco" (owner, 2026-12-08, Illusionists: "until the decorations tab
+        #  inventory is lower than 15, you will list all nx items first", "and you list nx by cheapest first"): while
+        #  the Deco tab holds that many items or more, the NX go ahead of everything, still the cheapest by fair first.
+        nx_tier = -1 if nx_first else 2
+        tier = lambda e: 0 if scroll_or_gear(e) else nx_tier if e["kind"] == "NX" else 1   # (stars are kind NX: tier 0)
         gear, rest = [], sorted((e for e in cands if not e["npc"]),
                                 key=lambda e: (first and tier(e), e["tab"] not in full,
-                                               e["fair"] if first and tier(e) == 2 else -e["proceeds"], -e["profit"]))
+                                               e["fair"] if first and tier(e) == nx_tier else -e["proceeds"], -e["profit"]))
+        if nx_first:
+            notes.append(f"the Deco tab holds {nx_first} items ({NX_FIRST_KEY} {_local_cfg().get(NX_FIRST_KEY)}): "
+                         f"the NX get the slots first, the cheapest first")
         # (the NX the cheapest by fair first (owner, 2026-12-06: "for nx ... we always list cheapest first not most
         #  expensive ... you are choosing the cheapest items in terms of fair"); the store still shows the dearest first)
         for t, k in full.items():
@@ -1262,7 +1285,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
     chosen += npc_[:left]
     for e in rest[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold"
-                     + ("" if not first or scroll_or_gear(e) else " (stat scrolls and equipment first)"))
+                     + (" (the NX first while the Deco tab is full)" if nx_first and e["kind"] != "NX"
+                        else "" if not first or scroll_or_gear(e) else " (stat scrolls and equipment first)"))
     for e in gear[room:]:
         notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
     for e in npc_[left:]:

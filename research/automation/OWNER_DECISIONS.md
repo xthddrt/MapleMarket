@@ -1168,3 +1168,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    60 s, not 600: it judges only the shops uploaded since its last pass (~40 a minute, ~1 s), so sales are still sorted as
    uploads arrive and fairs and quotes stay hourly. Each buyer PC's report timer (mm-buyer-report-N) every 2 min, not 5
    (a PC's own timer: set again there), and the page reloads every 2 min (~0.6 s a load on the server).
+104. **Illusionists lists its NX first while its Deco tab holds 15 items or more (2026-12-08)**: "ok i think for
+   illusionist we will have a slight adjustment, until the decorations tab inventory is lower than 15, you will list all
+   nx items first", then "and you list nx by cheapest first". config.local.json "nx_first_while_deco": 15 on
+   Illusionists' checkout (HOME-2 :9) only: store.plan puts the NX ahead of equipment, stars and scrolls while the Deco
+   tab holds that many items or more, still the cheapest by fair first (decision of 2026-12-06); under it, the usual
+   order (equipment, stars and scrolls, then Etc, then NX). Other accounts: no setting, nothing changes.
