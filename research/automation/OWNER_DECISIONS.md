@@ -1132,3 +1132,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    (buys come from orders alone, 2026-11-24), and the server routes it as any order; one for the buyer ends the walk
    between two shops and is served the usual way. Off until a PC's config says "buyer_patrol": true (read at every
    ask); the scrapers' patrol (96, "setup_patrol") stays as it was and draws on the same table.
+100. **The buy curves refitted on the new fair at the cheapest 3.5% (2026-12-08)**: "refit the buy curves on the new
+   fair", then, after the all-data replay of the 2%, 2.5%, 3% and 3.5% fits, "Build 3.5%". Every kind's S-curve (stackable,
+   non-stackable, Etc, equipment) is the mesos-weighted 3.5% pinball fit of min(S, 0.80) on all the data (11-10 to 12-07),
+   traded items only, each sale and each item's cheapest quarter of offers under fair (equipment: under base) against the
+   new fair the PCs held at its hour (research/scurve_refit/2026-12-08). Replay of 24.3 days, all four kinds: 2,792 buys,
+   +217.6M at our list, 111 losing (1.6M lost), 22 never resold (0.8M paid); the old curves on the new fair 1,888 buys,
+   +201.7M, 54, 24. In-sample; sell time, store slots and mesos not counted. buy_rule.S_CURVE, S_TOP, S_CURVE_ETC;
+   equip_feed.CURVE; review/deviation.html BUILTIN.

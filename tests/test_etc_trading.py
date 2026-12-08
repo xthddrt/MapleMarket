@@ -56,42 +56,42 @@ check("is_etc: an id or its text yes, Iron Ore too (on the not-traded list: not_
       (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.not_traded(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
       (True, True, True, True, False, False))
 
-# ---- the curve: the 2% fit on the Etc items, under the cap (0.80 x our list price: 0.80 x fair since 2026-12-07)
+# ---- the curve: the 3.5% fit on the new fair (2026-12-08; was the 2% fit on the Etc items), under the cap (0.80 x our list price: 0.80 x fair since 2026-12-07)
 def etc_share(F):   # (written out again, as review/deviation.html's BUILTIN.E has it)
-    return min(BR.S_CEILING, 0.226 + (1.2 - 0.226) / (1 + (2384 / F) ** 1.219))
+    return min(BR.S_CEILING, 0.1478 + (1.2 - 0.1478) / (1 + (2461 / F) ** 8.0))
 
 
 def scroll_share(F):
-    return min(BR.S_CEILING, 0.0 + (0.802 - 0.0) / (1 + (1453 / F) ** 0.5485))
+    return min(BR.S_CEILING, 0.4656 + (0.9472 - 0.4656) / (1 + (14423 / F) ** 1.1202))
 
 
-check("S_CURVE_ETC, S_TOP_ETC: the refit on the twelve of 2026-12-05", (BR.S_CURVE_ETC, BR.S_TOP_ETC), ((0.226, 2_384, 1.219), 1.2))
+check("S_CURVE_ETC, S_TOP_ETC: the 3.5% refit on the new fair of 2026-12-08", (BR.S_CURVE_ETC, BR.S_TOP_ETC), ((0.1478, 2_461, 8.0), 1.2))
 check("s_curve: an Etc or Use item's (Iron Ore too since 2026-12-06); any other the kind's as before",
       (BR.s_curve(True, SPORE), BR.s_curve(True, SCROLL), BR.s_curve(True, ORE), BR.s_curve(False, None)),
-      ((0.226, 1.2, 2_384, 1.219), (0.0, 0.802, 1_453, 0.5485), (0.226, 1.2, 2_384, 1.219), (0.7352, 1.2, 766_961, 8.0)))
+      ((0.1478, 1.2, 2_461, 8.0), (0.4656, 0.9472, 14_423, 1.1202), (0.1478, 1.2, 2_461, 8.0), (0.7869, 1.2, 337_403, 8.0)))
 FAIRS = (10_000, 15_000, 23_929, 38_809, 78_062, 91_102, 134_572, 356_789, 427_207)
 check("s_share of an Etc item = the formula, 10k .. 427k",
       all(abs(BR.s_share(True, F, ONE_H) - etc_share(F)) < 1e-12 for F in FAIRS), True)
 check("... without the item (every caller before): the scroll curve, unchanged",
       all(abs(BR.s_share(True, F) - scroll_share(F)) < 1e-12 for F in FAIRS), True)
-check("bid / fair at 15k, 29k, 100k: Etc the cap, 0.80, at each; scrolls 0.63, 0.67, 0.73",
+check("bid / fair at 15k, 29k, 100k: Etc the cap, 0.80, at each; scrolls 0.71, 0.79, 0.80",
       ([round(BR.s_share(True, F, ONE_H), 2) for F in (15_000, 28_698, 100_000)],
-       [round(BR.s_share(True, F), 2) for F in (15_000, 28_698, 100_000)]), ([0.8, 0.8, 0.8], [0.63, 0.67, 0.73]))
+       [round(BR.s_share(True, F), 2) for F in (15_000, 28_698, 100_000)]), ([0.8, 0.8, 0.8], [0.71, 0.79, 0.8]))
 MF = dict(BR.SAVED)
 F1 = 23_929   # (One-Handed Weapon Crafting Catalyst's fair, 2026-11-30)
 lim_e, lim_s = BR.limit_price(MF, True, F1, 4e6, item_id=ONE_H), BR.limit_price(MF, True, F1, 4e6)
-check("limit_price: the Etc bid (0.80 x 23,929 = 19,143) over the scroll curve's (15,794)",
+check("limit_price: the Etc bid (0.80 x 23,929 = 19,143) over the scroll curve's (18,495)",
       (round(lim_e), round(lim_s)), (round(etc_share(F1) * F1), round(scroll_share(F1) * F1)))
-P = 17_000   # (between the two bids)
-check("is_buy at 17,000: the Etc item yes; the same numbers on the scroll curve no; a mesos over the Etc bid no",
+P = 18_800   # (between the two bids)
+check("is_buy at 18,800: the Etc item yes; the same numbers on the scroll curve no; a mesos over the Etc bid no",
       (BR.is_buy(MF, True, F1, P, 4e6, item_id=ONE_H), BR.is_buy(MF, True, F1, P, 4e6),
        BR.is_buy(MF, True, F1, int(lim_e) + 1, 4e6, item_id=ONE_H)), (True, False, False))
-check("units_trigger: the whole stack (37) at 17,000; none over the bid",
+check("units_trigger: the whole stack (37) at 18,800; none over the bid",
       (BR.units_trigger(MF, True, 37, F1, P, 4e6, item_id=ONE_H), BR.units_trigger(MF, True, 37, F1, 19_500, 4e6, item_id=ONE_H)),
       (37, 0))
 check("a stackable's minimum fair (10,000) holds for an Etc item too",
       (BR.is_buy(MF, True, 9_999, 1, 4e6, item_id=ONE_H), BR.limit_price(MF, True, 9_999, 4e6, item_id=ONE_H)), (False, 0.0))
-check("s_describe says the Etc curve", "Etc items floor 0.226, top 1.2, half-way 2,384, steepness 1.219" in BR.s_describe(),
+check("s_describe says the Etc curve", "Etc items floor 0.1478, top 1.2, half-way 2,461, steepness 8" in BR.s_describe(),
       True)
 
 # ---- the scraper: an Etc offer under its bid is a buy order with the Etc limit; Iron Ore isn't (not on the list)
@@ -141,7 +141,7 @@ try:
                    offer(ORE, "Iron Ore", 2_000, 100, 3)])
 finally:
     pass
-check("on_page: the catalyst at 17,000 (under the Etc bid, over the scroll curve's): all 37, no skip; at 19,500: nothing; "
+check("on_page: the catalyst at 18,800 (under the Etc bid, over the scroll curve's): all 37, no skip; at 19,500: nothing; "
       "Mushmom Spore at 275,000 (bid 285,431): all 3; Iron Ore at 2,000 (fair 30,000): not ours, no trigger",
       [(r["slot"], r["units"], r["skipped"]) for r in recs], [(1, 37, None), (3, 3, None)])
 check("... each logged with the Etc limit and the profit at our list",
@@ -157,7 +157,7 @@ check("... each with its shop owner's account number (the packets' key for the s
 # ---- the money account: takes the order with its own check, the same Etc curve
 buyer.feed = lambda: FEED
 try:
-    check("order_units: the catalyst order at 17,000: all 37 units (the rule buys it)",
+    check("order_units: the catalyst order at 18,800: all 37 units (the rule buys it)",
           buyer.order_units({"item_id": ONE_H, "item_name": "One-Handed Weapon Crafting Catalyst", "price": P,
                              "bundle_size": 1, "units": 37}), (37, "the rule buys it"))
     check("... at 19,500 (fair moved since?): declined",
@@ -254,8 +254,8 @@ import export_deviation as XD  # noqa: E402
 lc = XD.live_curve()
 check("export_deviation.live_curve: S and N as before, and E the Etc curve",
       (lc["hi"], lc["S"], lc["N"], lc["E"]),
-      (0.8, {"lo": 0.0, "top": 0.802, "mid": 1_453, "g": 0.5485}, {"lo": 0.7352, "top": 1.2, "mid": 766_961, "g": 8.0},
-       {"lo": 0.226, "top": 1.2, "mid": 2_384, "g": 1.219}))
+      (0.8, {"lo": 0.4656, "top": 0.9472, "mid": 14_423, "g": 1.1202}, {"lo": 0.7869, "top": 1.2, "mid": 337_403, "g": 8.0},
+       {"lo": 0.1478, "top": 1.2, "mid": 2_461, "g": 8.0}))
 check("... the live minimum fair: E a stackable's", XD.LIVE_MIN, {"S": 10_000, "N": 40_000, "E": 10_000})
 _tmp = tempfile.mkdtemp()
 with open(os.path.join(_tmp, "items.json"), "w", encoding="utf-8") as fh:

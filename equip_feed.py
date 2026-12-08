@@ -67,7 +67,11 @@ STOOD_D = 3                                           # the buy cap's asks: each
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 import fair_formula as F
 import buy_rule as _BR   # (its cap: the S-curves' own, 0.80 x our list price; buy_rule imports nothing at load)
-CURVE = {"lo": 0.4303, "hi": 0.8858, "mid": 408_123, "g": 3.3806, "cap": _BR.S_CEILING}   # the cheapest 3% of price / base,
+CURVE = {"lo": 0.4239, "hi": 0.8148, "mid": 383_592, "g": 3.4832, "cap": _BR.S_CEILING}   # the cheapest 3.5% of price / base
+#  on the NEW fair (fair_formula, live 2026-12-08), under the 0.80 cap, every identical sale and the cheapest quarter of
+#  each item's listings under base, all the data 11-10 to 12-07, each priced as the PCs held it (owner, 2026-12-08: "Build
+#  3.5%"; OWNER_DECISIONS 100; research/scurve_refit/2026-12-08). Replay of 24.3 days: 297 buys, +77.0M at our list, 3
+#  losing, 22 never resold (0.8M paid); the curve before it on the new fair 305, +77.8M, 3, 24. Was the cheapest 3% of price / base,
 #  fitted under the 0.78 cap on every identical sale and the cheapest quarter of each group's listings under its base, all
 #  the data (11-15 to 12-03) at DEMAND_K 0.08 (owner, 2026-12-04: "3%, N/(N+2), K 0.08", after "i feel like we are too
 #  selective"; OWNER_DECISIONS 83; research/scurve_refit/equip_shares.py). Replay of 16.2 days: 139 buys, +24.2M at our

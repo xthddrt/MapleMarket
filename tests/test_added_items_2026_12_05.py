@@ -43,7 +43,7 @@ buy = TI.buy_ids(db)
 checks.append(("... on the buy list as 'etc' (Black Crystal Ore kept off the not-traded list: owner, 2026-12-06); Iron Ore on it, not",
                ([buy.get(i) for i in (ORE, ICE, SHOE, MANO, STUMPY)], IRON_ORE in buy, TI.not_traded(IRON_ORE), TI.not_traded(ORE)),
                (["etc"] * 5, False, True, False)))
-checks.append(("... on the Etc S-curve", [BR.s_curve(True, i) for i in (ORE, MANO)], [(0.226, 1.2, 2_384, 1.219)] * 2))
+checks.append(("... on the Etc S-curve", [BR.s_curve(True, i) for i in (ORE, MANO)], [(0.1478, 1.2, 2_461, 8.0)] * 2))
 
 # ---- Black Crystal Ore under a stackable's 10,000 minimum: the profit an offer must bring (buy_rule.MIN_PROFIT) decides
 MF = dict(BR.SAVED)

@@ -249,9 +249,17 @@ S_CEILING = round(S_CAP_OF_LIST * LIST_AT, 4)   # the cap: never a bid over this
 #  0.53 / 0.80 / 0.80, buying 2.7% of the mesos against the 2% aimed at); NX 0.74 to ~700k, then 0.78; Etc 0.72 to ~60k,
 #  then 0.78. Were, from 2026-11-27: stackable (0.28, 10,900, 1.62) top 0.81, not stackable (0.74, 587,300, 2.44) top
 #  0.88; Etc from 2026-11-30 (0.6812, 28,698, 2.992) top 0.8061.)
-S_CURVE = {True: (0.0, 1_453, 0.5485),     # stackable: floor, half-way fair, steepness
-           False: (0.7352, 766_961, 8.0)}   # not stackable
-S_TOP = {True: 0.802, False: 1.2}          # each S's own top (its upper bound before the cap)
+# (Refit 2026-12-08 on the NEW fair (fair_formula, live 2026-12-08), every kind at the cheapest 3.5% of mesos under the
+#  0.80 cap, all the data 11-10 to 12-07, traded items only, each lot against the fair the PCs held at its hour (owner:
+#  "refit the buy curves on the new fair", then "Build 3.5%" after the all-data replay; OWNER_DECISIONS 100;
+#  research/scurve_refit/2026-12-08). Replay of 24.3 days, all four kinds: 2,792 buys, +217.6M at our list, 111 losing
+#  (1.6M lost), 22 never resold (equipment, 0.8M paid); the old curves on the new fair 1,888, +201.7M, 54, 24. Stackable
+#  bids 0.66 / 0.80 / 0.80 x fair at 10k / 40k / 100k+; NX 0.79 to about 200k, the cap from 220k; Etc the cap from 2,600.
+#  Were, from 2026-12-04 (the old fair's all-data 2% refit, below): stackable (0.0, 1,453, 0.5485) top 0.802, not
+#  stackable (0.7352, 766,961, 8.0) top 1.2; Etc from 2026-12-05 (0.226, 2,384, 1.219) top 1.2.)
+S_CURVE = {True: (0.4656, 14_423, 1.1202),   # stackable: floor, half-way fair, steepness (the 3.5% refit of 2026-12-08)
+           False: (0.7869, 337_403, 8.0)}    # not stackable
+S_TOP = {True: 0.9472, False: 1.2}           # each S's own top (its upper bound before the cap)
 # THE ETC S-CURVE (owner, 2026-11-30: "The S-curve parameters to use is the one we just fitted for ETC items 2% one"): the
 # owner's Etc items (trade_items.is_etc) are bought at or under min(S_CEILING, this S) x fair, a stackable's minimum fair
 # as any other's. The same fit as the live curves (scurve_cap_fit.py: the mesos-weighted 2% pinball loss of min(S, 0.80),
@@ -265,7 +273,8 @@ S_TOP = {True: 0.802, False: 1.2}          # each S's own top (its upper bound b
 #  for ETC. and update the tabs on the website as well as our buy rules with it"; OWNER_DECISIONS 94. The bid is the cap,
 #  0.78 x fair, from about 3,000 (every item on the list); was 0.72 under ~50,000, then 0.78: 1.75% of the lots' mesos
 #  bought, 1.94% now (target 2%). Was, from 2026-12-04: (0.7156, 69,004, 8.0) top 1.2, the all-data refit on the seven.)
-S_CURVE_ETC = (0.226, 2_384, 1.219)        # floor, half-way fair, steepness (the 2026-12-05 refit on the twelve, above)
+S_CURVE_ETC = (0.1478, 2_461, 8.0)         # floor, half-way fair, steepness (the 3.5% refit of 2026-12-08 on the new fair,
+#                                            above S_CURVE; was (0.226, 2,384, 1.219), the 2026-12-05 refit on the twelve)
 S_TOP_ETC = 1.2
 
 
