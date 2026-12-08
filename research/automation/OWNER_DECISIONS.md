@@ -1161,3 +1161,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    92-154%, context switches 3k/s against 300-500k/s, the whole display 0.8 core against 1.4-1.6; the crawl as fast
    (515 rooms an hour before and after, a shop opened in 0.31 s). A full-frame template match alone: 65 ms on one
    thread, 73 ms on 16 (the PC loaded).
+
+103. **The Buyers tab sooner: no-order rows every minute, buyer reports and the page every 2 min (2026-12-08)**: "i want
+   them to show decently promptly just like the actual buy orders", then for Realized profit "maybe we can shorten the
+   update from 5min to 2min", and "Build all three". The server's no-order pass (central_server.EDGE_EVERY_S) runs every
+   60 s, not 600: it judges only the shops uploaded since its last pass (~40 a minute, ~1 s), so sales are still sorted as
+   uploads arrive and fairs and quotes stay hourly. Each buyer PC's report timer (mm-buyer-report-N) every 2 min, not 5
+   (a PC's own timer: set again there), and the page reloads every 2 min (~0.6 s a load on the server).

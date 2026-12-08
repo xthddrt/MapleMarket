@@ -1,7 +1,7 @@
 """A buyer account's report for the website's Buyers tab (owner, 2026-12-02: "read the actual packets of all buy orders
 and come up with something accurate for me"): every buy order this PC took, judged from its own packet recording, with
 its times, and the account's hours logged in and with real keyboard or mouse input. Posted to the server (POST
-/api/buyers/report); run every 5 minutes by a timer (linux/buyer_report.timer). The first run judges the last 7 days.
+/api/buyers/report); run every 2 minutes by a timer (5 till 2026-12-08: owner, the store's sales on the tab sooner). The first run judges the last 7 days.
 
 The verdict of an order, from the messages between its claim and its result:
   bought / bought_part   our buy went through (all of the order's units or some)
@@ -19,7 +19,7 @@ The verdict of an order, from the messages between its claim and its result:
     .venv/bin/python buyer_report.py --selfcheck
 
 On a buyer PC, from its runner's folder (a timer of its own, in its own cgroup; gone at a reboot, like the runners):
-    systemd-run --user --unit=mm-buyer-report-8 --on-calendar='*:0/5' -p MemoryMax=800M \
+    systemd-run --user --unit=mm-buyer-report-8 --on-calendar='*:0/2' -p MemoryMax=800M \
         --working-directory=$PWD $PWD/.venv/bin/python buyer_report.py
 """
 import argparse

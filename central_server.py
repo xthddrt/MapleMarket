@@ -4195,7 +4195,8 @@ class Handler(review_server.Handler):
 
 BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")
 EDGE_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "edge.db")
-EDGE_EVERY_S = 600
+EDGE_EVERY_S = 60   # (was 600: "no order" rows came in up to 10 min behind the orders; a pass takes ~1 s, judging only
+#                     the shops uploaded since the last one; owner, 2026-12-08: "i want them to show decently promptly just like the actual buy orders")
 _EQUIP_IDS = {"ids": None, "at": 0.0}
 
 
