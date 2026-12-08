@@ -57,11 +57,16 @@ def is_money():
     return bool(c.get("money_account")) and not c.get("scrape_only")
 
 
+PATROL = [False]   # True while the buyer walks its patrol (buyer_patrol.py): what it sees goes out as orders like a
+#                    scraper's, and comes back to it by the server's routing (buys come from orders alone, 2026-11-24)
+
+
 def sends_orders():
     c = _cfg()
     # (on by default: every scraper that isn't a money account sends its buys as orders, owner 2026-11-25: "set it up so
     #  all scrapers automatically send buy orders"; "send_buy_orders": false turns it off)
-    return bool(c.get("scrape_only")) or (bool(c.get("send_buy_orders", True)) and not c.get("money_account"))
+    return (bool(c.get("scrape_only")) or PATROL[0]
+            or (bool(c.get("send_buy_orders", True)) and not c.get("money_account")))
 
 
 def still_open(result):

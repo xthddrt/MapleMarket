@@ -1116,3 +1116,19 @@ this file behind the live code); each cites the commit that carries the owner's 
    1,428 channel passes left out exactly the rule's rooms (1% of room decisions off, rooms come a pass early), and in a
    replay of 2026-12-06/07's shops no other tier threshold (7-16), new-shop weight (0-4 x, 15-60 min) or skip count
    (2nd/3rd/12th tier: 2-6, 4-48) caught over 0.5% more orders; busy rooms every 2nd pass caught 7% fewer.
+99. **The buyer's patrol: the buyer goes back to the shops the scrapers saw being set up (2026-12-07)**: "there should be
+   a scraper patrol code where you go into a channel and then check all the stores another account showed was middle of
+   listing the store itself. i think you should choose 1.5min to 2min as time where if theres atleast 2 (maybe 3? what
+   do you think) shops an account goes patrol it. and instead of a scraper doing it, i think you should code it so the
+   buyer account who normally doesn't do anything in FM goes do it". The buyer of two or more live accounts (no store,
+   waiting in the Entrance) asks the server every 10 s while idle (POST /api/patrol/buyer; buyer_patrol.py): a stop is
+   a channel with 3+ shops first seen being set up 1.5 to 2 min ago and not looked at yet (the scrapers' setup_shops
+   table, 96; central_server.BUYER_PATROL_DUE_S, BUYER_PATROL_MAX_S, BUYER_PATROL_MIN), never one a scraper is in now;
+   the richest per second of the trip first; its rooms: every room with a shop seen being set up in the last 2 min, a
+   younger one too, walked in the route's order, each shop read as a scraper does. 3, not 2: one scraper visit of a
+   channel sees ~6.5 shops being set up, 93% of visits have 2+ first seen within 30 s of each other, 77% 3+ (:7 and
+   :10's logs, 1,173 visits): at 2 nearly every channel visited qualifies, more than one buyer can walk; 3 still leaves
+   several stops a minute, the richest taken. What it sees worth buying goes out as a buy order, as a scraper's
+   (buys come from orders alone, 2026-11-24), and the server routes it as any order; one for the buyer ends the walk
+   between two shops and is served the usual way. Off until a PC's config says "buyer_patrol": true (read at every
+   ask); the scrapers' patrol (96, "setup_patrol") stays as it was and draws on the same table.

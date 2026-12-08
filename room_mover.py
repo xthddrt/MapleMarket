@@ -2996,6 +2996,10 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             log("stop_now.txt found: stopping between rooms")
             raise SystemExit("stop_now.txt")
         if money and orders.pending():
+            if ORDER_ENDS_SWEEP[0]:   # (the buyer's patrol: its runner serves the order the usual way, buyer_patrol.py)
+                log(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: the patrol ends here for it"
+                    + orders.noticed_note())
+                return skipped
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
@@ -3324,6 +3328,8 @@ CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before sc
 CLAIM_REASK_S = 5   # the background pick's claim failed: asked once more at the channel change, this long (enter_stalest)
 LATE_CLAIM_WAIT_S = 30   # a channel entered unclaimed is claimed in the background, waiting this long for the server
 LINE = [None]   # the server's last answer: (the channels in its line, the one it handed us last; the PCs scraping)
+ORDER_ENDS_SWEEP = [False]   # a buy order waiting ends the sweep (returns) instead of being served from it: the
+#                              buyer's patrol (buyer_patrol.py), whose runner serves orders its own way (task_runner)
 PATROL = [None]   # ... and, when it made us the setup patrol's scraper for this stop: (the channel, its rooms to visit);
 #                   only those rooms are crawled there, and the channel isn't told as scraped (central_server.patrol_pick;
 #                   OWNER_DECISIONS 96)

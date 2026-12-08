@@ -1984,6 +1984,68 @@ def patrol_pick(rows, here=None):
     return ch, sorted(near[ch])
 
 
+# ---------- the buyer's patrol (owner, 2026-12-07: "i think you should choose 1.5min to 2min as time where if theres
+# atleast 2 (maybe 3? what do you think) shops an account goes patrol it. and instead of a scraper doing it, i think you
+# should code it so the buyer account who normally doesn't do anything in FM goes do it"; OWNER_DECISIONS 99). The same
+# setup_shops table as the scrapers' patrol above. 3, not 2: one scraper's visit of a channel sees ~6.5 shops being set
+# up, and 93% of visits have 2+ of them first seen within 30 s of each other (77% 3+; :7 and :10's logs, 1,173 visits,
+# 2026-12-06/07): at 2 almost every channel visited qualifies, more stops than one buyer can walk; at 3 it still has
+# several a minute to choose from, the richest first ----------
+BUYER_PATROL_DUE_S = 90    # a shop counts toward a stop this long after it was first seen being set up ...
+BUYER_PATROL_MAX_S = 120   # ... until this long after (the owner's 1.5 to 2 min)
+BUYER_PATROL_MIN = 3       # a channel is a stop with this many such shops not looked at yet
+
+
+def buyer_patrol_pick(rows, here=None):
+    """The buyer's next patrol stop from rows [(channel, room, seconds since the shop was first seen being set up)],
+    the shops no patrol has gone for yet: (a channel with BUYER_PATROL_MIN or more shops first seen BUYER_PATROL_DUE_S
+    to BUYER_PATROL_MAX_S ago, every room of it with a shop seen being set up in the last BUYER_PATROL_MAX_S, a younger
+    one too, as the scrapers' patrol: one channel, all its rooms in one walk), the one with the most such shops per
+    second of the trip (no channel change for `here`), or None: no channel has enough."""
+    near, due = {}, {}
+    for ch, room, age in rows:
+        if age <= BUYER_PATROL_MAX_S:
+            near.setdefault(ch, {}).setdefault(room, 0)
+            near[ch][room] += 1
+            if age >= BUYER_PATROL_DUE_S:
+                due[ch] = due.get(ch, 0) + 1
+    stops = [c for c in sorted(due) if due[c] >= BUYER_PATROL_MIN]
+    if not stops:
+        return None
+    ch = max(stops, key=lambda c: sum(near[c].values()) / ((c != here) * PATROL_CHANGE_S + PATROL_ROOM_S * len(near[c])))
+    return ch, sorted(near[ch])
+
+
+def buyer_patrol(body):
+    """POST /api/patrol/buyer {"machine", "account", "here": the channel it stands in, or None} -> {"channel": the
+    stop's channel, "rooms": its rooms, "shops": the shops in them} or {"channel": None, "why": ...}. Only for the
+    buyer of two or more live accounts (_buyer: the one with no store, waiting for orders); never a channel a scraper is
+    in now (live_claims: it sees those shops itself). Every shop of the stop's rooms is marked looked at (one look each,
+    as the scrapers' patrol; a scraper told to patrol, "setup_patrol", draws on the same table)."""
+    account = str(body.get("account") or "")
+    here = None if body.get("here") is None else int(body["here"])
+    if not account:
+        raise ValueError("the buyer's patrol needs the account")
+    with ops_lock:
+        db = ops()
+        if _buyer(_live_traders(db)) != account:
+            return {"channel": None, "why": "not the buyer"}
+        held = {ch for ch, _, _ in live_claims(db)}
+        age = "(julianday('now') - julianday(first_seen)) * 86400.0"
+        rows = [r for r in db.execute(f"SELECT channel, room, {age} FROM setup_shops WHERE looked_at IS NULL")
+                if r[0] not in held]
+        job = buyer_patrol_pick(rows, here)
+        if job is None:
+            return {"channel": None, "why": f"no channel with {BUYER_PATROL_MIN}+ shops set up "
+                                            f"{BUYER_PATROL_DUE_S}-{BUYER_PATROL_MAX_S} s ago"}
+        ch, rooms = job
+        marks = ", ".join("?" * len(rooms))
+        shops = db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND looked_at IS NULL "
+                           f"AND room IN ({marks}) AND {age} <= ?", (ch, *rooms, BUYER_PATROL_MAX_S)).rowcount
+        db.commit()
+    return {"channel": ch, "rooms": rooms, "shops": shops}
+
+
 # ---------- the skip rule (owner, 2026-12-07: "if we have a skip rule by new shops, how would you construct it. we'll
 # use the 30min ... zero new shop and zero shops period you might visit it once every N (large number) pass, then some
 # sort of fit ... smooth the fit with channel fullness", then on the points rule: "yes build this and push and merge and
@@ -3702,7 +3764,7 @@ def nx_trade_labels(db):
 READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
-         "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
+         "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
          "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
@@ -3716,7 +3778,7 @@ class Handler(review_server.Handler):
             READY.wait()
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
-                        "/api/rooms/spots", "/api/vpn/exits",
+                        "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report"):
             return super().do_POST()
@@ -3746,6 +3808,8 @@ class Handler(review_server.Handler):
                 self.send(order_results(json.loads(data)))
             elif path == "/api/channels/claim":
                 self.send(claim_channel(json.loads(data)))
+            elif path == "/api/patrol/buyer":
+                self.send(buyer_patrol(json.loads(data)))
             elif path == "/api/inventory":
                 self.send(post_inventory(json.loads(data)))
             elif path == "/api/rooms/spots":

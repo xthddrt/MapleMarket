@@ -523,6 +523,8 @@ try:
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
         RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rule looked at this often: store_policy.sell_only_restart)
         last_trader, next_close = 0.0, 0.0
+        import buyer_patrol
+        next_patrol = 0.0   # (the buyer's patrol: the server asked for a stop at most every buyer_patrol.ASK_S)
 
         sell_mode = [None]   # (shop sell only mode as last logged: traders.sell_only)
 
@@ -775,6 +777,24 @@ try:
                               f"=== no store now: waiting for buy orders, the store tried again in {STORE_RETRY_S // 60} min",
                               flush=True)
                     next_store = time.time() + STORE_RETRY_S
+                elif (not own_store and not money_swap.dual() and time.time() >= next_patrol and traders.account()
+                      and traders.no_store() and not room_mover.LOGGED_OUT[0] and buyer_patrol.on()
+                      and room_mover.server_location() is not None):
+                    # (the buyer's patrol, OWNER_DECISIONS 99: the buyer, waiting for orders with no store, goes back to
+                    #  the shops the scrapers saw being set up 1.5 to 2 min ago, 3+ in a channel; what it sees worth
+                    #  buying comes back to it as orders, served above the usual way)
+                    next_patrol = time.time() + buyer_patrol.ASK_S
+                    import channel as _channel
+                    job = buyer_patrol.ask(_channel.STATE.get("channel"), print)
+                    if job is not None and not orders.pending():
+                        try:
+                            buyer_patrol.run(hwnd, job, print)
+                        finally:
+                            trader_tick()
+                            traders.beat_now()
+                        if not orders.pending():
+                            room_mover.to_wait_spot(hwnd, print)
+                            print("=== back to waiting for buy orders", flush=True)
                 elif own_store and not money_swap.dual() and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):
                     # (a relist asked for by hand: closed and opened again on the same spot, no spot search; the opener
                     #  takes the file (store.reopen_here) and falls back to the usual search only if that fails. Owner,
