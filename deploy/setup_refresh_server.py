@@ -173,7 +173,7 @@ def seed(state, out):
     tar = seed_tar(state, out)
     # (the code before has no model check: on this state it would read on with its own fair and spoil it)
     sh(f"grep -q 'MODEL = \"{model()}\"' {APP}/research/lean/sales_fair.py || {{ echo 'the server runs the code of another model: install this code first'; exit 1; }}")
-    sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service; rm -f /tmp/mm_lean_seed.tar.gz")
+    sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service mm-refresh-tabs.path mm-refresh-tabs.service; rm -f /tmp/mm_lean_seed.tar.gz")   # (the tabs job, started by a click, opens the state too)
     subprocess.run(SSH + ["cat > /tmp/mm_lean_seed.tar.gz"], stdin=tar.stdout, check=True)
     if tar.wait():
         sys.exit("tar failed")
@@ -184,7 +184,7 @@ def seed(state, out):
        f"sudo mv /tmp/mm_lean_seed/{STATE_FILE} {s}; "
        f"sudo mv /tmp/mm_lean_seed/fair_web {d}.new; sudo chown -R market:market {LEAN} {d}.new; "
        f"if [ -e {d} ]; then sudo mv {d} {d}.$was; fi; sudo mv {d}.new {d}; sudo rm -rf /tmp/mm_lean_seed /tmp/mm_lean_seed.tar.gz; "
-       f"sudo systemctl start mm-refresh-fair.timer; echo \"the server's own kept as {s}.$was and {d}.$was\"")
+       f"sudo systemctl start mm-refresh-fair.timer mm-refresh-tabs.path; echo \"the server's own kept as {s}.$was and {d}.$was\"")
     print(f"seeded: {s} and {d}; start a run now: sudo systemctl start --no-block mm-refresh-fair.service")
 
 
@@ -204,12 +204,16 @@ def revert():
     sh(f"set -e; code=$(ls -d {KEPT}/* | sort | tail -1); test -e $code/refresh.tgz; test -e $code/app.tgz; "
        f"t=$(ls -d {s}.before-* | sed 's/.*\\.before-//' | sort | awk -v b=$(basename $code) '($1 \"\") >= (b \"\")' | head -1); "
        f"test -n \"$t\"; test -e {d}.before-$t; now=new-$(date -u +%Y%m%d-%H%M%S); "
-       "sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service; "
+       # (a second --revert after two seeds would find the first seed's state: this model's, which the code before
+       #  would read on and spoil)
+       f"m=$(sudo sqlite3 \"file:{s}.before-$t?mode=ro\" \"SELECT v FROM meta WHERE k = 'model'\" 2>/dev/null || true); "
+       f"case \"$m\" in *{model()}*) echo \"{s}.before-$t is this model's own state, not the one before it: nothing changed\"; exit 1;; esac; "
+       "sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service mm-refresh-tabs.path mm-refresh-tabs.service; "
        f"for f in {s} {s}-wal {s}-shm; do if [ -e $f ]; then sudo mv $f $f.$now; fi; "
        f"if [ -e $f.before-$t ]; then sudo mv $f.before-$t $f; fi; done; "
        f"sudo mv {d} {d}.$now; sudo mv {d}.before-$t {d}; "
        f"sudo tar -C {APP} -xzf $code/refresh.tgz; sudo tar -C {WEB} -xzf $code/app.tgz {' '.join('./' + f for f in REVERT_APP)}; "
-       "sudo systemctl restart market; sudo systemctl start mm-refresh-fair.service; sudo systemctl start mm-refresh-fair.timer; "
+       "sudo systemctl restart market; sudo systemctl start mm-refresh-fair.service; sudo systemctl start mm-refresh-fair.timer mm-refresh-tabs.path; "
        f"sleep 2; systemctl is-active market; echo \"back to the code of $code and the state of $t; the new kept as {s}.$now and {d}.$now\"; "
        "journalctl -u mm-refresh-fair.service -n 3 --no-pager -o cat")
 

@@ -70,7 +70,9 @@ QUOTES_HELD = 3_000     # groups' quote points in memory at once (a run from the
 #                         on the local copy, the PC out of memory at the 24th, 2026-12-07)
 LINES_HELD = 50_000     # sales' Fair tab rows in memory at once (the same)
 LINE_STEP = math.log10(1.01)   # the Fair tab's line gets a point when quotes alone moved an item's fair this far
-MODEL = "four_fair_2"   # (the state's and the Fair tab files' model: one made by another is never read on, see run)
+MODEL = "four_fair_3"   # (the state's and the Fair tab files' model: one made by another is never read on, see run;
+#                          _3: the 1M cap of fair_formula.PRICE_MAX and the 2-sale copies are in the kept points, so a
+#                          state built before them is refused, not seeded)
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" (equip_feed.price weighs them itself)
 DAY = 86_400_000
@@ -546,6 +548,8 @@ def asks_of(st):
 def tabs(db, st, out, log=print):
     """The Equipment deviation tab from the state as the last run left it (no sale read): only when asked for."""
     t0 = time.time()
+    if meta(st, "model") != MODEL:   # (a click on the website between the install and the seed: the state is the model before's)
+        raise SystemExit("sales fair: the state is an earlier model's: the tabs wait for the seed; nothing changed")
     groups = {k: json.loads(g) for k, g in st.execute("SELECT key, g FROM grp")}
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}

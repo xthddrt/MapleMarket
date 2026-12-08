@@ -23,6 +23,8 @@ SRV, BIN, LOG = os.path.join(TMP, "srv"), os.path.join(TMP, "bin"), os.path.join
 os.makedirs(BIN)
 for name, body in (("sudo", 'exec "$@"'), ("chown", "exit 0"), ("journalctl", "exit 0"),
                    ("systemctl", f'echo "$@" >> {LOG}; if [ "$1" = is-active ]; then echo active; fi'),
+                   ("sqlite3", f'exec {sys.executable} -c "import sqlite3, sys; '
+                               f'print(sqlite3.connect(sys.argv[1], uri=True).execute(sys.argv[2]).fetchone()[0])" "$@"'),
                    ("run", f'cmd=${{1//\\/srv\\/market/{SRV}}}; cmd=${{cmd//\\/tmp\\/mm_lean_seed/{TMP}/mm_lean_seed}}; '
                            f'PATH={BIN}:$PATH exec bash -c "$cmd"')):
     with open(os.path.join(BIN, name), "w") as fh:
@@ -112,8 +114,12 @@ checks.append(("... the website's two files of before, someone else's deploy lef
                                                                                     read("app/central_server.py")), ("old", "old", "v2")))
 checks.append(("... the new state kept beside, nothing deleted", sorted(mark(os.path.join(lean, f)) for f in os.listdir(lean) if ".new-" in f), ["new"]))
 with open(LOG) as fh:
-    checks.append(("... the timer's job stopped first, started last", [ln.split()[0] + " " + ln.split()[-1] for ln in fh.read().splitlines()],
-                   ["stop mm-refresh-fair.service", "restart market", "start mm-refresh-fair.service", "start mm-refresh-fair.timer", "is-active market"]))
+    checks.append(("... both refresh jobs stopped first, started last", fh.read().splitlines(),
+                   ["stop mm-refresh-fair.timer mm-refresh-fair.service mm-refresh-tabs.path mm-refresh-tabs.service", "restart market",
+                    "start mm-refresh-fair.service", "start mm-refresh-fair.timer mm-refresh-tabs.path", "is-active market"]))
+# a second revert would take the second seed's kept state: this model's own, which the code before would spoil
+checks.append(("a second revert onto this model's own state is refused, nothing moved", (fails(M.revert), mark(os.path.join(lean, M.STATE_FILE))),
+               (True, "old")))
 
 bad = 0
 for name, got, want in checks:
