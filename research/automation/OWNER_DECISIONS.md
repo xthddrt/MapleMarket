@@ -1108,3 +1108,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    reported for 2 hours, a patrol stop's rooms, every room of a channel. Off until a PC sets it.
    Replay (748 deals, 12-05..12-07, the rule knowing only what its own visits showed): 26% fewer room visits, deals
    caught 51.6% -> 54.9% (+4.5 points by mesos; +3.6 on the held-out half).
+98. **The skip rule on by default for every Wayland scraper (2026-12-07)**: "lets push it to the github that by default
+   all wayland scrapers run this skip room logic". A Linux runner (always on the sandbox Wayland: task_runner) follows
+   the skip rule (97) without "skip_rooms" in its config.local.json; "skip_rooms": false turns it off; a PC on another
+   system still needs "skip_rooms": true. Checked before the change, on the 3 h the rule had run on all 15 scrapers: the
+   server's tier was right for 797 of 800 rooms (the other 3: a report minutes ahead of the visit's record), 1,294 of
+   1,428 channel passes left out exactly the rule's rooms (1% of room decisions off, rooms come a pass early), and in a
+   replay of 2026-12-06/07's shops no other tier threshold (7-16), new-shop weight (0-4 x, 15-60 min) or skip count
+   (2nd/3rd/12th tier: 2-6, 4-48) caught over 0.5% more orders; busy rooms every 2nd pass caught 7% fewer.

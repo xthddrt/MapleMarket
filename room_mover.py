@@ -19,6 +19,7 @@ import os
 import random
 import re
 import sqlite3
+import sys
 import time
 
 import cv2
@@ -3326,8 +3327,8 @@ LINE = [None]   # the server's last answer: (the channels in its line, the one i
 PATROL = [None]   # ... and, when it made us the setup patrol's scraper for this stop: (the channel, its rooms to visit);
 #                   only those rooms are crawled there, and the channel isn't told as scraped (central_server.patrol_pick;
 #                   OWNER_DECISIONS 96)
-SKIP = [None]     # ... and, for a PC told to follow the skip rule: (the channel, its rooms to leave out of this pass: few
-#                   shops and none new; central_server.skip_rooms; OWNER_DECISIONS 97)
+SKIP = [None]     # ... and, for a PC following the skip rule: (the channel, its rooms to leave out of this pass: few
+#                   shops and none new; central_server.skip_rooms; OWNER_DECISIONS 97, 98)
 
 
 def left_out(todo, on):
@@ -3412,8 +3413,11 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
                 # (the setup patrol's scraper: only a PC told to, config.local.json "setup_patrol": true, read at
                 #  every claim: on and off without a restart; OWNER_DECISIONS 96)
                 "patrol": keep_line and bool(cfg.get("setup_patrol")),
-                # (the skip rule: only a PC told to, config.local.json "skip_rooms": true, read at every claim)
-                "skip": keep_line and bool(cfg.get("skip_rooms"))}
+                # (the skip rule: every Wayland scraper (on Linux the runner runs only on the sandbox Wayland:
+                #  task_runner) unless its config.local.json says "skip_rooms": false; elsewhere only with "skip_rooms":
+                #  true; read at every claim; owner, 2026-12-07: "by default all wayland scrapers run this skip room
+                #  logic"; OWNER_DECISIONS 98)
+                "skip": keep_line and bool(cfg.get("skip_rooms", sys.platform.startswith("linux")))}
         if keep_line:
             PATROL[0] = SKIP[0] = None
         try:

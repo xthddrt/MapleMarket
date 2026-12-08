@@ -3,7 +3,8 @@
 rule: "yes build this and push and merge and deploy it"; OWNER_DECISIONS 97): a room's points are its shops standing
 + 2 x its new shops of the last 30 min; 9+ comes every pass, 4-8 every 2nd, 2-3 every 3rd, 0-1 every 12th. Every
 scraper's room report carries the room's shop numbers (store.report_room_spots), the server keeps each room's state
-(central_server.room_seen) and hands a PC told to follow the rule (its config's "skip_rooms") the rooms to leave out
+(central_server.room_seen) and hands a PC following the rule (every Wayland scraper unless its config says "skip_rooms":
+false, another PC with "skip_rooms": true; OWNER_DECISIONS 98) the rooms to leave out
 with its channel claim (skip_rooms), and that scraper leaves them out of the pass (room_mover.SKIP).
 Temp folder, no game, no network. Run: python tests/test_room_skip.py"""
 import json
@@ -129,7 +130,12 @@ try:
                    cs.ops().execute("SELECT shops, ids_at = at FROM room_skip WHERE channel = 5 AND room = 15").fetchone(), (0, 1)))
     del sent[:]
     room_mover.claim_channel([1, 8])
-    checks.append(('a PC without "skip_rooms" in its config doesn\'t ask for the rule', sent[0][1]["skip"], False))
+    checks.append(('without "skip_rooms" in its config: a Wayland scraper (Linux) asks for the rule, another PC '
+                   'doesn\'t', sent[0][1]["skip"], sys.platform.startswith("linux")))
+    del sent[:]
+    conf["skip_rooms"] = False
+    room_mover.claim_channel([1, 8])
+    checks.append(('"skip_rooms": false turns it off', sent[0][1]["skip"], False))
     del sent[:]
     conf["skip_rooms"] = True
     got = room_mover.claim_channel([1, 8])
