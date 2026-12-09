@@ -111,13 +111,15 @@ checks.append(("Steely's own list and the feed's low_ask are gone from the code:
                (False, False, False)))
 
 checks.append(("built in log-only", list_rule.MODE, "log"))
-checks.append(("log: every price as before (at fair, rounded down), the rule's price kept beside it; Steely alone at the "
-               "rule's price, as it was listed at the higher of fair and the lowest offer before this rule (110)",
-               prices(lows, "log")[0], {STEELY: (15_199_999, 15_199_999), SCROLL: (499_999, 529_999), CHEAP: (49_999, 49_999)}))
+checks.append(("log: every price as before (at fair, rounded down), the rule's price kept beside it; Steely too, no "
+               "exception of its own (owner, 2026-12-09: \"Yes, remove it\"; OWNER_DECISIONS 115)",
+               prices(lows, "log")[0], {STEELY: (14_999_999, 15_199_999), SCROLL: (499_999, 529_999), CHEAP: (49_999, 49_999)}))
 checks.append(("log, no answer from the server or no offer above fair: Steely at fair like anything else",
                (prices(None, "log")[0][STEELY], prices({str(STEELY): {"30": [14_000_000.0, 1]}}, "log")[0][STEELY]),
                ((14_999_999, None), (14_999_999, 14_999_999))))
-checks.append(("Steely is the only item listed by the rule in log mode", list_rule.ON_ALREADY, {STEELY}))
+checks.append(("no item has a list price of its own in the code: Steely's log-mode exception is gone",
+               (hasattr(list_rule, "ON_ALREADY"), "2070005" in _code("list_rule.py"), "item_id" in _code("list_rule.py").split("def listed")[1].split("def ")[0]),
+               (False, False, False)))
 checks.append(("on: 1M or more 2% under the lowest other offer, 300k-1M halfway, under 300k at fair",
                prices(lows, "on")[0], {STEELY: (15_199_999, 15_199_999), SCROLL: (529_999, 529_999), CHEAP: (49_999, 49_999)}))
 checks.append(("on, the server gave no answer (no lows): every price at fair, nothing worked out",

@@ -1282,8 +1282,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    (built: every store lists as before and writes what the rule would have listed, with the numbers it had, to
    `logs/list_rule.jsonl`) or "on" (the owner's word; a code change, pulled by the PCs). Steely: 110's own rule
    (`trade_items.LIST_AT_LOWEST`, the feed's 2-hour "low_ask") is replaced by this one; its stop (111) was lifted by 114, so it is listed by this rule.
-   Steely alone is listed at the rule's price in "log" mode as well (`list_rule.ON_ALREADY`), since 110 already listed
-   it at the higher of fair and the lowest offer; with the rule "off" it lists at fair. Why 2% under and not at the
+   Built with Steely alone listed at the rule's price in "log" mode as well, since 110 already listed it above fair;
+   that exception was taken out the same night (115): Steely lists at fair like anything else until "on". Why 2% under and not at the
    offer (HOME-1's own check, `research/list_above_fair`, 3.87M first-read listings 11-15 to 12-08): a price exactly at
    the lowest other offer, or the one meso under it that the rounding gives, sells like a tie (where that offer is 5%+
    over fair, selling rate against the item's average listing, 1M+: 2.22 at 1-3% under it, 0.49 under it by less than
@@ -1305,4 +1305,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    code is 110's again, so a store holding Steely lists it at the higher of its fair and the lowest offer of the last 2
    hours (`trade_items.LIST_AT_LOWEST`, the feed's "low_ask"), rounded down (3 digits, then 9s). The accounts hold 3 of
    the 6 bought in the star crash (106). Buying is unchanged (at or under 0.80 x fair, like any piece). (113, merged after it,
-   replaces this price with its list rule: in "log" mode too, `list_rule.ON_ALREADY`.)
+   replaces this price with its list rule; since 115, at fair until that rule is "on".)
+115. **Steely: no list price of its own; only the general rules (2026-12-09)**: the owner asked that night that tonight's
+   one-off rules be removed, "so we just have the generalized rules and logic we made tonight"; asked whether Steely's
+   own exception in 113 should go too (with 113 log-only, Steely alone was listed at the rule's price,
+   `list_rule.ON_ALREADY`, carried over from 110): "Yes, remove it". `list_rule.ON_ALREADY` is gone and
+   `list_rule.listed` lists at the rule's price only when `list_rule.MODE` is "on": until then a store lists Steely at
+   its fair, rounded down, like any item, and the rule's price is only recorded (`logs/list_rule.jsonl`). 110's price
+   (the higher of fair and the lowest offer) ends with it. Buying is unchanged.

@@ -26,9 +26,8 @@ then the store's rounding (buy_rule.store_price: 3 leading digits, then 9s, down
 MODE: "off" the stores ask nothing and list as before; "log" they ask and list as before, and every set-up records
 what the rule would have listed (logs/list_rule.jsonl); "on" they list at the rule's price. Built "log" (owner,
 2026-12-09, of the buy line it shares its numbers with: "build it now and we'll turn it on when it looks good").
-ON_ALREADY: what was listed at the higher of fair and the lowest offer before this rule existed (Steely; owner,
-2026-12-08, OWNER_DECISIONS 110) gets the rule's price in "log" too, so building this in "log" takes nothing back:
-its hold (111) lifted (114), it lists as 110 decided, by this rule's numbers. "off" switches that off as well.
+No item is listed by the rule before "on", Steely included (owner, 2026-12-09: "Yes, remove it", of Steely's own
+exception in "log", so only the general rules are left; OWNER_DECISIONS 115).
 
 Why these steps (30 days of the server's scans to 2026-12-08, 6.66M listings of 879 non-equipment items): every % over
 fair slows a sale and there is no safe band (5.1 hours a sale at fair, 7.7 at +2%, 12.6 at +7%, 16.7 at +10%), and
@@ -41,7 +40,6 @@ Standard library only: no game, no network, no clock.
     python list_rule.py      its self-check
 """
 MODE = "log"
-ON_ALREADY = {2070005}   # Steely Throwing Knives: the rule's price whenever MODE is not "off" (see above)
 WINDOW = "30"            # which of the server's two numbers ("30", "60": minutes) the price follows
 STEP_FROM = 300_000      # fair from which a price may go above fair
 FULL_FROM = 1_000_000    # fair from which it goes all the way to UNDER x the lowest offer
@@ -98,10 +96,9 @@ def quote(fair, lows, round_price, ceiling=None, hold=None):
             "ceiling": ceiling}
 
 
-def listed(q, at_fair, item_id=None):
-    """The price a store lists at: the rule's when there is a quote and MODE is "on" (or "log" for an item of
-    ON_ALREADY), else the price as before."""
-    return q["rule"] if q and (MODE == "on" or (MODE == "log" and item_id in ON_ALREADY)) else at_fair
+def listed(q, at_fair):
+    """The price a store lists at: the rule's when there is a quote and MODE is "on", else the price as before."""
+    return q["rule"] if q and MODE == "on" else at_fair
 
 
 def could_be(fair, price, round_price):
@@ -144,5 +141,5 @@ if __name__ == "__main__":
     assert quote(1_000_000, {"30": [1_100_000, 2]}, r, hold="stood unsold")["rule"] == 1_000_000
     assert quote(1_000_000, None, r)["rule"] == 1_000_000
     q = quote(15_000_000, {"30": [16_000_000, 2]}, r)
-    assert MODE == "log" and listed(q, q["at_fair"]) == 15_000_000 and listed(q, q["at_fair"], 2070005) == 15_680_000
+    assert MODE == "log" and q["rule"] == 15_680_000 and listed(q, q["at_fair"]) == 15_000_000
     print("ok")

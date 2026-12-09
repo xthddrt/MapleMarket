@@ -1314,7 +1314,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
             #  (list_rule.py; owner, 2026-12-09), when the caller brought the server's numbers (lows: store.list_lows, the
             #  store's set-up) and list_rule.MODE is "on"; "log": the rule's price is worked out and kept on the listing
             #  (e["rule"]) and the price stays as before. Steely's own rule of 2026-12-08 (the feed's "low_ask", 2 hours)
-            #  is this one now, and it alone is listed at the rule's price in "log" too (list_rule.ON_ALREADY).)
+            #  is this one now, with no exception of its own: at fair until "on", like anything else.)
             low_key = lows_key(tab, iid, s)
             at_fair = sell_price(row["fair"], kind=kind)
             rule = None
@@ -1324,7 +1324,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
                                            lambda f: sell_price(f, kind=kind), ceiling, hold)
                 except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
                     notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
-            price = list_rule.listed(rule, at_fair, iid)
+            price = list_rule.listed(rule, at_fair)
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
