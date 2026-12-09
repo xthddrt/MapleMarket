@@ -58,11 +58,11 @@ up = [first,
 cs.ingest({"machine": "pc", "table": "scans", "rows": up})
 cs.ingest({"machine": "pc", "table": "scans", "rows": [first]})              # the same scan sent again
 got = cs.post_lows({"keys": [str(SCROLL), KA, str(EQ), str(STAR), str(NOBODY)]})
-want = {str(SCROLL): {"now": [1200.0, 1], "30": [1000.0, 2], "60": [1000.0, 2]},
-        KA: {"now": None, "30": [2_000_000.0, 1], "60": [2_000_000.0, 1]},
-        str(EQ): {"now": None, "30": None, "60": None},
-        str(STAR): {"now": [15_000_000.0, 1], "30": [15_000_000.0, 1], "60": [15_000_000.0, 1]},
-        str(NOBODY): {"now": None, "30": None, "60": None}}
+want = {str(SCROLL): {"30": [1000.0, 2], "60": [1000.0, 2]},
+        KA: {"30": [2_000_000.0, 1], "60": [2_000_000.0, 1]},
+        str(EQ): {"30": None, "60": None},
+        str(STAR): {"30": [15_000_000.0, 1], "60": [15_000_000.0, 1]},
+        str(NOBODY): {"30": None, "60": None}}
 checks.append(("POST /api/lows: uploaded scans' unsold offers of other sellers, each once; not ours, late or ahead",
                got["lows"], want))
 checks.append(("... with the shop reads behind the 30 minutes and the server's time",
@@ -75,11 +75,11 @@ now_s = time.time()
 hist = low_history.open(cs.LOW_HISTORY)
 low_history.write(hist, now_s, cs.LOWS.snapshot(int(now_s * 1000)))   # (as central_server.lows_loop does every 10 minutes)
 hist.close()
-checks.append(("the 10-minute history keeps the store's three numbers of a key as they stood",
-               low_history.at(cs.LOW_HISTORY, str(SCROLL), now_s)[1:], (1200, 1, 1000, 2, 1000, 2)))
+checks.append(("the history (a snapshot every 10 minutes) keeps the store's two numbers of a key as they stood",
+               low_history.at(cs.LOW_HISTORY, str(SCROLL), now_s)[1:], (1000, 2, 1000, 2)))
 checks.append(("... an equipment copy's too, and nothing for an item nobody offers",
                (low_history.at(cs.LOW_HISTORY, KA, now_s)[1:], low_history.read(cs.LOW_HISTORY, str(NOBODY))),
-               ((None, 0, 2_000_000, 1, 2_000_000, 1), [])))
+               ((2_000_000, 1, 2_000_000, 1), [])))
 
 live = cs.LOWS
 cs.LOWS = low_offers.Store()
@@ -106,9 +106,8 @@ def row(oid):
 oid, = cs.post_orders({"orders": [order(1, 900)]})["ids"]
 st, result, lows = row(oid)
 checks.append(("the line off: an order over it is still open", (st, result), ("open", None)))
-checks.append(("... with the three numbers, its price each, the coverage and the verdict it would have had",
-               {k: lows[k] for k in ("now", "30", "60", "each", "scans_30", "over", "on")},
-               {"now": [1200.0, 1], "30": [1000.0, 2], "60": [1000.0, 2], "each": 900.0, "scans_30": 2, "over": True, "on": False}))
+checks.append(("... with the two numbers, its price each, the coverage and the verdict it would have had", lows,
+               {"30": [1000.0, 2], "60": [1000.0, 2], "each": 900.0, "scans_30": 2, "over": True, "on": False, "at": lows["at"]}))
 
 open(cs.LOW_LINE_ON, "w").close()
 oid, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]

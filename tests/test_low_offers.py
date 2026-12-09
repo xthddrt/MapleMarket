@@ -26,9 +26,9 @@ s.add_scan(T - 60 * MIN + 1, 1, "A", [li(5, 900)])
 s.add_scan(T - 30 * MIN, 2, "B", [li(5, 700)])            # exactly 30 minutes back: out of the 30
 s.add_scan(T - 30 * MIN + 1, 2, "B", [li(5, 2000, 2)])    # 2 for 2000: 1000 each
 s.add_scan(T - 10 * MIN + 1, 3, "C", [li(5, 1200), li(5, 50, sold=1), li(5, 0), li(None, 5)])
-checks.append(("the three windows: lowest price each and how many offers", s.lows("5", T),
-               {"now": [1200.0, 1], "30": [1000.0, 2], "60": [700.0, 4]}))
-checks.append(("an item nobody offers: nothing in any window", s.lows("6", T), {"now": None, "30": None, "60": None}))
+checks.append(("the two windows: lowest price each and how many offers", s.lows("5", T),
+               {"30": [1000.0, 2], "60": [700.0, 4]}))
+checks.append(("an item nobody offers: nothing in any window", s.lows("6", T), {"30": None, "60": None}))
 checks.append(("the order's own seller never counts (by account number)", s.lows("5", T, seller_id=2)["30"], [1200.0, 1]))
 checks.append(("... or by name when the order has no number", s.lows("5", T, seller="c")["30"], [1000.0, 1]))
 checks.append(("shop reads held for the last 30 minutes", s.scans_30(T), 2))
@@ -36,7 +36,7 @@ checks.append(("the buy line: over 0.85 x the lowest of the 30 minutes is refuse
 checks.append(("... exactly on the line is bought", L.over_line(850, s.lows("5", T)), False))
 checks.append(("... nothing to compare against: bought as now", L.over_line(10 ** 9, s.lows("6", T)), False))
 checks.append(("the snapshot for the history: every key with an offer in the hour",
-               s.snapshot(T), {"5": ((1200.0, 1), (1000.0, 2), (700.0, 4))}))
+               s.snapshot(T), {"5": ((1000.0, 2), (700.0, 4))}))
 
 # our own stores, an offer we took, expiring copies, star sets, the one capped item
 s = L.Store()

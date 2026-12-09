@@ -1250,7 +1250,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    sellers read in the last 60 minutes in memory (`low_offers.py`, fed as each scan is uploaded:
    `central_server.lows_add`; every read of a shop; our own stores and an offer one of our orders took left out; an
    equipment copy only against identical copies, `equip_feed.copy_key`) and writes on every new buy order the lowest
-   other offer of the last 10 / 30 / 60 minutes, how many offers and shop reads are behind them, and the line's verdict
+   other offer of the last 30 / 60 minutes (owner, 2026-12-09: "lets remove the 10min, lets just keep 30min and
+   60min"), how many offers and shop reads are behind them, and the line's verdict
    (`buy_orders.lows`; the Buyers tab's "Lowest other, 30 min"). The line (`low_offers.LINE` 0.85, `over_line`): an
    order whose price each is over 0.85 x the lowest other offer of the last 30 minutes is kept as a closed order
    ("skipped: over the line: ...") and no buyer goes for it. Not judged, bought as now: nothing to compare against in

@@ -343,7 +343,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
 ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine", "channel", "room", "seller",
               "item_id", "item_name", "price", "bundle_size", "units", "fair", "expected_profit", "status",
               "claimed_by", "result", "serial", "lows")
-# lows: the lowest other offers beside the order when it came, {"now" / "30" / "60": [price each, offers] or null, "at",
+# lows: the lowest other offers beside the order when it came, {"30" / "60": [price each, offers read] or null, "at",
 # "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line refused then} (central_server._judge_order)
 
 

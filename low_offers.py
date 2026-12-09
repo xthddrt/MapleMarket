@@ -1,6 +1,7 @@
 """The lowest offers of the last hour, held in the server's memory: one number for two rules (owner, 2026-12-09: "i am
 expecting some sort of build out for each point in time there are 3 more additional metrics which is lowest ask right
-now, lowest ask in the last 30min and lowest ask in the last 60min. and we can build off that").
+now, lowest ask in the last 30min and lowest ask in the last 60min. and we can build off that"; later that day: "lets
+remove the 10min, lets just keep 30min and 60min").
 
   the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most LINE x the
                   lowest other offer of the last 30 minutes (over_line); none known: bought as now
@@ -19,7 +20,7 @@ the PC's and the server's clocks and the order's few seconds); one read later st
 An expiring copy is left out once the item was seen without an expiry (the last hour at a server start, then every
 scan): shortcut: right after a restart one may count until then, which only makes both rules more careful; read the
 fair's own list (sales_fair's meta "perm") if that ever shows.
-Windows: read in the last 10 ("now"), 30 and 60 minutes before the moment asked about.
+Windows: read in the last 30 and 60 minutes before the moment asked about.
 
 Why in memory and not a job on the database: the star crash of 2026-12-08 came in steps minutes apart (five Steely at
 17.0M at 18:26, one at 14.5M at 18:29); the line holds only if the first are known when the next is judged. Counted 5
@@ -38,7 +39,7 @@ import trade_items
 
 MIN = 60_000
 KEEP_MS = 60 * MIN
-WINDOWS = (("now", 10), ("30", 30), ("60", 60))   # (name, minutes)
+WINDOWS = (("30", 30), ("60", 60))   # (name, minutes; owner, 2026-12-09: "lets just keep 30min and 60min")
 LINE = 0.85            # the buy line (owner, 2026-12-09: "i know i want 15% instead of 12.5% as i think we need more margin")
 LINE_WINDOW = "30"     # (owner, 2026-12-09: "ok so lets use plain 30min")
 SWEEP_EVERY = 500      # scans between two clean-ups of what has aged out
@@ -151,7 +152,7 @@ class Store:
         return best
 
     def lows(self, key, at, seller_id=None, seller=None):
-        """{"now": [lowest price each, offers], "30": ..., "60": ...} of this key as of at; a window without an offer:
+        """{"30": [lowest price each, offers read], "60": ...} of this key as of at; a window without an offer:
         None. seller_id / seller: a seller whose own offers don't count (the order's)."""
         ex = _who(seller_id, seller) if seller_id is not None or seller else None
         with self.lock:
@@ -164,7 +165,7 @@ class Store:
             return sum(1 for t in self.scans if at - 30 * MIN < t)
 
     def snapshot(self, at):
-        """{key: ((p10, n10), (p30, n30), (p60, n60))} of every key with an offer in the 60 minutes (low_history.write's
+        """{key: ((p30, n30), (p60, n60))} of every key with an offer in the 60 minutes (low_history.write's
         shape; a window without one: (None, 0))."""
         out = {}
         with self.lock:
@@ -203,7 +204,7 @@ if __name__ == "__main__":
     s.add_scan(T - 20 * MIN, 2, "B", [{"item_id": 5, "price": 2000, "bundle_size": 2, "sold": 0}])
     s.add_scan(T - 5 * MIN, 3, "C", [{"item_id": 5, "price": 1200, "bundle_size": 1, "sold": 0},
                                      {"item_id": 5, "price": 100, "bundle_size": 1, "sold": 1}])
-    assert s.lows("5", T) == {"now": [1200.0, 1], "30": [1000.0, 2], "60": [900.0, 3]}, s.lows("5", T)
+    assert s.lows("5", T) == {"30": [1000.0, 2], "60": [900.0, 3]}, s.lows("5", T)
     assert s.lows("5", T, seller_id=2)["30"] == [1200.0, 1]
     assert over_line(900, s.lows("5", T)) and not over_line(850, s.lows("5", T)) and not over_line(9e9, s.lows("6", T))
     print("ok")

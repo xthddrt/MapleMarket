@@ -1067,8 +1067,9 @@ def lows_start():
 
 
 def lows_loop():
-    """Every LOW_HISTORY_S: the three numbers of every key into the history file (low_history.py; owner, 2026-12-09:
-    "for each point in time there are 3 more additional metrics ... and we can build off that"), from memory."""
+    """Every LOW_HISTORY_S: the 30- and 60-minute numbers of every key into the history file (low_history.py; owner,
+    2026-12-09: "for each point in time there are 3 more additional metrics ... and we can build off that"; "lets just
+    keep 30min and 60min"), from memory."""
     hist = None
     while True:
         time.sleep(LOW_HISTORY_S)
@@ -1085,8 +1086,8 @@ def lows_loop():
 def post_lows(body):
     """POST /api/lows {"keys": [...], "exclude": a seller's account number or none}: the lowest other offers of each key
     now (low_offers.Store.lows; a key: str(item id), an equipment copy's "item id|copy key"), with the server's time and
-    the shop reads behind the 30 minutes: {"at": ms, "scans_30": n, "lows": {key: {"now": [price each, offers] or null,
-    "30": ..., "60": ...}}}. A store asks once per set-up (store.py)."""
+    the shop reads behind the 30 minutes: {"at": ms, "scans_30": n, "lows": {key: {"30": [price each, offers read] or
+    null, "60": ...}}}. A store asks once per set-up (store.py)."""
     keys = body.get("keys")
     if not isinstance(keys, list) or len(keys) > 5000:
         raise ValueError("keys: a list of at most 5000")
