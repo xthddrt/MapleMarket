@@ -4,7 +4,7 @@ that has fair of 60k or higher"; research/untraded_items): Black Crystal Ore, Pi
 Sack: Mano and Black Sack: Stumpy on the owner's Etc list (since 2026-12-06 every Etc and Use item but the not-traded list's: trade_items.is_etc, the
 Etc S-curve, listed like a scroll),
 Black Crystal Ore bought under a stackable's 10,000 minimum (buy_rule.min_fair_ok); Pansy Earrings' and Blue Sauna
-Robe's base copies bought under the equipment's 60,000 minimum (equip_feed.BASE_ANY_FAIR), their other copies not; the
+Robe's base copies bought under the equipment's minimum (equip_feed.BASE_ANY_FAIR), their other copies not; the
 server's full-tab check putting the Black Sacks in the Use tab. Reads this PC's market.db (the game's item table). No
 game, no network.
 
@@ -73,7 +73,7 @@ try:
 finally:
     buyer.feed, buyer.rule_params = _saved
 
-# ---- the two equipments: the base copy at any list fair, the others only at 60,000+
+# ---- the two equipments: the base copy at any list fair, the others only at equip_feed.MIN_FAIR+ (100,000 since 12-09)
 cols = {"CD": "critical_damage", "MDEF": "magic_def", "MP": "max_mp", "HP": "max_hp", "WDEF": "weapon_def", "STR": "str",
         "DEX": "dex", "INT": "int", "LUK": "luk"}
 for iid in (PANSY, ROBE):
@@ -92,9 +92,11 @@ try:
     ok_b, why_b, p = EF.decide(table, PANSY, base_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_o, why_o, _ = EF.decide(table, PANSY, other_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_x, why_x, _ = EF.decide(table, 1032000, base_stats, 10_000, "x", None, now_ms=3.5 * D)
-    checks.append(("Pansy Earrings' base copy, list fair under 60,000: bought at 10,000", (ok_b, p["sell"] < EF.MIN_FAIR), (True, True)))
-    checks.append(("... a copy with 36 MDEF (not the base): 'under 60,000' as before", (ok_o, why_o.endswith("under 60,000")), (False, True)))
-    checks.append(("... another item's copy with the same stats: 'under 60,000' as before", (ok_x, why_x.endswith("under 60,000")), (False, True)))
+    checks.append(("Pansy Earrings' base copy, list fair under the minimum: bought at 10,000", (ok_b, p["sell"] < EF.MIN_FAIR), (True, True)))
+    checks.append(("... a copy with 36 MDEF (not the base): 'under' the minimum as before",
+                   (ok_o, why_o.endswith(f"under {EF.MIN_FAIR:,}")), (False, True)))
+    checks.append(("... another item's copy with the same stats: 'under' the minimum as before",
+                   (ok_x, why_x.endswith(f"under {EF.MIN_FAIR:,}")), (False, True)))
     ok_hi, _, _ = EF.decide(table, PANSY, base_stats, p["bid"] + 1, "x", None, now_ms=3.5 * D)
     checks.append(("... the base copy over its S-curve bid: not bought", ok_hi, False))
 finally:

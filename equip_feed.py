@@ -38,9 +38,10 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
 # +3.9M with no loser; 13 from 1-sale groups lost 7.5M net, the worst the highest fairs, so no fair floor saves them.
 IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 2, 5, 3, 10    # (the other three were the fair
 # before 2026-12-07's, half every 5 sales and the 10th percentile of 3+ asks: only its replays in research/ read them)
-MIN_FAIR, CONS_N = 60_000, 10                         # (the tab's MIN_FAIR and CONS_N; 60,000 since 2026-11-28, owner: "i
-# want to make each trip worthwhile": under it a trip made ~32k and its copy took ~13 h to sell, scrolls ~47k in under an
-# hour; was 40,000, which NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)
+MIN_FAIR, CONS_N = 100_000, 10                        # (the tab's MIN_FAIR and CONS_N; 100,000 since 2026-12-09, owner:
+# "also lets set minimum equipment fair we trade to be 100k+"; 60,000 from 2026-11-28, owner: "i want to make each trip
+# worthwhile": under it a trip made ~32k and its copy took ~13 h to sell, scrolls ~47k in under an hour; was 40,000, which
+# NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 import fair_formula as F

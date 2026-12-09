@@ -1460,3 +1460,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    they are in they can just run it again as they did". a22b491 and 04d5050 reverted: every channel whole, never two
    PCs in one (2026-10-11); a channel handed back to the PC already in it is scraped again from where it stands. The
    ops tables it added (channel_parts, channel_claims.part) stay in ops.db unused.
+131. **Equipment bought only at a list fair of 100,000+ (2026-12-09, late)**: "also lets set minimum equipment fair we
+   trade to be 100k+". `equip_feed.MIN_FAIR` 60,000 -> 100,000 (on the copy's list fair, `sell`; the Equipment tab's
+   copy too). The base copies of Pansy Earrings and Blue Sauna Robe (`equip_feed.BASE_ANY_FAIR`, 2026-12-05) are still
+   bought at any fair; NX pieces and star sets keep `buy_rule.PIECE_MIN_FAIR` (40,000). A PC uses it from its next start.
