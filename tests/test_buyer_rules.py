@@ -305,7 +305,13 @@ sent = []
 buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 try:
-    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 5, bid ~36,000)
+    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 5, bid ~51,700)
+    # a new item (first sold 3 h ago by the feed's row): the bid (51,673) cut 41% (buy_rule.NEW_EQUIP_STEPS) to ~30,500
+    TFN = {**TF, CUTLUS: dict(TF[CUTLUS], first_seen_ms=buyer.time.time() * 1000 - 3 * 3_600_000)}
+    _sent = len(sent)
+    got_new = (decide([cutlus(40_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
+    sent_new = [o["price"] for o in sent[_sent:]]
+    del sent[_sent:]
 finally:
     buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = _saved
 _fair = round(equip_feed.price(_group, "Tester", None)["fair"])
@@ -313,6 +319,8 @@ checks.append(("equipment: a copy at 30,000 under the Equipment tab's bid: one u
                "fair; the same copy at 190,000: nothing",
                (buyer.EQUIP_LIVE, got, [(o["item_id"], o["price"], o["units"], round(o["fair"])) for o in sent]),
                (True, [(0, 1, None)], [(CUTLUS, 30_000, 1, _fair)])))
+checks.append(("... a new item's copy (first sold 3 h ago): at 40,000 over its cut bid, nothing; at 25,000 under it, sent",
+               (got_new, sent_new), (([], [(0, 1, None)]), [25_000])))
 checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 

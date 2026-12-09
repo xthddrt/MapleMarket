@@ -1386,3 +1386,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    38 buys, 40.5M resale profit, 1 loser, 1 never sold; C 204 buys, 53.8M, 3 losers, 1 never sold (B, no chance
    term: 225, 46.3M, 7, 3; not taken). Known and left: a sale after a long quiet spell still lowers the bid once (the
    fading caught up at it; 38 times on 31 variants, 5%+); the owner chose C as is over D (a plain sales count).
+
+122. **A new item's cut by its group, fitted to the launches (2026-12-09, late; replaces 66)**: "can you refit to real
+   data better, it doesnt have to end in just 3 days the cuts ... 5days if needed", "i like the fit except for equipments
+   it should be jumpy", "ok lets implement median fits for all items". The trigger decides an item by fair x (1 - cut),
+   h hours after its first sale (the feed's first_seen_ms), the cut its group's and gone at 5 days:
+   NX 20% halving every 2 h + 16% halving every 16 h (36% at first sale, 10% at 12 h, 6% at 24 h); scrolls 53% / 3 h +
+   15% / 72 h (68%, 17%, 12%); Use 3% / 12 h + 22% / 16 h (25%, 15%, 9%); Etc 15% / 4 h + 12% / 48 h (27%, 12%, 9%);
+   equipment in steps, its copy's bid and fair (25% to 2 h, 41% to 4 h, 7% to 8 h, 5% to 12 h, 10% to 36 h, 13% to
+   48 h, 12% to 72 h, 9% to 5 days). Stars, bullets, pets, Setup: none. `buy_rule.NEW_CUTS`, `NEW_EQUIP_STEPS`,
+   `new_share`; the fit and its replay: research/new_item_cuts. Each PC from its runner's restart onto this code.

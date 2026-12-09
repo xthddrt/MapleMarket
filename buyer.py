@@ -234,7 +234,7 @@ def order_units(order):
     stackable = row["kind"] == "stackable"
     if not buy_rule.min_fair_ok(stackable, row.get("fair"), order.get("item_id")):   # (said plainly: a PC on older code sent it)
         return 0, f"a stackable with fair {row['fair'] or 0:,.0f}, under {buy_rule.STACK_MIN_FAIR:,}: not worth a trip"
-    fair = buy_rule.trigger_fair(row)   # (a new NX item's is cut: buy_rule.NEW_NX_CUT)
+    fair = buy_rule.trigger_fair(row)   # (a new item's is cut: buy_rule.NEW_CUTS)
     lot = int(order.get("units") or order["bundle_size"])
     if not buy_rule.lot_pays(stackable, fair, each, lot, order.get("item_id")):   # (said plainly: a PC on older code sent it)
         return 0, (f"an offer bringing {buy_rule.list_profit(fair, each, lot if stackable else 1):,.0f} at our list "
@@ -664,8 +664,13 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
             if not ok and eq is None and not gone:   # (a copy the Equipment tab doesn't price: one we don't trade)
                 npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
-            if ok and not buy_rule.lot_pays(False, eq["sell"], each):   # (buy_rule.MIN_PROFIT, every kind; owner, 2026-12-03)
-                ok, why = False, (f"brings {buy_rule.list_profit(eq['sell'], each):,.0f} at our list, under the "
+            # (a new item: its bid and fair cut by the hours since its first sale, the feed's; buy_rule.NEW_EQUIP_STEPS)
+            share = buy_rule.new_share("Equipment", ((items or {}).get(it["item_id"]) or {}).get("first_seen_ms"),
+                                       time.time() * 1000)
+            if ok and each > eq["bid"] * share:
+                ok, why = False, f"a new item: over the bid cut {(1 - share) * 100:.0f}% to {eq['bid'] * share:,.0f}"
+            if ok and not buy_rule.lot_pays(False, eq["sell"] * share, each):   # (buy_rule.MIN_PROFIT, every kind; owner, 2026-12-03)
+                ok, why = False, (f"brings {buy_rule.list_profit(eq['sell'] * share, each):,.0f} at our list, under the "
                                   f"{buy_rule.MIN_PROFIT:,} an offer needs")
             if not ok:
                 if eq and not gone and each <= NEAR_MISS * eq["bid"]:

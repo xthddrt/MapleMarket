@@ -158,16 +158,25 @@ def s_share(stackable, fair, item_id=None):
     return min(S_CEILING, lo + (top - lo) / (1 + (mid / fair) ** g))
 
 
-# A NEW NX ITEM'S FAIR, CUT FOR THE TRIGGER (owner, 2026-11-25: "new nx items tend to have fair prices that start high
-# right when everyone wants them and drift lower within 12 hours to 24 hours drastically"; "any nx item never seen sold
-# before should be considered this way with how we have discount them for buy trigger"): the trigger decides an NX item
-# first seen h hours ago by fair x (1 - NEW_NX_CUT x 0.5 ^ (h / NEW_NX_HALF_H)): half the fair at first sight, 75% of
-# it at 12 h, 87.5% at 24 h, 97% at 48 h. The fair is right for the item's next sale; it is the price a day later,
-# when we sell, that it overstates (by 29% in an item's first 3 hours, 10% at 12-24 h, nothing after 96 h: the release
-# of 2026-11-18, whose 99 triggers in its first 96 h were 44% still a buy by the fair a day later; 68% with this cut,
-# the older items' 69%). The trigger only: what we list at and the logs' fair are the feed's; stat scrolls as before.
-NEW_NX_CUT = 0.5       # the share taken off at first sight
-NEW_NX_HALF_H = 12.0   # hours in which the cut halves
+# A NEW ITEM'S FAIR, CUT FOR THE TRIGGER (owner, 2026-11-25, NX: "new nx items tend to have fair prices that start high
+# right when everyone wants them and drift lower within 12 hours to 24 hours drastically"; 2026-12-09, every kind: "can you
+# refit to real data better, it doesnt have to end in just 3 days the cuts ... 5days if needed", "i like the fit except for
+# equipments it should be jumpy", "ok lets implement median fits for all items"): the trigger decides an item first sold
+# h hours ago by fair x (1 - cut(h)), the cut its group's, fitted to the median item's fair a day later against the fair
+# at each sale (research/new_item_cuts: the launches of 11-18, 11-25 and 12-02, items never listed before; NX 150 crate
+# pieces, equipment 46, scrolls 19, Use 5, Etc 11). NX, scrolls, Use, Etc: a fast part and a slow part,
+#     cut(h) = a x 0.5 ^ (h / h1) + b x 0.5 ^ (h / h2);
+# equipment: each step's own median drop, as the data jumps. Every cut ends 5 days (NEW_CUT_END_H) after the first sale.
+# The trigger only: what we list at and the logs' fair are the feed's. Stars, bullets, pets, Setup: no cut.
+NEW_CUTS = {             # group: (a, h1, b, h2)       takes off at 0 / 6 / 12 / 24 / 48 / 96 h
+    "NX": (0.20, 2, 0.16, 16),      # 36 / 15 / 10 /  6 /  2 / 0%
+    "Scroll": (0.53, 3, 0.15, 72),  # 68 / 27 / 17 / 12 /  9 / 6%
+    "Use": (0.03, 12, 0.22, 16),    # 25 / 19 / 15 /  9 /  3 / 0%
+    "Etc": (0.15, 4, 0.12, 48),     # 27 / 16 / 12 /  9 /  6 / 3%
+}
+NEW_EQUIP_STEPS = ((2, 0.25), (4, 0.41), (8, 0.07), (12, 0.05), (36, 0.10), (48, 0.13), (72, 0.12), (120, 0.09))
+# (equipment: the cut until each hour)
+NEW_CUT_END_H = 120.0  # no cut from 5 days after the item's first sale
 NEW_NX_DATA_DAYS = 3   # an item first seen in our data's first days was traded all along (we had no data yet): not new
 
 
@@ -179,20 +188,44 @@ def first_seen_new(first_seen_ms, data_first_ms):
     return first_seen_ms
 
 
-def new_nx_share(first_seen_ms, at_ms):
-    """The share of a new NX item's fair the trigger decides by at at_ms (1.0: not a new item)."""
+def new_share(group, first_seen_ms, at_ms):
+    """The share of a new item's fair the trigger decides by at at_ms: 1.0 for an item that isn't new, from 5 days
+    after its first sale, or of a group with no cut (group: NEW_CUTS's or "Equipment")."""
     if not first_seen_ms:
         return 1.0
-    return 1 - NEW_NX_CUT * 0.5 ** (max(0.0, (at_ms - first_seen_ms) / 3_600_000) / NEW_NX_HALF_H)
+    h = max(0.0, (at_ms - first_seen_ms) / 3_600_000)
+    if h >= NEW_CUT_END_H:
+        return 1.0
+    if group == "Equipment":
+        return 1 - next(c for until, c in NEW_EQUIP_STEPS if h < until)
+    if group not in NEW_CUTS:
+        return 1.0
+    a, h1, b, h2 = NEW_CUTS[group]
+    return 1 - a * 0.5 ** (h / h1) - b * 0.5 ** (h / h2)
+
+
+def new_nx_share(first_seen_ms, at_ms):
+    """The share of a new NX item's fair (the Deviation tab's)."""
+    return new_share("NX", first_seen_ms, at_ms)
+
+
+def cut_group(row):
+    """The new-item cut a feed row takes: NX for an NX piece of group NX (stars and bullets are an "NX piece" too, sold
+    one a set: not NX; a feed without groups: NX), a Scroll, Use or Etc stackable its group's; None: no cut."""
+    kind, group = row.get("kind"), row.get("group", "NX")
+    if kind == "NX piece":
+        return "NX" if group == "NX" else None
+    return group if kind == "stackable" and group in ("Scroll", "Use", "Etc") else None
 
 
 def trigger_fair(row, now_ms=None):
-    """The fair the trigger decides a feed row by: the row's, cut for an NX item first seen lately (the feed's
-    first_seen_ms; none: an item we have known all along, or a feed made before 2026-11-25)."""
+    """The fair the trigger decides a feed row by: the row's, cut for a new item (the feed's first_seen_ms, the item's
+    first sale; none: an item we have known all along, or a feed made before 2026-11-25). Equipment's: buyer.on_page."""
     import time
-    if row.get("kind") != "NX piece" or row.get("group", "NX") != "NX" or not row.get("fair"):
-        return row.get("fair")   # (stars and bullets are an "NX piece" too, sold one a set: not NX; the feed's group)
-    return row["fair"] * new_nx_share(row.get("first_seen_ms"), now_ms or time.time() * 1000)
+    g = cut_group(row)
+    if g is None or not row.get("fair"):
+        return row.get("fair")
+    return row["fair"] * new_share(g, row.get("first_seen_ms"), now_ms or time.time() * 1000)
 
 
 def min_fair_ok(stackable, fair, item_id=None):
