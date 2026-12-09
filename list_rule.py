@@ -15,7 +15,8 @@ more "At the lowest offer", Steely "One rule for all").
   fair 1M or more        the lowest offer, when it is above fair (the higher of the two)
   never over fair + 25%, never under fair; no offer read in the 30 minutes, or no answer from the server: fair
   an equipment copy      never over its ceiling (the cheapest identical copy another seller lists now, by the
-                         equipment table), and not raised at all while one of its price-down rules holds it
+                         equipment table, that we would not buy ourselves: a bargain is no ceiling; owner, 2026-12-09),
+                         and not raised at all while one of its price-down rules holds it
                          (listed 6 hours unsold, or priced down to an identical copy: store.equip_limits)
 then the store's rounding (buy_rule.store_price: 3 leading digits, then 9s, down), which the caller passes in.
 
@@ -38,7 +39,7 @@ Standard library only: no game, no network, no clock.
 """
 MODE = "log"
 ON_ALREADY = {2070005}   # Steely Throwing Knives: the rule's price whenever MODE is not "off" (see above)
-WINDOW = "30"            # which of the server's three numbers ("now" = 10 minutes, "30", "60") the price follows
+WINDOW = "30"            # which of the server's two numbers ("30", "60": minutes) the price follows
 STEP_FROM = 300_000      # fair from which a price may go above fair
 FULL_FROM = 1_000_000    # fair from which it goes all the way to the lowest offer
 HALF = 0.5               # under FULL_FROM: this share of the way from fair to the lowest offer
@@ -72,9 +73,9 @@ def target(fair, low, ceiling=None):
 
 def quote(fair, lows, round_price, ceiling=None, hold=None):
     """What the rule says for one listing: {"at_fair": the price as before, "rule": the rule's price (never under
-    at_fair), "step": why, "low": the lowest other offer it used or None, "lows": the server's three numbers as they
-    came, "ceiling": as given}. lows: the server's answer for this key ({"now": [price each, offers read] or None, "30":
-    ..., "60": ...}; an offer read by two passes in the window counts twice) or None (no answer). round_price: fair -> the store's price (store.sell_price). hold: why this listing
+    at_fair), "step": why, "low": the lowest other offer it used or None, "lows": the server's numbers as they
+    came, "ceiling": as given}. lows: the server's answer for this key ({"30": [price each, offers read] or None, "60":
+    ...}; an offer read by two passes in the window counts twice) or None (no answer). round_price: fair -> the store's price (store.sell_price). hold: why this listing
     may not be raised at all (an equipment copy held down by one of its own rules), or None."""
     low = (lows or {}).get(WINDOW)
     low = low[0] if low else None
@@ -101,7 +102,7 @@ def could_be(fair, price, round_price):
 
 def record(listings, answer, now_s):
     """One set-up's line for logs/list_rule.jsonl: when, the mode, the server's time and the shop reads behind its 30
-    minutes (None: it did not answer), and for each listing its key, fair, the three numbers, the price as before, the
+    minutes (None: it did not answer), and for each listing its key, fair, the server's numbers, the price as before, the
     rule's price and step, and the price listed. listings: store.plan's (each with "rule": quote's answer, or None)."""
     rows = []
     for e in listings:

@@ -758,7 +758,11 @@ def equip_limits(item_id, copy, listed_h=0.0, ours=()):
                fair and the identical copies' offers), or its price is already below its fair because an identical
                copy is listed for less (under 10 sales); None: it may be raised
       ceiling  the cheapest identical copy another seller lists now by the equipment table (read in the last 6 hours;
-               the server's lowest offer covers 30 minutes): no raise passes it; None: the table has none
+               the server's lowest offer covers 30 minutes) that we would not buy ourselves: no raise passes it. A copy
+               at or under our own bid is a bargain and no ceiling; one under fair but above our bid is (equip_feed's
+               "offer"; owner, 2026-12-09: "if we would have bought it then it doesn't count. so bargains aren't
+               included in this. but if there is a below fair but not at our buy trigger that does count"). None: the
+               table has none
     (None, "no price ..."): equip_fair has no price for it."""
     p = _equip_price(item_id, copy, ours)
     if not p:
@@ -767,7 +771,7 @@ def equip_limits(item_id, copy, listed_h=0.0, ours=()):
         return None, f"listed {UNSOLD_H} hours unsold: at the lowest of its fair and the identical copies' offers"
     if p["sell"] < p["fair"]:
         return None, "priced down to an identical copy another seller lists"
-    return p["c1"], None
+    return p["offer"], None
 
 
 def _copy_key(copy):
@@ -1005,7 +1009,7 @@ def lows_key(tab, item_id, slot):
 def list_lows(inventory):
     """The server's lowest other offers for everything this stock could list, asked once per store set-up (POST
     /api/lows, answered from the server's memory): {"at": the server's time (ms), "scans_30": the shop reads behind its
-    last 30 minutes, "lows": {key: {"now": [price each, offers] or None, "30": ..., "60": ...}}}. None: list_rule.MODE
+    last 30 minutes, "lows": {key: {"30": [price each, offers read] or None, "60": ...}}}. None: list_rule.MODE
     is "off", or the server gave no answer (plan then lists at fair, as before)."""
     if list_rule.MODE == "off":
         return None

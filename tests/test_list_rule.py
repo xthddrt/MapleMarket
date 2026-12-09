@@ -46,13 +46,13 @@ checks.append(("a ceiling above the rule's price changes nothing", T(600_000, 70
 
 # ---- a listing's quote: the server's three numbers, the rounding, never under fair
 r3 = store.sell_price
-q = list_rule.quote(15_000_000, {"now": None, "30": [15_555_555.0, 2], "60": [14_000_000.0, 5]}, r3)
-checks.append(("the 30-minute number is the one used (not 'now', not the lower 60-minute one), rounded down to 3 digits then 9s",
+q = list_rule.quote(15_000_000, {"30": [15_555_555.0, 2], "60": [14_000_000.0, 5]}, r3)
+checks.append(("the 30-minute number is the one used (not the lower 60-minute one), rounded down to 3 digits then 9s",
                (q["at_fair"], q["rule"], q["low"], q["step"]), (14_999_999, 15_499_999, 15_555_555.0, "at the lowest other offer")))
 checks.append(("an offer a hair above fair rounds to the price at fair: never under it",
                list_rule.quote(15_000_000, {"30": [15_010_000.0, 1]}, r3)["rule"], 14_999_999))
 checks.append(("no answer from the server (None), or no 30-minute offer: the price at fair",
-               (list_rule.quote(15_000_000, None, r3)["rule"], list_rule.quote(15_000_000, {"now": None, "30": None, "60": [16e6, 1]}, r3)["rule"]),
+               (list_rule.quote(15_000_000, None, r3)["rule"], list_rule.quote(15_000_000, {"30": None, "60": [16e6, 1]}, r3)["rule"]),
                (14_999_999, 14_999_999)))
 q = list_rule.quote(800_000, {"30": [900_000.0, 1]}, r3, hold="listed 6 hours unsold: at the lowest of its fair and the identical copies' offers")
 checks.append(("a held listing is not raised, and says why", (q["rule"], q["step"]),
@@ -70,9 +70,9 @@ inv = {"use": [{"slot": 0, "name": "Steely Throwing Knives", "count": 1, "why": 
                {"slot": 1, "name": "Dear Scroll", "count": 2, "why": "ok", "item_id": SCROLL},
                {"slot": 2, "name": "Cheap Scroll", "count": 3, "why": "ok", "item_id": CHEAP}]}
 buys = [{"outcome": "bought", "item_id": i, "units": 3, "cost": 300_000} for i in (STEELY, SCROLL, CHEAP)]
-lows = {str(STEELY): {"now": None, "30": [15_555_555.0, 2], "60": [15_555_555.0, 2]},
-        str(SCROLL): {"now": [560_000.0, 1], "30": [560_000.0, 1], "60": [560_000.0, 1]},
-        str(CHEAP): {"now": [80_000.0, 4], "30": [80_000.0, 4], "60": [80_000.0, 4]}}
+lows = {str(STEELY): {"30": [15_555_555.0, 2], "60": [15_555_555.0, 2]},
+        str(SCROLL): {"30": [560_000.0, 1], "60": [560_000.0, 1]},
+        str(CHEAP): {"30": [80_000.0, 4], "60": [80_000.0, 4]}}
 
 
 def prices(lows=None, mode="log"):
@@ -131,6 +131,7 @@ checks.append(("on: mesos back and profit are counted on the price listed", (e["
                (round(2 * 529_999 * 0.97), round(2 * (529_999 * 0.97 - 100_000)))))
 
 # ---- equipment: the copy's own price as fair, identical copies only, its price-down rules never undone
+_real_equip = (store.equip_fair, store._copy_key, store.equip_limits)   # (the real ones: checked on a real table below)
 store.equip_fair = lambda item_id, copy, *_: {"a": 1_000_000.0, "b": 400_000.0, "c": 1_000_000.0, "d": 1_000_000.0}.get((copy or {}).get("is"))
 store._copy_key = lambda copy: (copy or {}).get("is")
 LIM = {"a": (None, None), "b": (None, None), "c": (None, "listed 6 hours unsold: at the lowest of its fair and the identical copies' offers"),
@@ -203,13 +204,13 @@ store.note_list_rule(chosen, ans, now=1_800_000_000.5)
 store.note_list_rule(chosen, None, now=1_800_000_600)
 lines = [json.loads(x) for x in open(store.LIST_RULE_LOG, encoding="utf-8")]
 row = next(r for r in lines[0]["rows"] if r["item_id"] == SCROLL)
-checks.append(("the record: when, the mode, the server's time and coverage, and per listing fair, the three numbers, the price "
+checks.append(("the record: when, the mode, the server's time and coverage, and per listing fair, the server's numbers, the price "
                "as before, the rule's price and step, the price listed",
                ({k: lines[0][k] for k in ("at", "mode", "window", "server_at", "scans_30", "answered")}, row),
                ({"at": 1_800_000_000.5, "mode": "log", "window": "30", "server_at": NOW, "scans_30": 1, "answered": True},
                 {"item_id": SCROLL, "name": "Dear Scroll", "kind": "scroll", "key": str(SCROLL), "count": 2, "fair": 500_000, "price": 499_999,
                  "at_fair": 499_999, "rule": 529_999, "step": "halfway to the lowest other offer",
-                 "lows": {"now": None, "30": [560_000.0, 1], "60": [560_000.0, 1]}, "ceiling": None})))
+                 "lows": {"30": [560_000.0, 1], "60": [560_000.0, 1]}, "ceiling": None})))
 checks.append(("a set-up the server did not answer is recorded as such", (lines[1]["answered"], lines[1]["server_at"]), (False, None)))
 trade_items.HOLD_IDS[STEELY] = _held
 
@@ -221,6 +222,61 @@ checks.append(("could_be, on", (list_rule.could_be(500_000, 529_999, r3), list_r
                                 list_rule.could_be(500_000, 625_999, r3), list_rule.could_be(50_000, 52_999, r3),
                                 list_rule.could_be(500_000, 489_999, r3)), (True, True, False, False, False)))
 list_rule.MODE = real
+
+# ---- equipment on a real equipment table (equip_feed.price): the hold rules and the ceiling as the store works them out
+import buyer  # noqa: E402
+import packet_shop  # noqa: E402
+store.equip_fair, store._copy_key, store.equip_limits = _real_equip
+EK = equip_feed.key_of({"WATK": 7}, 0)
+grp = {"s": [[900_000, "a", "01"], [1_000_000, "b", "02"], [1_100_000, "c", "03"]], "a": []}
+buyer.equip_table = lambda: {"items": {str(HAT): {EK: grp}}}
+packet_shop.copy_stats = lambda it: {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
+COPY = {"serial": "aaaaaaaaaa000000", "stats": {}}
+p0 = store._equip_price(HAT, COPY)
+bid = equip_feed.share(p0["fair"] * p0["chance"]) * p0["fair"] * p0["chance"]   # (our bid on its fair: at or under it, a bargain)
+BARGAIN, UNDER_FAIR = round(bid * 0.9), round((bid + p0["fair"]) / 2)
+checks.append(("the made-up copy: fair 1,000,000 by its 3 sales; a bargain is under our bid, which is under fair",
+               (round(p0["fair"]), BARGAIN < bid < UNDER_FAIR < p0["fair"]), (1_000_000, True)))
+eq_inv = {"equip": [{"slot": 0, "name": "Hat", "count": 1, "item_id": HAT, "why": "ok", "copy": COPY}]}
+eq_lows = {f"{HAT}|{store._copy_key(COPY)}": {"30": [1_200_000.0, 1], "60": [1_200_000.0, 1]}}
+
+
+def eq_case(asks, sales=None, hours=0.0):
+    grp["a"] = [[p, f"s{i}", f"0{i + 5}"] for i, p in enumerate(asks)]
+    grp["s"] = sales or [[900_000, "a", "01"], [1_000_000, "b", "02"], [1_100_000, "c", "03"]]
+    lim = store.equip_limits(HAT, COPY, hours)
+    real, list_rule.MODE = list_rule.MODE, "on"
+    _h, store.listed_hours = store.listed_hours, lambda since: {HAT: hours}
+    try:
+        chosen, _ = store.plan(eq_inv, {}, [], lows=eq_lows)
+    finally:
+        list_rule.MODE, store.listed_hours = real, _h
+    return lim, chosen[0]["price"], chosen[0]["rule"]["step"]
+
+
+checks.append(("the store's key for the copy is the server's (low_offers.key_of on the same stats)",
+               next(iter(eq_lows)), low_offers.key_of(HAT, packet_shop.copy_stats(COPY), True)))
+checks.append(("no identical copy in the table: no ceiling, 1M+ at the lowest other offer of the 30 minutes",
+               eq_case([]), ((None, None), 1_199_999, "at the lowest other offer")))
+checks.append(("an identical copy at 1,150,000 in the table (not in the server's 30 minutes): the ceiling",
+               eq_case([1_150_000]), ((1_150_000, None), 1_149_999, "at the lowest other offer, held to the cheapest identical copy listed")))
+checks.append(("a bargain copy (one we would buy ourselves) beside it does not count: the same ceiling (owner, 2026-12-09: "
+               "\"if we would have bought it then it doesn't count\")",
+               eq_case([1_150_000, BARGAIN]), ((1_150_000, None), 1_149_999, "at the lowest other offer, held to the cheapest identical copy listed")))
+checks.append(("only a bargain copy in the table: no ceiling at all", eq_case([BARGAIN]), ((None, None), 1_199_999, "at the lowest other offer")))
+lim, price, step = eq_case([1_150_000, UNDER_FAIR])
+checks.append(("a copy under fair but above our bid does count (\"a below fair but not at our buy trigger that does count\"): under 10 "
+               "sales our price is already down at it, and it is not raised",
+               (lim, price, step), ((None, "priced down to an identical copy another seller lists"), store.sell_price(UNDER_FAIR),
+                                    "fair: priced down to an identical copy another seller lists")))
+ten = [[1_000_000, f"b{i}", f"2{i}"] for i in range(10)]
+lim, price, step = eq_case([1_150_000, UNDER_FAIR], sales=ten)
+checks.append(("the same with 10 sales (our price stays at fair): that copy is the ceiling, so no raise",
+               (lim, price, step), ((UNDER_FAIR, None), 999_999, "fair: an identical copy is listed at or under it")))
+lim, price, step = eq_case([1_150_000], hours=store.UNSOLD_H)
+checks.append(("listed 6 hours unsold: not raised, whatever the offers",
+               (lim[0], lim[1].startswith("listed 6 hours unsold"), price, step.startswith("fair: listed 6 hours unsold")), (None, True, 999_999, True)))
+checks.append(("5 hours listed: still raised", eq_case([1_150_000], hours=store.UNSOLD_H - 1)[1], 1_149_999))
 
 fails = 0
 for name, got, want in checks:
