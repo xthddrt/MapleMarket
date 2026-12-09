@@ -197,16 +197,26 @@ if not already_open:
     import store_policy
     buys = store_policy._buys()
     store.record_inventory(inventory, "store opening (before listing)", listed, feed)
-    listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids())
+    # (the server's lowest other offers of the last 30 minutes, asked once per set-up, for list_rule's price from 300k of
+    #  fair; owner, 2026-12-09. No answer: every price at fair, as before. Each set-up's line: logs/list_rule.jsonl)
+    _lows = store.list_lows(inventory)
+    listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids(), lows=(_lows or {}).get("lows"))
     store.note_plan(listings)
+    store.note_list_rule(listings, _lows)
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()
-    print(f"PLAN: {len(listings)} listings, priced at {store.buy_rule.LIST_AT:g} x fair, rounded down ("
+    _mode = store.list_rule.MODE
+    print(f"PLAN: {len(listings)} listings, priced at {store.buy_rule.LIST_AT:g} x fair, rounded down; the list rule is {_mode}"
+          + ("" if _mode == "off" else ": the server gave no lowest offers" if _lows is None else
+             f" ({_lows.get('scans_30')} shop reads behind the server's 30 minutes)") + " ("
           + (f"channel {_where[0]} room {_where[1]}" if _where else "where the store stands isn't known") + ")", flush=True)
     for e in listings:
+        _q = e.get("rule")
         print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
-              f"back {e['proceeds']:,}, profit {e['profit']:,})", flush=True)
+              f"back {e['proceeds']:,}, profit {e['profit']:,})"
+              + (f" | the list rule: {_q['rule']:,} ({_q['step']}; lowest other offer {_q['low']:,.0f})"
+                 if _q and _q["rule"] != _q["at_fair"] else ""), flush=True)
     for n in notes:
         print("   note:", n, flush=True)
     if plan_only:
