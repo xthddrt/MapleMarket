@@ -161,21 +161,23 @@ def s_share(stackable, fair, item_id=None):
 # A NEW ITEM'S FAIR, CUT FOR THE TRIGGER (owner, 2026-11-25, NX: "new nx items tend to have fair prices that start high
 # right when everyone wants them and drift lower within 12 hours to 24 hours drastically"; 2026-12-09, every kind: "can you
 # refit to real data better, it doesnt have to end in just 3 days the cuts ... 5days if needed", "i like the fit except for
-# equipments it should be jumpy", "ok lets implement median fits for all items"): the trigger decides an item first sold
-# h hours ago by fair x (1 - cut(h)), the cut its group's, fitted to the median item's fair a day later against the fair
-# at each sale (research/new_item_cuts: the launches of 11-18, 11-25 and 12-02, items never listed before; NX 150 crate
-# pieces, equipment 46, scrolls 19, Use 5, Etc 11). NX, scrolls, Use, Etc: a fast part and a slow part,
-#     cut(h) = a x 0.5 ^ (h / h1) + b x 0.5 ^ (h / h2);
-# equipment: each step's own median drop, as the data jumps. Every cut ends 5 days (NEW_CUT_END_H) after the first sale.
-# The trigger only: what we list at and the logs' fair are the feed's. Stars, bullets, pets, Setup: no cut.
-NEW_CUTS = {             # group: (a, h1, b, h2)       takes off at 0 / 6 / 12 / 24 / 48 / 96 h
-    "NX": (0.20, 2, 0.16, 16),      # 36 / 15 / 10 /  6 /  2 / 0%
-    "Scroll": (0.53, 3, 0.15, 72),  # 68 / 27 / 17 / 12 /  9 / 6%
-    "Use": (0.03, 12, 0.22, 16),    # 25 / 19 / 15 /  9 /  3 / 0%
-    "Etc": (0.15, 4, 0.12, 48),     # 27 / 16 / 12 /  9 /  6 / 3%
+# equipments it should be jumpy", "ok lets implement median fits for all items"; then "no i want a nice fit for all, for
+# equipments too so it can increment by the hour"): the trigger decides an item first sold h hours ago by
+# fair x (1 - cut(h)), the cut its group's, fitted to the median item's fair a day later against the fair at each sale
+# (research/new_item_cuts: the launches of 11-18, 11-25 and 12-02, items never listed before; NX 150 crate pieces,
+# equipment 46, scrolls 19, Use 5, Etc 11). A fast part and a slow part, worked out at each check (no steps):
+#     cut(h) = a x 0.5 ^ (h / h1) + b x 0.5 ^ (h / h2) x (1 - (h / 120) ^ k)
+# (h2 None: the slow part doesn't halve; k None: no easing, NX's and Use's last 0.1% ends at 5 days). Equipment's slow
+# part holds near 11% (its median drop from 12 h to 4 days) and eases to 0 by 5 days; scrolls' and Etc's ease out too.
+# Every cut ends 5 days (NEW_CUT_END_H) after the first sale. The trigger only: what we list at and the logs' fair are
+# the feed's. Stars, bullets, pets, Setup: none.
+NEW_CUTS = {             # group: (a, h1, b, h2, k)              takes off at 0 / 6 / 12 / 24 / 48 / 96 h
+    "NX": (0.20, 2, 0.16, 16, None),          # 36 / 15 / 10 /  6 /  2 / 0%
+    "Scroll": (0.56, 3, 0.13, None, 2),       # 69 / 27 / 16 / 13 / 11 / 5%
+    "Use": (0.03, 12, 0.22, 16, None),        # 25 / 19 / 15 /  9 /  3 / 0%
+    "Etc": (0.17, 5, 0.10, 120, 2),           # 27 / 17 / 12 /  9 /  6 / 2%
+    "Equipment": (0.51, 1.75, 0.11, None, 8),  # 62 / 16 / 11 / 11 / 11 / 9%
 }
-NEW_EQUIP_STEPS = ((2, 0.25), (4, 0.41), (8, 0.07), (12, 0.05), (36, 0.10), (48, 0.13), (72, 0.12), (120, 0.09))
-# (equipment: the cut until each hour)
 NEW_CUT_END_H = 120.0  # no cut from 5 days after the item's first sale
 NEW_NX_DATA_DAYS = 3   # an item first seen in our data's first days was traded all along (we had no data yet): not new
 
@@ -190,18 +192,15 @@ def first_seen_new(first_seen_ms, data_first_ms):
 
 def new_share(group, first_seen_ms, at_ms):
     """The share of a new item's fair the trigger decides by at at_ms: 1.0 for an item that isn't new, from 5 days
-    after its first sale, or of a group with no cut (group: NEW_CUTS's or "Equipment")."""
-    if not first_seen_ms:
+    after its first sale, or of a group with no cut (group: NEW_CUTS's)."""
+    if not first_seen_ms or group not in NEW_CUTS:
         return 1.0
     h = max(0.0, (at_ms - first_seen_ms) / 3_600_000)
     if h >= NEW_CUT_END_H:
         return 1.0
-    if group == "Equipment":
-        return 1 - next(c for until, c in NEW_EQUIP_STEPS if h < until)
-    if group not in NEW_CUTS:
-        return 1.0
-    a, h1, b, h2 = NEW_CUTS[group]
-    return 1 - a * 0.5 ** (h / h1) - b * 0.5 ** (h / h2)
+    a, h1, b, h2, k = NEW_CUTS[group]
+    slow = b * (0.5 ** (h / h2) if h2 else 1.0) * (1 - (h / NEW_CUT_END_H) ** k if k else 1.0)
+    return 1 - a * 0.5 ** (h / h1) - slow
 
 
 def new_nx_share(first_seen_ms, at_ms):

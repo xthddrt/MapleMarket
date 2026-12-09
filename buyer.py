@@ -664,7 +664,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
             if not ok and eq is None and not gone:   # (a copy the Equipment tab doesn't price: one we don't trade)
                 npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
-            # (a new item: its bid and fair cut by the hours since its first sale, the feed's; buy_rule.NEW_EQUIP_STEPS)
+            # (a new item: its bid and fair cut by the hours since its first sale, the feed's; buy_rule.NEW_CUTS)
             share = buy_rule.new_share("Equipment", ((items or {}).get(it["item_id"]) or {}).get("first_seen_ms"),
                                        time.time() * 1000)
             if ok and each > eq["bid"] * share:

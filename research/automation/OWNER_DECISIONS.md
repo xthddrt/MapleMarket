@@ -1403,3 +1403,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    12-09 18:21 UTC); each reads only the sales and scans added since the last (by id), so nothing in it counts runs. The
    PCs look for a newer feed and equipment table every 5 minutes (buyer.PULL_EVERY_S), so a fair is at most ~35 min old
    in place of ~65. Deploys to the server skip :50 now as well as :20.
+
+124. **The new-item cuts with no steps (2026-12-09, late; on 122)**: "how incremental is this cut. i don't want to have
+   too big of a block"; "no i want a nice fit for all, for equipments too so it can increment by the hour". Equipment's
+   steps replaced by a fit: 51% halving every 1.75 h + 11% x (1 - (h/120)^8) (62% at first sale, 16% at 6 h, 11% held
+   from 12 h to 2 days, 9% at 4 days, 0 at 5); scrolls refitted 56% / 3 h + 13% x (1 - (h/120)^2) and Etc 17% / 5 h +
+   10% / 120 h x (1 - (h/120)^2), so they ease to 0 by 5 days in place of dropping 4.8 and 2.2 points at it (as close to
+   the medians or closer: 3.7 points from 4.0, 1.9 as before). Every cut is worked out at each check: after its first
+   6 h none moves 3 points in an hour. NX and Use as in 122. `buy_rule.NEW_CUTS` (a, h1, b, h2, k), one formula.

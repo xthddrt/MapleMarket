@@ -306,7 +306,7 @@ buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 try:
     got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 5, bid ~51,700)
-    # a new item (first sold 3 h ago by the feed's row): the bid (51,673) cut 41% (buy_rule.NEW_EQUIP_STEPS) to ~30,500
+    # a new item (first sold 3 h ago by the feed's row): the bid (51,673) cut 27% (buy_rule.NEW_CUTS) to ~38,000
     TFN = {**TF, CUTLUS: dict(TF[CUTLUS], first_seen_ms=buyer.time.time() * 1000 - 3 * 3_600_000)}
     _sent = len(sent)
     got_new = (decide([cutlus(40_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
