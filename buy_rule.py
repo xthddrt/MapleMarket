@@ -1,6 +1,7 @@
 """THE BUY TRIGGER (owner, 2026-11-19: "adjust the live buyers logic to this S curve trigger exactly"; OWNER_DECISIONS
 56): which offers of the traded items (stat scrolls and other stackables, NX pieces, stars, the owner's Etc items) to buy,
-every PC alike. A unit is a buy at or under min(S_CEILING, S(fair)) x fair, S the kind's S-curve:
+every PC alike. A unit is a buy at or under min(S_CEILING, S(fair)) x fair, S the kind's S-curve (a throwing-star set:
+at or under STAR_CEILING x fair, for now):
 
     S(fair) = floor + (top - floor) / (1 + (half_way / fair) ^ steepness)
 
@@ -149,13 +150,35 @@ def s_curve(stackable, item_id=None):
     return lo, S_TOP[bool(stackable)], mid, g
 
 
+# THROWING STARS: ONLY AT 40% OFF FAIR OR MORE, FOR NOW (owner, 2026-12-08: "for now put a block on buying stars unless
+# its discount is half what is needed so atleast 40% off from fair"; OWNER_DECISIONS 106): a star set (item_id // 10000 ==
+# trade_items.RECHARGE[0]: Steely, Tobi, Kumbi, Mokbi, Icicle, Wooden Top, ...; not bullets) is a buy only at or under
+# STAR_CEILING x fair, where every other kind's cap is S_CEILING (0.80). That evening Nexon's v3.0.0 patch notes said
+# more monsters would drop Mokbi, Tobi and Steely; holders sold within minutes (Steely 22M -> 14M, Tobi 4.3M -> 3.0M)
+# while our fair, a median of past sales, still read the old prices (Steely 21.75M, its last sale 2.7 days old): every
+# listing under 0.80 x that was a buy, and Brahma and Illusionists put all their 114M into stars in 20 minutes. A fair
+# that trails a falling market by 20-35% leaves no margin at 0.80; at 0.60 a set is bought only under where the stars
+# sold that night. "For now": lifted on the owner's word (take the star line out of s_share, or set this to S_CEILING).
+STAR_CEILING = 0.60
+
+
+def is_star(item_id):
+    """True for a throwing-star set (trade_items.RECHARGE[0], ids 207xxxx): the items of STAR_CEILING."""
+    import trade_items
+    try:
+        return item_id is not None and int(item_id) // 10000 == trade_items.RECHARGE[0]
+    except (TypeError, ValueError):
+        return False
+
+
 def s_share(stackable, fair, item_id=None):
     """The S-curve's bid / fair at this fair (0 with no fair): the kind's S (the Etc curve for an item of
-    trade_items.is_etc), never over S_CEILING."""
+    trade_items.is_etc), never over S_CEILING; a throwing-star set's never over STAR_CEILING (is_star)."""
     if not fair or fair <= 0:
         return 0.0
     lo, top, mid, g = s_curve(stackable, item_id)
-    return min(S_CEILING, lo + (top - lo) / (1 + (mid / fair) ** g))
+    share = min(S_CEILING, lo + (top - lo) / (1 + (mid / fair) ** g))
+    return min(share, STAR_CEILING) if is_star(item_id) else share
 
 
 # A NEW NX ITEM'S FAIR, CUT FOR THE TRIGGER (owner, 2026-11-25: "new nx items tend to have fair prices that start high
@@ -239,4 +262,5 @@ def s_describe():
             f"stackable floor {sl:g}, top {S_TOP[True]:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; "
             f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}; "
             f"the owner's Etc items floor {S_CURVE_ETC[0]:g}, top {S_TOP_ETC:g}, half-way {S_CURVE_ETC[1]:,.0f}, "
-            f"steepness {S_CURVE_ETC[2]:g}; every offer only when it brings {MIN_PROFIT:,}+ at our list")
+            f"steepness {S_CURVE_ETC[2]:g}; every offer only when it brings {MIN_PROFIT:,}+ at our list; "
+            f"a throwing-star set only at {STAR_CEILING:g} x fair or under")

@@ -1185,3 +1185,16 @@ this file behind the live code); each cites the commit that carries the owner's 
    Ink-and-Wash Painting Name Tag Ring, Starlight Heart Scepter, Ink-and-Wash Thought Bubble Ring. Bought by the buy
    rule as any NX piece, then held: never listed (store.plan), never sold to an NPC, never among a swap's items
    (`trade_items.HOLD_IDS` with the names, `central_server.HOLD_IDS` the same ids).
+106. **Throwing stars bought only at 40% off fair or more, for now (2026-12-08)**: "for now put a block on buying stars
+   unless its discount is half what is needed so atleast 40% off from fair". About 18:20 CST Nexon posted the v3.0.0
+   patch notes (live 12-09): "Increased the number of monsters that can drop Mokbi Throwing Stars, Tobi Throwing Stars,
+   and Steely Throwing Knives". Holders sold within minutes (Steely 22M -> 14M, Tobi 4.3M -> 3.0M, Kumbi 830k -> 700k,
+   Mokbi 270k -> 200k; shops carrying them 5% -> 16%), while the fair, a median of past sales, still read the old
+   prices (Steely 21.75M, last sold 2.7 days before). Every listing under 0.80 x fair was a buy: Brahma took 5 Steely
+   at 16,999,999 from one shop in 7 s, Illusionists 1 Steely, 3 Tobi, Kumbi and Mokbi: 114.4M, all both accounts held,
+   worth about 98M at that night's last sales. The rule: a throwing-star set (ids 207xxxx: every star, Icicle and
+   Wooden Top too; not bullets) is a buy only at or under `buy_rule.STAR_CEILING` (0.60) x fair, every other kind as
+   before (0.80). In `buy_rule.s_share`, so the PCs' trigger, the trader's own check of an order before its trip
+   (`buyer.order_units`: a star order from a PC on older code is declined with the reason, no trip) and the Buyers
+   tab's judgement all use it. "For now": lifted on the owner's word. Not built, proposed only: a cap on the mesos
+   one item may take, a check for many sellers under the limit at once.
