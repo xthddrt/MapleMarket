@@ -151,7 +151,11 @@ function windows() {
 function render() {
   if (!data) return;
   const W = WINDOWS.find(w => w[0] === hours)?.[1] || `${hours} h`;
-  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 2 min`;
+  // (the spend limit, owner 2026-12-08: "you are allowed to spend max 25mil across any 24 hour time window": what the
+  //  accounts' buys took in the window and what a new order may still cost, central_server.spend_state)
+  const sp = data.spend;
+  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 2 min` +
+    (sp ? ` · spend limit: ${mil(sp.spent)} of ${mil(sp.limit)} bought in the last ${sp.window_h} h, ${mil(sp.left)} left` : "");
   $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
     const h = a.holdings;
     // (green: takes buy orders; amber: up but not taking them, e.g. shop sell only mode; red: down)

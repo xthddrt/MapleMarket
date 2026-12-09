@@ -1205,3 +1205,18 @@ this file behind the live code); each cites the commit that carries the owner's 
    (`trade_items.HOLD_IDS`, and the server's copy of the ids), so no store lists it (`store.plan`: "held, not sold (the
    owner's hold list)"), every account alike; the other stars are listed as before. Buying is unchanged (106's 0.60 x
    fair). "For now": lifted on the owner's word, by taking the line out of the list.
+108. **The spend limit: 25M in any 24 hours, every account together (2026-12-08)**: "you are allowed to spend max 25mil
+   across any 24 hour time window. build that and add that to the code push and merge and deploy when done." After the
+   star crash (106: 115M out in one hour) the owner asked what the accounts had ever spent in a window, "culmulative
+   out from all accounts", "across all our data": over the 14 days of buy orders before it (1,856 buys, 146.6M) the
+   most was 7.9M in 1 h, 10.7M in 3 h, 13.2M in 6 h, 18.3M in 12 h and 26.4M in 24 h. The limit: `buy_rule.SPEND_LIMIT`
+   (25,000,000) in `SPEND_WINDOW_H` (24), kept by the server where the accounts take their orders, the one place every
+   account's buys pass (`central_server.spend_state`, `claim_orders`): the mesos the orders bought in the last 24 hours
+   took, plus the orders on a trip now, and an order is handed out only if its cost fits what's left; a room's orders
+   go together as far as they fit, the highest expected profit first. An order that can't fit is closed unbought with
+   the reason ("skipped: the spend limit ...": as it comes in, or the moment a buy leaves no room for it), so the Buyers
+   tab shows what the limit passed up; one that doesn't fit only while a trip is on waits open. The Buyers tab's top
+   line shows what's bought in the window and what's left. The buy rule, the fairs and the star rule (106) are as they
+   were. Replayed on the order records: before the crash it stops 9 buys of 1.4M (12-05, 12:59 to 17:17) out of 1,856;
+   on the crash evening 8.8M of the 115.5M is bought (the day already had 13.3M out, so no Steely at 16,999,999 fits).
+   Changed or lifted on the owner's word (`SPEND_LIMIT`; None: no limit). Server side only: live once the server runs it.

@@ -161,6 +161,17 @@ def s_curve(stackable, item_id=None):
 # sold that night. "For now": lifted on the owner's word (take the star line out of s_share, or set this to S_CEILING).
 STAR_CEILING = 0.60
 
+# THE SPEND LIMIT (owner, 2026-12-08: "you are allowed to spend max 25mil across any 24 hour time window"; OWNER_DECISIONS
+# 108): the mesos every buyer/seller account's buys take together, in any SPEND_WINDOW_H hours on end, never over
+# SPEND_LIMIT. The star crash (106) put 115M out in one hour; in the 14 days of buy orders before it the most out was
+# 7.9M in an hour, 13.2M in 6 hours and 26.4M in 24 (one day in the 14 over the limit). The rule and the fairs are as
+# they were: this bounds what a wrong fair can cost in a day. Kept by the server where the accounts take their orders,
+# the one place every account's buys pass (central_server.claim_orders, spend_state): an order that would take the
+# window's buys over the limit is not handed out, and one that can't fit at all is closed unbought with the reason.
+# 0 or None: no limit.
+SPEND_LIMIT = 25_000_000
+SPEND_WINDOW_H = 24
+
 
 def is_star(item_id):
     """True for a throwing-star set (trade_items.RECHARGE[0], ids 207xxxx): the items of STAR_CEILING."""
