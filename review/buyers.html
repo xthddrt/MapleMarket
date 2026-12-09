@@ -192,9 +192,9 @@ function render() {
     const items = sellable(h), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th title="hours it stood in our store since its oldest unit was bought">Listed</th></tr></thead><tbody>` +
-      items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
-        <td>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
+      items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
+        <td${lotsTitle(r)}>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
       `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
   }).join("");
@@ -207,6 +207,14 @@ function render() {
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
+// (a holdings row of several buys: each buy's units, price, time and hours in our store on hover; the row shows their
+//  average over the units held. Owner, 2026-12-09: "listing time and price paid should reflect the number of units and
+//  per unit what it was")
+function lotsTitle(r) {
+  if (!r.lots || r.lots.length < 2) return "";
+  return ` title="${esc(r.lots.map(l => `${fmt(l[0])} bought ${when(l[2])} at ${fmt(l[1])} each` +
+    (l[3] == null ? "" : `, listed ${l[3].toFixed(1)} h`)).join("\n"))}" style="text-decoration:underline dotted"`;
+}
 // (the lowest other offers beside an order when it came, and the low-offer line's verdict: owner, 2026-12-09; "over" in
 //  orange while the line is off: the order went on, the line would have refused it)
 function lowsTitle(l) {

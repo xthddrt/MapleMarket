@@ -92,6 +92,45 @@ h0 = buyers.holdings(inv, dict(rep, listed=[], listed_since=None), lambda i: 10,
 checks.append(("...a report without the log (an older buyer_report): no listed hours",
                [(r["listed_h"], r["listed_partial"]) for r in h0["items"]], [(None, False), (None, False)]))
 
+# Paid each and Listed, each unit's own (owner, 2026-12-09: "listing time and price paid should reflect the number of units
+# and per unit what it was", "listing time shouldn't just be total listing time for all of those while you have one"):
+# X: one bought at -1 h for 100, in the store from the opening at 0 to +2 h; a second bought at +1 h for 300 while the
+# store stood open, so in the store only from the next opening, +3 h to +4 h (both listed, 2 units). Y: 3 bought at -1 h,
+# 1 of them listed at the first opening, none at the second.
+X, Y = 21, 22
+repu = {"buys": [{"at": iso(T0 - H), "item_id": X, "name": "X", "units": 1, "price_each": 100, "fair": 500},
+                 {"at": iso(T0 + H), "item_id": X, "name": "X", "units": 1, "price_each": 300, "fair": 500},
+                 {"at": iso(T0 - H), "item_id": Y, "name": "Y", "units": 3, "price_each": 10, "fair": 50}],
+        "sales": [], "listed_since": T0,
+        "listed": [[X, "X", T0, T0 + 2 * H], [Y, "Y", T0, T0 + 2 * H], [X, "X", T0 + 3 * H, T0 + 4 * H]],
+        "listed_units": [1, 1, 2]}
+invu = {"taken_at": iso(T0 - 2 * H), "items": "[]"}
+hu = {r["name"]: r for r in buyers.holdings(invu, repu, lambda i: 500, T0 + 6 * H)["items"]}
+checks.append(("holdings: a row's Paid each and Listed the average over its units, each unit's own; one bought while the "
+               "store stood open counts from the next opening; the breakdown by buy",
+               (hu["X"]["units"], hu["X"]["paid"], hu["X"]["listed_h"], hu["X"]["listed_partial"], hu["X"]["lots"]),
+               (2, 200, 2.0, True, [[1, 100.0, iso(T0 - H), 3.0], [1, 300.0, iso(T0 + H), 1.0]])))   # (partial: one held from before the first opening logged)
+checks.append(("...more units held than the store had up: only those listed count (the oldest), the rest 0 h",
+               (hu["Y"]["units"], hu["Y"]["paid"], hu["Y"]["listed_h"], hu["Y"]["lots"]),
+               (3, 10.0, 0.7, [[1, 10.0, iso(T0 - H), 2.0], [2, 10.0, iso(T0 - H), 0.0]])))
+hold_y = buyers.holdings(invu, {k: v for k, v in repu.items() if k != "listed_units"}, lambda i: 500, T0 + 6 * H)
+checks.append(("...a report without the units (a buyer_report before them): every unit held then counts as listed",
+               [(r["listed_h"], r["lots"]) for r in hold_y["items"] if r["name"] == "Y"],
+               [(2.0, [[3, 10.0, iso(T0 - H), 2.0]])]))
+fl, held = buyers.lots_of(repu["buys"], [{"at": iso(T0 + 3.5 * H), "item_id": X, "name": "X", "units": 1, "net": 400},
+                                         {"at": iso(T0 + 3.75 * H), "item_id": X, "name": "X", "units": 1, "net": 400}],
+                          (), buyers.opens_of(repu))
+checks.append(("flips: each unit sold with its own hours in the store (the second not the first one's opening)",
+               [(f["paid"], f["listed_s"] / H, f["held_h"]) for f in fl], [(100.0, 2.5, 4.5), (300.0, 0.75, 2.8)]))
+checks.append(("...the lots without openings as before (fifo): the same flips, no listed seconds",
+               ([sorted(f) == sorted(set(g) - {"listed_s"}) for f, g in zip(buyers.fifo(repu["buys"], [
+                   {"at": iso(T0 + 3.5 * H), "item_id": X, "name": "X", "units": 2, "net": 800}])[0], fl)],
+                buyers.fifo(repu["buys"], [])[1][Y]), ([True, True], [[T0 - H, 3, 10.0, 50]])))
+spu, _ = buyer_report.listed_spans(root, since=T0 - 10 * H, now=T0 + 6 * H, units=True)
+checks.append(("listed_spans, units asked for: each span with its units in the store as it opened",
+               sorted([s[0], s[1], (s[2] - T0) / H, s[4]] for s in spu if s[1] in ("Scroll A", "Scroll C")),
+               [[7, "Scroll A", 0.0, 2], [11, "Scroll C", 3.0, 3], [11, "Scroll C", 5.0, 3]]))
+
 # holdings' Fair for equipment: each copy at the buy rule's fair for its stats (owner, 2026-12-02: Serpent's Tongue shown at
 # 125,229, the item's fair over every stat version, though that copy, WATK 71 and 7 slots, was valued 482,744)
 kinds = {1432006: "equipment", 2040001: "stat scroll", 1302000: "equipment"}.get
@@ -158,13 +197,14 @@ db.execute("INSERT INTO inventory (machine, taken_at, reason, items) VALUES ('pc
            (iso(T0 - 2 * H), json.dumps([{"item_id": 8, "name": "Scroll B", "units": 1}])))
 db.commit()
 buyers.report(db, {"machine": "pc1", "account": "Brahma", "verdicts": [], "online": [], "active": [], "buys": [],
-                   "sales": [], "listed": [[8, "Scroll B", T0, T0 + 2 * H]], "listed_since": T0})
+                   "sales": [], "listed": [[8, "Scroll B", T0, T0 + 2 * H]], "listed_since": T0, "listed_units": [1]})
 kept = json.loads(db.execute("SELECT body FROM buyer_reports WHERE account = 'Brahma'").fetchone()[0])
 hb = next(a for a in buyers.view(db, 12, lambda i: 10, lambda i: None, now=T0 + 6 * H)["accounts"]
           if a["account"] == "Brahma")["holdings"]
 checks.append(("report kept with its listed spans; the view's holdings use them",
-               (kept.get("listed"), kept.get("listed_since"), hb["listed_since"], [(r["name"], r["listed_h"]) for r in hb["items"]]),
-               ([[8, "Scroll B", T0, T0 + 2 * H]], T0, iso(T0), [("Scroll B", 2.0)])))
+               (kept.get("listed"), kept.get("listed_since"), hb["listed_since"], [(r["name"], r["listed_h"]) for r in hb["items"]],
+                kept.get("listed_units")),
+               ([[8, "Scroll B", T0, T0 + 2 * H]], T0, iso(T0), [("Scroll B", 2.0)], [1])))
 
 # the trades table's "missed altogether" (owner, 2026-12-05): every market sale in the window with no buy order of ours,
 # newest first; one an order went for (missed or bought) is that order's row, not this list's
@@ -208,8 +248,12 @@ checks.append(("the Trades table's order times again: order -> in shop, order ->
                ('["to_shop", "Order → in shop"], ["to_bought", "Order → bought"]' in page,
                 "to_shop: x.to_shop_s, to_bought: x.to_bought_s" in page,
                 "<td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td>" in page), (True, True, True)))
-checks.append(("buyer_report sends the spans", "body[\"listed\"], body[\"listed_since\"] = listed_spans(a.root)" in
-               open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read(), True))
+src = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
+checks.append(("buyer_report sends the spans, their units beside them (a server before the units reads four numbers a span)",
+               ("sp, body[\"listed_since\"] = listed_spans(a.root, units=True)" in src,
+                "body[\"listed\"], body[\"listed_units\"] = [s[:4] for s in sp], [s[4] for s in sp]" in src), (True, True)))
+checks.append(("page: an underlined Paid each and Listed give each buy on hover",
+               ("function lotsTitle(r)" in page, page.count("<td${lotsTitle(r)}>") == 2), (True, True)))
 
 bad = 0
 for name, got, want in checks:

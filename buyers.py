@@ -93,7 +93,8 @@ def from_result(o):
 
 def report(db, body):
     """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
-    listed_since} (listed: the holdings' listed hours, buyer_report.listed_spans)."""
+    listed_since, listed_units} (listed: the holdings' listed hours, buyer_report.listed_spans; listed_units: each
+    span's units in the store as it opened)."""
     machine, account = str(body.get("machine") or ""), str(body.get("account") or "")
     if not machine or not account:
         raise ValueError("a report needs its machine and account")
@@ -106,7 +107,8 @@ def report(db, body):
                     str(v["detail"])[:300], v.get("entered_at"), v.get("bought_at"),
                     json.dumps(v["others"][:10]) if v.get("others") else None, v.get("sold_after_s"), now))
         n += 1
-    keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales", "listed", "listed_since")}
+    keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales", "listed", "listed_since",
+                                     "listed_units")}
     db.execute("INSERT OR REPLACE INTO buyer_reports (account, machine, at, body) VALUES (?, ?, ?, ?)",
                (account, machine, now, json.dumps(keep, separators=(",", ":"))))
     db.commit()
@@ -132,41 +134,110 @@ def _clip(spans, lo, hi):
     return sum(max(0.0, min(b, hi) - max(a, lo)) for a, b in spans or [])
 
 
-def fifo(buys, sales, outs=()):
-    """Our flips: each store sale unit matched to the oldest unsold unit bought of its item. -> (flips [{item_id, name,
-    bought_at, sold_at, paid, net, profit, held_h}], held lots {item_id: [[bought_at, units, paid each, fair], ...]}).
-    outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would, no flip."""
+def opens_of(rep):
+    """{item_id: [(from, to, units or None), ...]} of a report's listed spans (buyer_report.listed_spans: one an item an
+    opening, "listed_units" its units in the store as it opened, None from a buyer_report before them): a row read
+    without its id by the id its name has in the report's buys and sales, else left out; an item's spans of one opening
+    one span."""
+    names = {}
+    for r in (rep.get("buys") or []) + (rep.get("sales") or []):
+        if r.get("name") and r.get("item_id") is not None:
+            names.setdefault(r["name"], r["item_id"])
+    spans = rep.get("listed") or []
+    units = rep.get("listed_units") or []
+    if len(units) != len(spans):
+        units = [None] * len(spans)
+    by = {}
+    for (iid, name, a, b), n in zip((sp[:4] for sp in spans), units):
+        iid = iid if iid is not None else names.get(name)
+        if iid is None or a is None or b is None or b <= a:
+            continue
+        o = by.setdefault((iid, a), [a, b, 0])
+        o[1] = max(o[1], b)
+        o[2] = None if n is None or o[2] is None else o[2] + int(n)
+    out = {}
+    for (iid, _), o in sorted(by.items(), key=lambda kv: kv[0][1]):
+        out.setdefault(iid, []).append(tuple(o))
+    return out
+
+
+def lots_of(buys, sales, outs=(), opens=None):
+    """Every unit bought followed to its sale: each store sale unit matched to the oldest unsold unit bought of its item
+    (one in the store before one in the tabs). -> (flips [{item_id, name, bought_at, sold_at, units, paid, sold_each, net,
+    profit, held_h, listed_s}], held lots {item_id: [[bought_at, units, paid each, fair, listed s, in the store since or
+    None], ...]}, oldest first).
+    outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would (the tabs'
+    first), no flip.
+    opens (opens_of): the item's store openings. A unit's listed seconds are its own (owner, 2026-12-09: "listing time
+    and price paid should reflect the number of units and per unit what it was", "listing time shouldn't just be total
+    listing time for all of those while you have one"): from each opening that began after it was bought (one bought
+    while the store stands open waits in the tabs for the next) to its sale or the opening's end, and only when it was
+    among the opening's units, the oldest held first (units None: every unit held). Without opens: listed_s 0."""
+    ev = ([(utc(b["at"]), 1, "buy", b) for b in buys] + [(utc(s["at"]), 3, "sale", s) for s in sales] +
+          [(utc(o["at"]), 3, "out", o) for o in outs])
+    for iid, spans in (opens or {}).items():
+        for a, b, n in spans:
+            ev += [(a, 2, "open", (iid, n)), (b, 0, "shut", (iid, None))]
+    ev.sort(key=lambda e: e[:2])   # (at one time: an opening's end, a buy, an opening, a sale)
     lots, flips = {}, []
-    events = sorted([(utc(b["at"]), 0, b) for b in buys] + [(utc(s["at"]), 1, s) for s in sales] +
-                    [(utc(o["at"]), 1, dict(o, out=True)) for o in outs], key=lambda e: e[:2])
-    for t, is_sale, r in events:
-        iid = r["item_id"]
-        if not is_sale:
-            lots.setdefault(iid, []).append([t, int(r.get("units") or 1), float(r.get("price_each") or 0), r.get("fair")])
+
+    def shut(q, t):
+        for x in q:
+            if x[5] is not None:
+                x[4] += max(0.0, t - x[5])
+                x[5] = None
+        i = 0
+        while i + 1 < len(q):   # (one buy's units an opening split: one lot again when they stood as long)
+            if q[i][0] == q[i + 1][0] and q[i][2:] == q[i + 1][2:]:
+                q[i][1] += q.pop(i + 1)[1]
+            else:
+                i += 1
+    for t, _, what, r in ev:
+        if what == "buy":
+            lots.setdefault(r["item_id"], []).append(
+                [t, int(r.get("units") or 1), float(r.get("price_each") or 0), r.get("fair"), 0.0, None])
             continue
-        if r.get("out"):
-            units, q = int(r.get("units") or 1), lots.get(iid) or []
-            while units and q:
-                take = min(units, q[0][1])
-                q[0][1] -= take
-                units -= take
-                if not q[0][1]:
-                    q.pop(0)
+        if what in ("open", "shut"):
+            q = lots.get(r[0]) or []
+            shut(q, t)
+            left, i = r[1], 0
+            while what == "open" and i < len(q) and (left is None or left > 0):
+                x = q[i]
+                if left is not None and x[1] > left:   # (more held than listed: the rest of this buy's stays in the tabs)
+                    q.insert(i + 1, [x[0], x[1] - left, x[2], x[3], x[4], None])
+                    x[1] = left
+                x[5] = t
+                left = None if left is None else left - x[1]
+                i += 1
             continue
-        units = int(r.get("units") or 1)
+        iid, units, sale = r["item_id"], int(r.get("units") or 1), what == "sale"
         net_each = float(r.get("net") or r.get("paid") or 0) / max(units, 1)
         sold_each = float(r["paid"]) / max(units, 1) if r.get("paid") else None   # (the store's price, before the fee)
         q = lots.get(iid) or []
         while units and q:
-            take = min(units, q[0][1])
-            flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(q[0][0]), "sold_at": iso(t),
-                          "units": take, "paid": q[0][2], "sold_each": sold_each, "net": net_each,
-                          "profit": round((net_each - q[0][2]) * take), "held_h": round((t - q[0][0]) / 3600, 1)})
-            q[0][1] -= take
+            i = next((k for k, x in enumerate(q) if (x[5] is not None) == sale), 0)
+            x = q[i]
+            take = min(units, x[1])
+            if sale:
+                flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(x[0]), "sold_at": iso(t),
+                              "units": take, "paid": x[2], "sold_each": sold_each, "net": net_each,
+                              "profit": round((net_each - x[2]) * take), "held_h": round((t - x[0]) / 3600, 1),
+                              "listed_s": x[4] + (max(0.0, t - x[5]) if x[5] is not None else 0.0)})
+            x[1] -= take
             units -= take
-            if not q[0][1]:
-                q.pop(0)
+            if not x[1]:
+                q.pop(i)
     return flips, {k: v for k, v in lots.items() if v}
+
+
+def fifo(buys, sales, outs=()):
+    """Our flips: each store sale unit matched to the oldest unsold unit bought of its item. -> (flips [{item_id, name,
+    bought_at, sold_at, paid, net, profit, held_h}], held lots {item_id: [[bought_at, units, paid each, fair], ...]}).
+    outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would, no flip.
+    (lots_of without the store's openings.)"""
+    flips, lots = lots_of(buys, sales, outs)
+    return ([{k: v for k, v in f.items() if k != "listed_s"} for f in flips],
+            {k: [x[:4] for x in v] for k, v in lots.items()})
 
 
 # Items handed in the game from one of our accounts to another (owner, 2026-12-04: "list the shop with all the items i
@@ -285,8 +356,9 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
                 whole[0][1] += n
             else:
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
-    _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [])
     listed_since = (rep or {}).get("listed_since")
+    _, lots = lots_of((rep or {}).get("buys") or [], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [],
+                      opens_of(rep) if listed_since is not None else None)
     # (a lot's order, by its buy's item and time as fifo keeps them: copy_fair prices its copy from it)
     order_at = {(b.get("item_id"), utc(b.get("at"))): b.get("order_id") for b in (rep or {}).get("buys") or []}
     listed_secs = listed_in(rep)
@@ -305,6 +377,13 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
         worth = round(fair * r["units"]) if fair else None
         r["fair_of"] = "item"
+        # the units held, each by its own buy: the newest lots (the oldest are sold first), as many as are held
+        kept, left = [], r["units"]
+        for x in reversed(lot or []):
+            take = min(left, x[1])
+            if take:
+                kept.insert(0, (take, x))
+                left -= take
         if group_of is not None and group_of(r["item_id"]) == "equipment" and lot:
             # (each copy at its own stats' value: the equipment rule's fair for them now, copy_fair on its order's copy
             #  (owner, 2026-12-07, after the switch to the one-formula fair: "everything should go from new fair,
@@ -312,27 +391,32 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
             #  Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy a over priced
             #  equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was valued 482,744 by
             #  20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
-            have, left = [], r["units"]
-            for x in reversed(lot):   # (the newest held: the oldest are sold first)
-                take = min(left, x[1])
-                if take:
-                    have.append((take, (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3]))
-                    left -= take
+            have = [(n, (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3]) for n, x in kept]
             if all(f for _, f in have):
                 worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
                 if not left or fair:
                     fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
-        held = lot[0][0] if lot else None
-        r.update(fair=fair, worth=worth, paid=lot[0][2] if lot else None,
+        # Paid each and Listed: each unit's own, the row their average over the units held (owner, 2026-12-09: "listing
+        # time and price paid should reflect the number of units and per unit what it was ... while grouping the items
+        # by one item group"; it was the oldest unit's price and the item's hours in the store since that unit's buy,
+        # other units' hours with them). "lots": each buy's [units, paid each, bought at, listed h], for the row's hover.
+        n_rec = sum(n for n, _ in kept)
+        avg = lambda k: sum(n * x[k] for n, x in kept) / n_rec   # noqa: E731
+        held = kept[0][1][0] if kept else None
+        paid = avg(2) if kept else None
+        r.update(fair=fair, worth=worth, paid=paid if paid is None else round(paid, 1) if paid < 1000 else round(paid),
                  held_h=round((now - held) / 3600, 1) if held else None)
         # (owner, 2026-12-02: "not just oldest held but also a metric of listed hours. so it logs the length of time the
-        #  item is actually listed for": the hours it stood in our store since its oldest unit was bought (buyer_report's
-        #  listed spans); from the first opening logged when it's held from before that: listed_partial)
+        #  item is actually listed for": buyer_report's listed spans, lots_of. A unit held from before the first opening
+        #  logged: from that opening; units without a buy on record: the item's hours in the store since it: listed_partial)
         if listed_since is None:
             r.update(listed_h=None, listed_partial=False)
+        elif not kept:
+            secs = listed_secs(r["item_id"], r["name"], listed_since, now)
+            r.update(listed_h=round(secs / 3600, 1), listed_partial=True)
         else:
-            secs = listed_secs(r["item_id"], r["name"], max(held or 0, listed_since), now)
-            r.update(listed_h=round(secs / 3600, 1), listed_partial=held is None or held < listed_since)
+            r.update(listed_h=round(avg(4) / 3600, 1), listed_partial=left > 0 or held < listed_since)
+        r["lots"] = [[n, x[2], iso(x[0]), None if listed_since is None else round(x[4] / 3600, 1)] for n, x in kept]
         out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
     return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out),
@@ -415,12 +499,13 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair)
-        f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [])
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
-        #  None: no store opening logged on the account; from the first logged when bought before it)
-        secs, since = listed_in(rep), rep.get("listed_since")
-        f = [dict(x, account=t["account"], listed_h=None if since is None else round(secs(
-                 x["item_id"], x["name"], max(utc(x["bought_at"]), since), utc(x["sold_at"])) / 3600, 1))
+        #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
+        since = rep.get("listed_since")
+        f, _ = lots_of(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [],
+                       opens_of(rep) if since is not None else None)
+        f = [dict({k: v for k, v in x.items() if k != "listed_s"}, account=t["account"],
+                  listed_h=None if since is None else round(x["listed_s"] / 3600, 1))
              for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
         mine = [o for o in orders if o["account"] == t["account"]]
@@ -743,7 +828,7 @@ def selfcheck():
     # B's holdings: its first record (after the hand-over) has them; the moved buys are older, so not added again
     h = holdings({"taken_at": "2026-12-01T05:10:00Z", "items": json.dumps([{"where": "use", "item_id": 1, "units": 2}])},
                  moved["B"][2], lambda i: 300, utc("2026-12-01T05:20:00Z"))
-    assert [(r["units"], r["paid"]) for r in h["items"]] == [(2, 100)], h
+    assert [(r["units"], r["paid"]) for r in h["items"]] == [(2, 125.0)], h   # (1 at 100 and 1 at 150: their average)
     assert all(set(x) >= {"at", "from", "to", "items"} and all(len(i) == 3 for i in x["items"]) for x in TRANSFERS)
     print("selfcheck: ok")
 

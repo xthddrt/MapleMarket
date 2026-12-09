@@ -369,13 +369,14 @@ def _secs(t):
         return None
 
 
-def listed_spans(root=ROOT, since=None, now=None):
+def listed_spans(root=ROOT, since=None, now=None, units=False):
     """Our store's listings as [item_id, name, from, to] (unix s) since `since` (owner, 2026-12-02: "a metric of listed
     hours. so it logs the length of time the item is actually listed for"): each opening's rows
     (logs/store_listed.jsonl, store_policy.save_open_rows; the store open now from logs/store_open_rows.json too), each
     item from the opening until the first of: the store closed (logs/store_closed.jsonl), the next opening, logged out
     (logs/online.json), its units all sold (logs/store_sales.jsonl), now. -> (spans, the first opening logged, or None:
-    nothing logged yet)."""
+    nothing logged yet). units: each span with a fifth number, the item's units in the store as it opened (the Buyers
+    tab gives each unit held its own listed hours by them: buyers.lots_of; owner, 2026-12-09)."""
     now = time.time() if now is None else now
     since = now - LOG_DAYS * 86400 if since is None else since
     logs = os.path.join(root, "logs")
@@ -410,23 +411,25 @@ def listed_spans(root=ROOT, since=None, now=None):
             continue
         items, names = {}, {}
         for r in opens[t0]:
-            units = int(r.get("quantity") or 0)
-            if r.get("sold") or units <= 0:
+            n = int(r.get("quantity") or 0)
+            if r.get("sold") or n <= 0:
                 continue
             key = r.get("item_id") if r.get("item_id") is not None else r.get("item_name")
-            it = items.setdefault(key, {"item_id": r.get("item_id"), "name": r.get("item_name"), "units": 0, "to": end})
-            it["units"] += units
+            it = items.setdefault(key, {"item_id": r.get("item_id"), "name": r.get("item_name"), "units": 0, "to": end,
+                                        "opened": 0})
+            it["units"] += n
+            it["opened"] += n
             names.setdefault(r.get("item_name"), it)
-        for t, iid, name, units in sales[bisect.bisect_left(sale_at, t0):bisect.bisect_left(sale_at, end)]:
+        for t, iid, name, n in sales[bisect.bisect_left(sale_at, t0):bisect.bisect_left(sale_at, end)]:
             it = items.get(iid) or names.get(name)
             if it is not None and it["to"] == end:
-                it["units"] -= units
+                it["units"] -= n
                 if it["units"] <= 0:   # (all its units sold: no longer in the store)
                     it["to"] = t
         for it in items.values():
             a, b = max(t0, since), min(it["to"], now)
             if b > a:
-                spans.append([it["item_id"], it["name"], round(a), round(b)])
+                spans.append([it["item_id"], it["name"], round(a), round(b)] + ([it["opened"]] if units else []))
     return spans, float(times[0])
 
 
@@ -472,7 +475,9 @@ def main():
             "buys": log_rows(os.path.join(a.root, "logs", "buys.jsonl"), BUY_KEYS, lambda r: r.get("outcome") == "bought"),
             "sales": log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS),
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
-    body["listed"], body["listed_since"] = listed_spans(a.root)
+    sp, body["listed_since"] = listed_spans(a.root, units=True)
+    # (the units beside the spans, not in them: a server before them reads each span as four numbers and drops the key)
+    body["listed"], body["listed_units"] = [s[:4] for s in sp], [s[4] for s in sp]
     for f in glob.glob(os.path.join(a.root, "logs", "inputs-*.txt")):   # (a day a file: 3 days kept)
         if os.path.getmtime(f) < time.time() - 3 * 86400:
             os.remove(f)
