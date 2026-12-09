@@ -314,13 +314,13 @@ checks.append(("a 1 h window: the page offers it first, and the view answers for
 page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
 secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
 checks.append(("page: sections in order, each a toggle",
-               [k for k, _ in secs], ["trades", "flips", "holds"]))   # (owner, 2026-12-05: trades on top, holdings last; the edge a line under the orders)
+               [k for k, _ in secs], ["trades", "flips", "holds", "low"]))   # (owner, 2026-12-05: trades on top; 12-09: Low 30m at the very bottom)
 checks.append(("...open by default: trades only (owner, 2026-12-02: \"auto hide holdings tab\"); a choice kept only "
                "when it differs; the window 3 h by default; no star on Listed",
                ("const OPEN_FIRST = {trades: true};" in page and "d.open === first ? localStorage.removeItem(key)" in page
                 and "let hours = 1," in page and '<span class="star">*</span>' not in page,
                 "localStorage.setItem(key, d.open" in page,
-                page.count("<details class=\"sec\"") == 3, "<h2" in page), (True, True, True, False)))
+                page.count("<details class=\"sec\"") == 4, "<h2" in page), (True, True, True, False)))
 checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
                (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
                (True, True, True)))
@@ -328,6 +328,10 @@ checks.append(("the Trades table's order times again: order -> in shop, order ->
                ('["to_shop", "To shop", 0, "order → in shop"],' in page,
                 "to_shop: x.to_shop_s, to_bought: x.to_bought_s" in page,
                 "<td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td>" in page), (True, True, True)))
+checks.append(("the low line's skips in their own table at the very bottom, Low 30m, out of Trades (owner, 2026-12-09)",
+               ('data-sec="low"><summary>Low 30m' in page, page.index('data-sec="low"') > page.index('data-sec="holds"'),
+                'all.filter(r => r.verdict !== "over_line"), "tradesHead"' in page,
+                'all.filter(r => r.verdict === "over_line"), "lowHead", "lowRows"' in page), (True, True, True, True)))
 src = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
 checks.append(("buyer_report sends the spans, their units beside them (a server before the units reads four numbers a span)",
                ("sp, body[\"listed_since\"] = listed_spans(a.root, units=True)" in src,
