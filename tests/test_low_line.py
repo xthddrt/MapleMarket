@@ -136,6 +136,10 @@ st, _, lows = row(other)
 checks.append(("a copy nobody else offers: ordered", (st, lows["30"]), ("open", None)))
 bad, = cs.post_orders({"orders": [order(11, 1_900_000, "Ivy", 27, item=EQ, low_key=str(SCROLL))]})["ids"]
 checks.append(("a key that is not this item's copy: not judged", row(bad), ("open", None, None)))
+import buyer  # noqa: E402
+checks.append(("the PC's key of a copy (buyer.low_key, from the listing's stats) is the server's key of its uploaded scan",
+               [buyer.low_key({"item_id": EQ, "stats": st_}, {"kind": "equip piece"}) for st_ in (A, json.loads(A))], [KA, KA]))
+checks.append(("... and only equipment carries one", buyer.low_key({"item_id": SCROLL}, {"kind": "stackable"}), None))
 os.remove(cs.LOW_LINE_ON)
 off, = cs.post_orders({"orders": [order(12, 950, "Jon", 28)]})["ids"]
 checks.append(("the switch file gone: the line stops refusing at once", row(off)[0], "open"))

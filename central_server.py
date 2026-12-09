@@ -1065,10 +1065,10 @@ def _judge_order(row):
     each = low_offers.price_each(iid, row["price"], row["bundle_size"])
     if each is None:
         return None, None
-    if iid in LOW_EQUIP:
-        key = row["low_key"] if str(row["low_key"] or "").startswith(f"{int(iid)}|") else None
+    if str(row["low_key"] or "").startswith(f"{int(iid)}|"):   # (an equipment copy, by the PC's own word)
+        key = row["low_key"]
     else:
-        key = str(int(iid))
+        key = None if iid in LOW_EQUIP else str(int(iid))
     if key is None:
         return None, None
     now = int(time.time() * 1000)
