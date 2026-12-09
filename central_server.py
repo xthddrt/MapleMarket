@@ -55,6 +55,8 @@ review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers 
 import sales           # noqa: E402
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
+import low_history     # noqa: E402  (... and their history file)
+import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
 
 DB_PATH = os.environ["MARKET_DB"]
 IMAGES = os.path.join(ROOT, "images")
@@ -400,6 +402,7 @@ def ingest(body):
         raise ValueError("bad table or machine name")
     new_scans = 0
     seen = []   # (the scans' own times: who was scraping when, recorded after the upload; record_activity)
+    fresh = []  # (the new scans with their listings: the lowest-offer store's, once the upload is kept; lows_add)
     with write_lock:
         db = DB
         try:
@@ -420,6 +423,8 @@ def ingest(body):
                             if i not in kept]
                     drop_listings(db, machine, gone)
                     new_scans += new
+                    if new:
+                        fresh.append((r["scan"], r.get("listings", [])))
                     if not new and _scan_as_read(db, cid) != as_read:   # changed on the PC: worked out again (a new
                         # scan has no session_note yet; one sent again unchanged, or only its seller's capitals, keeps it)
                         db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))   # (it alone)
@@ -436,6 +441,7 @@ def ingest(body):
         except Exception:
             db.rollback()   # none of a refused upload is kept: the PC sends all of it again
             raise
+    lows_add(fresh)
     if seen and MONEY is not None:
         try:
             with money_lock:
@@ -910,6 +916,9 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE buy_orders ADD COLUMN seller_id INTEGER")
     if "retries" not in cols:   # (the times its own claimer's trip was cut short and it opened again for all: MAX_RETRIES)
         db.execute("ALTER TABLE buy_orders ADD COLUMN retries INTEGER")
+    for col in ("low_key", "lows"):   # (the copy's key; the lowest other offers beside the order, as JSON: _judge_order)
+        if col not in cols:
+            db.execute(f"ALTER TABLE buy_orders ADD COLUMN {col} TEXT")
     if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
         # (when the PC first claimed the channel it holds; a renewal of the same channel keeps it: live_claims)
         db.execute("ALTER TABLE channel_claims ADD COLUMN first_at TEXT")
@@ -951,14 +960,161 @@ def _central_ro():
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
               "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image",
-              "serial", "purpose", "seller_id")
+              "serial", "purpose", "seller_id", "low_key")
 # serial: the copy's (owner, 2026-11-29: "get equipment orders to carry the copy's serial number"), the buyer buys only
 # that copy; purpose: "npc" for a buy to sell to an NPC (the only things ever sold there: store.npc_sell); seller_id: the
 # shop owner's account number from the shop's header packet, the key of the room's shop list, so the buyer finds the
 # shop by packets alone (owner, 2026-12-06: "isn't there packet data information of shop location which can be given
 # in buy orders so there is no need for ocr"; order 1655, two "stuff" shops in one room); None from a screen read
+# low_key: an equipment order's copy, as the lowest-offer store names it ("item id|copy key"; _judge_order)
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
+
+
+# ---------- the lowest other offers of the last hour (low_offers.py; owner, 2026-12-09) ----------
+# One number for two rules: the buy line here (_judge_order) and the stores' list price (POST /api/lows; list_rule.py).
+LOWS = low_offers.Store()
+LOW_EQUIP = set()   # regular equipment, _equip_ids() as last read (_low_equip): its offers and orders go by the copy,
+#                     not the item; a plain set, so an order never waits for the big database. Empty (game_items not
+#                     read yet): nothing is kept and no order judged, as an equipment offer under its bare item id would
+#                     stand for every copy of the item
+LOW_COLS = ("item_id", "price", "bundle_size", "sold", "stats", "expires_at", "listed_quantity")   # a listing, for the store
+LOW_HISTORY_S = 600
+LOW_HISTORY = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "low_history.db")
+LOW_LINE_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "low_line_on")   # the switch, by hand on the server:
+# while this file is absent every order is let through and only carries its numbers and the line's verdict (owner,
+# 2026-12-09: "build it now and we'll turn it on when it looks good"); `touch` it and the line refuses, `rm` it and it stops
+
+
+def _ms(ts):
+    """A time as ms since 1970 (read as _utc reads it), or None."""
+    u = _utc(ts)
+    return u and int(datetime.strptime(u, _TS).replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def _low_equip():
+    """LOW_EQUIP filled from game_items (_equip_ids: read again every 10 min there); False while there is none."""
+    try:
+        LOW_EQUIP.update(_equip_ids())
+    except sqlite3.Error:
+        pass
+    return bool(LOW_EQUIP)
+
+
+def _order_key(row):
+    """(the lowest-offer key, the price each) of an order (its item_id, price, bundle_size, low_key), or (None, None):
+    no price, no equipment list yet, or an equipment order without its copy's key (low_key, from buyer.py: a PC on older
+    code sends none)."""
+    iid = row["item_id"]
+    each = low_offers.price_each(iid, row["price"], row["bundle_size"])
+    if each is None or not LOW_EQUIP:
+        return None, None
+    if str(row["low_key"] or "").startswith(f"{int(iid)}|"):   # (an equipment copy, by the PC's own word)
+        return row["low_key"], each
+    return (None, None) if iid in LOW_EQUIP else (str(int(iid)), each)
+
+
+def lows_add(fresh):
+    """New scans [(scan, its listings)] as the PCs uploaded them, into the store. Never a reason to refuse an upload."""
+    now = time.time() * 1000
+    try:
+        if not fresh or not (LOW_EQUIP or _low_equip()):
+            return
+        for scan, listings in fresh:
+            t = _ms(scan.get("scanned_at"))
+            # (older than the hour: sent late, of no use; ahead of our clock: a PC's clock is off, and the newest read
+            #  time is what the store ages by)
+            if t is not None and now - low_offers.KEEP_MS < t <= now + 5 * low_offers.MIN:
+                LOWS.add_scan(t, scan.get("seller_id"), scan.get("seller"), listings, LOW_EQUIP)
+    except Exception as e:   # noqa: BLE001
+        print(f"lowest offers: scans not added: {type(e).__name__}: {e}", flush=True)
+
+
+def lows_start():
+    """The last hour from the databases into the store, once, before the first upload is taken (main, before READY): its
+    scans, and the offers our orders of the hour took (forgotten by a restart, the five Steely ordered two minutes
+    before it would stand as "another offer" against the next).
+    shortcut: buy orders are answered from the first second of a deploy (EARLY), ~3 min before this has run: those find
+    no offer and are bought as now. Load it before open_db from a read-only connection if a deploy ever has to happen
+    while prices are falling."""
+    t0 = time.time()
+    if not _low_equip():
+        print("lowest offers: no equipment list (game_items): nothing kept, no order judged until there is one", flush=True)
+        return
+    db = _central_ro()
+    try:
+        scans = db.execute("SELECT id, scanned_at, seller_id, seller FROM scans WHERE julianday(scanned_at) > "
+                           "julianday('now') - ?", (low_offers.KEEP_MS / 86_400_000,)).fetchall()
+        for sid, at, seller_id, seller in scans:   # (through lows_add: the same test of a scan's time as an upload's)
+            lows_add([({"scanned_at": at, "seller_id": seller_id, "seller": seller}, [dict(zip(LOW_COLS, r)) for r in db.execute(
+                f"SELECT {', '.join(LOW_COLS)} FROM listings WHERE scan_id = ?", (sid,))])])
+        with ops_lock:   # (the last 2,000 orders at most: far more than an hour's, and no walk through the whole table)
+            took = ops().execute(
+                "SELECT created_at, seller_id, seller, item_id, price, bundle_size, low_key FROM buy_orders WHERE id > "
+                "(SELECT MAX(id) FROM buy_orders) - 2000 AND julianday(created_at) > julianday('now') - ? AND "
+                "(result IS NULL OR result NOT LIKE 'skipped: over the line%')", (low_offers.KEEP_MS / 86_400_000,)).fetchall()
+        for at, seller_id, seller, *o in took:
+            key, each = _order_key(dict(zip(("item_id", "price", "bundle_size", "low_key"), o)))
+            if key is not None and _ms(at) is not None:
+                LOWS.take(_ms(at), seller_id, seller, key, each)
+    except sqlite3.Error as e:   # (never a reason for the server not to start: the store then fills from the uploads)
+        print(f"lowest offers: the last hour not read: {type(e).__name__}: {e}", flush=True)
+    finally:
+        db.close()
+    keys, offers, held = LOWS.size()
+    print(f"lowest offers: the last hour read in {time.time() - t0:.1f} s: {held:,} shop reads, {offers:,} offers of "
+          f"{keys:,} items and copies; the buy line is {'ON' if os.path.exists(LOW_LINE_ON) else 'off'}", flush=True)
+
+
+def lows_loop():
+    """Every LOW_HISTORY_S: the 30- and 60-minute numbers of every key into the history file (low_history.py; owner,
+    2026-12-09: "for each point in time there are 3 more additional metrics ... and we can build off that"; "lets just
+    keep 30min and 60min"), from memory."""
+    hist = None
+    while True:
+        time.sleep(LOW_HISTORY_S)
+        _low_equip()   # (an item the game added since the start)
+        try:
+            hist = hist or low_history.open(LOW_HISTORY)
+            now = time.time()
+            low_history.write(hist, now, LOWS.snapshot(int(now * 1000)))
+        except Exception as e:   # noqa: BLE001  (a record only; the file is opened again at the next snapshot)
+            print(f"lowest offers: history not written: {type(e).__name__}: {e}", flush=True)
+            hist = None
+
+
+def post_lows(body):
+    """POST /api/lows {"keys": [...], "exclude": a seller's account number or none}: the lowest other offers of each key
+    now (low_offers.Store.lows; a key: str(item id), an equipment copy's "item id|copy key"), with the server's time and
+    the shop reads behind the 30 minutes: {"at": ms, "scans_30": n, "lows": {key: {"30": [price each, offers read] or
+    null, "60": ...}}}. A store asks once per set-up (store.py)."""
+    keys = body.get("keys")
+    if not isinstance(keys, list) or len(keys) > 5000:
+        raise ValueError("keys: a list of at most 5000")
+    now = int(time.time() * 1000)
+    return {"at": now, "scans_30": LOWS.scans_30(now),
+            "lows": {str(k): LOWS.lows(str(k), now, seller_id=body.get("exclude")) for k in keys}}
+
+
+def _judge_order(row):
+    """A new order beside the lowest other offers: (the numbers kept on it or None, the result that closes it or None).
+    The line (low_offers.over_line: 15% under the lowest other offer of the last 30 minutes; owner, 2026-12-09) refuses
+    only while LOW_LINE_ON exists; without it the verdict is only written ("over"). Not judged: an order bought for an
+    NPC; one without a key (_order_key). An order let through takes its offer out of the others' "lowest" (it is ours
+    now)."""
+    key, each = _order_key(row)
+    if key is None:
+        return None, None
+    now = int(time.time() * 1000)
+    lows = LOWS.lows(key, now, row["seller_id"], row["seller"])
+    over = row["purpose"] != "npc" and low_offers.over_line(each, lows)
+    lows.update(at=now, scans_30=LOWS.scans_30(now), each=each, over=over, on=os.path.exists(LOW_LINE_ON))
+    if over and lows["on"]:
+        low = lows[low_offers.LINE_WINDOW][0]
+        return lows, (f"skipped: over the line: {each:,.0f} each is {each / low:.2f} of the lowest other offer of the "
+                      f"last 30 min, {low:,.0f}")
+    LOWS.take(now, row["seller_id"], row["seller"], key, each)
+    return lows, None
 
 
 def _blocked_seller(name):
@@ -1002,6 +1158,8 @@ def post_orders(body):
                     continue
                 if row["ref_image"] is not None and (not isinstance(row["ref_image"], str) or len(row["ref_image"]) > REF_IMAGE_MAX):
                     row["ref_image"] = None   # (a picture is a reference only: never a reason to refuse the order)
+                if not isinstance(row["low_key"], str) or len(row["low_key"]) > 300:
+                    row["low_key"] = None     # (the copy's key likewise)
                 if row["channel"] is None or row["room"] is None:
                     raise ValueError("an order needs its channel and room")
                 # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.
@@ -1018,9 +1176,19 @@ def post_orders(body):
                                "julianday(?) > julianday(seen_at))", (row["seen_at"], same[0], row["seen_at"], row["seen_at"]))
                     ids.append(same[0])
                     continue
-                cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}) VALUES "
-                                 f"(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), {', '.join('?' * len(ORDER_COLS))})",
-                                 [row[c] for c in ORDER_COLS])
+                try:
+                    lows, refused = _judge_order(row)   # (refused: kept, closed, with why; never routed)
+                except Exception as e:   # noqa: BLE001  (never a reason to lose an order: it goes on unjudged)
+                    print(f"lowest offers: order not judged: {type(e).__name__}: {e}", flush=True)
+                    lows = refused = None
+                if refused:
+                    print(f"order refused: {row['item_name']} from {row['seller']}: {refused}", flush=True)
+                cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}, lows, status, result, "
+                                 f"done_at) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), "
+                                 f"{', '.join('?' * len(ORDER_COLS))}, ?, ?, ?, "
+                                 "CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END)",
+                                 [row[c] for c in ORDER_COLS] + [lows and json.dumps(lows, separators=(",", ":")),
+                                                                 "done" if refused else "open", refused, bool(refused)])
                 ids.append(cur.lastrowid)
             db.commit()
         except Exception:
@@ -3765,7 +3933,7 @@ READY = threading.Event()   # cleared by main() until it has opened the big data
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
          "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
-         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo")
+         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
 #  /api/feed while the big database opened: 2026-12-05 07:31 and the night of 12-05/06)
@@ -3780,7 +3948,8 @@ class Handler(review_server.Handler):
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
-                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report"):
+                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report",
+                        "/api/lows"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -3802,6 +3971,8 @@ class Handler(review_server.Handler):
                 self.send(correct(json.loads(data)))
             elif path == "/api/orders":
                 self.send(post_orders(json.loads(data)))
+            elif path == "/api/lows":
+                self.send(post_lows(json.loads(data)))
             elif path == "/api/orders/claim":
                 self.send(claim_orders(json.loads(data)))
             elif path == "/api/orders/result":
@@ -4332,6 +4503,8 @@ def main():
     MONEY = open_money_db(DB)
     threading.Thread(target=backfill_activity, daemon=True).start()   # (once: activity_meta 'backfilled')
     ops()   # (buy_orders, channel_claims: ops.db, copied from here the first time unless a request opened it first)
+    lows_start()   # (before READY: no upload is taken while it reads, so no scan is counted twice)
+    threading.Thread(target=lows_loop, daemon=True).start()
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()

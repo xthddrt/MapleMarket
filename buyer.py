@@ -775,6 +775,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
                                  "units": units, "buy_limit": decided_limit(rec, row), "fair": row["fair"],
                                  "expected_profit": rec["expected_profit"], "serial": it.get("serial"),
+                                 "low_key": low_key(it, row),
                                  "ref_image": _row_ref(hwnd, anchor, it["position"])})
                     print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
             print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
@@ -880,6 +881,14 @@ def decided_limit(rec, row):
     return rec.get("rule_limit") or row["buy_limit"]
 
 
+def low_key(it, row):
+    """An equipment order's copy as the server's lowest-offer store names it (low_offers.key_of on the stats the scan
+    uploads; owner, 2026-12-09: the buy line against identical copies only). None for anything else: the server goes by
+    the item id."""
+    import low_offers
+    return low_offers.key_of(it["item_id"], it.get("stats"), True) if row["kind"] == "equip piece" else None
+
+
 def for_shop(rec, it, row, room, seller, units, ref=None):
     """A deal this buyer can't pay for: a buy order for the other money account only, shop or not (owner, 2026-10-14:
     "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop closes
@@ -909,7 +918,7 @@ def for_shop(rec, it, row, room, seller, units, ref=None):
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
                  "buy_limit": decided_limit(rec, row), "fair": row["fair"],
                  "expected_profit": round(buy_rule.list_profit(row["fair"], rec["price_each"], units)), "for_account": shop,
-                 "serial": it.get("serial"), "ref_image": ref() if ref else None})
+                 "serial": it.get("serial"), "low_key": low_key(it, row), "ref_image": ref() if ref else None})
     print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
           f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
     try:   # (OWNER_DECISIONS 31: a deal we couldn't pay for makes us the shop when there's none)

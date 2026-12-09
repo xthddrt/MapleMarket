@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 import buy_rule
+import list_rule
 import shop_reader as sr
 import trade_items
 import room_space
@@ -726,6 +727,17 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     copy we hold: none of them is a sale, an offer or an unsold copy to price another by (owner, 2026-11-27, two identical
     Rowers listed 342,999 and 255,999: the table still had the one bought at 06:28 as its seller's live 50,000 ask, and
     it pulled the other's fair from 350,000 to 261,399). None: no table, or under 3 such sales."""
+    p = _equip_price(item_id, copy, ours)
+    if not p or listed_h < UNSOLD_H:
+        return p["sell"] if p else None
+    # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
+    # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
+    return min(x for x in (p["fair"], p["c1"], p["stood"]) if x is not None)
+
+
+def _equip_price(item_id, copy, ours=()):
+    """equip_feed.price's answer for a copy we hold (equip_fair, equip_limits), or None: no table, a copy only for an
+    NPC, or under 3 sales of copies like it."""
     if npc_only(copy):
         return None   # (npc_sell then: sold to an NPC)
     import buyer
@@ -735,12 +747,31 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
     mine = {equip_feed.serial_key(x) for x in ours if x}   # (price leaves them out of the sales, the asks and the group's N)
-    p = equip_feed.price(group, None, copy.get("serial"), ours=mine) if group else None
-    if not p or listed_h < UNSOLD_H:
-        return p["sell"] if p else None
-    # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
-    # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
-    return min(x for x in (p["fair"], p["c1"], p["stood"]) if x is not None)
+    return equip_feed.price(group, None, copy.get("serial"), ours=mine) if group else None
+
+
+def equip_limits(item_id, copy, listed_h=0.0, ours=()):
+    """(ceiling, hold) of an equipment copy we hold, for list_rule (the list price toward the lowest other offer; owner,
+    2026-12-09: "built for all items including equipments"), which works on top of equip_fair's two price-down rules
+    and never undoes them:
+      hold     why the copy may not be raised at all: it has stood UNSOLD_H hours unsold (priced at the lowest of its
+               fair and the identical copies' offers), or its price is already below its fair because an identical
+               copy is listed for less (under 10 sales); None: it may be raised
+      ceiling  the cheapest identical copy another seller lists now by the equipment table (read in the last 6 hours;
+               the server's lowest offer covers 30 minutes) that we would not buy ourselves: no raise passes it. A copy
+               at or under our own bid is a bargain and no ceiling; one under fair but above our bid is (equip_feed's
+               "offer"; owner, 2026-12-09: "if we would have bought it then it doesn't count. so bargains aren't
+               included in this. but if there is a below fair but not at our buy trigger that does count"). None: the
+               table has none
+    (None, "no price ..."): equip_fair has no price for it."""
+    p = _equip_price(item_id, copy, ours)
+    if not p:
+        return None, "no price for this copy in the equipment table"
+    if listed_h >= UNSOLD_H:
+        return None, f"listed {UNSOLD_H} hours unsold: at the lowest of its fair and the identical copies' offers"
+    if p["sell"] < p["fair"]:
+        return None, "priced down to an identical copy another seller lists"
+    return p["offer"], None
 
 
 def _copy_key(copy):
@@ -836,7 +867,9 @@ def item_id_of_row(name, price=None, feed=None, held=None):
         ids &= set(held)
     if len(ids) > 1 and feed and price:
         # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
-        near = sorted((abs(sell_price(feed[i]["fair"], item_id=i) - price) / price, i) for i in ids if i in feed)
+        # (a row the list rule priced above fair, list_rule.could_be, is at no distance from its own item)
+        near = sorted((0.0 if list_rule.could_be(feed[i]["fair"], price, sell_price)
+                       else abs(sell_price(feed[i]["fair"], item_id=i) - price) / price, i) for i in ids if i in feed)
         if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
             return near[0][1]
         return None
@@ -958,6 +991,58 @@ def note_plan(listings):
 
 MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
                       # or fewer isn't opened (tests/store_open_live.py); None: any number (a store opened by hand)
+
+
+LOWS_TIMEOUT_S = 20   # the server's answer to POST /api/lows: from memory, a few ms; no answer in this long: priced at fair
+LIST_RULE_LOG = os.path.join(sr.ROOT, "logs", "list_rule.jsonl")
+
+
+def lows_key(tab, item_id, slot):
+    """The server's key (low_offers.key_of) of what this inventory slot would list: str(item id); an Equip tab's copy
+    "item id|copy key" (identical copies only), None when its stats give no copy key (no lowest offer for it)."""
+    if tab != "equip":
+        return str(int(item_id))
+    ck = _copy_key(slot.get("copy"))
+    return None if ck is None else f"{int(item_id)}|{ck}"
+
+
+def list_lows(inventory):
+    """The server's lowest other offers for everything this stock could list, asked once per store set-up (POST
+    /api/lows, answered from the server's memory): {"at": the server's time (ms), "scans_30": the shop reads behind its
+    last 30 minutes, "lows": {key: {"30": [price each, offers read] or None, "60": ...}}}. None: list_rule.MODE
+    is "off", or the server gave no answer (plan then lists at fair, as before)."""
+    if list_rule.MODE == "off":
+        return None
+    try:
+        names = traded_names()
+        keys = set()
+        for tab, slots in inventory.items():
+            for s in slots or []:
+                iid = s.get("item_id") or (names.get(s["name"]) if s.get("name") else None)
+                key = lows_key(tab, iid, s) if iid is not None else None
+                if key:
+                    keys.add(key)
+        if not keys:
+            return {"at": None, "scans_30": None, "lows": {}}
+        import sync_client
+        d = sync_client.post(sync_client.load_config(), "/api/lows", {"keys": sorted(keys)}, timeout=LOWS_TIMEOUT_S)
+        return d if isinstance(d, dict) and isinstance(d.get("lows"), dict) else None
+    except (Exception, SystemExit):   # noqa: BLE001  (no server, an older server without the endpoint, no config
+        return None                   #  (sync_client.load_config ends with SystemExit): priced at fair; never in the way)
+
+
+def note_list_rule(listings, answer, now=None):
+    """This set-up's line in logs/list_rule.jsonl (list_rule.record): what every listing was listed at, what the rule
+    said and the numbers it had; never in the way of the set-up. Nothing with list_rule.MODE "off"."""
+    if list_rule.MODE == "off":
+        return
+    try:
+        os.makedirs(os.path.dirname(LIST_RULE_LOG), exist_ok=True)
+        with open(LIST_RULE_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(list_rule.record(listings, answer, time.time() if now is None else now),
+                               ensure_ascii=False, separators=(",", ":")) + "\n")
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 PREREAD_MAX_S = 10 * 60   # a stock read (logs/store_preread.json) this fresh is used again, not read anew
@@ -1099,7 +1184,7 @@ def _end_nx_first(held, at):
               flush=True)
 
 
-def plan(inventory, feed, buys, listed=(), split=()):
+def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
     the buyer's average cost where it bought it; an Equip tab's piece by its own copy's fair (equip_fair; owner,
@@ -1110,7 +1195,9 @@ def plan(inventory, feed, buys, listed=(), split=()):
     profit), profit breaking a tie; then NX items first, scrolls second (owner, 2026-10-11 night), each by its price, the
     dearest first (owner, 2026-10-14). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
-    again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
+    again after a stop), their units off what was bought and their rows off the SLOTS. lows: the server's lowest other
+    offers by key (list_lows(...)["lows"]; the store's set-up brings them) for list_rule's price from 300k of fair; None
+    (a count, a report, no answer): every price as before, at fair. Returns (listings, notes)."""
     # (never an item we know can't be traded: the game refused it, its tooltip says so, or its shop record does; this
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
@@ -1138,7 +1225,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}
         if len(ids) > 1:   # a name cut short ("Overall Armor DEF Scroll:..."): the price we'd have listed it at
-            ids = {iid for iid in ids if iid in feed and sell_price(feed[iid]["fair"], item_id=iid) == r["price"]}
+            ids = {iid for iid in ids if iid in feed and list_rule.could_be(feed[iid]["fair"], r["price"], sell_price)}
         if len(ids) > 1:
             raise RuntimeError(f"the store's row {r['item_name']!r} isn't one bought item ({len(ids)} fit): check by hand")
         if not ids:   # (a row of something held but never bought by the buyer: no cost to take off)
@@ -1196,7 +1283,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
                                                      "no price for this copy in the equipment table: not listed"))
                     continue
                 row = {"fair": fair_copy}
+                # (list_rule never undoes the copy's own price-down rules: equip_limits; asked only when there are lows)
+                ceiling, hold = (equip_limits(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
+                                 if lows is not None and list_rule.MODE != "off" else (None, None))
             else:
+                ceiling = hold = None
                 row = feed.get(iid)
                 npc = npc_sell(tab, iid)
                 if npc and (row is None or trade_items.not_traded(iid)):   # (no market price, or not traded: sold there)
@@ -1219,8 +1310,21 @@ def plan(inventory, feed, buys, listed=(), split=()):
             kind = ("equip" if tab == "equip" else
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
-            # (an item of trade_items.LIST_AT_LOWEST: at the higher of fair and the feed's lowest offer; owner, 2026-12-08)
-            price = sell_price(max(row["fair"], row.get("low_ask") or 0), kind=kind)
+            # (the list price: fair, rounded down; from 300k of fair toward the lowest other offer of the last 30 minutes
+            #  (list_rule.py; owner, 2026-12-09), when the caller brought the server's numbers (lows: store.list_lows, the
+            #  store's set-up) and list_rule.MODE is "on"; "log": the rule's price is worked out and kept on the listing
+            #  (e["rule"]) and the price stays as before. Steely's own rule of 2026-12-08 (the feed's "low_ask", 2 hours)
+            #  is this one now, and it alone is listed at the rule's price in "log" too (list_rule.ON_ALREADY).)
+            low_key = lows_key(tab, iid, s)
+            at_fair = sell_price(row["fair"], kind=kind)
+            rule = None
+            if lows is not None and list_rule.MODE != "off":
+                try:
+                    rule = list_rule.quote(row["fair"], lows.get(low_key) if low_key else None,
+                                           lambda f: sell_price(f, kind=kind), ceiling, hold)
+                except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
+                    notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
+            price = list_rule.listed(rule, at_fair, iid)
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
@@ -1237,7 +1341,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
-                        "kind": kind, "npc": npc})
+                        "kind": kind, "npc": npc, "low_key": low_key, "rule": rule})
     # (which items get the slots, owner 2026-10-16: "1. scrolls ... first ... 2. nx under 100k ... 3. nx above 100k only
     # if that can save a swap" (the swap plan decides that: central_server.fill_plan); each group by mesos back)
     # (owner, 2026-10-16 evening: "if you can list the nx under 100k you do have ... top 18 only means top for remaining

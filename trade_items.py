@@ -77,13 +77,6 @@ HOLD_IDS = {
 }
 
 
-# LISTED AT THE HIGHER OF FAIR OR THE LOWEST OFFER (owner, 2026-12-08, after the star crash: "steelies this is what we
-# will do, we will list it at the higher of fair or current lowest offer (rounded down 3 digits and 9s)"; OWNER_DECISIONS
-# 110): the pricing feed carries these items' lowest offer as "low_ask" (research/lean/feed.py), store.plan lists at
-# store_price(max(fair, low_ask)). Every other item: at fair.
-LIST_AT_LOWEST = {2070005: 'Steely Throwing Knives'}
-
-
 GROUPS = ("Equipment", "NX", "Pet", "Throwing Stars", "Bullets", "Scroll", "Use", "Setup", "Etc")
 
 

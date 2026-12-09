@@ -1242,9 +1242,67 @@ this file behind the live code); each cites the commit that carries the owner's 
    owner's hold list)"), every account alike; the other stars are listed as before. Buying is unchanged (at or under
    0.80 x fair, like any piece). 110's price rule stays in the code (`trade_items.LIST_AT_LOWEST`, the feed's
    "low_ask") for when the stop is lifted: on the owner's word, by taking the line out of the hold list.
+112. **The buy line: 15% under the lowest other offer of the last 30 minutes; built with the line off (2026-12-09)**:
+   "ok so lets use plain 30min, and i want this to be built for all items including equipments"; "i know i want 15%
+   instead of 12.5% as i think we need more margin im ok losing the steelies of 14 and 14.5m"; "buy now, when nothing to
+   compare against"; "build it now and we'll turn it on when it looks good". After the star crash (106), where the fair
+   was hours behind falling prices and today's rule bought the fall. The server keeps every unsold offer of other
+   sellers read in the last 60 minutes in memory (`low_offers.py`, fed as each scan is uploaded:
+   `central_server.lows_add`; every read of a shop; our own stores and an offer one of our orders took left out; an
+   equipment copy only against identical copies, `equip_feed.copy_key`) and writes on every new buy order the lowest
+   other offer of the last 30 / 60 minutes (owner, 2026-12-09: "lets remove the 10min, lets just keep 30min and
+   60min"), how many offers and shop reads are behind them, and the line's verdict
+   (`buy_orders.lows`; the Buyers tab's "Lowest other, 30 min"). The line (`low_offers.LINE` 0.85, `over_line`): an
+   order whose price each is over 0.85 x the lowest other offer of the last 30 minutes is kept as a closed order
+   ("skipped: over the line: ...") and no buyer goes for it. Not judged, bought as now: nothing to compare against in
+   the 30 minutes; a buy for an NPC; an equipment order from a PC on older code (it carries no copy key:
+   `buyer.low_key`). OFF until the owner says: the line refuses only while the file `low_line_on` exists beside the
+   server's databases (`central_server.LOW_LINE_ON`); without it only the numbers and the verdict are written. Today's
+   buy rule is unchanged and still decides first, on the PC. The same numbers serve the stores' list price (POST
+   /api/lows) and go into a history file every 10 minutes (`low_history.py`: "for each point in time there are 3 more
+   additional metrics which is lowest ask right now, lowest ask in the last 30min and lowest as in the last 60min. and
+   we can build off that"). Steely's own 2-hour number (110: `feed.low_asks`, the feed's "low_ask") is gone. Backtest
+   (research/offer_filter: every offer read 11-10 to 12-09 through today's rule): the 26 days before the crash +195.7M
+   without the line, +192.1M with it; the crash night -52.2M without, +5.4M with. Known limit: orders that come in the
+   ~3 minutes a deploy takes to open the big database find an empty store and are bought as now.
+113. **The stores' list price: toward the lowest other offer of the last 30 minutes, from 300k of fair; built log-only
+   (2026-12-09)**: "list it at the higher of fair OR average of fair and lowest current offer", "only if lowest current
+   offer is above fair" (12-08); "ok i like the 25% cap"; "lets use plain 30min, and i want this to be built for all
+   items including equipments"; asked that day: under 300k "Stay at fair", 1M or more "At the lowest offer", Steely "One
+   rule for all"; later that day, asked whether 1M or more should list 2% under the lowest other offer: "Yes, 2% under". At each store set-up the store asks the server once for the lowest other offers of what it could list
+   (`store.list_lows`, POST /api/lows: 112's numbers) and `list_rule.py` prices each listing: fair under 300k, at fair
+   as before; 300k to 1M, halfway between fair and the lowest other offer of the last 30 minutes when that offer is
+   above fair; 1M or more, 2% under that offer (`list_rule.UNDER`; an offer under 2% above fair: at fair); never over fair +25%,
+   never under fair; no offer read in
+   the 30 minutes, or no answer from the server: at fair; then the store's rounding (3 leading digits, then 9s, down).
+   Equipment: on the copy's own price (`store.equip_fair`) and identical copies only; its own price-down rules are never
+   undone (`store.equip_limits`): not raised once listed 6 hours unsold (`store.UNSOLD_H`) or while priced down to an
+   identical copy, and never past the cheapest identical copy in the equipment table that we would not buy ourselves (a bargain is no
+   ceiling). `list_rule.MODE`: "off", "log"
+   (built: every store lists as before and writes what the rule would have listed, with the numbers it had, to
+   `logs/list_rule.jsonl`) or "on" (the owner's word; a code change, pulled by the PCs). Steely: 110's own rule
+   (`trade_items.LIST_AT_LOWEST`, the feed's 2-hour "low_ask") is replaced by this one; its stop (111) was lifted by 114, so it is listed by this rule.
+   Steely alone is listed at the rule's price in "log" mode as well (`list_rule.ON_ALREADY`), since 110 already listed
+   it at the higher of fair and the lowest offer; with the rule "off" it lists at fair. Why 2% under and not at the
+   offer (HOME-1's own check, `research/list_above_fair`, 3.87M first-read listings 11-15 to 12-08): a price exactly at
+   the lowest other offer, or the one meso under it that the rounding gives, sells like a tie (where that offer is 5%+
+   over fair, selling rate against the item's average listing, 1M+: 2.22 at 1-3% under it, 0.49 under it by less than
+   0.1%, 0.66 at the same price; 300k-1M: 1.96, 1.06, 1.07). The same check supports the other steps and the +25% cap
+   (a listing still the cheapest sells less with every step over fair; nothing of 1M+ sold past +50%), and sizes the
+   rule at about +60k mesos a day on items. The same for an equipment copy of 1M or more held to its ceiling: 2% under
+   the cheapest identical copy, never level with it ("yes everything 1mil + if being sold at lowest offer in 30min
+   which is higher than fair gets 2% discount"); under 1M the ceiling is that copy's price, as before (asked again for 300k-1M: "Keep 1M+ only").
+   The numbers over time (`low_history.py`): the 30 and 60 minute numbers and how many offers were read for each, of every key, every 10 minutes, in
+   `low_history.db` beside the server's databases; a row only when a key's numbers changed, every snapshot's time kept
+   (a gap is the server down), items 30 days, equipment copies 7 (about 160 MB full); `low_history.at(path, key, time)`
+   answers a point in time. Why these steps: 30 days of scans to 12-08 (6.66M listings of 879 non-equipment items):
+   every % over fair slows a sale and there is no safe band; a mark-up on everything loses, the steps on 300k and up
+   gain a little; by value the 30-minute number predicted best for 300k-1M and close to the 60-minute one for 1M+.
+   Equipment was not in that backtest: on our 12-03..12-09 listings the rule would have raised 132 equipment copies
+   (before their hold rules) and 57 items, so the log-only days are looked at for equipment separately before "on".
 114. **Steely Throwing Knives sold again: the stop (111) lifted (2026-12-09)**: "ok lets remove steelies from our no
    trade list". Steely (2070005) is off the hold list (`trade_items.HOLD_IDS`, and the server's copy of the ids): the
    code is 110's again, so a store holding Steely lists it at the higher of its fair and the lowest offer of the last 2
    hours (`trade_items.LIST_AT_LOWEST`, the feed's "low_ask"), rounded down (3 digits, then 9s). The accounts hold 3 of
-   the 6 bought in the star crash (106). Buying is unchanged (at or under 0.80 x fair, like any piece). (112 and 113 are
-   on the work branch low-offers, not merged yet: 113 replaces this price with its list rule when it is merged.)
+   the 6 bought in the star crash (106). Buying is unchanged (at or under 0.80 x fair, like any piece). (113, merged after it,
+   replaces this price with its list rule: in "log" mode too, `list_rule.ON_ALREADY`.)

@@ -1,0 +1,205 @@
+"""The lowest other offers in the server and the buy line on them (owner, 2026-12-09: plain 30 minutes, 15%, every item
+and equipment, "build it now and we'll turn it on when it looks good"): central_server's lows_add (a new scan's offers,
+from ingest), _judge_order (post_orders: the numbers on every order; with the switch file the line refuses), POST
+/api/lows (the stores' list price) and lows_start (the last hour from the database at a start).
+Offline: a temp server database. Prints each check and ends with "FAILURES: n"."""
+import json
+import os
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+TMP = tempfile.mkdtemp(prefix="mm_lowline_")
+os.environ["MARKET_ROOT"] = TMP
+os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
+os.environ.pop("REVIEW_PASSWORD", None)
+import buyers  # noqa: E402
+import central_server as cs  # noqa: E402
+import low_offers  # noqa: E402
+import sales  # noqa: E402
+import trade_items  # noqa: E402
+
+checks = []
+cs.DB = db = cs.open_db()
+sales.ensure_table(db)
+cs.ensure_web_changes(db)
+SCROLL, STAR, EQ, NOBODY = 2040804, 2070005, 1302000, 2040805
+db.execute("CREATE TABLE game_items (item_id INTEGER PRIMARY KEY, name TEXT, category TEXT, is_cash INTEGER)")
+db.executemany("INSERT INTO game_items VALUES (?, ?, ?, ?)", [(EQ, "Sword", "Equip", 0), (1002000, "Cash hat", "Equip", 1),
+                                                              (SCROLL, "Scroll", "Use", None)])
+db.commit()
+cs.lows_start()   # (an empty hour; the equipment ids)
+checks.append(("regular equipment goes by the copy; a cash piece and a scroll by the item", sorted(cs.LOW_EQUIP), [EQ]))
+
+A = '{"Type": "Sword", "STR": {"value": 1}, "Weapon Attack": {"value": 20}, "Remaining Enhancements": {"value": 7}}'
+B = A.replace('"STR": {"value": 1}', '"STR": {"value": 3}')
+KA, KB = low_offers.key_of(EQ, A, True), low_offers.key_of(EQ, B, True)
+iso = lambda m: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - m * 60))  # noqa: E731
+n = [0]
+
+
+def scan(mins, seller_id, seller, *items):
+    """One shop read `mins` minutes ago: items (item id, price, bundle, stats or None, sold)."""
+    n[0] += 1
+    rows = [{"id": n[0] * 100 + k, "scan_id": n[0], "position": k, "item_name": "x", "item_id": i, "quantity": 1,
+             "bundle_size": b, "price": p, "sold": sold, "stats": st} for k, (i, p, b, st, sold) in enumerate(items)]
+    return {"scan": {"id": n[0], "scanned_at": iso(mins), "channel": 5, "room": 3, "seller": seller, "seller_id": seller_id,
+                     "shop_id": n[0]}, "listings": rows}
+
+
+first = scan(20, 11, "Alice", (SCROLL, 1000, 1, None, 0), (EQ, 2_000_000, 1, A, 0), (EQ, 50_000, 1, B, 0))
+up = [first,
+      scan(5, 12, "Bob", (SCROLL, 2400, 2, None, 0), (SCROLL, 100, 1, None, 1), (STAR, 15_000_000, 800, None, 0)),
+      scan(3, 99, trade_items.OUR_SELLERS[0], (SCROLL, 10, 1, None, 0)),     # our own store
+      scan(90, 13, "Old", (SCROLL, 1, 1, None, 0)),                          # sent late: older than the hour
+      scan(-30, 14, "Ahead", (SCROLL, 2, 1, None, 0))]                       # a PC's clock half an hour ahead
+cs.ingest({"machine": "pc", "table": "scans", "rows": up})
+cs.ingest({"machine": "pc", "table": "scans", "rows": [first]})              # the same scan sent again
+got = cs.post_lows({"keys": [str(SCROLL), KA, str(EQ), str(STAR), str(NOBODY)]})
+want = {str(SCROLL): {"30": [1000.0, 2], "60": [1000.0, 2]},
+        KA: {"30": [2_000_000.0, 1], "60": [2_000_000.0, 1]},
+        str(EQ): {"30": None, "60": None},
+        str(STAR): {"30": [15_000_000.0, 1], "60": [15_000_000.0, 1]},
+        str(NOBODY): {"30": None, "60": None}}
+checks.append(("POST /api/lows: uploaded scans' unsold offers of other sellers, each once; not ours, late or ahead",
+               got["lows"], want))
+checks.append(("... with the shop reads behind the 30 minutes and the server's time",
+               (got["scans_30"], abs(got["at"] - time.time() * 1000) < 5000), (2, True)))
+checks.append(("... a seller left out on request", cs.post_lows({"keys": [str(SCROLL)], "exclude": 11})["lows"][str(SCROLL)]["30"],
+               [1200.0, 1]))
+
+import low_history  # noqa: E402
+now_s = time.time()
+hist = low_history.open(cs.LOW_HISTORY)
+low_history.write(hist, now_s, cs.LOWS.snapshot(int(now_s * 1000)))   # (as central_server.lows_loop does every 10 minutes)
+hist.close()
+checks.append(("the history (a snapshot every 10 minutes) keeps the store's two numbers of a key as they stood",
+               low_history.at(cs.LOW_HISTORY, str(SCROLL), now_s)[1:], (1000, 2, 1000, 2)))
+checks.append(("... an equipment copy's too, and nothing for an item nobody offers",
+               (low_history.at(cs.LOW_HISTORY, KA, now_s)[1:], low_history.read(cs.LOW_HISTORY, str(NOBODY))),
+               ((2_000_000, 1, 2_000_000, 1), [])))
+
+live = cs.LOWS
+cs.LOWS = low_offers.Store()
+cs.lows_start()
+checks.append(("a server start reads the same numbers back from the database",
+               cs.post_lows({"keys": list(want)})["lows"], want))
+cs.LOWS = live
+
+
+def order(slot, price, seller="Carol", seller_id=21, item=SCROLL, **kw):
+    o = {"machine": "mini-10", "seen_at": iso(0), "channel": 5, "room": 3, "seller": seller, "seller_id": seller_id,
+         "title": "t", "slot": slot, "item_id": item, "item_name": "thing", "price": price, "bundle_size": 1, "units": 1,
+         "buy_limit": 9e9, "fair": 5000.0, "expected_profit": 100.0}
+    o.update(kw)
+    return o
+
+
+def row(oid):
+    st, result, lows = cs.ops().execute("SELECT status, result, lows FROM buy_orders WHERE id = ?", (oid,)).fetchone()
+    return st, result, json.loads(lows) if lows else None
+
+
+# the switch off: every order goes on and carries its numbers and the verdict
+oid, = cs.post_orders({"orders": [order(1, 900)]})["ids"]
+st, result, lows = row(oid)
+checks.append(("the line off: an order over it is still open", (st, result), ("open", None)))
+checks.append(("... with the two numbers, its price each, the coverage and the verdict it would have had", lows,
+               {"30": [1000.0, 2], "60": [1000.0, 2], "each": 900.0, "scans_30": 2, "over": True, "on": False, "at": lows["at"]}))
+
+open(cs.LOW_LINE_ON, "w").close()
+oid, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
+st, result, lows = row(oid)
+checks.append(("the line on: over 0.85 x the lowest of the 30 minutes is kept, closed, with why",
+               (st, result, lows["over"], lows["on"]),
+               ("done", "skipped: over the line: 900 each is 0.90 of the lowest other offer of the last 30 min, 1,000", True, True)))
+checks.append(("... the Buyers tab's verdict for it", buyers.no_trip(result), "over_line"))
+checks.append(("... and no buyer is sent for it", [o["id"] for o in cs.claim_orders({"machine": "buyer-pc"})["orders"]
+                                                  if o["id"] == oid], []))
+again, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
+checks.append(("the same offer read again: judged again, a new closed order", (again != oid, row(again)[0]), (True, "done")))
+ok, = cs.post_orders({"orders": [order(3, 850, "Erin", 23)]})["ids"]
+checks.append(("exactly 15% under: ordered", row(ok)[0], "open"))
+own, = cs.post_orders({"orders": [order(4, 1000, "Alice", 11)]})["ids"]
+st, _, lows = row(own)
+checks.append(("the order's own seller is no other offer: 1,000 against the next seller's 1,200", (st, lows["30"]), ("open", [1200.0, 1])))
+checks.append(("an offer we ordered is ours now: the stores' lowest other offer moves on",
+               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
+npc, = cs.post_orders({"orders": [order(5, 1150, "Finn", 24, purpose="npc")]})["ids"]
+st, _, lows = row(npc)
+checks.append(("a buy for an NPC is not judged, only numbered", (st, lows["over"]), ("open", False)))
+none, = cs.post_orders({"orders": [order(6, 10 ** 9, "Gail", 25, item=NOBODY)]})["ids"]
+st, _, lows = row(none)
+checks.append(("nothing to compare against: bought as now", (st, lows["30"], lows["over"]), ("open", None, False)))
+star, = cs.post_orders({"orders": [order(7, 14_000_000, "Hank", 26, item=STAR, bundle_size=800)]})["ids"]
+checks.append(("a star set is judged at its set's price: 14.0M against 15.0M refused", row(star)[0], "done"))
+
+# equipment: by the copy, and only with the copy's key from the PC
+old, = cs.post_orders({"orders": [order(8, 1_900_000, "Ivy", 27, item=EQ)]})["ids"]
+checks.append(("an equipment order from a PC on older code (no copy key): not judged, ordered", row(old), ("open", None, None)))
+eq, = cs.post_orders({"orders": [order(9, 1_900_000, "Ivy", 27, item=EQ, low_key=KA)]})["ids"]
+checks.append(("with its key: 1.9M against an identical copy at 2.0M refused", row(eq)[0], "done"))
+other, = cs.post_orders({"orders": [order(10, 1_900_000, "Ivy", 27, item=EQ, low_key=low_offers.key_of(EQ, B.replace("3}", "9}"), True))]})["ids"]
+st, _, lows = row(other)
+checks.append(("a copy nobody else offers: ordered", (st, lows["30"]), ("open", None)))
+bad, = cs.post_orders({"orders": [order(11, 1_900_000, "Ivy", 27, item=EQ, low_key=str(SCROLL))]})["ids"]
+checks.append(("a key that is not this item's copy: not judged", row(bad), ("open", None, None)))
+import buyer  # noqa: E402
+checks.append(("the PC's key of a copy (buyer.low_key, from the listing's stats) is the server's key of its uploaded scan",
+               [buyer.low_key({"item_id": EQ, "stats": st_}, {"kind": "equip piece"}) for st_ in (A, json.loads(A))], [KA, KA]))
+checks.append(("... and only equipment carries one", buyer.low_key({"item_id": SCROLL}, {"kind": "stackable"}), None))
+os.remove(cs.LOW_LINE_ON)
+off, = cs.post_orders({"orders": [order(12, 950, "Jon", 28)]})["ids"]
+checks.append(("the switch file gone: the line stops refusing at once", row(off)[0], "open"))
+
+odd, = cs.post_orders({"orders": [order(13, 700, "Kim", 29, low_key=["not", "a", "key"])]})["ids"]
+checks.append(("a key that is no text: the order is kept all the same", row(odd)[0], "open"))
+
+# a restart: the scans and the offers our orders took come back; without the equipment list nothing is judged
+before = cs.post_lows({"keys": [str(SCROLL), KA]})["lows"]
+cs.LOWS = low_offers.Store()
+cs.lows_start()
+checks.append(("a restart keeps what our orders of the hour took out of the others' lowest (Alice's 1,000 stays ours)",
+               (cs.post_lows({"keys": [str(SCROLL), KA]})["lows"], before[str(SCROLL)]["30"]), (before, [1200.0, 1])))
+real, held = cs._equip_ids, set(cs.LOW_EQUIP)
+
+
+def no_list():
+    raise cs.sqlite3.OperationalError("no such table: game_items")
+
+
+cs._equip_ids = no_list
+cs.LOW_EQUIP.clear()
+size = cs.LOWS.size()
+cs.ingest({"machine": "pc", "table": "scans", "rows": [scan(1, 31, "Lee", (EQ, 5, 1, A, 0), (SCROLL, 5, 1, None, 0))]})
+blind, = cs.post_orders({"orders": [order(14, 990, "Mia", 32)]})["ids"]
+checks.append(("no equipment list (game_items unread): the upload is taken, nothing kept, the order goes on unjudged",
+               (cs.LOWS.size(), row(blind)), (size, ("open", None, None))))
+cs._equip_ids = real
+cs.LOW_EQUIP.update(held)
+
+# the deploy copies a list of files: every module of ours the server's code imports must be on it
+import ast  # noqa: E402
+import re  # noqa: E402
+files = ast.literal_eval(re.search(r"^FILES = (\[.*?\])", open(os.path.join(ROOT, "deploy", "push_server.py"),
+                                                              encoding="utf-8").read(), re.S | re.M).group(1))
+missing = set()
+for f in files:
+    if f.endswith(".py"):
+        for node in ast.walk(ast.parse(open(os.path.join(ROOT, f), encoding="utf-8").read())):
+            names = ([x.name for x in node.names] if isinstance(node, ast.Import) else
+                     [node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
+            missing |= {m + ".py" for m in (x.split(".")[0] for x in names)
+                        if os.path.exists(os.path.join(ROOT, m + ".py")) and m + ".py" not in files}
+checks.append(("deploy/push_server.py's file list has every module the server's code imports (low_offers, low_history)",
+               sorted(missing), []))
+
+fails = 0
+for name, got, want in checks:
+    ok = got == want
+    fails += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f"\n       got  {got!r}\n       want {want!r}"))
+print(f"FAILURES: {fails}")
+sys.exit(1 if fails else 0)
