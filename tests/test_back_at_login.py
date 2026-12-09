@@ -28,7 +28,8 @@ def add(*records):
 
 
 def room(conn, at):
-    return {"kind": "message", "direction": "server_to_client", "conn": conn, "time_ns": at, "opcode": "0x1a5",
+    return {"kind": "message", "direction": "server_to_client", "conn": conn, "time_ns": at,
+            "opcode": hex(ps.packet_numbers.for_time(at)["server"]["set_field"]),   # (the build of its time)
             "body_hex": "a901" + "00" * 101}
 
 

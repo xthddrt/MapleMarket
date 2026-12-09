@@ -61,6 +61,7 @@ finally:
 # The server's refusal of a channel change (S 0x1b4) ends the wait at once (owner, 2026-11-15: "you get immediate packet of
 # channel fail right. you can just try as soon as possible")
 feed = ps.Feed("/nonexistent")
+feed.numbers = ps.packet_numbers.for_build(0x6B04BC71)   # (0x1b4: 11-24's number, written at today's time)
 asked = time.time()
 feed._take({"kind": "message", "direction": "server_to_client", "opcode": "0x1b4", "body_hex": "b40108",
             "time_ns": int((asked + 0.005) * 1e9), "conn": 1})

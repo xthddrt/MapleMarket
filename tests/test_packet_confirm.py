@@ -22,6 +22,7 @@ REAL_SLEEP = time.sleep
 
 # 1. The client's put-in-store message (:8, 2026-11-28: use tab 2, slot 1, 2 bundles of 1, 12,099)
 f = ps.Feed(tempfile.mkdtemp())
+f.numbers = ps.packet_numbers.for_build(0x6B04BC71)   # (0x182: 11-24's number, written at today's time)
 T = int(time.time() * 1e9)
 f._take({"kind": "message", "direction": "client_to_server", "time_ns": T, "opcode": "0x182",
          "body_hex": "76d10200000002010002000100432f000000000000"})
