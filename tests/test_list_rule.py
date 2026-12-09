@@ -3,8 +3,8 @@ use plain 30min, and i want this to be built for all items including equipments"
 "Stay at fair", 1M or more "At the lowest offer", then "Yes, 2% under", Steely "One rule for all"): the steps and their edges, store.plan's
 price in each mode ("log": as before, the rule's price only recorded; "on": the rule's), equipment on top of its own
 price-down rules, what the store asks the server (store.list_lows) through the server's real store (low_offers.Store),
-and the set-up's record. Steely: its own list (trade_items.LIST_AT_LOWEST, the feed's "low_ask") is gone and its
-selling is still stopped (owner, 2026-12-08 late; OWNER_DECISIONS 111).
+and the set-up's record. Steely: its own list (trade_items.LIST_AT_LOWEST, the feed's "low_ask") is gone, and it is
+sold again (owner, 2026-12-09: "ok lets remove steelies from our no trade list"; OWNER_DECISIONS 114).
 Made-up stock and offers. Prints each case and ends with "FAILURES: n"."""
 import json
 import os
@@ -96,20 +96,19 @@ def prices(lows=None, mode="log"):
     return {e["item_id"]: (e["price"], (e["rule"] or {}).get("rule")) for e in chosen}, notes
 
 
-# Steely's selling is stopped (OWNER_DECISIONS 111): on the hold list, whatever the offers; the server's copy has the same ids
+# Steely sold again (owner, 2026-12-09: "ok lets remove steelies from our no trade list"; OWNER_DECISIONS 114): no star
+# on the hold list; the server's copy has the same ids; the plan lists it, by this rule
 _src = open(os.path.join(ROOT, "central_server.py"), encoding="utf-8").read()
 _server = {int(n) for n in re.findall(r"\d+", re.search(r"^HOLD_IDS = \{([^}]*)\}", _src, re.M).group(1))}
-checks.append(("Steely's selling is stopped: on the hold list, the only star on it; central_server.HOLD_IDS has the same ids",
-               (STEELY in trade_items.HOLD_IDS, [i for i in trade_items.HOLD_IDS if i // 10000 == 207], _server == set(trade_items.HOLD_IDS)),
-               (True, [STEELY], True)))
+checks.append(("Steely sold again (OWNER_DECISIONS 114): no star on the hold list; central_server.HOLD_IDS has the same ids",
+               ([i for i in trade_items.HOLD_IDS if i // 10000 == 207], _server == set(trade_items.HOLD_IDS)), ([], True)))
 got, notes = prices(lows, "on")
-checks.append(("stopped: the plan lists no Steely, whatever the offers, and says why",
-               (STEELY in got, [n for n in notes if "Steely" in n]), (False, ["Steely Throwing Knives: held, not sold (the owner's hold list)"])))
+checks.append(("the plan lists Steely, with no hold note",
+               (STEELY in got, [n for n in notes if "Steely" in n]), (True, [])))
 _code = lambda *p: "\n".join(ln.split("#")[0] for ln in open(os.path.join(ROOT, *p), encoding="utf-8"))   # noqa: E731  (comments off)
 checks.append(("Steely's own list and the feed's low_ask are gone from the code: one rule for all",
                (hasattr(trade_items, "LIST_AT_LOWEST"), "low_ask" in _code("store.py"), "low_ask" in _code("research", "lean", "feed.py")),
                (False, False, False)))
-_held = trade_items.HOLD_IDS.pop(STEELY)   # (the price rule below: as with the stop lifted)
 
 checks.append(("built in log-only", list_rule.MODE, "log"))
 checks.append(("log: every price as before (at fair, rounded down), the rule's price kept beside it; Steely alone at the "
@@ -224,7 +223,6 @@ checks.append(("the record: when, the mode, the server's time and coverage, and 
                  "at_fair": 499_999, "rule": 529_999, "step": "halfway to the lowest other offer",
                  "lows": {"30": [560_000.0, 1], "60": [560_000.0, 1]}, "ceiling": None})))
 checks.append(("a set-up the server did not answer is recorded as such", (lines[1]["answered"], lines[1]["server_at"]), (False, None)))
-trade_items.HOLD_IDS[STEELY] = _held
 
 # ---- a store row told apart by its price (cut-short names): a price the rule can have given is the item's own, only when on
 checks.append(("could_be: the price at fair always; a price up to the cap only when the rule is on and fair is 300k or more",

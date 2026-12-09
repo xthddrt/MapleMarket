@@ -28,7 +28,7 @@ what the rule would have listed (logs/list_rule.jsonl); "on" they list at the ru
 2026-12-09, of the buy line it shares its numbers with: "build it now and we'll turn it on when it looks good").
 ON_ALREADY: what was listed at the higher of fair and the lowest offer before this rule existed (Steely; owner,
 2026-12-08, OWNER_DECISIONS 110) gets the rule's price in "log" too, so building this in "log" takes nothing back:
-when its hold (111) is lifted it lists as 110 decided, by this rule's numbers. "off" switches that off as well.
+its hold (111) lifted (114), it lists as 110 decided, by this rule's numbers. "off" switches that off as well.
 
 Why these steps (30 days of the server's scans to 2026-12-08, 6.66M listings of 879 non-equipment items): every % over
 fair slows a sale and there is no safe band (5.1 hours a sale at fair, 7.7 at +2%, 12.6 at +7%, 16.7 at +10%), and

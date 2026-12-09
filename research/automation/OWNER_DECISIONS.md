@@ -1281,7 +1281,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    ceiling). `list_rule.MODE`: "off", "log"
    (built: every store lists as before and writes what the rule would have listed, with the numbers it had, to
    `logs/list_rule.jsonl`) or "on" (the owner's word; a code change, pulled by the PCs). Steely: 110's own rule
-   (`trade_items.LIST_AT_LOWEST`, the feed's 2-hour "low_ask") is replaced by this one; its selling stays stopped (111).
+   (`trade_items.LIST_AT_LOWEST`, the feed's 2-hour "low_ask") is replaced by this one; its stop (111) was lifted by 114, so it is listed by this rule.
    Steely alone is listed at the rule's price in "log" mode as well (`list_rule.ON_ALREADY`), since 110 already listed
    it at the higher of fair and the lowest offer; with the rule "off" it lists at fair. Why 2% under and not at the
    offer (HOME-1's own check, `research/list_above_fair`, 3.87M first-read listings 11-15 to 12-08): a price exactly at
@@ -1300,3 +1300,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    gain a little; by value the 30-minute number predicted best for 300k-1M and close to the 60-minute one for 1M+.
    Equipment was not in that backtest: on our 12-03..12-09 listings the rule would have raised 132 equipment copies
    (before their hold rules) and 57 items, so the log-only days are looked at for equipment separately before "on".
+114. **Steely Throwing Knives sold again: the stop (111) lifted (2026-12-09)**: "ok lets remove steelies from our no
+   trade list". Steely (2070005) is off the hold list (`trade_items.HOLD_IDS`, and the server's copy of the ids): the
+   code is 110's again, so a store holding Steely lists it at the higher of its fair and the lowest offer of the last 2
+   hours (`trade_items.LIST_AT_LOWEST`, the feed's "low_ask"), rounded down (3 digits, then 9s). The accounts hold 3 of
+   the 6 bought in the star crash (106). Buying is unchanged (at or under 0.80 x fair, like any piece). (113, merged after it,
+   replaces this price with its list rule: in "log" mode too, `list_rule.ON_ALREADY`.)

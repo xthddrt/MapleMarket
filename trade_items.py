@@ -74,13 +74,6 @@ HOLD_IDS = {
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702046: 'Starlight Heart Scepter',
             1112227: 'Ink-and-Wash Thought Bubble Ring',
-            # SELLING STOPPED, FOR NOW (owner, 2026-12-08 late: "for now stop selling steelies"; OWNER_DECISIONS 111): no
-            # store lists the sets held since the star crash; lifted on the owner's word (take this line out: they are
-            # then listed like anything of 1M or more, by list_rule.py: the higher of fair and 2% under the lowest other
-            # offer of the last 30 minutes, never over fair +25%; owner, 2026-12-09: "One rule for all"; for Steely in the rule's
-            # "log" mode too, list_rule.ON_ALREADY, as 110 was in force before it; not with the rule "off". 110's own
-            # list, LIST_AT_LOWEST with the feed's 2-hour "low_ask", is gone). Buying is unchanged.
-            2070005: 'Steely Throwing Knives',
 }
 
 
