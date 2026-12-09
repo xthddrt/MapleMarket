@@ -70,14 +70,15 @@ import time  # noqa: E402
 import buyer  # noqa: E402
 import sync_client  # noqa: E402
 table = {"meta": {"snapshot_ms": time.time() * 1000}, "items": {}}
-saved = (sync_client.get, sync_client.configured, sync_client.load_config)
-sync_client.get = lambda cfg, path, timeout=0: time.sleep(0.4) or table
+saved = (sync_client.get_new, sync_client.configured, sync_client.load_config)
+# (the buyer pulls through get_new since f912da2: (data, Last-Modified), data None on a 304)
+sync_client.get_new = lambda cfg, path, since, timeout=0: (time.sleep(0.4) or table, None)
 sync_client.configured, sync_client.load_config = (lambda: True), (lambda: {})
 buyer._equip.update(table=None, pulled=0.0)
 threading.Thread(target=buyer.equip_table, daemon=True).start()
 time.sleep(0.05)   # (the pull under way)
 checks.append(("a check during the background pull waits for it: the table, not None", buyer.equip_table() is table, True))
-sync_client.get, sync_client.configured, sync_client.load_config = saved
+sync_client.get_new, sync_client.configured, sync_client.load_config = saved
 
 # Time-limited never bought (owner, 2026-11-29: "make the solution very simple"; OWNER_DECISIONS 34): a pet's life in the
 # game data (White Bunny, life 30), and any copy the shop's packet gives an expiry date
