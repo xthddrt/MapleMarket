@@ -308,7 +308,7 @@ def feed():
         if now - _feed.get("alerted", 0.0) >= 60:
             _feed["alerted"] = now
             alerts.record("feed_stale", f"the pricing feed is {age:.0f} min old: this PC buys nothing until it's fresh "
-                                        "(the central server's hourly mm-refresh-fair; python deploy/setup_refresh_server.py --status)")
+                                        "(the central server's mm-refresh-fair, every 30 min; python deploy/setup_refresh_server.py --status)")
         return None
     return _feed["items"]
 

@@ -1396,3 +1396,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    equipment in steps, its copy's bid and fair (25% to 2 h, 41% to 4 h, 7% to 8 h, 5% to 12 h, 10% to 36 h, 13% to
    48 h, 12% to 72 h, 9% to 5 days). Stars, bullets, pets, Setup: none. `buy_rule.NEW_CUTS`, `NEW_EQUIP_STEPS`,
    `new_share`; the fit and its replay: research/new_item_cuts. Each PC from its runner's restart onto this code.
+
+123. **The fair refresh every 30 minutes (2026-12-09, late)**: "can you also see if we can shorten updates from hourly to
+   30min ... for fairs", then "push and implement that if there is no issues". mm-refresh-fair's timer at :20 and :50
+   UTC (deploy/setup_refresh_server.py; was :20 only). A run takes ~20 s and 6-10 s of CPU on the server (the 24 h to
+   12-09 18:21 UTC); each reads only the sales and scans added since the last (by id), so nothing in it counts runs. The
+   PCs look for a newer feed and equipment table every 5 minutes (buyer.PULL_EVERY_S), so a fair is at most ~35 min old
+   in place of ~65. Deploys to the server skip :50 now as well as :20.
