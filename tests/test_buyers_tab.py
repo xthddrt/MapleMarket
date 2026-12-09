@@ -213,12 +213,12 @@ edge.executescript(buyers.EDGE_SCHEMA)
 nowt = time.time()
 for n, (seller, iid, ago_h) in enumerate([("Ordered", 7, 1), ("Nobody", 8, 2), ("Nobody", 9, 0.5), ("Old", 10, 30)]):
     sold = iso(nowt - ago_h * H)
-    edge.execute("INSERT INTO offers VALUES (?, ?, ?, 'etc', ?, 100, 1, 1000, 1, 2, ?, ?, ?, 1, NULL)",
+    edge.execute("INSERT INTO offers VALUES (?, ?, ?, 'etc', ?, 100, 1, 1000, 1, 2, ?, ?, ?, 1, NULL, NULL)",
                  (buyers.offer_key(seller, iid, 100 / 1, None), iid, f"Item {iid}", seller, sold, sold, sold))   # (each as edge_update: price / bundle)
 db.execute("INSERT INTO buy_orders (created_at, seller, item_id, item_name, price, bundle_size, units, status, result) "
            "VALUES (?, 'ordered', 7, 'Item 7', 100, 1, 1, 'done', 'gone')", (iso(nowt - 1.2 * H),))
 seen = iso(nowt - 3 * H)   # (a listing never seen sold: still one the buy rule would take; owner, 2026-12-05)
-edge.execute("INSERT INTO offers VALUES (?, 11, 'Item 11', 'etc', 'Up', 100, 4, 1000, 1, 2, ?, ?, NULL, NULL, NULL)",
+edge.execute("INSERT INTO offers VALUES (?, 11, 'Item 11', 'etc', 'Up', 100, 4, 1000, 1, 2, ?, ?, NULL, NULL, NULL, NULL)",
              (buyers.offer_key("Up", 11, 100 / 1, None), seen, seen))
 un = buyers.edge_view(edge, db, 24, lambda i: "etc", now=nowt)["unordered"]
 checks.append(("edge: every listing the buy rule would take first seen in the window with no order of ours, sold or not, "
@@ -244,6 +244,22 @@ checks.append(("no orders: kept as they come (each = price / bundle), a later se
                "time and reason and marks it sold; not-traded, timeless and bad-price ones left out",
                {i: (r["each"], r["first_seen"], r["sold_at"], r["why"]) for i, r in un.items() if i not in (9, 8, 11)},
                {12: (100.0, t1, t2, "stock limit reached (5 of 5 held)"), 13: (100.0, t2, t2, "sold before we read it")}))
+
+# the low line's numbers at a no-order's first sighting (central_server._judge_no_order), kept and shown: the page leaves
+# one the line refuses out of the market edge (owner, 2026-12-09: "anything that is considered market edge should be
+# things we would trade"); an edge.db made before gets the column
+L1 = {"30": [120.0, 3], "60": [110.0, 5], "each": 100.0, "over": False, "on": True}
+L2 = dict(L1, each=110.0, over=True)
+buyers.no_orders(old, [no(t2, True, "sold before we read it", item_id=16, lows=L1),
+                       no(t2, True, "sold before we read it", item_id=16, lows=L2),
+                       no(t2, True, "sold before we read it", item_id=17, seller="Over", price=330, lows=L2)], lambda i: "etc")
+un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, lambda i: "etc", now=nowt)["unordered"]}
+checks.append(("no orders: the low line's numbers at the first sending kept and shown; none before them",
+               {i: un[i]["lows"] for i in (12, 16, 17)}, {12: None, 16: L1, 17: L2}))
+page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
+checks.append(("the page: a no-order the line refuses is 'over low line', and the edge leaves those rows out",
+               ('verdict: x.lows && x.lows.over && x.lows.on ? "over_line" : "no_order"' in page,
+                'r.verdict !== "relisted" && r.verdict !== "over_line"' in page), (True, True)))
 
 # items the buyer never buys (owner, 2026-12-09, AP Reset Scroll: "why are we even buy triggering it"): an NX item
 # untradable after a trade by the server's labels or by the scraper's reason, left out as they come and when shown

@@ -179,15 +179,17 @@ function render() {
     <span class="muted">in the last ${W}</span>`;
   // (the market edge from the trades table's own rows: every listing the buy rule would take, ours the ones we bought;
   //  a bait relist isn't one. Owner, 2026-12-05: "the market edge should be based on everything that we would buy")
+  //  Not one the low line refuses, order or no-order: not a trade we'd make (owner, 2026-12-09: "anything that is
+  //  considered market edge should be things we would trade")
   const byKind = {}, all = {ours: [0, 0], all: [0, 0]};
-  tradeRows().filter(r => r.verdict !== "relisted").forEach(r => {
+  tradeRows().filter(r => r.verdict !== "relisted" && r.verdict !== "over_line").forEach(r => {
     const c = byKind[r.kind] = byKind[r.kind] || {ours: [0, 0], all: [0, 0]}, mine = r.verdict === "bought" || r.verdict === "bought_part";
     [c, all].forEach(x => { x.all[0] += r.units || 0; x.all[1] += r.profit || 0; if (mine) { x.ours[0] += r.units || 0; x.ours[1] += r.profit || 0; } });
   });
   const share = r => r.all[1] > 0 ? (100 * r.ours[1] / r.all[1]).toFixed(1) + "%" : "—";
   $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
     <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.all[1])}</b> all market</span>
-    <span class="muted" title="profit of every listing the buy rule would take: the trades table's rows">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
+    <span class="muted" title="profit of every listing the buy rule would take and the low line lets through: the trades table's rows, less those over the low line">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
   const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${share(r)}</td><td>${fmt(r.ours[0])}</td>
     <td>${fmt(r.ours[1])}</td><td>${fmt(r.all[0])}</td><td>${fmt(r.all[1])}</td></tr>`;
   $("edgeKinds").innerHTML = Object.entries(byKind).sort((a, b) => b[1].all[1] - a[1].all[1]).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
@@ -209,7 +211,8 @@ function render() {
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
     (f.length ? `<tr><td class="l" colspan="7"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="9">No sales matched to our buys in the last ${W}.</td></tr>`);
   $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
-    Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee;
+    Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee,
+    less those over the low line (orders it refused, and no-orders it would have);
     a "no order" comes in with the buy orders, the moment the scraper reads the shop (sold before we read it, or skipped there, with why).
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
@@ -235,8 +238,11 @@ function tradeRows() {
     low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
     account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
     to_shop: x.to_shop_s, to_bought: x.to_bought_s, read: x.last_read_s}));
+  // (a no-order the low line would have refused had we ordered it: "over low line", as an order it refuses)
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
-    name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order",
+    name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null,
+    verdict: x.lows && x.lows.over && x.lows.on ? "over_line" : "no_order",
+    low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
     account: "", ch: x.channel, room: x.room, read: x.last_read_s,
     why: `${x.seller || "?"}'s shop: ${x.sold_at && x.sold_at === x.first_seen ? `sold before a scraper saw it listed (seen sold ${when(x.sold_at)})`
       : `${x.why ? `${x.why}; ` : ""}first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));

@@ -145,6 +145,19 @@ kept = sqlite3.connect(cs.EDGE_DB_PATH).execute("SELECT item_id, seller, each, w
 checks.append(("a no-order: no id, no order made, kept for the Buyers tab with why, sold",
                (nid, cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0] - n_before, kept),
                ([None], 0, [(SCROLL, "Jill", 500.0, "sold before we read it", 1)])))
+# ... judged by the line as an order of it would have been, never taking the offer (owner, 2026-12-09: "anything that is
+# considered market edge should be things we would trade"): the Buyers tab leaves one over the line out of the edge
+cs.post_orders({"orders": [dict(order(10, 1150, "Kay", 30), no_order="sold before we read it", sold=True)]})
+nl = {s_: json.loads(l_) for s_, l_ in sqlite3.connect(cs.EDGE_DB_PATH).execute("SELECT seller, lows FROM offers")}
+checks.append(("... its numbers kept: 500 under the line, 1,150 over it (the line on)",
+               {s_: (l_["30"], l_["each"], l_["over"], l_["on"]) for s_, l_ in nl.items()},
+               {"Jill": ([1200.0, 1], 500.0, False, True), "Kay": ([1200.0, 1], 1150.0, True, True)}))
+checks.append(("... and the lowest other offer doesn't move: we didn't buy it",
+               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
+cs.post_orders({"orders": [dict(order(10, 1150, "Kay", 30), no_order="sold before we read it", sold=True, low_key=["x"])]})
+checks.append(("... a later sending keeps the first numbers; a key that is no text is no reason to lose it",
+               json.loads(sqlite3.connect(cs.EDGE_DB_PATH).execute("SELECT lows FROM offers WHERE seller = 'Kay'").fetchone()[0])["at"],
+               nl["Kay"]["at"]))
 
 # equipment: by the copy, and only with the copy's key from the PC
 old, = cs.post_orders({"orders": [order(8, 1_900_000, "Ivy", 27, item=EQ)]})["ids"]

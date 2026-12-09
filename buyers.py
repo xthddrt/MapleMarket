@@ -30,7 +30,7 @@ SCHEMA = """
 EDGE_SCHEMA = """
     CREATE TABLE IF NOT EXISTS offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT,
         each REAL, units INTEGER, fair REAL, channel INTEGER, room INTEGER, first_seen TEXT, last_seen TEXT,
-        sold_at TEXT, sold_units INTEGER, why TEXT);
+        sold_at TEXT, sold_units INTEGER, why TEXT, lows TEXT);
     CREATE INDEX IF NOT EXISTS offers_seen ON offers(last_seen);
     CREATE INDEX IF NOT EXISTS offers_sold ON offers(sold_at);
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v);
@@ -544,11 +544,13 @@ def never_bought(iid, why=None, untradable=()):
 def no_orders(edge, rows, group_of, untradable=()):
     """The scrapers' "no order" offers (buyer.no_order, sent with the orders: POST /api/orders) into edge.offers, one row
     an offer (offer_key): first seen at its first sending, sold_at once a scraper read it sold, why the first reason
-    given. Rows of an item never bought (never_bought) or with no price or time are left out. Offers last seen 8 days ago
-    go."""
+    given, lows the low line's numbers at its first sending (central_server._judge_no_order; JSON, as an order's). Rows
+    of an item never bought (never_bought) or with no price or time are left out. Offers last seen 8 days ago go."""
     edge.executescript(EDGE_SCHEMA)
-    if "why" not in {r[1] for r in edge.execute("PRAGMA table_info(offers)")}:   # (an edge.db made before 2026-12-09)
-        edge.execute("ALTER TABLE offers ADD COLUMN why TEXT")
+    have = {r[1] for r in edge.execute("PRAGMA table_info(offers)")}
+    for col in ("why", "lows"):   # (an edge.db made before 2026-12-09)
+        if col not in have:
+            edge.execute(f"ALTER TABLE offers ADD COLUMN {col} TEXT")
     for o in rows:
         try:
             iid, t, price = int(o["item_id"]), utc(o.get("seen_at")), float(o["price"])
@@ -558,21 +560,25 @@ def no_orders(edge, rows, group_of, untradable=()):
         if t is None or not price > 0 or never_bought(iid, o.get("no_order"), untradable):
             continue
         at = iso(t)
+        lows = json.dumps(o["lows"], separators=(",", ":")) if isinstance(o.get("lows"), dict) else None
         edge.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, "
-                     "last_seen, sold_at, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE "
-                     "SET last_seen = MAX(last_seen, excluded.last_seen), units = MAX(units, excluded.units), "
-                     "sold_at = COALESCE(sold_at, excluded.sold_at), why = COALESCE(why, excluded.why)",
+                     "last_seen, sold_at, why, lows) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO "
+                     "UPDATE SET last_seen = MAX(last_seen, excluded.last_seen), units = MAX(units, excluded.units), "
+                     "sold_at = COALESCE(sold_at, excluded.sold_at), why = COALESCE(why, excluded.why), "
+                     "lows = COALESCE(lows, excluded.lows)",
                      (offer_key(o.get("seller"), iid, each, o.get("serial")), iid, o.get("item_name"), group_of(iid),
                       o.get("seller"), each, int(o.get("units") or 1), o.get("fair"), o.get("channel"), o.get("room"), at,
-                      at, at if o.get("sold") else None, str(o["no_order"])[:300]))
+                      at, at if o.get("sold") else None, str(o["no_order"])[:300], lows))
     edge.execute("DELETE FROM offers WHERE last_seen < ?", (iso(time.time() - 8 * 86400),))
     edge.commit()
 
 
 def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
     """{unordered: every listing the buy rule would take, first seen in the window, that had no buy order of ours, sold or
-    not, newest first, at its whole listing's profit; since}. The market is everything we would buy (owner, 2026-12-05:
-    "the market edge should be based on everything that we would buy"): the page adds these to our orders."""
+    not, newest first, at its whole listing's profit, with the low line's numbers at its first sighting (lows); since}.
+    The market is everything we would buy (owner, 2026-12-05: "the market edge should be based on everything that we
+    would buy"): the page adds these to our orders, leaving out the orders and no-orders the low line refuses (owner,
+    2026-12-09: "anything that is considered market edge should be things we would trade")."""
     import buy_rule
     now = now or time.time()
     lo = iso(now - hours * 3600)
@@ -580,16 +586,21 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
         "SELECT seller, item_id, price, bundle_size, serial FROM buy_orders WHERE julianday(created_at) >= julianday(?) - 1",
         (lo,))}   # (an order made up to a day before the window, for a listing first seen in it)
     unordered = []
-    has_why = "why" in {r[1] for r in edge.execute("PRAGMA table_info(offers)")}
-    for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at, why in edge.execute(
+    have = {r[1] for r in edge.execute("PRAGMA table_info(offers)")}
+    col = lambda c: c if c in have else "NULL"   # noqa: E731  (an edge.db made before the column)
+    for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at, why, lows in edge.execute(
             "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at, "
-            f"{'why' if has_why else 'NULL'} FROM offers WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
+            f"{col('why')}, {col('lows')} FROM offers WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
         if key in ordered or never_bought(iid, why, untradable):   # (the not-traded list: owner, 2026-12-06)
             continue
         u = units or 1
+        try:
+            lows = json.loads(lows) if lows else None
+        except ValueError:
+            lows = None
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
                           "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,
-                          "profit": round(buy_rule.list_profit(fair, each, u)) if fair else 0})
+                          "lows": lows, "profit": round(buy_rule.list_profit(fair, each, u)) if fair else 0})
     unordered.sort(key=lambda r: r["first_seen"], reverse=True)
     return {"unordered": unordered, "since": _meta(edge, "since")}
 

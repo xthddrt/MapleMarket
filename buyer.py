@@ -503,6 +503,7 @@ def no_order(it, first_slot, room, seller, row, units, why):
                  "channel": sr.CHANNEL, "room": room, "seller": seller, "seller_id": sr.CURRENT_SELLER_ID, "slot": slot,
                  "item_id": it["item_id"], "item_name": it["item_name"], "price": it["price"],
                  "bundle_size": it["bundle_size"], "units": units, "fair": row["fair"], "serial": it.get("serial"),
+                 "low_key": low_key(it, row),   # (judged by the low line as an order: central_server._judge_no_order)
                  "no_order": why, "sold": bool(it.get("sold"))})
     print(f"      no order: {it['item_name']} slot {slot}: {why}", flush=True)
 

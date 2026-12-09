@@ -1123,6 +1123,24 @@ def _judge_order(row):
     return lows, None
 
 
+def _judge_no_order(o):
+    """A no-order beside the lowest other offers as an order of it would have been judged at the same moment
+    (_judge_order, never taking it: we didn't buy it), or None: not judged (no key). The Buyers tab leaves one the line
+    refuses out of the market edge (owner, 2026-12-09: "anything that is considered market edge should be things we
+    would trade")."""
+    row = {c: o.get(c) for c in ("item_id", "price", "bundle_size", "low_key", "seller_id", "seller")}
+    if not isinstance(row["low_key"], str) or len(row["low_key"]) > 300:
+        row["low_key"] = None
+    key, each = _order_key(row)
+    if key is None:
+        return None
+    now = int(time.time() * 1000)
+    lows = LOWS.lows(key, now, row["seller_id"], row["seller"])
+    lows.update(at=now, scans_30=LOWS.scans_30(now), each=each, over=low_offers.over_line(each, lows),
+                on=os.path.exists(LOW_LINE_ON))
+    return lows
+
+
 def _blocked_seller(name):
     """True if this seller name was read under a blocked account number (trade_items.BLOCKED_SELLER_IDS; owner,
     2026-12-04: "skip all shops with that seller number"). Orders carry the name only."""
@@ -1154,6 +1172,10 @@ def post_orders(body):
         try:
             for o in body["orders"]:
                 if o.get("no_order"):
+                    try:
+                        o["lows"] = _judge_no_order(o)
+                    except Exception as e:   # noqa: BLE001  (kept unjudged: counted in the edge as before)
+                        print(f"lowest offers: no-order not judged: {type(e).__name__}: {e}", flush=True)
                     no.append(o)
                     ids.append(None)
                     continue

@@ -1464,3 +1464,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    trade to be 100k+". `equip_feed.MIN_FAIR` 60,000 -> 100,000 (on the copy's list fair, `sell`; the Equipment tab's
    copy too). The base copies of Pansy Earrings and Blue Sauna Robe (`equip_feed.BASE_ANY_FAIR`, 2026-12-05) are still
    bought at any fair; NX pieces and star sets keep `buy_rule.PIECE_MIN_FAIR` (40,000). A PC uses it from its next start.
+132. **Market edge: only trades we'd make (2026-12-09, late)**: "anything that is considered market edge should be
+   things we would trade". The Buyers tab's market edge (our share, ours, all market, the breakdown) leaves out every
+   row the low line refuses: buy orders it skipped (`over_line`), and no-orders it would have skipped. Each no-order is
+   now judged at the server the moment it arrives, as an order of it would have been (`central_server._judge_no_order`:
+   the lowest other offer of the last 30 min, its own seller left out, never "taken"), and its numbers are kept in
+   edge.db (`offers.lows`); such a row shows "over low line" with its Low 30m. No-orders from before have no numbers and
+   stay counted. Equipment no-orders carry the copy's key from each PC's next start (`buyer.no_order` low_key).
