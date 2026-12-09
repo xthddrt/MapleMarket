@@ -1931,7 +1931,8 @@ def order_results(body):
 # THE CHANNEL QUEUE (owner, 2026-12-05: "way too many rules"; "i want it simple and correct and addresses the main edge
 # cases"). Five rules, the server's in claim_channel, the runner's in room_mover.enter_stalest:
 #   1. the channels stand in one line, ordered by when each was last taken by a PC that then scraped it (channel_line);
-#   2. a PC asking gets the first channel in line that no other PC is in;
+#   2. a PC asking gets the first channel in line that no other PC is in (first: the longest wait over its turns, a
+#      channel with one busy room or none waiting 2 or 3 times as long as a busier one: channel_turns);
 #   3. a PC is in its channel until it asks for the next; one gone quiet CLAIM_IDLE_S is no longer in it (live_claims);
 #   4. a channel moves to the back of the line only once scraped: refused or abandoned, it keeps its place;
 #   5. a channel that refuses entry is tried room_mover.CHANNEL_TRIES times, then the next in line is asked for.
@@ -2056,6 +2057,10 @@ def claim_channel(body):
                        (done, mine[1] if mine and mine[0] == done else None))
         held = {ch: at for ch, m, at in live if m != machine}
         line = dict(db.execute("SELECT channel, taken_at FROM channel_line"))
+        # (each channel's time since it was last taken, over its turns: a channel every 2nd turn is handed out once it
+        #  has waited twice as long as one every turn; never taken: first)
+        waited = dict(db.execute("SELECT channel, (julianday('now') - julianday(taken_at)) * 86400.0 FROM channel_line"))
+        turns = channel_turns(db)
         place = {c: i for i, c in reversed(list(enumerate(cands)))}
         rooms = None
         if body.get("patrol") and len({m for _, m, _ in live} | {machine}) >= PATROL_MIN_PCS and patroller(machine):
@@ -2067,7 +2072,8 @@ def claim_channel(body):
                 db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND looked_at IS NULL "
                            f"AND room IN ({', '.join('?' * len(rooms))})", (pick, *rooms))
         if rooms is None:
-            pick = min((c for c in cands if c not in held), key=lambda c: (line.get(c, ""), place[c]), default=None)
+            pick = min((c for c in cands if c not in held), default=None, key=lambda c: (
+                -(float("inf") if waited.get(c) is None else waited[c] / turns.get(c, 1)), place[c]))
         skip = skip_rooms(db, pick) if rooms is None and pick is not None and body.get("skip") else []
         if pick is not None:
             db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) VALUES "
@@ -2245,8 +2251,18 @@ def buyer_patrol(body):
 SKIP_NEW_S = 1800           # new shops are counted over this long (owner: "we'll use the 30min")
 SKIP_MEMORY_S = 6 * 3600    # a shop number not listed in the room this long is new again
 SKIP_STALE_S = 2 * 3600     # a room nobody reported this long is not left out
-SKIP_PASSES = ((9, 1), (4, 2), (2, 3), (0, 12))   # (from this many points, every k-th pass); points = the shops
-#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S
+SKIP_PASSES = ((9, 1), (4, 3), (2, 6), (0, 24))   # (from this many points, every k-th pass); points = the shops
+#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S. (Was every 2nd, 3rd and
+#                             12th. Owner, 2026-12-09: "you need to be very aggressive we are missing alot of trades";
+#                             then "yes make stricter room tier": 19 of the 20 deals sold before we read them from 13:57
+#                             to 14:20 were in rooms with 11-23 shops, every-pass rooms, 14 of them last seen 23-43 min
+#                             before, the packets off and the PCs restarting after the patch)
+# The channels' turns (owner, 2026-12-09: "also weight channel claims as well by their importance"): a channel with 2
+# busy rooms (SKIP_PASSES' every-pass points) or more is handed out every turn of the line, one with a single busy
+# room every 2nd, one with none every 3rd (channel_turns). 14:05-14:24 that day, after the patch: channels 13-40 held
+# 23% of the shops and took 46% of the fleet's time, channel changes 18% of it; 17 of the 40 channels had one busy
+# room (their room 1) and 6 none.
+CHANNEL_TURNS = ((2, 1), (1, 2), (0, 3))   # (from this many busy rooms, every k-th turn)
 
 
 def skip_passes(shops, new):
@@ -2278,16 +2294,31 @@ def room_seen(db, ch, room, ids, shops, now=None):
 def skip_rooms(db, channel, now=None):
     """The rooms of `channel` to leave out of the pass being handed out, each counted as skipped once more: a room
     comes every skip_passes-th pass by its last visit's shops and its new shops of the last SKIP_NEW_S. Never a room
-    whose last visit came without its shop numbers, or one not reported for SKIP_STALE_S (unknown: every pass)."""
+    whose last visit came without its shop numbers, or one not reported for SKIP_STALE_S (unknown: every pass).
+    In the order they were last visited, the longest ago first: a scraper left with none of its rooms to visit visits
+    that one (room_mover.left_out)."""
     now = time.time() if now is None else now
     out = []
     for room, at, ids_at, shops, new, skipped in db.execute(
-            "SELECT room, at, ids_at, shops, new, skipped FROM room_skip WHERE channel = ?", (channel,)):
+            "SELECT room, at, ids_at, shops, new, skipped FROM room_skip WHERE channel = ? ORDER BY at, room", (channel,)):
         if ids_at == at and now - at <= SKIP_STALE_S and skipped + 1 < skip_passes(
                 shops or 0, sum(n for t, n in json.loads(new or "[]") if t > now - SKIP_NEW_S)):
             out.append(room)
     db.executemany("UPDATE room_skip SET skipped = skipped + 1 WHERE channel = ? AND room = ?", [(channel, r) for r in out])
-    return sorted(out)
+    return out
+
+
+def channel_turns(db, now=None):
+    """{channel: every how many turns of the line it is handed out (CHANNEL_TURNS)} by its busy rooms: those with
+    SKIP_PASSES' every-pass points by their last visit (the shops standing then, by the game server's list or the
+    screen, + 2 x the new ones of the last SKIP_NEW_S). A channel with no room reported isn't in it: every turn."""
+    now = time.time() if now is None else now
+    least = SKIP_PASSES[0][0]
+    busy = {}
+    for ch, shops, new in db.execute("SELECT channel, shops, new FROM room_skip"):
+        points = (shops or 0) + 2 * sum(n for t, n in json.loads(new or "[]") if t > now - SKIP_NEW_S)
+        busy[ch] = busy.get(ch, 0) + (points >= least)
+    return {ch: next(k for n, k in CHANNEL_TURNS if b >= n) for ch, b in busy.items()}
 
 
 # ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the

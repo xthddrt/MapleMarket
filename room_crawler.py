@@ -1417,6 +1417,17 @@ def _noticed():
     return orders.noticed_note()
 
 
+def skip_ids(view, shops):
+    """The room's shop numbers for the skip rule (store.report_room_spots' ids): by the game server's list `view` when
+    there is one; without it (packets off) none for a room the screen look found no shop in, the room known empty, and
+    None (unknown: every pass) for one with shops. (Owner, 2026-12-09: "lets add skipping when packets are off for
+    fully empty rooms": 13:10-13:50 that day, the packets off after the patch, 73-83% of the fleet's room visits were
+    to empty rooms.)"""
+    if view is not None:
+        return [int(s["shop_id"]) for s in view.values()]
+    return None if shops else []
+
+
 def crawl_room(hwnd, db, room=None, targets=None, empty=False):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
     screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops. empty: the game
@@ -1960,7 +1971,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                                     setup=None if view is None else [[int(o), int(s["shop_id"])] for o, s in view.items()
                                                                      if s.get("users") == 1],
                                     # (every shop number in the room: the skip rule's new shops; OWNER_DECISIONS 97)
-                                    ids=None if view is None else [int(s["shop_id"]) for s in view.values()])
+                                    ids=skip_ids(view, shops))
         except Exception as e:   # noqa: BLE001  (never the crawl's problem)
             print(f"  (the room's free spots weren't counted: {type(e).__name__}: {e})")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;

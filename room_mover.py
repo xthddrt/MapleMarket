@@ -3349,10 +3349,16 @@ SKIP = [None]     # ... and, for a PC following the skip rule: (the channel, its
 
 
 def left_out(todo, on):
-    """The rooms of `todo` the server left out of this pass of channel `on` (SKIP), or none of them when that would be
-    every room."""
-    out = [r for r in todo if SKIP[0] is not None and SKIP[0][0] == on and r in SKIP[0][1]]
-    return out if len(out) < len(todo) else []
+    """The rooms of `todo` the server left out of this pass of channel `on` (SKIP). When that is every room, all but
+    the one the server lists first (the one visited longest ago: central_server.skip_rooms): one room, not a channel
+    change for nothing. (Before 2026-12-09 every room was visited then: up to 20 rooms of a near-empty channel; owner:
+    "fix 4 as well which is full channel skipping".)"""
+    if SKIP[0] is None or SKIP[0][0] != on:
+        return []
+    out = [r for r in todo if r in SKIP[0][1]]
+    if out and len(out) == len(todo):
+        out.remove(next(r for r in SKIP[0][1] if r in out))
+    return out
 
 
 def walk_line(cands):
@@ -3697,7 +3703,7 @@ def _main(argv=None):
                 print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN:.0f} min: "
                       "not again")
             # (the skip rule: the rooms the server left out of this pass, few shops and none new; never all of them,
-            #  a channel change for nothing)
+            #  a channel change for nothing: then the one visited longest ago is kept)
             out = left_out(todo, on) if oldest else []
             if out:
                 todo = [r for r in todo if r not in out]

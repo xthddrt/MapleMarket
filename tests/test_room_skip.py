@@ -1,11 +1,16 @@
 """The skip rule (owner, 2026-12-07: "if we have a skip rule by new shops, how would you construct it. we'll use the
 30min ... zero new shop and zero shops period you might visit it once every N (large number) pass", then on the points
 rule: "yes build this and push and merge and deploy it"; OWNER_DECISIONS 97): a room's points are its shops standing
-+ 2 x its new shops of the last 30 min; 9+ comes every pass, 4-8 every 2nd, 2-3 every 3rd, 0-1 every 12th. Every
++ 2 x its new shops of the last 30 min; 9+ comes every pass, 4-8 every 3rd, 2-3 every 6th, 0-1 every 24th (every
+2nd, 3rd and 12th until 2026-12-09, owner: "yes make stricter room tier"). Every
 scraper's room report carries the room's shop numbers (store.report_room_spots), the server keeps each room's state
 (central_server.room_seen) and hands a PC following the rule (every Wayland scraper unless its config says "skip_rooms":
 false, another PC with "skip_rooms": true; OWNER_DECISIONS 98) the rooms to leave out
-with its channel claim (skip_rooms), and that scraper leaves them out of the pass (room_mover.SKIP).
+with its channel claim (skip_rooms), and that scraper leaves them out of the pass (room_mover.SKIP), all but the
+one visited longest ago when that would be every room (owner, 2026-12-09: "fix 4 as well which is full channel
+skipping"). Without the game server's list a room the screen shows empty still counts (room_crawler.skip_ids:
+"skipping when packets are off for fully empty rooms"), and a channel with one busy room or none is handed out every
+2nd or 3rd turn (central_server.channel_turns: "weight channel claims as well by their importance").
 Temp folder, no game, no network. Run: python tests/test_room_skip.py"""
 import json
 import os
@@ -28,11 +33,11 @@ cs.DB = cs.open_db()
 db = cs.ops()
 
 # ---- the points
-checks.append(("9 shops: every pass; 8: every 2nd; 7 and a new one (9 points): every pass",
-               (cs.skip_passes(9, 0), cs.skip_passes(8, 0), cs.skip_passes(7, 1)), (1, 2, 1)))
-checks.append(("4 shops: every 2nd; 3: every 3rd; an empty room with one new shop (2 points): every 3rd",
-               (cs.skip_passes(4, 0), cs.skip_passes(3, 0), cs.skip_passes(0, 1)), (2, 3, 3)))
-checks.append(("1 shop or none, nothing new: every 12th", (cs.skip_passes(1, 0), cs.skip_passes(0, 0)), (12, 12)))
+checks.append(("9 shops: every pass; 8: every 3rd; 7 and a new one (9 points): every pass",
+               (cs.skip_passes(9, 0), cs.skip_passes(8, 0), cs.skip_passes(7, 1)), (1, 3, 1)))
+checks.append(("4 shops: every 3rd; 3: every 6th; an empty room with one new shop (2 points): every 6th",
+               (cs.skip_passes(4, 0), cs.skip_passes(3, 0), cs.skip_passes(0, 1)), (3, 6, 6)))
+checks.append(("1 shop or none, nothing new: every 24th", (cs.skip_passes(1, 0), cs.skip_passes(0, 0)), (24, 24)))
 
 # ---- a room's state: its shops standing, its new shops of the last 30 min
 T = 1_000_000.0
@@ -63,8 +68,8 @@ checks.append(("a visit without the shop numbers (an older PC): the room is unkn
 # ---- the claim: the rooms to leave out, each skipped pass counted, a visit starts the count again
 cs.put_room_spots({"machine": "pc1", "rooms": [
     {"channel": 4, "room": 1, "free": 2, "shops": 10, "setup": [], "ids": list(range(100, 110))},   # 10 points: every pass
-    {"channel": 4, "room": 2, "free": 9, "shops": 5, "setup": [], "ids": [201, 202, 203, 204, 205]},  # 5: every 2nd
-    {"channel": 4, "room": 13, "setup": [], "ids": []},                                              # 0: every 12th
+    {"channel": 4, "room": 2, "free": 9, "shops": 5, "setup": [], "ids": [201, 202, 203, 204, 205]},  # 5: every 3rd
+    {"channel": 4, "room": 13, "setup": [], "ids": []},                                              # 0: every 24th
     {"channel": 4, "room": 6, "free": 20, "shops": 0}]})                                             # no numbers: unknown
 claim = lambda skip=True, **kw: cs.claim_channel({"machine": "pc1", "candidates": [4], "scraped": None, "skip": skip, **kw})
 checks.append(("a PC not told to follow the rule: no rooms left out", claim(skip=False).get("skip_rooms"), None))
@@ -72,16 +77,18 @@ r = cs.claim_channel({"machine": "pc1", "candidates": [4], "scraped": None})
 checks.append(("... nor one on older code (no word of it in its claim)", r.get("skip_rooms"), None))
 checks.append(("the PC told to: the 5-shop room and the empty one are left out; never the full room, the room without "
                "its shop numbers, or a room never reported", claim().get("skip_rooms"), [2, 13]))
-checks.append(("the next pass: the 5-shop room is due (every 2nd), the empty one still out", claim().get("skip_rooms"), [13]))
+checks.append(("the next pass: both still out", claim().get("skip_rooms"), [2, 13]))
+checks.append(("the third: the 5-shop room is due (every 3rd), the empty one still out", claim().get("skip_rooms"), [13]))
 checks.append(("a due room that wasn't visited stays due", claim().get("skip_rooms"), [13]))
 cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 4, "room": 2, "free": 9, "shops": 5, "setup": [],
                                                "ids": [201, 202, 203, 204, 205]}]})
-checks.append(("its visit starts its count again: out of the next pass", claim().get("skip_rooms"), [2, 13]))
-outs = [13 in (claim().get("skip_rooms") or []) for _ in range(8)]   # (passes 5 to 12 since the empty room's visit)
-checks.append(("the empty room is left out of 11 passes and due on the 12th", outs, [True] * 7 + [False]))
+checks.append(("its visit starts its count again: out of the next pass; listed by their last visit, the longest ago "
+               "first", claim().get("skip_rooms"), [13, 2]))
+outs = [13 in (claim().get("skip_rooms") or []) for _ in range(19)]   # (passes 6 to 24 since the empty room's visit)
+checks.append(("the empty room is left out of 23 passes and due on the 24th", outs, [True] * 18 + [False]))
 cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 4, "room": 13, "setup": [[9, 777]], "ids": [777]}]})
-checks.append(("a new shop in the empty room (1 shop + 2 x 1 new = 3 points): every 3rd pass",
-               [13 in (claim().get("skip_rooms") or []) for _ in range(3)], [True, True, False]))
+checks.append(("a new shop in the empty room (1 shop + 2 x 1 new = 3 points): every 6th pass",
+               [13 in (claim().get("skip_rooms") or []) for _ in range(6)], [True] * 5 + [False]))
 db.execute("UPDATE room_skip SET at = at - 3 * 3600, ids_at = ids_at - 3 * 3600 WHERE channel = 4 AND room = 2")
 db.commit()
 cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 4, "room": 13, "setup": [], "ids": []}]})
@@ -96,7 +103,47 @@ r = claim(patrol=True)
 checks.append(("a patrol stop has its own rooms: nothing left out, no skipped pass counted",
                (r.get("rooms"), r.get("skip_rooms")), ([2], None)))
 
+# ---- the channels' turns: by their busy rooms (every-pass points), a quiet channel waits longer for its turn
+cs.put_room_spots({"machine": "pc3", "rooms": [
+    {"channel": 20, "room": 1, "setup": [], "ids": list(range(1, 11))},          # 2 busy rooms: every turn
+    {"channel": 20, "room": 2, "setup": [], "ids": list(range(11, 21))},
+    {"channel": 21, "room": 1, "setup": [], "ids": list(range(21, 33))},         # 1 busy room (12 shops): every 2nd
+    {"channel": 21, "room": 2, "setup": [], "ids": [33, 34, 35]},
+    {"channel": 22, "room": 1, "setup": [], "ids": [36, 37]},                    # none: every 3rd
+    {"channel": 22, "room": 2, "free": 20, "shops": 9}]})                        # (9 on the screen: busy all the same)
+turns = cs.channel_turns(db)
+checks.append(("2 busy rooms: every turn; 1: every 2nd; 9 shops seen on the screen count too (channel 22's room 2)",
+               [turns.get(c) for c in (20, 21, 22, 23)], [1, 2, 2, None]))
+cs.put_room_spots({"machine": "pc3", "rooms": [{"channel": 22, "room": 2, "setup": [], "ids": []}]})
+checks.append(("no busy room: every 3rd; a channel never reported: every turn (not in it)",
+               [cs.channel_turns(db).get(c) for c in (22, 23)], [3, None]))
+
+
+def line_at(**ago):
+    for ch, s in ago.items():
+        db.execute("INSERT OR REPLACE INTO channel_line (channel, taken_at) VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', "
+                   "'now', ?))", (int(ch[1:]), f"-{s} seconds"))
+    db.commit()
+
+
+pick = lambda *c: cs.claim_channel({"machine": "pc3", "candidates": list(c), "scraped": None})["channel"]
+line_at(c20=100, c21=150, c22=250)
+checks.append(("taken 100, 150 and 250 s ago: channel 20 (100 / 1) before 22 (250 / 3 = 83) and 21 (150 / 2 = 75)",
+               pick(20, 21, 22), 20))
+line_at(c20=100, c21=250, c22=250)
+checks.append(("channel 21 taken 250 s ago (250 / 2 = 125): its turn", pick(20, 21, 22), 21))
+checks.append(("a channel never taken comes first", pick(20, 21, 22, 23), 23))
+db.execute("DELETE FROM room_skip WHERE channel IN (20, 21, 22)")
+db.commit()
+line_at(c20=100, c21=150, c22=250)
+checks.append(("every channel every turn: the one taken longest ago, as before", pick(20, 21, 22), 22))
+
 # ---- the scraper: the shop numbers go with its room report; a claim's left-out rooms are kept for the pass
+import room_crawler   # noqa: E402
+checks.append(("the shop numbers for the rule: the game server's list; without it none for a room the screen showed "
+               "empty, unknown for one with shops", (room_crawler.skip_ids({7: {"shop_id": 41}, 8: {"shop_id": 42}}, []),
+                                                    room_crawler.skip_ids(None, []), room_crawler.skip_ids(None, [(1, 2)])),
+               ([41, 42], [], None)))
 sent = []
 saved = sync_client.configured, sync_client.load_config, sync_client.post
 sync_client.configured = lambda: True
@@ -143,7 +190,8 @@ try:
                    (got, sent[0][1]["skip"], room_mover.SKIP[0]), ((8, None), True, (8, [11, 3]))))
     checks.append(("those rooms are left out of that channel's pass, not another channel's",
                    (room_mover.left_out([1, 2, 3, 11, 12], 8), room_mover.left_out([1, 2, 3, 11, 12], 9)), ([3, 11], [])))
-    checks.append(("never every room: a channel change for nothing", room_mover.left_out([3, 11], 8), []))
+    checks.append(("never every room, a channel change for nothing: the one the server lists first (visited longest "
+                   "ago) is kept", (room_mover.left_out([3, 11], 8), room_mover.left_out([3], 8)), ([3], [])))
     room_mover.claim_channel([8], keep_line=False)
     checks.append(("a late claim (a channel entered unclaimed) neither asks nor forgets the pass's rooms",
                    (sent[-1][1]["skip"], room_mover.SKIP[0]), (False, (8, [11, 3]))))
