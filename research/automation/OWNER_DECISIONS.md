@@ -1264,3 +1264,26 @@ this file behind the live code); each cites the commit that carries the owner's 
    (research/offer_filter: every offer read 11-10 to 12-09 through today's rule): the 26 days before the crash +195.7M
    without the line, +192.1M with it; the crash night -52.2M without, +5.4M with. Known limit: orders that come in the
    ~3 minutes a deploy takes to open the big database find an empty store and are bought as now.
+113. **The stores' list price: toward the lowest other offer of the last 30 minutes, from 300k of fair; built log-only
+   (2026-12-09)**: "list it at the higher of fair OR average of fair and lowest current offer", "only if lowest current
+   offer is above fair" (12-08); "ok i like the 25% cap"; "lets use plain 30min, and i want this to be built for all
+   items including equipments"; asked that day: under 300k "Stay at fair", 1M or more "At the lowest offer", Steely "One
+   rule for all". At each store set-up the store asks the server once for the lowest other offers of what it could list
+   (`store.list_lows`, POST /api/lows: 112's numbers) and `list_rule.py` prices each listing: fair under 300k, at fair
+   as before; 300k to 1M, halfway between fair and the lowest other offer of the last 30 minutes when that offer is
+   above fair; 1M or more, at that offer when it is above fair; never over fair +25%, never under fair; no offer read in
+   the 30 minutes, or no answer from the server: at fair; then the store's rounding (3 leading digits, then 9s, down).
+   Equipment: on the copy's own price (`store.equip_fair`) and identical copies only; its own price-down rules are never
+   undone (`store.equip_limits`): not raised once listed 6 hours unsold (`store.UNSOLD_H`) or while priced down to an
+   identical copy, and never past the cheapest identical copy in the equipment table. `list_rule.MODE`: "off", "log"
+   (built: every store lists as before and writes what the rule would have listed, with the numbers it had, to
+   `logs/list_rule.jsonl`) or "on" (the owner's word; a code change, pulled by the PCs). Steely: 110's own rule
+   (`trade_items.LIST_AT_LOWEST`, the feed's 2-hour "low_ask") is replaced by this one; its selling stays stopped (111).
+   The numbers over time (`low_history.py`): the three numbers and their offer counts of every key, every 10 minutes, in
+   `low_history.db` beside the server's databases; a row only when a key's numbers changed, every snapshot's time kept
+   (a gap is the server down), items 30 days, equipment copies 7 (about 160 MB full); `low_history.at(path, key, time)`
+   answers a point in time. Why these steps: 30 days of scans to 12-08 (6.66M listings of 879 non-equipment items):
+   every % over fair slows a sale and there is no safe band; a mark-up on everything loses, the steps on 300k and up
+   gain a little; by value the 30-minute number predicted best for 300k-1M and close to the 60-minute one for 1M+.
+   Equipment was not in that backtest: on our 12-03..12-09 listings the rule would have raised 132 equipment copies
+   (before their hold rules) and 57 items, so the log-only days are looked at for equipment separately before "on".

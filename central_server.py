@@ -1031,15 +1031,17 @@ def lows_loop():
     """Every LOW_HISTORY_S: the three numbers of every key into the history file (low_history.py; owner, 2026-12-09:
     "for each point in time there are 3 more additional metrics ... and we can build off that"), from memory."""
     import low_history
-    conn = low_history.open(LOW_HISTORY)
+    hist = None
     while True:
         time.sleep(LOW_HISTORY_S)
         try:
+            hist = hist or low_history.open(LOW_HISTORY)
             now = time.time()
-            low_history.write(conn, now, LOWS.snapshot(int(now * 1000)))
+            low_history.write(hist, now, LOWS.snapshot(int(now * 1000)))
             LOW_EQUIP.update(_equip_ids())   # (an item the game added since the start)
-        except Exception as e:   # noqa: BLE001  (a record only)
+        except Exception as e:   # noqa: BLE001  (a record only; the file is opened again at the next snapshot)
             print(f"lowest offers: history not written: {type(e).__name__}: {e}", flush=True)
+            hist = None
 
 
 def post_lows(body):

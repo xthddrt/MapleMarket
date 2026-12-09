@@ -70,6 +70,17 @@ checks.append(("... with the shop reads behind the 30 minutes and the server's t
 checks.append(("... a seller left out on request", cs.post_lows({"keys": [str(SCROLL)], "exclude": 11})["lows"][str(SCROLL)]["30"],
                [1200.0, 1]))
 
+import low_history  # noqa: E402
+now_s = time.time()
+hist = low_history.open(cs.LOW_HISTORY)
+low_history.write(hist, now_s, cs.LOWS.snapshot(int(now_s * 1000)))   # (as central_server.lows_loop does every 10 minutes)
+hist.close()
+checks.append(("the 10-minute history keeps the store's three numbers of a key as they stood",
+               low_history.at(cs.LOW_HISTORY, str(SCROLL), now_s)[1:], (1200, 1, 1000, 2, 1000, 2)))
+checks.append(("... an equipment copy's too, and nothing for an item nobody offers",
+               (low_history.at(cs.LOW_HISTORY, KA, now_s)[1:], low_history.read(cs.LOW_HISTORY, str(NOBODY))),
+               ((None, 0, 2_000_000, 1, 2_000_000, 1), [])))
+
 live = cs.LOWS
 cs.LOWS = low_offers.Store()
 cs.lows_start()
