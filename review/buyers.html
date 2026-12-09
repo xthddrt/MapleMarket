@@ -210,7 +210,7 @@ function render() {
 // (the lowest other offers beside an order when it came, and the low-offer line's verdict: owner, 2026-12-09; "over" in
 //  orange while the line is off: the order went on, the line would have refused it)
 function lowsTitle(l) {
-  const w = (k, t) => `${t} ${l[k] ? `${fmt(l[k][0])} (${l[k][1]} offer${l[k][1] === 1 ? "" : "s"})` : "none"}`;
+  const w = (k, t) => `${t} ${l[k] ? `${fmt(l[k][0])} (${l[k][1]} read)` : "none"}`;   // (offers read: one read twice counts twice)
   return `Lowest other offer: ${w("now", "last 10 min")} · ${w("30", "30 min")} · ${w("60", "60 min")} · ${fmt(l.scans_30)} shop reads in the 30 min`
     + (l.over ? ` · our price is ${(l.each / l["30"][0]).toFixed(2)} of it: over the line${l.on ? ", refused" : " (line off: ordered anyway)"}` : "");
 }

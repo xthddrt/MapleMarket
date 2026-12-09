@@ -155,6 +155,48 @@ os.remove(cs.LOW_LINE_ON)
 off, = cs.post_orders({"orders": [order(12, 950, "Jon", 28)]})["ids"]
 checks.append(("the switch file gone: the line stops refusing at once", row(off)[0], "open"))
 
+odd, = cs.post_orders({"orders": [order(13, 700, "Kim", 29, low_key=["not", "a", "key"])]})["ids"]
+checks.append(("a key that is no text: the order is kept all the same", row(odd)[0], "open"))
+
+# a restart: the scans and the offers our orders took come back; without the equipment list nothing is judged
+before = cs.post_lows({"keys": [str(SCROLL), KA]})["lows"]
+cs.LOWS = low_offers.Store()
+cs.lows_start()
+checks.append(("a restart keeps what our orders of the hour took out of the others' lowest (Alice's 1,000 stays ours)",
+               (cs.post_lows({"keys": [str(SCROLL), KA]})["lows"], before[str(SCROLL)]["30"]), (before, [1200.0, 1])))
+real, held = cs._equip_ids, set(cs.LOW_EQUIP)
+
+
+def no_list():
+    raise cs.sqlite3.OperationalError("no such table: game_items")
+
+
+cs._equip_ids = no_list
+cs.LOW_EQUIP.clear()
+size = cs.LOWS.size()
+cs.ingest({"machine": "pc", "table": "scans", "rows": [scan(1, 31, "Lee", (EQ, 5, 1, A, 0), (SCROLL, 5, 1, None, 0))]})
+blind, = cs.post_orders({"orders": [order(14, 990, "Mia", 32)]})["ids"]
+checks.append(("no equipment list (game_items unread): the upload is taken, nothing kept, the order goes on unjudged",
+               (cs.LOWS.size(), row(blind)), (size, ("open", None, None))))
+cs._equip_ids = real
+cs.LOW_EQUIP.update(held)
+
+# the deploy copies a list of files: every module of ours the server's code imports must be on it
+import ast  # noqa: E402
+import re  # noqa: E402
+files = ast.literal_eval(re.search(r"^FILES = (\[.*?\])", open(os.path.join(ROOT, "deploy", "push_server.py"),
+                                                              encoding="utf-8").read(), re.S | re.M).group(1))
+missing = set()
+for f in files:
+    if f.endswith(".py"):
+        for node in ast.walk(ast.parse(open(os.path.join(ROOT, f), encoding="utf-8").read())):
+            names = ([x.name for x in node.names] if isinstance(node, ast.Import) else
+                     [node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
+            missing |= {m + ".py" for m in (x.split(".")[0] for x in names)
+                        if os.path.exists(os.path.join(ROOT, m + ".py")) and m + ".py" not in files}
+checks.append(("deploy/push_server.py's file list has every module the server's code imports (low_offers, low_history)",
+               sorted(missing), []))
+
 fails = 0
 for name, got, want in checks:
     ok = got == want

@@ -7,7 +7,7 @@ now, lowest ask in the last 30min and lowest ask in the last 60min. and we can b
   the list price  list_rule.py on the selling PCs, through POST /api/lows
 
 An offer: an unsold listing (sold 0, a price) of another seller's shop, EVERY read of it (a later read is fresh proof
-it still stands), counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it
+it still stands; so the count beside a price is offers read: one listing read by two passes counts twice), counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it
 is read, 99% within ~67 s). Price each and key exactly as the fair's quotes (research/lean/sales_fair.new_quotes): a
 star or bullet set its listing's price, anything else price / bundle, none over fair_formula.PRICE_MAX; a non-equipment
 item's key str(item id), a regular equipment copy's f"{item id}|{equip_feed.copy_key(stats)}" (identical copies only:
