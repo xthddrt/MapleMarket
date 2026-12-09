@@ -1276,13 +1276,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    the 30 minutes, or no answer from the server: at fair; then the store's rounding (3 leading digits, then 9s, down).
    Equipment: on the copy's own price (`store.equip_fair`) and identical copies only; its own price-down rules are never
    undone (`store.equip_limits`): not raised once listed 6 hours unsold (`store.UNSOLD_H`) or while priced down to an
-   identical copy, and never past the cheapest identical copy in the equipment table. `list_rule.MODE`: "off", "log"
+   identical copy, and never past the cheapest identical copy in the equipment table that we would not buy ourselves (a bargain is no
+   ceiling). `list_rule.MODE`: "off", "log"
    (built: every store lists as before and writes what the rule would have listed, with the numbers it had, to
    `logs/list_rule.jsonl`) or "on" (the owner's word; a code change, pulled by the PCs). Steely: 110's own rule
    (`trade_items.LIST_AT_LOWEST`, the feed's 2-hour "low_ask") is replaced by this one; its selling stays stopped (111).
    Steely alone is listed at the rule's price in "log" mode as well (`list_rule.ON_ALREADY`), since 110 already listed
    it at the higher of fair and the lowest offer; with the rule "off" it lists at fair.
-   The numbers over time (`low_history.py`): the three numbers and their offer counts of every key, every 10 minutes, in
+   The numbers over time (`low_history.py`): the 30 and 60 minute numbers and how many offers were read for each, of every key, every 10 minutes, in
    `low_history.db` beside the server's databases; a row only when a key's numbers changed, every snapshot's time kept
    (a gap is the server down), items 30 days, equipment copies 7 (about 160 MB full); `low_history.at(path, key, time)`
    answers a point in time. Why these steps: 30 days of scans to 12-08 (6.66M listings of 879 non-equipment items):
