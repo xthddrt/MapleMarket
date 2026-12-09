@@ -149,9 +149,27 @@ def post(cfg, path, data, ctype="application/json", extra=None, timeout=120):
 
 
 def get(cfg, path, timeout=120):
-    req = urllib.request.Request(cfg["server"].rstrip("/") + path, headers={"Authorization": f"Bearer {cfg['token']}"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+    return get_new(cfg, path, None, timeout)[0]
+
+
+def get_new(cfg, path, since, timeout=120):
+    """(data, its Last-Modified), or (None, since) when the server's copy is the one we hold (304, no body: the pricing
+    feed and the equipment table, central_server.send_pulled_file). Asks for gzip: the website's Caddy compresses
+    (the equipment table 8.6 MB -> 3.2, the feed 0.64 -> 0.08; owner, 2026-12-09)."""
+    headers = {"Authorization": f"Bearer {cfg['token']}", "Accept-Encoding": "gzip"}
+    if since:
+        headers["If-Modified-Since"] = since
+    req = urllib.request.Request(cfg["server"].rstrip("/") + path, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read()
+            if r.headers.get("Content-Encoding") == "gzip":
+                body = gzip.decompress(body)
+            return json.loads(body), r.headers.get("Last-Modified")
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and since:
+            return None, since
+        raise
 
 
 def bootstrap(cfg):

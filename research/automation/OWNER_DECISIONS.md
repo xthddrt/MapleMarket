@@ -1411,3 +1411,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    10% / 120 h x (1 - (h/120)^2), so they ease to 0 by 5 days in place of dropping 4.8 and 2.2 points at it (as close to
    the medians or closer: 3.7 points from 4.0, 1.9 as before). Every cut is worked out at each check: after its first
    6 h none moves 3 points in an hour. NX and Use as in 122. `buy_rule.NEW_CUTS` (a, h1, b, h2, k), one formula.
+
+125. **The PCs' fair downloads: gzip, and only a changed file (2026-12-09, late)**: "Build it", after the server report
+   (every runner pulled the pricing feed, 0.64 MB, and the equipment table, 8.6 MB, whole and uncompressed every 5
+   minutes: ~2 GB an hour, nearly all of the server's outbound traffic; ~48 GB on 12-08). `sync_client.get` asks for
+   gzip (the website's Caddy compresses: 8.63 -> 3.27 MB and 0.64 -> 0.08 MB, measured on the live server) and
+   `sync_client.get_new` sends the Last-Modified it holds; `central_server.send_pulled_file` answers 304 with no body
+   when it is the file's (/api/feed, /api/equip-feed). The buyer keeps its copy on a 304. The files change twice an hour
+   (123), so a runner downloads ~7 MB an hour in place of ~111. Old PCs and the old server work with either side.

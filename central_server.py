@@ -33,6 +33,7 @@ sends it again next round, after that row.
     MARKET_ROOT=/srv/market INGEST_TOKEN=... REVIEW_PASSWORD=... python3 central_server.py [--port 8765]
 """
 import argparse
+import email.utils
 import hashlib
 import io
 import json
@@ -3960,6 +3961,31 @@ EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/
 
 
 class Handler(review_server.Handler):
+    def send_pulled_file(self, path, missing):
+        """A file every PC pulls every 5 minutes (the pricing feed, the equipment table): 304 with no body when the PC
+        holds this copy already (its Last-Modified sent back as If-Modified-Since). They change twice an hour; every
+        runner fetched both whole each time, ~2 GB an hour out of the server (owner, 2026-12-09: "Build it")."""
+        if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            return self.send({"error": "unauthorized"}, code=401)
+        try:
+            with open(path, "rb") as fh:
+                stamp = email.utils.formatdate(os.fstat(fh.fileno()).st_mtime, usegmt=True)
+                if self.headers.get("If-Modified-Since") == stamp:
+                    self.send_response(304)
+                    self.send_header("Last-Modified", stamp)
+                    self.end_headers()
+                    return
+                data = fh.read()
+        except OSError:
+            return self.send({"error": missing}, code=404)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Last-Modified", stamp)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in EARLY:
@@ -4279,22 +4305,10 @@ class Handler(review_server.Handler):
                 db.close()
             return self.send({"inventories": [{"machine": m, "taken_at": t, "reason": r, "mesos": me, "items": json.loads(it),
                                                "received_at": rc} for m, t, r, me, it, rc in rows]})
-        if url.path == "/api/feed":   # for the PCs: the pricing feed (research/optimize/export_feed.py, every 15 min)
-            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
-                return self.send({"error": "unauthorized"}, code=401)
-            try:
-                with open(os.path.join(ROOT, "feed_web", "items.json"), "rb") as fh:
-                    return self.send(fh.read())
-            except OSError:
-                return self.send({"error": "no feed yet"}, code=404)
+        if url.path == "/api/feed":   # for the PCs: the pricing feed (research/lean/feed.py, every 30 min)
+            return self.send_pulled_file(os.path.join(ROOT, "feed_web", "items.json"), "no feed yet")
         if url.path == "/api/equip-feed":   # for the PCs: the equipment price table (equip_feed.py; owner, 2026-11-21)
-            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
-                return self.send({"error": "unauthorized"}, code=401)
-            try:
-                with open(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"), "rb") as fh:
-                    return self.send(fh.read())
-            except OSError:
-                return self.send({"error": "no equipment feed yet"}, code=404)
+            return self.send_pulled_file(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"), "no equipment feed yet")
         if url.path == "/api/snapshot":   # for the PCs: a consistent copy of the whole central database
             # (SQLite backup, screenshots not included), with the PCs' token: query everything locally, as on
             # the website PC with deploy/fetch_central.py, without the SSH key (2026-10-10).

@@ -265,8 +265,10 @@ def stock_now():
 
 def _pull_feed():
     try:
-        d = sync_client.get(sync_client.load_config(), "/api/feed", timeout=FEED_TIMEOUT_S)
-        _feed["items"], _feed["meta"] = {r["item_id"]: r for r in d["items"]}, d["meta"]
+        d, lm = sync_client.get_new(sync_client.load_config(), "/api/feed", _feed.get("lm") if _feed["meta"] else None,
+                                    timeout=FEED_TIMEOUT_S)
+        if d is not None:   # (None: the copy we hold is the server's)
+            _feed["items"], _feed["meta"], _feed["lm"] = {r["item_id"]: r for r in d["items"]}, d["meta"], lm
     except Exception as e:   # keep the last one (its age decides)
         note(f"couldn't pull the pricing feed ({type(e).__name__}: {e})")
 
@@ -330,7 +332,10 @@ def _equip_table():
     if now - _equip["pulled"] >= PULL_EVERY_S and sync_client.configured():
         _equip["pulled"] = now
         try:
-            _equip["table"] = sync_client.get(sync_client.load_config(), "/api/equip-feed", timeout=FEED_TIMEOUT_S)
+            t, lm = sync_client.get_new(sync_client.load_config(), "/api/equip-feed",
+                                        _equip.get("lm") if _equip["table"] else None, timeout=FEED_TIMEOUT_S)
+            if t is not None:   # (None: the copy we hold is the server's)
+                _equip["table"], _equip["lm"] = t, lm
         except Exception as e:   # keep the last one (its age decides)
             note(f"couldn't pull the equipment feed ({type(e).__name__}: {e})")
     t = _equip["table"]
