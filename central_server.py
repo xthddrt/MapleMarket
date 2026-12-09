@@ -14,6 +14,10 @@ Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
     POST /api/delete     {"machine": "desk1", "table": "scans", "ids": [...]}   rows deleted on the PC
     POST /api/correct    {"corrections": [{"listing": central id, "set": {...}, "note": "..."}]}  fixes worked
                          out here from the uploaded readings (deploy/verify_central.py); kept over re-uploads
+Reads (the same header):
+    GET /api/rows?from=<ms>&to=<ms>[&items=id,id,...]   every shop read of the window with its listings and the sales it
+                         saw, any window and any items, streamed as JSON lines (market_rows.py; tools/fetch_rows.py
+                         keeps them in a local database)
 The server keeps what each PC has: a scan's listings as last sent (rows no longer in it are deleted), rows
 deleted on the PC are deleted here (delete_rows), and columns a PC has that this database lacks are added
 (add_columns).
@@ -57,6 +61,7 @@ import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
+import market_rows     # noqa: E402  (/api/rows: any window's scans, listings and sales, streamed)
 
 DB_PATH = os.environ["MARKET_DB"]
 IMAGES = os.path.join(ROOT, "images")
@@ -4300,6 +4305,14 @@ class Handler(review_server.Handler):
             finally:
                 os.remove(path)
             return
+        if url.path == "/api/rows":   # for the PCs: any window's shop reads, listings and sales, streamed (market_rows.py)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            try:
+                lo, hi, items = market_rows.parse(parse_qs(url.query))
+            except ValueError as e:
+                return self.send({"error": str(e)}, code=400)
+            return market_rows.stream(self, DB_PATH, lo, hi, items)
         if url.path == "/api/crawls":   # for the PCs: every room visit in a time window, from every machine
             # (?since=ISO&until=ISO, by visit time; default the last 24 h). Read-only, with the PCs' token: a
             # scraping PC can compare machines and check the shared data without the website PC's SSH key.
