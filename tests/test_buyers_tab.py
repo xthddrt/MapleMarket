@@ -260,19 +260,33 @@ checks.append(("no orders: an NX item untradable after a trade (the server's lab
                sorted(r["item_id"] for r in buyers.edge_view(nb, db, 24, lambda i: "NX", now=nowt, untradable={20, 24})["unordered"]),
                [22, 23]))
 
-# a no-order's seconds since its room was read before (owner, 2026-12-09): the visit before, past the shops of its own
+# a Trades row's seconds since its room was visited before (owner, 2026-12-09: "how long ago the room was last scraped";
+# "lets just have that value for all buy orders and no trades"): the end of the room's visit before, any PC's, from the
+# crawls (room visits), not the shop reads (a visit opens only shops it hasn't read: most open none)
 cs = sqlite3.connect(":memory:")
-cs.execute("CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT, channel INTEGER, room INTEGER)")
-cs.executemany("INSERT INTO scans (scanned_at, channel, room) VALUES (?, ?, ?)",
-               [("2026-12-09T15:00:00-06:00", 7, 1), ("2026-12-09T15:00:02-06:00", 7, 1),   # (the visit before)
-                ("2026-12-09T21:09:20Z", 7, 1), ("2026-12-09T21:09:40Z", 7, 1), ("2026-12-09T21:10:00Z", 7, 1),   # (its own)
-                ("2026-12-09T21:09:59Z", 7, 2), ("2026-12-09T21:11:00Z", 7, 1)])   # (another room; after it)
+cs.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, channel INTEGER, room INTEGER)")
+cs.executemany("INSERT INTO crawls (started_at, finished_at, channel, room) VALUES (?, ?, ?, ?)",
+               [("2026-12-09T14:59:00-06:00", "2026-12-09T14:59:20-06:00", 7, 1),   # (an older visit)
+                ("2026-12-09T21:07:40Z", "2026-12-09T21:07:48Z", 7, 1),   # (the visit before: opened no shop)
+                ("2026-12-09T21:09:55Z", "2026-12-09T21:10:30Z", 7, 1),   # (its own visit: ends after its read)
+                ("2026-12-09T21:09:30Z", "2026-12-09T21:09:59Z", 7, 2),   # (another room)
+                ("2026-12-09T21:11:00Z", None, 7, 1),   # (after it)
+                ("2026-12-09T21:05:00Z", None, 8, 8)])   # (a visit with no end: its start)
 lr = [{"key": "a", "first_seen": "2026-12-09T21:10:00Z", "channel": 7, "room": 1},
-      {"key": "b", "first_seen": "2026-12-09T21:10:00Z", "channel": 7, "room": 3}, {"key": "c", "first_seen": "2026-12-09T21:10:00Z"}]
+      {"key": "b", "first_seen": "2026-12-09T21:10:00Z", "channel": 7, "room": 3}, {"key": "c", "first_seen": "2026-12-09T21:10:00Z"},
+      {"key": "d", "first_seen": "2026-12-09T15:10:00-06:00", "channel": 8, "room": 8}]
 cache = {}
 buyers.room_last_read(cs, lr, cache)
-checks.append(("no orders: Last read = the room's read before its own visit (seconds); none in 6 h None; no room left out; cached",
-               ([r.get("last_read_s", "-") for r in lr], cache), ([598, None, "-"], {"a": 598, "b": None})))
+checks.append(("no orders: Last read = from the read back to the end of the room's visit before (not its own); none in "
+               "6 h None; no room left out; a visit with no end by its start; cached",
+               ([r.get("last_read_s", "-") for r in lr], dict(cache)), ([132, None, "-", 300], {"a": 132, "b": None, "d": 300})))
+od = [{"id": 5, "seen_at": "2026-12-09T15:09:59-06:00", "created_at": "2026-12-09T21:10:01Z", "channel": 7, "room": 1},
+      {"id": 6, "seen_at": None, "created_at": "2026-12-09T21:10:01Z", "channel": 7, "room": 1}]
+buyers.room_last_read(cs, od, cache, ident=lambda r: ("order", r["id"]), at=("seen_at", "created_at"))
+checks.append(("buy orders too: by when the scraper saw the shop (else when the order was made); cached by order",
+               ([r["last_read_s"] for r in od], cache.get(("order", 5))), ([131, 133], 131)))
+checks.append(("the page shows it for every Trades row", "read: x.last_read_s}));" in open(
+    os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read(), True))
 
 # a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)

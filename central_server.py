@@ -3966,7 +3966,7 @@ def post_nx_trade(body):
 
 
 _UNTRADABLE = {"ids": None, "at": 0.0}
-_LAST_READ = {}   # (a no-order's seconds since its room's read before: buyers.room_last_read; ~250 rows a day, 8 days kept)
+_LAST_READ = {}   # (a Trades row's seconds since its room's visit before: buyers.room_last_read; ~350 rows a day)
 
 
 def nx_untradable():
@@ -4539,15 +4539,22 @@ def buyers_api(url):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
             try:
                 out["edge"] = buyers.edge_view(edge, db, hours, _group_of, untradable=nx_untradable())
-                c = _central_ro()
-                try:
-                    buyers.room_last_read(c, out["edge"]["unordered"], _LAST_READ)
-                finally:
-                    c.close()
             except sqlite3.OperationalError:   # (made but not filled yet)
                 pass
             finally:
                 edge.close()
+        # (every Trades row's seconds since its room was visited before: the buy orders by when the scraper saw the shop,
+        #  the no-orders by when it first saw the listing; owner, 2026-12-09: "lets just have that value for all buy
+        #  orders and no trades")
+        c = _central_ro()
+        try:
+            first = lambda jd: _first_since(c, "crawls", "started_at", jd)   # noqa: E731
+            buyers.room_last_read(c, out["orders"], _LAST_READ, ident=lambda r: ("order", r["id"]),
+                                  at=("seen_at", "created_at"), first_id=first)
+            if out["edge"]:
+                buyers.room_last_read(c, out["edge"]["unordered"], _LAST_READ, first_id=first)
+        finally:
+            c.close()
         return out
     finally:
         db.close()

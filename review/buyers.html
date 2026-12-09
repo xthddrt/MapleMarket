@@ -103,7 +103,7 @@ const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], 
   ["low", "Low 30m", 0, "lowest other offer, last 30 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "order → in shop"],
   ["to_bought", "To buy", 0, "order → bought"],
-  ["read", "Last read", 0, "no orders: seconds since a scraper last read this room, before the read that found the listing (6 h+: none in 6 h)"],
+  ["read", "Last read", 0, "seconds from the read that found the listing back to the end of any scraper's visit to this room before it (6 h+: none in 6 h)"],
   ["account", "Account", 1], ["where", "Ch/rm", 0, "channel / room"]];
 // (the order's times again, owner 2026-12-05: "i want the columns buy order to shop and buy order to buy in there again. so i
 //  have a good sense if we were slow or something on these orders": from the buyer's packets, buyer_report every 2 min)
@@ -234,7 +234,7 @@ function tradeRows() {
     each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict,
     low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
     account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
-    to_shop: x.to_shop_s, to_bought: x.to_bought_s}));
+    to_shop: x.to_shop_s, to_bought: x.to_bought_s, read: x.last_read_s}));
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
     name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order",
     account: "", ch: x.channel, room: x.room, read: x.last_read_s,

@@ -594,23 +594,42 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
     return {"unordered": unordered, "since": _meta(edge, "since")}
 
 
-def room_last_read(central, rows, cache=None, gap=60, back=6 * 3600):
-    """Each no-order row's last_read_s (owner, 2026-12-09: "how long ago the room was last scraped"): seconds from the read
-    that found it back to the room's read before, from central's scans (one visit's shops are read seconds apart, the
-    next visit minutes later: a gap over 60 s). None: no read in the 6 h before. cache: rows over 15 min old (scans in)."""
+def room_last_read(central, rows, cache=None, back=6 * 3600, ident=lambda r: r["key"], at=("first_seen",),
+                   first_id=None, before=5):
+    """Each row's last_read_s (owner, 2026-12-09: "how long ago the room was last scraped"; then "lets just have that
+    value for all buy orders and no trades"): seconds from the read that found it (its first of `at` there) back to the
+    end of the room's visit before, any PC's, from central's crawls (one row a room visit). A visit counts once it ended
+    `before` s or more before the read: the visit that found it ends after its read. Room visits, not shop reads: a
+    visit opens only shops it hasn't read before (room_crawler.KNOWN_HOURS), so most open none, and the shop reads put
+    7 room 1 at 2,286 s before the Chained Princess Chain (15:37) when a PC had been in it every 2-3 min, last 139 s
+    before. None: no visit in the `back` s before. cache: rows over 15 min old (their visits in), by ident(row).
+    first_id(julianday): an id at or before the first crawl started then (the crawls have no index by start)."""
+    todo = []
     for r in rows:
         if r.get("channel") is None or r.get("room") is None:
             continue
-        if cache is not None and r["key"] in cache:
-            r["last_read_s"] = cache[r["key"]]
+        if cache is not None and ident(r) in cache:
+            r["last_read_s"] = cache[ident(r)]
             continue
-        t = central.execute("SELECT julianday(?)", (r["first_seen"],)).fetchone()[0]
-        ts = [t] + [x for (x,) in central.execute(
-            "SELECT julianday(scanned_at) FROM scans WHERE channel = ? AND room = ? AND julianday(scanned_at) BETWEEN ? AND ? "
-            "ORDER BY 1 DESC", (r["channel"], r["room"], t - back / 86400, t))]
-        r["last_read_s"] = next((round((t - b) * 86400) for a, b in zip(ts, ts[1:]) if (a - b) * 86400 > gap), None)
+        when = next((r[k] for k in at if r.get(k)), None)
+        t = central.execute("SELECT julianday(?)", (when,)).fetchone()[0] if when else None
+        if t is not None:
+            todo.append((r, t))
+    if not todo:
+        return
+    lo, hi = min(t for _, t in todo) - back / 86400, max(t for _, t in todo)
+    need = {(r["channel"], r["room"]) for r, _ in todo}
+    visits = {}
+    for ch, room, s, e in central.execute(
+            "SELECT channel, room, julianday(started_at), julianday(COALESCE(finished_at, started_at)) FROM crawls "
+            "WHERE id >= ? AND julianday(started_at) BETWEEN ? AND ?", (first_id(lo) if first_id else 0, lo, hi)):
+        if (ch, room) in need:
+            visits.setdefault((ch, room), []).append((s, e))
+    for r, t in todo:
+        ends = [e for s, e in visits.get((r["channel"], r["room"]), ()) if s >= t - back / 86400 and e <= t - before / 86400]
+        r["last_read_s"] = round((t - max(ends)) * 86400) if ends else None
         if cache is not None and time.time() - (t - 2440587.5) * 86400 > 900:
-            cache[r["key"]] = r["last_read_s"]
+            cache[ident(r)] = r["last_read_s"]
 
 
 # ---------- an order's chart ----------
