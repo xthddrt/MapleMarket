@@ -124,7 +124,7 @@ def open_db():
             status TEXT NOT NULL DEFAULT 'open',      -- open, claimed, done
             claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT);
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
-        CREATE TABLE IF NOT EXISTS channel_claims (   -- each PC's channel (claim_channel; part: half a split one)
+        CREATE TABLE IF NOT EXISTS channel_claims (   -- the channel each PC is scraping now (claim_channel): never two at once
             machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS inventory (        -- the money account's stock, read item by item (store.record_inventory;
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, -- owner, 2026-10-12: when the store closes, for the buy rule's
@@ -853,8 +853,6 @@ def open_ops_db(main=None):
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
         CREATE TABLE IF NOT EXISTS channel_claims (machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS channel_line (channel INTEGER PRIMARY KEY, taken_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS channel_parts (   -- SPLIT_CHANNELS' halves in the line (claim_channel)
-            channel INTEGER NOT NULL, part INTEGER NOT NULL, taken_at TEXT NOT NULL, PRIMARY KEY (channel, part));
         CREATE TABLE IF NOT EXISTS inventory (
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, taken_at TEXT NOT NULL, reason TEXT,
             mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
@@ -930,9 +928,6 @@ def open_ops_db(main=None):
     if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
         # (when the PC first claimed the channel it holds; a renewal of the same channel keeps it: live_claims)
         db.execute("ALTER TABLE channel_claims ADD COLUMN first_at TEXT")
-    if "part" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
-        # (the half of a split channel the PC holds, 1 or 2; none: the whole channel: claim_channel)
-        db.execute("ALTER TABLE channel_claims ADD COLUMN part INTEGER")
 
     copied = {t for (t,) in db.execute("SELECT tbl FROM ops_copied")}
     for t in OPS_TABLES:   # (each table copied from the main database once, when ops.db first has it and it's empty)
@@ -2031,10 +2026,7 @@ def claim_channel(body):
     run the setup patrol, its config's "setup_patrol") the patrol's scraper gets a channel with a shop due a look and
     "rooms": every room of it with a shop being set up (patrol_pick; never a channel another PC is in; none due: the
     line as usual). With "skip": true (a PC told to follow the skip rule, its config's "skip_rooms") the answer has
-    "skip_rooms": the rooms of its channel to leave out of this pass (skip_rooms; not on a patrol stop). With
-    "parts": true (a runner that takes half a channel) SPLIT_CHANNELS come in halves, each its own place in the
-    line and its own PC: the answer has "part" (1 or 2) and "part_rooms" (PART_ROOMS); a runner without it gets one of
-    them whole only while no PC is in either half.
+    "skip_rooms": the rooms of its channel to leave out of this pass (skip_rooms; not on a patrol stop).
     One request at a time (ops_lock):
     two PCs asking at the same moment get different channels. A runner from before the queue sends no "scraped": the
     channel it leaves counts as scraped after LEFT_MIN_S in it; and its candidates' order (stalest first) only breaks
@@ -2051,47 +2043,26 @@ def claim_channel(body):
         #  first_at, which a PC handed the same channel again keeps: mini-8-6, 2026-12-05 23:18-00:02 UTC, was handed
         #  channel 16 back after every pass for 43 min, its stamp frozen at its first claim, always the oldest)
         mine = db.execute("SELECT channel, claimed_at, (julianday('now') - julianday("
-                          "COALESCE(first_at, claimed_at))) * 86400.0, COALESCE(part, 0) FROM channel_claims "
-                          "WHERE machine = ?", (machine,)).fetchone()
+                          "COALESCE(first_at, claimed_at))) * 86400.0 FROM channel_claims WHERE machine = ?",
+                          (machine,)).fetchone()
         if "scraped" in body:
             done = int(body["scraped"]) if body["scraped"] is not None else None
         else:
             done = mine[0] if mine and mine[2] >= LEFT_MIN_S else None
         if done is not None:
-            at, half = (mine[1], mine[3]) if mine and mine[0] == done else (None, 0)
-            if not half:
-                # (rule 4: to the back of the line, at the time it was taken; one scraped with no claim of it here,
-                #  the server silent then: now. Both its halves with it)
-                db.execute(f"INSERT INTO channel_line (channel, taken_at) VALUES (?, COALESCE(?, {UTC_NOW})) "
-                           "ON CONFLICT(channel) DO UPDATE SET taken_at = excluded.taken_at", (done, at))
-                db.execute("DELETE FROM channel_parts WHERE channel = ?", (done,))
-            else:
-                # (half of a split channel scraped: that half to the back of the line; the channel's own stamp is its
-                #  staler half's, the other half never taken: none, first in line)
-                old = (db.execute("SELECT taken_at FROM channel_line WHERE channel = ?", (done,)).fetchone() or [None])[0]
-                other = (db.execute("SELECT taken_at FROM channel_parts WHERE channel = ? AND part = ?",
-                                    (done, 3 - half)).fetchone() or [old])[0]
-                db.execute("INSERT OR REPLACE INTO channel_parts (channel, part, taken_at) VALUES (?, ?, ?)",
-                           (done, half, at))
-                if other is not None:
-                    db.execute("INSERT INTO channel_line (channel, taken_at) VALUES (?, ?) ON CONFLICT(channel) DO "
-                               "UPDATE SET taken_at = excluded.taken_at", (done, min(other, at)))
+            # (rule 4: to the back of the line, at the time it was taken; one scraped with no claim of it here, the
+            #  server silent then: now)
+            db.execute(f"INSERT INTO channel_line (channel, taken_at) VALUES (?, COALESCE(?, {UTC_NOW})) "
+                       "ON CONFLICT(channel) DO UPDATE SET taken_at = excluded.taken_at",
+                       (done, mine[1] if mine and mine[0] == done else None))
         held = {ch: at for ch, m, at in live if m != machine}
-        part_of = dict(db.execute("SELECT machine, COALESCE(part, 0) FROM channel_claims"))
-        held_parts = {}   # (channel: the parts other PCs are in, 0 the whole channel)
-        for ch, m, _ in live:
-            if m != machine:
-                held_parts.setdefault(ch, set()).add(part_of.get(m, 0))
         line = dict(db.execute("SELECT channel, taken_at FROM channel_line"))
         # (each channel's time since it was last taken, over its turns: a channel every 2nd turn is handed out once it
-        #  has waited twice as long as one every turn; never taken: first. A split channel's halves each by their own)
+        #  has waited twice as long as one every turn; never taken: first)
         waited = dict(db.execute("SELECT channel, (julianday('now') - julianday(taken_at)) * 86400.0 FROM channel_line"))
-        part_waited = {(ch, p): s for ch, p, s in db.execute(
-            "SELECT channel, part, (julianday('now') - julianday(taken_at)) * 86400.0 FROM channel_parts")}
         turns = channel_turns(db)
-        pcs = len({m for _, m, _ in live} | {machine})
         place = {c: i for i, c in reversed(list(enumerate(cands)))}
-        rooms, part = None, 0
+        rooms = None
         if body.get("patrol") and len({m for _, m, _ in live} | {machine}) >= PATROL_MIN_PCS and patroller(machine):
             age = "(julianday('now') - julianday(first_seen)) * 86400.0"
             job = patrol_pick([r for r in db.execute(f"SELECT channel, room, {age} FROM setup_shops WHERE looked_at IS NULL")
@@ -2101,35 +2072,18 @@ def claim_channel(body):
                 db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND looked_at IS NULL "
                            f"AND room IN ({', '.join('?' * len(rooms))})", (pick, *rooms))
         if rooms is None:
-            # (the lanes: SPLIT_CHANNELS' halves, each no other PC is in, for a PC that takes halves; every other
-            #  channel whole, no other PC in any of it. A runner that can't take halves gets one of SPLIT_CHANNELS
-            #  whole, only while no PC is in either half)
-            lanes = []
-            for c in dict.fromkeys(cands):
-                hp = held_parts.get(c, set())
-                if c in SPLIT_CHANNELS and body.get("parts"):
-                    lanes += [(c, p) for p in (1, 2) if not hp & {0, p}]
-                elif not hp:
-                    lanes.append((c, 0))
-
-            def wait(lane):
-                c, p = lane
-                s = part_waited.get(lane, waited.get(c)) if p else waited.get(c)
-                return float("inf") if s is None else s / turns.get(c, 1)
-            pick, part = min(lanes, default=(None, 0), key=lambda lane: (-wait(lane), place[lane[0]], lane[1]))
-        part_rooms = list(PART_ROOMS[part]) if part else None
-        skip = skip_rooms(db, pick, rooms=part_rooms) if rooms is None and pick is not None and body.get("skip") else []
+            pick = min((c for c in cands if c not in held), default=None, key=lambda c: (
+                -(float("inf") if waited.get(c) is None else waited[c] / turns.get(c, 1)), place[c]))
+        skip = skip_rooms(db, pick) if rooms is None and pick is not None and body.get("skip") else []
         if pick is not None:
-            db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at, part) VALUES "
-                       f"(?, ?, {UTC_NOW}, {UTC_NOW}, ?) ON CONFLICT(machine) DO UPDATE SET claimed_at = "
-                       "excluded.claimed_at, first_at = CASE WHEN channel = excluded.channel THEN "
-                       "COALESCE(first_at, claimed_at) ELSE excluded.first_at END, channel = excluded.channel, "
-                       "part = excluded.part", (machine, pick, part or None))
+            db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) VALUES "
+                       f"(?, ?, {UTC_NOW}, {UTC_NOW}) ON CONFLICT(machine) DO UPDATE SET claimed_at = excluded.claimed_at, "
+                       "first_at = CASE WHEN channel = excluded.channel THEN COALESCE(first_at, claimed_at) "
+                       "ELSE excluded.first_at END, channel = excluded.channel", (machine, pick))
         db.commit()
     order = sorted(dict.fromkeys(cands), key=lambda c: ("~" if c == pick else held.get(c) or line.get(c, ""), place[c]))
-    return {"channel": pick, "taken": sorted(held), "line": order, "n": pcs,
-            **({"rooms": rooms} if rooms else {}), **({"skip_rooms": skip} if skip else {}),
-            **({"part": part, "part_rooms": part_rooms} if part else {})}
+    return {"channel": pick, "taken": sorted(held), "line": order, "n": len({m for _, m, _ in live} | {machine}),
+            **({"rooms": rooms} if rooms else {}), **({"skip_rooms": skip} if skip else {})}
 
 
 # ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
@@ -2337,18 +2291,16 @@ def room_seen(db, ch, room, ids, shops, now=None):
                "VALUES (?, ?, ?, ?, ?, ?, ?, 0)", (ch, room, now, now, len(ids), json.dumps(seen), json.dumps(new)))
 
 
-def skip_rooms(db, channel, now=None, rooms=None):
+def skip_rooms(db, channel, now=None):
     """The rooms of `channel` to leave out of the pass being handed out, each counted as skipped once more: a room
     comes every skip_passes-th pass by its last visit's shops and its new shops of the last SKIP_NEW_S. Never a room
     whose last visit came without its shop numbers, or one not reported for SKIP_STALE_S (unknown: every pass).
     In the order they were last visited, the longest ago first: a scraper left with none of its rooms to visit visits
-    that one (room_mover.left_out). rooms: the pass's rooms, half a split channel (the others' passes aren't counted)."""
+    that one (room_mover.left_out)."""
     now = time.time() if now is None else now
     out = []
     for room, at, ids_at, shops, new, skipped in db.execute(
             "SELECT room, at, ids_at, shops, new, skipped FROM room_skip WHERE channel = ? ORDER BY at, room", (channel,)):
-        if rooms is not None and room not in rooms:
-            continue
         if ids_at == at and now - at <= SKIP_STALE_S and skipped + 1 < skip_passes(
                 shops or 0, sum(n for t, n in json.loads(new or "[]") if t > now - SKIP_NEW_S)):
             out.append(room)
@@ -2367,20 +2319,6 @@ def channel_turns(db, now=None):
         points = (shops or 0) + 2 * sum(n for t, n in json.loads(new or "[]") if t > now - SKIP_NEW_S)
         busy[ch] = busy.get(ch, 0) + (points >= least)
     return {ch: next(k for n, k in CHANNEL_TURNS if b >= n) for ch, b in busy.items()}
-
-
-# ---------- channels 1-4 in fixed halves (owner, 2026-12-09: "Fixed halves", after "i liked the simplicity of one
-# scraper per channel ... if you can't give me an ultra simple logic for it that is unfallible i'd rather revert").
-# One PC to a channel capped the busiest channels at one PC's pass: 14:10-14:48 that day, 14 PCs, busy rooms came round
-# every 3.7 min in channels 1-2 and 2.9 in 3-4, every 2.1-2.2 in the rest. Split in two (a22b491's first 10 min,
-# 15:16-15:25): 2.1 and 2.0, the rest 1.8-2.1. Channels 1-4 were the four busiest all of 12-08 and 12-09 (~23 shops a
-# room vs 19-21 for 5-8). So they always count as two channels each, the route's first 10 rooms and its last 10; each
-# half has its own place in the line and is never handed to two PCs. Nothing counts the PCs: with few PCs it costs one
-# more channel change per half a round (one PC: ~26 s in ~27 min). a22b491's automatic rule (split a channel when its
-# pass is longer than the fleet's round) is gone. ----------
-SPLIT_CHANNELS = (1, 2, 3, 4)
-FM_ROUTE = (17, 18, 19, 20, 16, 15, 14, 13, 7, 8, 9, 10, 11, 12, 6, 5, 4, 3, 2, 1)   # room_mover.ROUTE's order
-PART_ROOMS = {1: FM_ROUTE[:10], 2: FM_ROUTE[10:]}   # a split channel's halves: the route's first 10 rooms, its last
 
 
 # ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the

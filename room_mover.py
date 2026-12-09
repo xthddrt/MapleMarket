@@ -3346,16 +3346,6 @@ PATROL = [None]   # ... and, when it made us the setup patrol's scraper for this
 #                   OWNER_DECISIONS 96)
 SKIP = [None]     # ... and, for a PC following the skip rule: (the channel, its rooms to leave out of this pass: few
 #                   shops and none new; central_server.skip_rooms; OWNER_DECISIONS 97, 98)
-PART = [None]     # ... and when the server handed half a channel (channels 1-4: central_server.SPLIT_CHANNELS):
-#                   (the channel, this PC's half's rooms; owner, 2026-12-09)
-
-
-def my_half(rooms, on):
-    """The rooms of `rooms` in this PC's half of channel `on` (PART), in their order; None: the whole channel is ours
-    (not split, or another channel's half)."""
-    if PART[0] is None or PART[0][0] != on:
-        return None
-    return [r for r in rooms if r in PART[0][1]]
 
 
 def left_out(todo, on):
@@ -3450,12 +3440,9 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
                 #  task_runner) unless its config.local.json says "skip_rooms": false; elsewhere only with "skip_rooms":
                 #  true; read at every claim; owner, 2026-12-07: "by default all wayland scrapers run this skip room
                 #  logic"; OWNER_DECISIONS 98)
-                "skip": keep_line and bool(cfg.get("skip_rooms", sys.platform.startswith("linux"))),
-                # (half of channels 1-4, each half its own place in the line, central_server.SPLIT_CHANNELS: every
-                #  scraper unless its config.local.json says "channel_halves": false; owner, 2026-12-09)
-                "parts": keep_line and bool(cfg.get("channel_halves", True))}
+                "skip": keep_line and bool(cfg.get("skip_rooms", sys.platform.startswith("linux")))}
         if keep_line:
-            PATROL[0] = SKIP[0] = PART[0] = None
+            PATROL[0] = SKIP[0] = None
         try:
             r = sync_client.post(cfg, "/api/channels/claim", body, timeout=wait)
         except Exception as e:   # (a slow server may have made the claim all the same: asked again, briefly, it
@@ -3477,8 +3464,6 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
         PATROL[0] = (int(r["channel"]), [int(x) for x in r["rooms"]])
     if keep_line and r.get("skip_rooms"):
         SKIP[0] = (int(r["channel"]), [int(x) for x in r["skip_rooms"]])
-    if keep_line and r.get("part_rooms"):
-        PART[0] = (int(r["channel"]), [int(x) for x in r["part_rooms"]])
     return int(r["channel"]), None
 
 
@@ -3710,18 +3695,13 @@ def _main(argv=None):
             todo = [r for r in rooms if r in PATROL[0][1]]
             print(f"  the setup patrol: rooms {todo} only (shops that were being set up)")
         elif crawl is not None:
-            # (a busy channel the server split between two PCs: only this PC's half; owner, 2026-12-09)
-            half = my_half(rooms, on) if oldest else None
-            if half is not None:
-                todo = half
-                print(f"  channel {on} is split between two PCs: rooms {half} are this PC's half")
             # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
             # minutes (a run restarted, or the store opened and closed, part way through a channel) isn't done again
             fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
-            if fresh & set(todo):
-                print(f"  rooms {[r for r in todo if r in fresh]} crawled completely in the last {ROOM_FRESH_MIN:.0f} "
-                      "min: not again")
-            todo = [r for r in todo if r not in fresh]
+            todo = [r for r in rooms if r not in fresh]
+            if fresh & set(rooms):
+                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN:.0f} min: "
+                      "not again")
             # (the skip rule: the rooms the server left out of this pass, few shops and none new; never all of them,
             #  a channel change for nothing: then the one visited longest ago is kept)
             out = left_out(todo, on) if oldest else []

@@ -1455,3 +1455,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    2.1 min in channels 1-2 (3.7 one PC a channel, 14:10-14:48) and 2.0 in 3-4 (2.9), the rest 1.8-2.1 (2.1-2.2).
    Channels 1-4 were the four busiest all of 12-08 and 12-09. A runner that can't take halves gets one of them whole
    only while no PC is in either half.
+130. **No channel splitting: one PC to a channel again (2026-12-09, late; reverts 128 and 129)**: "no i don't like this.
+   can you please revert all channel splitting logic i just want 1 scrapper per channel and if it got reallocated while
+   they are in they can just run it again as they did". a22b491 and 04d5050 reverted: every channel whole, never two
+   PCs in one (2026-10-11); a channel handed back to the PC already in it is scraped again from where it stands. The
+   ops tables it added (channel_parts, channel_claims.part) stay in ops.db unused.
