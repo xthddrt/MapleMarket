@@ -1103,7 +1103,7 @@ def post_lows(body):
 
 def _judge_order(row):
     """A new order beside the lowest other offers: (the numbers kept on it or None, the result that closes it or None).
-    The line (low_offers.over_line: 15% under the lowest other offer of the last 30 minutes; owner, 2026-12-09) refuses
+    The line (low_offers.over_line: 12.5% under the lowest other offer of the last 30 minutes; owner, 2026-12-09) refuses
     only while LOW_LINE_ON exists; without it the verdict is only written ("over"). Not judged: an order bought for an
     NPC; one without a key (_order_key). An order let through takes its offer out of the others' "lowest" (it is ours
     now)."""

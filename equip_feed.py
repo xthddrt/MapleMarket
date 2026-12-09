@@ -140,11 +140,9 @@ def serial_key(serial):
 
 
 def price(group, seller, serial, now_ms=None, ours=()):
-    """{n, na, fair, c1, offer, sell, stood, fair_used, bid, value, N, chance, base, s_med, s_n, q_med, q_n, s_w} of a copy
-    of this group (c1: its cheapest live ask; offer: its cheapest live ask that we would not buy ourselves, above our bid
-    on its fair, so a bargain is none (store.equip_limits' ceiling; owner, 2026-12-09: "if we would have bought it then it
-    doesn't count ... a below fair but not at our buy trigger does count"); s_med, s_n, q_med, q_n, s_w: the formula's
-    four numbers and the sales median's share) (the table's {"s":
+    """{n, na, fair, c1, sell, stood, fair_used, bid, value, N, chance, base, s_med, s_n, q_med, q_n, s_w} of a copy
+    of this group (c1: its cheapest live ask; s_med, s_n, q_med, q_n, s_w: the formula's four numbers and the sales
+    median's share) (the table's {"s":
     [[price, seller, serial, t]] its sales in time order (t: ms), "a": [[price, seller, serial]] its live asks, "w":
     the same of the copies listed in the last STOOD_D days and not seen sold, each at its latest listing; "s0": its
     sales before those of "s", for the sales median alone (a group whose N asks for more than the last 20); "ns", "nt":
@@ -189,7 +187,7 @@ def price(group, seller, serial, now_ms=None, ours=()):
     sell = min(fair, min(match)) if match and n < CONS_N else fair
     base = expect(sell)
     bid = share(base) * base
-    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "offer": round(min(match)) if match else None, "sell": sell, "stood": stood,
+    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood,
             "value": v, "N": ns, "chance": chance, "base": base, "fair_used": base, "bid": bid,
             "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0}
 

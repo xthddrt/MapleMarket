@@ -40,7 +40,7 @@ import trade_items
 MIN = 60_000
 KEEP_MS = 60 * MIN
 WINDOWS = (("30", 30), ("60", 60))   # (name, minutes; owner, 2026-12-09: "lets just keep 30min and 60min")
-LINE = 0.85            # the buy line (owner, 2026-12-09: "i know i want 15% instead of 12.5% as i think we need more margin")
+LINE = 0.875           # the buy line, 12.5% under (owner, 2026-12-09, late: "lets set the discount needed to be at .125 ... push and merge this and take it live"; 15% before: OWNER_DECISIONS 117)
 LINE_WINDOW = "30"     # (owner, 2026-12-09: "ok so lets use plain 30min")
 SWEEP_EVERY = 500      # scans between two clean-ups of what has aged out
 TAKE_SLACK_MS = 2 * MIN

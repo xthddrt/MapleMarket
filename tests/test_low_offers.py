@@ -1,5 +1,5 @@
 """The lowest offers of the last hour and the buy line on them (low_offers.py; owner, 2026-12-09: plain 30 minutes,
-15% under the lowest other offer, every item and equipment, nothing to compare against: bought as now).
+12.5% under the lowest other offer (15% before), every item and equipment, nothing to compare against: bought as now).
 Made-up scans, and the star crash of 2026-12-08 as it was read. Prints each case and ends with "FAILURES: n"."""
 import os
 import sys
@@ -32,7 +32,8 @@ checks.append(("an item nobody offers: nothing in any window", s.lows("6", T), {
 checks.append(("the order's own seller never counts (by account number)", s.lows("5", T, seller_id=2)["30"], [1200.0, 1]))
 checks.append(("... or by name when the order has no number", s.lows("5", T, seller="c")["30"], [1000.0, 1]))
 checks.append(("shop reads held for the last 30 minutes", s.scans_30(T), 2))
-checks.append(("the buy line: over 0.85 x the lowest of the 30 minutes is refused", L.over_line(851, s.lows("5", T)), True))
+checks.append(("the buy line: over 0.875 x the lowest of the 30 minutes is refused", L.over_line(876, s.lows("5", T)), True))
+checks.append(("... exactly 12.5% under is bought", L.over_line(875, s.lows("5", T)), False))
 checks.append(("... exactly on the line is bought", L.over_line(850, s.lows("5", T)), False))
 checks.append(("... nothing to compare against: bought as now", L.over_line(10 ** 9, s.lows("6", T)), False))
 checks.append(("the snapshot for the history: every key with an offer in the hour",
@@ -118,7 +119,7 @@ def crash(line):
 
 checks.append(("the crash night's 17 Steely orders, as read: every one refused at 15%",
                crash(0.85), []))
-checks.append(("... at 12.5% the 14.5M and then the 14.0M are bought, as the replay had it (given up for the margin: owner)",
+checks.append(("... at 12.5% the 14.5M and then the 14.0M are bought, as the replay had it (the line since 12-09 late: owner)",
                crash(0.875), [14499999, 13999999]))
 
 # ageing out

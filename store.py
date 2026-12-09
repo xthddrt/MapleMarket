@@ -736,7 +736,7 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
 
 
 def _equip_price(item_id, copy, ours=()):
-    """equip_feed.price's answer for a copy we hold (equip_fair, equip_limits), or None: no table, a copy only for an
+    """equip_feed.price's answer for a copy we hold (equip_fair), or None: no table, a copy only for an
     NPC, or under 3 sales of copies like it."""
     if npc_only(copy):
         return None   # (npc_sell then: sold to an NPC)
@@ -748,30 +748,6 @@ def _equip_price(item_id, copy, ours=()):
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
     mine = {equip_feed.serial_key(x) for x in ours if x}   # (price leaves them out of the sales, the asks and the group's N)
     return equip_feed.price(group, None, copy.get("serial"), ours=mine) if group else None
-
-
-def equip_limits(item_id, copy, listed_h=0.0, ours=()):
-    """(ceiling, hold) of an equipment copy we hold, for list_rule (the list price toward the lowest other offer; owner,
-    2026-12-09: "built for all items including equipments"), which works on top of equip_fair's two price-down rules
-    and never undoes them:
-      hold     why the copy may not be raised at all: it has stood UNSOLD_H hours unsold (priced at the lowest of its
-               fair and the identical copies' offers), or its price is already below its fair because an identical
-               copy is listed for less (under 10 sales); None: it may be raised
-      ceiling  the cheapest identical copy another seller lists now by the equipment table (read in the last 6 hours;
-               the server's lowest offer covers 30 minutes) that we would not buy ourselves: no raise passes it. A copy
-               at or under our own bid is a bargain and no ceiling; one under fair but above our bid is (equip_feed's
-               "offer"; owner, 2026-12-09: "if we would have bought it then it doesn't count. so bargains aren't
-               included in this. but if there is a below fair but not at our buy trigger that does count"). None: the
-               table has none
-    (None, "no price ..."): equip_fair has no price for it."""
-    p = _equip_price(item_id, copy, ours)
-    if not p:
-        return None, "no price for this copy in the equipment table"
-    if listed_h >= UNSOLD_H:
-        return None, f"listed {UNSOLD_H} hours unsold: at the lowest of its fair and the identical copies' offers"
-    if p["sell"] < p["fair"]:
-        return None, "priced down to an identical copy another seller lists"
-    return p["offer"], None
 
 
 def _copy_key(copy):
@@ -867,7 +843,7 @@ def item_id_of_row(name, price=None, feed=None, held=None):
         ids &= set(held)
     if len(ids) > 1 and feed and price:
         # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
-        # (a row the list rule priced above fair, list_rule.could_be, is at no distance from its own item)
+        # (a row at a price the list rule can have given, list_rule.could_be, is at no distance from its own item)
         near = sorted((0.0 if list_rule.could_be(feed[i]["fair"], price, sell_price)
                        else abs(sell_price(feed[i]["fair"], item_id=i) - price) / price, i) for i in ids if i in feed)
         if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
@@ -1283,11 +1259,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
                                                      "no price for this copy in the equipment table: not listed"))
                     continue
                 row = {"fair": fair_copy}
-                # (list_rule never undoes the copy's own price-down rules: equip_limits; asked only when there are lows)
-                ceiling, hold = (equip_limits(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
-                                 if lows is not None and list_rule.MODE != "off" else (None, None))
             else:
-                ceiling = hold = None
                 row = feed.get(iid)
                 npc = npc_sell(tab, iid)
                 if npc and (row is None or trade_items.not_traded(iid)):   # (no market price, or not traded: sold there)
@@ -1310,18 +1282,17 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
             kind = ("equip" if tab == "equip" else
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
-            # (the list price: fair, rounded down; from 300k of fair toward the lowest other offer of the last 30 minutes
-            #  (list_rule.py; owner, 2026-12-09), when the caller brought the server's numbers (lows: store.list_lows, the
-            #  store's set-up) and list_rule.MODE is "on"; "log": the rule's price is worked out and kept on the listing
-            #  (e["rule"]) and the price stays as before. Steely's own rule of 2026-12-08 (the feed's "low_ask", 2 hours)
-            #  is this one now, with no exception of its own: at fair until "on", like anything else.)
+            # (the list price: fair, rounded down; 2.5% under fair when another seller offered it for less in the last 30
+            #  minutes (list_rule.py; owner, 2026-12-09), when the caller brought the server's numbers (lows:
+            #  store.list_lows, the store's set-up) and list_rule.MODE is "on"; "log": the rule's price is only kept on
+            #  the listing (e["rule"]))
             low_key = lows_key(tab, iid, s)
             at_fair = sell_price(row["fair"], kind=kind)
             rule = None
             if lows is not None and list_rule.MODE != "off":
                 try:
                     rule = list_rule.quote(row["fair"], lows.get(low_key) if low_key else None,
-                                           lambda f: sell_price(f, kind=kind), ceiling, hold)
+                                           lambda f: sell_price(f, kind=kind))
                 except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
                     notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
             price = list_rule.listed(rule, at_fair)

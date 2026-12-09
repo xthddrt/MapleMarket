@@ -1,4 +1,4 @@
-"""The lowest other offers in the server and the buy line on them (owner, 2026-12-09: plain 30 minutes, 15%, every item
+"""The lowest other offers in the server and the buy line on them (owner, 2026-12-09: plain 30 minutes, 12.5% (15% before), every item
 and equipment, "build it now and we'll turn it on when it looks good"): central_server's lows_add (a new scan's offers,
 from ingest), _judge_order (post_orders: the numbers on every order; with the switch file the line refuses), POST
 /api/lows (the stores' list price) and lows_start (the last hour from the database at a start).
@@ -112,7 +112,7 @@ checks.append(("... with the two numbers, its price each, the coverage and the v
 open(cs.LOW_LINE_ON, "w").close()
 oid, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
 st, result, lows = row(oid)
-checks.append(("the line on: over 0.85 x the lowest of the 30 minutes is kept, closed, with why",
+checks.append(("the line on: over 0.875 x the lowest of the 30 minutes is kept, closed, with why",
                (st, result, lows["over"], lows["on"]),
                ("done", "skipped: over the line: 900 each is 0.90 of the lowest other offer of the last 30 min, 1,000", True, True)))
 checks.append(("... the Buyers tab's verdict for it", buyers.no_trip(result), "over_line"))
@@ -120,8 +120,8 @@ checks.append(("... and no buyer is sent for it", [o["id"] for o in cs.claim_ord
                                                   if o["id"] == oid], []))
 again, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
 checks.append(("the same offer read again: judged again, a new closed order", (again != oid, row(again)[0]), (True, "done")))
-ok, = cs.post_orders({"orders": [order(3, 850, "Erin", 23)]})["ids"]
-checks.append(("exactly 15% under: ordered", row(ok)[0], "open"))
+ok, = cs.post_orders({"orders": [order(3, 875, "Erin", 23)]})["ids"]
+checks.append(("exactly 12.5% under: ordered", row(ok)[0], "open"))
 own, = cs.post_orders({"orders": [order(4, 1000, "Alice", 11)]})["ids"]
 st, _, lows = row(own)
 checks.append(("the order's own seller is no other offer: 1,000 against the next seller's 1,200", (st, lows["30"]), ("open", [1200.0, 1])))

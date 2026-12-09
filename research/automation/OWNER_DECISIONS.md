@@ -1328,3 +1328,29 @@ this file behind the live code); each cites the commit that carries the owner's 
    rebuild (it keeps the numbers, not the weight): each refresh after the install prices every item with the new
    weight; the Fair tab's points from before it stay as they were computed. A PC prices equipment with it once its
    runner pulls main. The buy rule's S-curve (refit 12-08 on the old weight) is unchanged.
+
+117. **The buy line at 12.5% and on; the c = 0.1 fair live (2026-12-09, late)**: "ok lets do this push and deploy and merge
+   all work needed to implement the c = 0.1 fair price for all items. and lets set the discount needed to be at .125.
+   push and merge this and take it live." Asked just before: "so if i set it to .125 lower needed, then i would buy the
+   14.5 and then the 14mil ones right" (yes: on the crash night the 14.5M Steely was 0.853 of the lowest other offer,
+   17.0M; once it is ours the 14.0M is 0.82 of the same 17.0M; the five 17.0M were 0.895 of a 19.0M offer).
+   - `low_offers.LINE` 0.85 -> 0.875: an order whose price each is over 0.875 x the lowest other offer of the last 30
+     minutes is refused (112's rule otherwise unchanged; nothing to compare against: bought as now).
+   - The switch file `low_line_on` beside the server's databases created: the line refuses from now on (112 built it
+     off). Off again: delete that file; no restart needed.
+   - 116's fair (c = 0.1) installed with it: the server (push_server.py) and the hourly refresh
+     (setup_refresh_server.py; its state read on, MODEL unchanged), the runners at their restart (equipment fairs are
+     priced on each PC).
+   - 27 days of the old fair (research/offer_filter/steely155.py, Steely at 15.5M): 12.5% +201.2M against 15% +197.5M;
+     on the c = 0.1 fair not yet replayed (HOME-2's rerun).
+
+118. **The stores' list price: fair, or 2.5% under fair when another seller offers it for less (2026-12-09, late)**:
+   "in terms of selling listing price adjustment, lets just do this. you list at fair. so no more list above fair to the
+   lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at fair * .975"
+   (said with 117's "take it live").
+   - `list_rule.py`: the lowest other offer of the last 30 minutes (the server's, POST /api/lows: other sellers only,
+     our stores and the offers our orders took left out; equipment: identical copies) under fair: `UNDER_FAIR` 0.975 x
+     fair; otherwise fair. Every item and price, equipment on its copy's own price. Never above fair.
+   - In place of 113: no step above fair (halfway, 2% under the lowest offer, the +25% cap), no equipment ceiling
+     (`store.equip_limits` and equip_feed.price's "offer" removed).
+   - `list_rule.MODE` "on": the stores list at it from each runner's restart onto this code.
