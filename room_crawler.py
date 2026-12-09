@@ -30,23 +30,28 @@ SAME_ROW_PX = 40      # signs within this height of a row's first sign are on th
 LEAVE_STORE = (42, 58)   # relative to the shop window anchor (the button block)
 OK_BUTTON = cv2.imread(os.path.join(sr.ROOT, "templates", "ok_button.png"))   # game message box OK
 OK_MIN_MATCH = 0.92      # the real button scores 1.0; the shop window's orange buttons ~0.78
+# (The 2026-12-09 game update draws every sign's coins 6 px further right in the sign: each of their parts below sits 6 px
+# less right of the coins than before, measured on :6's screenshots 14:45-14:48 against 772 slot icons, 130 balloon ends,
+# 284 tails, 214 counters. With the old numbers a yellow booth, whose coins the template misses, was found by its counter
+# 7 px off its owner's place and opened twice; a balloon 92 px off the left edge, nothing of it showing, was clicked 8
+# times. Owner: "you re click the same shop a few times. look into wahts going on and fix it")
 # A sign's visitor-slot icons (blue ring = open, grey slash = closed, red slash = full) sit at a
 # fixed spot right of its coins. A sign cut off at the left edge shows only part of its last icon.
 SLOT_ICONS = [cv2.imread(os.path.join(sr.ROOT, "templates", f"slot_{s}.png")) for s in ("open", "closed", "full")]
-SLOT_COIN_DX = [66, 86, 86]   # how far right of its sign's coins each icon sits
+SLOT_COIN_DX = [60, 80, 80]   # how far right of its sign's coins each icon sits
 BALLOON_END = cv2.imread(os.path.join(sr.ROOT, "templates", "balloon_right_end.png"))   # right end of a balloon sign
 BALLOON_COIN_ROW = 37   # row of BALLOON_END level with the sign's coins
 LEFT_EDGE_MIN_MATCH = 0.9
 # A booth's counter (yellow, wooden or pink), and where its sign's coins are from the counter's top-left.
 BOOTH_COUNTERS = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_counter_{c}.png")) for c in ("yellow", "wood", "pink")]
 BOOTH_MIN_MATCH = 0.85
-COUNTER_TO_SIGN = (8, -66)
+COUNTER_TO_SIGN = (14, -66)
 SAME_BOOTH_PX = 25
 # A sign's right end, for signs cut off at the left edge: the template, where its coins are from the
 # template's top-left, and where to click on the part that shows.
-BALLOON_END_TO_COIN, BALLOON_END_CLICK = (-86, 46), (-3, 25)
+BALLOON_END_TO_COIN, BALLOON_END_CLICK = (-80, 46), (-3, 25)
 BOOTH_SIDES = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_side_{c}.png")) for c in ("yellow", "wood", "pink")]
-BOOTH_SIDE_TO_COIN, BOOTH_SIDE_CLICK = (-96, 45), (8, 25)
+BOOTH_SIDE_TO_COIN, BOOTH_SIDE_CLICK = (-90, 45), (8, 25)
 BOOTH_SIDE_MIN_COLS = 14   # fewest of the side template's columns on screen to still find a booth by them
 EDGE_SIGN_SEARCH_X = 100   # how far in from the left edge a cut-off sign's end can be
 BALLOON_TAIL = cv2.imread(os.path.join(sr.ROOT, "templates", "balloon_tail.png"))   # a balloon's bottom edge + tail
@@ -54,9 +59,9 @@ TAIL_TIP = (22, 8)          # the tail's tip in that template
 TAIL_CLICK_UP = 8           # double-click this far above the tip: the bottom of the balloon (its message
                             # box) the tail hangs from. Lower, on the tail, first tries missed (JackLiao,
                             # Moonzan, 2026-10-09).
-TAIL_FROM_COIN = (32, 16)   # the tail's tip from its balloon's coin point (minus the point's +10 x)
+TAIL_FROM_COIN = (26, 16)   # the tail's tip from its balloon's coin point (minus the point's +10 x)
 TAIL_MIN_MATCH = 0.8
-TAIL_TO_COIN_POINT = 42     # a balloon's tail tip is this far right of its coins' point
+TAIL_TO_COIN_POINT = 36     # a balloon's tail tip is this far right of its coins' point
 # The tail template's balloon pixels only: in each column, down to and including the dark bottom outline.
 BALLOON_TAIL_MASK = np.zeros(BALLOON_TAIL.shape[:2], np.uint8)
 for _x in range(BALLOON_TAIL.shape[1]):
@@ -64,7 +69,7 @@ for _x in range(BALLOON_TAIL.shape[1]):
 TAIL_MASKED_MIN_MATCH = 0.95   # real tails under the announcement score 1.0; one pixel off, 0.88
 EDGE_FOUND = set()   # points added by the cut-off sign check (cleared per frame)
 STANDS_FOR = {}      # a booth's counter / a balloon's tail -> the sign point it belongs to (cleared per frame)
-BOARD_FROM_COINS = (50, -15)   # the middle of a sign board, from its coins' top-left (booths and balloons)
+BOARD_FROM_COINS = (44, -15)   # the middle of a sign board, from its coins' top-left (booths and balloons)
 BOARD_CLICKS = {}   # sign point -> where to double-click it (filled by find_shops)
 TAIL_CLICKS = {}    # a balloon's tail tip (its sign above the screen) -> where to double-click the tail
 SLOT_TO_BOARD = 18   # a sign's board (text area) is this far above the top of its slot icons
@@ -373,22 +378,23 @@ def click_spot(coins, board_click, width, again=False):
 
 
 CLEAR_MIN_W = 16   # the least width of a sign's part past a neighbour's drawn over it that is clicked (the click wobbles 4)
-BOOTH_CLICK_REACH = 125   # a booth takes clicks this far right of its point (:6, 2026-11-26 10:11, room 9: a click 123 px
+SIGN_LEFT = 18   # a sign starts this far left of its point (12 before the 2026-12-09 update)
+BOOTH_CLICK_REACH = 119   # a booth takes clicks this far right of its point (:6, 2026-11-26 10:11, room 9: a click 123 px
                           # right of NXX's booth, on Hungry's balloon, opened the booth twice)
 
 
 def clear_spot(own, other, board_click, width, other_kind=None):
     """Where to double-click the sign at `own` (its point) clear of the sign at `other`, drawn over it at its height, whose
-    shop a click on this sign opened: the part of this sign past the other's (a sign spans from 12 px left of its point
+    shop a click on this sign opened: the part of this sign past the other's (a sign spans from SIGN_LEFT px left of its point
     to BALLOON_REACH right of it, a booth's clicks BOOTH_CLICK_REACH; other_kind: packet_shop.sign_kind, None counts as
     a booth), at its board's height. None when they aren't side by side or too little shows. (:6, 2026-11-26 07:24, room
     19: 'How did I fall down?' 42 px right of Taiza's sign; its board and its coins both opened Taiza's shop, its right
     end x 843-884 was never clicked)"""
     (x, y), (ox, oy) = own, other
     reach = BALLOON_REACH if other_kind == "balloon" else BOOTH_CLICK_REACH
-    if abs(y - oy) > SAME_COLUMN[1] or not -BALLOON_REACH - 12 <= x - ox <= reach:
+    if abs(y - oy) > SAME_COLUMN[1] or not -BALLOON_REACH - SIGN_LEFT <= x - ox <= reach:
         return None
-    lo, hi = (ox + reach + 1, x + BALLOON_REACH) if ox < x else (x - 12, ox - 13)
+    lo, hi = (ox + reach + 1, x + BALLOON_REACH) if ox < x else (x - SIGN_LEFT, ox - SIGN_LEFT - 1)
     if hi - lo < CLEAR_MIN_W:
         return None
     cx = (lo + hi) // 2
@@ -1081,14 +1087,14 @@ def in_plain_view(point, shape):
     return 10 <= x <= w - 60 and TOP_BAR_H + 7 <= y <= h - 50 and not on_minimap_bar(x, y)
 
 
-EDGE_SIGN_REACH = 115  # a sign reaches this far right of its click point (balloons ~97 px, booths' roofs ~118: ch13 FM13
+EDGE_SIGN_REACH = 109  # a sign reaches this far right of its click point (balloons ~97 px, booths' roofs ~118: ch13 FM13
                        # 'Stuff' at (-106, 484) showed its roof's tip at x 0-13, and was left out at 95)
 EDGE_CLICK_UP = 37     # ... where a sign cut off at the left edge is double-clicked, this far above it: a booth's roof tip
                        # (FM13: y 440-454 for 484; ch35 FM2 'cheap slop' at (-90, 482): roof y 440-478), a balloon's
                        # board (from 46 above its click point to 11 below)
 
 
-BALLOON_REACH = 95     # a balloon sign reaches this far right of its click point; past it only a booth's roof shows
+BALLOON_REACH = 89     # a balloon sign reaches this far right of its click point; past it only a booth's roof shows
 EDGE_WARM_MIN = 8      # ... and is seen: warm pixels (red over blue by 40+: a yellow, pink or wooden roof) at the left
                        # edge by the click (FM13's booth tip 37, FM2's 60; ch? FM4's balloon at -112, not showing: 0,
                        # clicked twice for nothing, 2026-11-15)

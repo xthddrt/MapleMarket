@@ -248,15 +248,16 @@ try:
                    (rc.order_click(None, 7, {"title": "stuff", "seller_id": 77}), rc.order_click(None, 7, {"title": "stuff"}),
                     at(rc.order_click(None, 7, {"title": "t3"}), 1006, 168)), (None, None, True)))
     ps_.room_view = saved_rv
-    # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 42 px right of its point
+    # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 36 px right of its point (42
+    # before the 2026-12-09 update drew the coins 6 px further right)
     tailed = frame.copy()
     tailed[0:rc.BALLOON_TAIL.shape[0], 320:320 + rc.BALLOON_TAIL.shape[1]] = rc.BALLOON_TAIL   # tip (342, 8)
     sr.grab = lambda hwnd: tailed
-    top9 = {"title": "top", "shop_id": 9, "users": 0, "x": 300 + OFF[0], "y": -1 + OFF[1], "permit": 5140000}
+    top9 = {"title": "top", "shop_id": 9, "users": 0, "x": 306 + OFF[0], "y": -1 + OFF[1], "permit": 5140000}
     look, why = rc.packet_look(None, 7, {**view2, 9: top9}, {4: (None, None, "x")})
     checks.append(("packet_look: a top-row balloon found by its tail: clicked on the tail, standing for its sign",
                    (why, look["ids"].get((342, 8)) if look else None, look["tail_clicks"].get((342, 8)) if look else None,
-                    look["location"].get((342, 8)) if look else None), (None, 9, (342, 1), (300, 3))))
+                    look["location"].get((342, 8)) if look else None), (None, 9, (342, 1), (306, 3))))
     look, why = rc.packet_look(None, 7, {**view2, 9: dict(top9, permit=5140005)}, {4: (None, None, "x")})
     checks.append(("... the same tail for a booth's shop (Special Store Permit): not taken, the screen look",
                    (look, why), (None, "'top' is at the screen's edge (top row, not seen)")))
@@ -279,32 +280,33 @@ try:
     warm = frame.copy()
     warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
     checks.append(("edge_click past a balloon's reach: only where a booth's roof shows (warm pixels)",
-                   (rc.edge_click((-106, 484), frame.shape, frame), rc.edge_click((-106, 484), frame.shape, warm),
-                    rc.edge_click((-90, 482), frame.shape, frame)), (None, (1, 447), (1, 465))))
-    # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25)
+                   (rc.edge_click((-100, 484), frame.shape, frame), rc.edge_click((-100, 484), frame.shape, warm),
+                    rc.edge_click((-84, 482), frame.shape, frame)), (None, (1, 447), (1, 465))))
+    # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25; the
+    # same sign's point is (-84, 482) since the 2026-12-09 update drew the coins 6 px further right: so are the others here)
     checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
-                   (rc.edge_click((-90, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
+                   (rc.edge_click((-84, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
                     rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape),
-                    rc.edge_click((-106, 484), frame.shape)),
+                    rc.edge_click((-100, 484), frame.shape)),
                    ((1, 465), None, None, None, (1, 447))))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
-                                                     "x": -90 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
+                                                     "x": -84 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
-                   (why, look["board_clicks"].get((-90, 482)) if look else None, (-90, 482) in look["ids"] if look else None),
+                   (why, look["board_clicks"].get((-84, 482)) if look else None, (-84, 482) in look["ids"] if look else None),
                    (None, (1, 465), True)))
     checks.append(("edge_click by the sign's kind (2026-11-23): a balloon at its board's middle (y - 17), a booth at its roof "
                    "(y - 37); a balloon past a balloon's reach shows nothing",
-                   (rc.edge_click((-78, 482), frame.shape, frame, "balloon"), rc.edge_click((-78, 482), frame.shape, frame, "booth"),
-                    rc.edge_click((-100, 484), frame.shape, warm, "balloon"), rc.edge_click((-106, 484), frame.shape, warm, "booth")),
+                   (rc.edge_click((-72, 482), frame.shape, frame, "balloon"), rc.edge_click((-72, 482), frame.shape, frame, "booth"),
+                    rc.edge_click((-94, 484), frame.shape, warm, "balloon"), rc.edge_click((-100, 484), frame.shape, warm, "booth")),
                    ((1, 465), (1, 445), None, (1, 447))))
     # not_found_on_screen: the shops the server lists that no sign found on screen is
     O = (-591, 974)
-    own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-90 + O[0], 300 + O[1]),
+    own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-84 + O[0], 300 + O[1]),
            17: (900 + O[0], 300 + O[1])}
     got = rc.not_found_on_screen(own, O, set(), [(742, 437), (9, 549)], frame)
     checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
                    "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
-                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 283), 16), ((900, 300), (940, 278), 17)]))
+                   [(q, c, o) for q, c, o in got], [((-84, 300), (1, 283), 16), ((900, 300), (934, 278), 17)]))
     own2 = {21: (-18 + O[0], 540 + O[1]), 22: (4 + O[0], 543 + O[1]), 23: (300 + O[0], 540 + O[1])}
     checks.append(("... an edge sign found 58 px right of where the server puts it (ch8 FM17 (-18, 540) vs (40, 549), FM11 "
                    "(4, 543) vs (62, 535)): not added again; a shop 120 px from the nearest sign is",
