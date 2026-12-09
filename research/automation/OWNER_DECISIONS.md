@@ -1289,8 +1289,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    over fair, selling rate against the item's average listing, 1M+: 2.22 at 1-3% under it, 0.49 under it by less than
    0.1%, 0.66 at the same price; 300k-1M: 1.96, 1.06, 1.07). The same check supports the other steps and the +25% cap
    (a listing still the cheapest sells less with every step over fair; nothing of 1M+ sold past +50%), and sizes the
-   rule at about +60k mesos a day on items. Not changed by this: an equipment copy held to its ceiling is still priced
-   at that copy's price.
+   rule at about +60k mesos a day on items. The same for an equipment copy of 1M or more held to its ceiling: 2% under
+   the cheapest identical copy, never level with it ("yes everything 1mil + if being sold at lowest offer in 30min
+   which is higher than fair gets 2% discount"); under 1M the ceiling is that copy's price, as before.
    The numbers over time (`low_history.py`): the 30 and 60 minute numbers and how many offers were read for each, of every key, every 10 minutes, in
    `low_history.db` beside the server's databases; a row only when a key's numbers changed, every snapshot's time kept
    (a gap is the server down), items 30 days, equipment copies 7 (about 160 MB full); `low_history.at(path, key, time)`

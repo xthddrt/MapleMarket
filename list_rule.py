@@ -16,7 +16,9 @@ more "At the lowest offer", Steely "One rule for all"; later that day, of 1M or 
                          meso under it the rounding gives, sells like a tie; an offer under 2% over fair: fair)
   never over fair + 25%, never under fair; no offer read in the 30 minutes, or no answer from the server: fair
   an equipment copy      never over its ceiling (the cheapest identical copy another seller lists now, by the
-                         equipment table, that we would not buy ourselves: a bargain is no ceiling; owner, 2026-12-09),
+                         equipment table, that we would not buy ourselves: a bargain is no ceiling; owner, 2026-12-09;
+                         worth 1M or more: never over 2% under that copy either, owner that day: "yes everything
+                         1mil + if being sold at lowest offer in 30min which is higher than fair gets 2% discount"),
                          and not raised at all while one of its price-down rules holds it
                          (listed 6 hours unsold, or priced down to an identical copy: store.equip_limits)
 then the store's rounding (buy_rule.store_price: 3 leading digits, then 9s, down), which the caller passes in.
@@ -54,7 +56,8 @@ CAP = 1.25               # never over this x fair
 def target(fair, low, ceiling=None):
     """(the price before rounding, the step taken in words) for something of this fair whose lowest other offer of the
     last 30 minutes is low (None: none read). ceiling: a price it may not pass (an equipment copy's cheapest identical
-    offer; one at or under fair leaves it at fair)."""
+    offer; from FULL_FROM it stays UNDER x that copy too, never level with it; one that leaves no room above fair:
+    fair)."""
     if not fair or fair <= 0:
         return fair, "no fair"
     if fair < STEP_FROM:
@@ -71,10 +74,13 @@ def target(fair, low, ceiling=None):
         t, step = fair + HALF * (low - fair), "halfway to the lowest other offer"
     if t > CAP * fair:
         t, step = CAP * fair, step + ", capped at fair +25%"
-    if ceiling is not None and t > ceiling:
-        if ceiling <= fair:
-            return fair, "fair: an identical copy is listed at or under it"
-        t, step = ceiling, step + ", held to the cheapest identical copy listed"
+    if ceiling is not None:
+        full = fair >= FULL_FROM
+        top = UNDER * ceiling if full else ceiling
+        if t > top:
+            if top <= fair:
+                return fair, "fair: an identical copy is listed " + ("at or under it" if ceiling <= fair else "under 2% above it")
+            t, step = top, step + (", held to 2% under the cheapest identical copy listed" if full else ", held to the cheapest identical copy listed")
     return t, step
 
 
@@ -130,7 +136,9 @@ if __name__ == "__main__":
     assert target(1_000_000, 1_015_000) == (1_000_000, "fair: the lowest other offer is under 2% above it")
     assert target(1_000_000, 2_000_000) == (1_250_000.0, "2% under the lowest other offer, capped at fair +25%")
     assert target(500_000, 400_000)[0] == 500_000 and target(500_000, None)[0] == 500_000
-    assert target(1_000_000, 1_200_000, ceiling=1_100_000)[0] == 1_100_000
+    assert target(1_000_000, 1_200_000, ceiling=1_100_000)[0] == UNDER * 1_100_000
+    assert target(1_000_000, 1_200_000, ceiling=1_015_000) == (1_000_000, "fair: an identical copy is listed under 2% above it")
+    assert target(600_000, 800_000, ceiling=650_000) == (650_000, "halfway to the lowest other offer, held to the cheapest identical copy listed")
     assert target(1_000_000, 1_200_000, ceiling=900_000)[0] == 1_000_000
     assert quote(1_000_000, {"30": [1_100_000, 2]}, r)["rule"] == 1_078_000
     assert quote(1_000_000, {"30": [1_100_000, 2]}, r, hold="stood unsold")["rule"] == 1_000_000
