@@ -1938,8 +1938,17 @@ def _add_listing(hwnd, e):
 
 
 def _row_is(r, name, price, count):
+    """count None: any count shown (a set of stars or bullets shows its stars, not 1)."""
     shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
-    return (r["item_name"] == name or name.startswith(shown)) and r["price"] == price and (r["quantity"] or 1) == count
+    return ((r["item_name"] == name or name.startswith(shown)) and r["price"] == price
+            and (count is None or (r["quantity"] or 1) == count))
+
+
+def _a_set(item_id):
+    """A throwing-star or bullet set (trade_items.RECHARGE): sold one a set, its row in the store window shows the stars in
+    it (2026-12-09 13:28, Brahma after the patch, the packet path off: 'Steely Throwing Knives' x1000 for the one set
+    listed, the store left unopened)."""
+    return item_id is not None and int(item_id) // 10000 in trade_items.RECHARGE
 
 
 TAKEOUT_WAIT_S = 1.0   # after a failed listing, up to this long for the client's take-out message (sent at the clean-up)
@@ -2029,14 +2038,14 @@ def verify_listings(hwnd, listings, listed=(), since=None):
     rows, a = store_all_rows(hwnd)
     if a is None:
         return False, ["the store window isn't open"]
-    want = [(r["item_name"], r["price"], r["quantity"] or 1) for r in listed] + \
-           [(e["name"], e["price"], e["count"]) for e in listings]
+    want = [(r["item_name"], r["price"], r["quantity"] or 1, r.get("item_id")) for r in listed] + \
+           [(e["name"], e["price"], e["count"], e.get("item_id")) for e in listings]
     problems = []
     if len(rows) != len(want):
         problems.append(f"the store shows {len(rows)} listings, not {len(want)}")
     left = list(rows)
-    for name, price, count in want:
-        hit = next((r for r in left if _row_is(r, name, price, count)), None)
+    for name, price, count, iid in want:
+        hit = next((r for r in left if _row_is(r, name, price, None if _a_set(iid) else count)), None)
         if hit is None:
             problems.append(f"{name} x{count} at {price:,} isn't in the store's list")
         else:
