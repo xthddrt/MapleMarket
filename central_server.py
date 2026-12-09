@@ -853,7 +853,7 @@ def open_ops_db(main=None):
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
         CREATE TABLE IF NOT EXISTS channel_claims (machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS channel_line (channel INTEGER PRIMARY KEY, taken_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS channel_parts (   -- a split channel's halves in the line (claim_channel, channel_split)
+        CREATE TABLE IF NOT EXISTS channel_parts (   -- SPLIT_CHANNELS' halves in the line (claim_channel)
             channel INTEGER NOT NULL, part INTEGER NOT NULL, taken_at TEXT NOT NULL, PRIMARY KEY (channel, part));
         CREATE TABLE IF NOT EXISTS inventory (
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, taken_at TEXT NOT NULL, reason TEXT,
@@ -2032,9 +2032,9 @@ def claim_channel(body):
     "rooms": every room of it with a shop being set up (patrol_pick; never a channel another PC is in; none due: the
     line as usual). With "skip": true (a PC told to follow the skip rule, its config's "skip_rooms") the answer has
     "skip_rooms": the rooms of its channel to leave out of this pass (skip_rooms; not on a patrol stop). With
-    "parts": true (a runner that takes half a channel) a channel channel_split splits comes in halves, each its own
-    place in the line and its own PC: the answer has "part" (1 or 2) and "part_rooms" (PART_ROOMS); a runner without
-    it gets only whole channels no other PC has any part of.
+    "parts": true (a runner that takes half a channel) SPLIT_CHANNELS come in halves, each its own place in the
+    line and its own PC: the answer has "part" (1 or 2) and "part_rooms" (PART_ROOMS); a runner without it gets one of
+    them whole only while no PC is in either half.
     One request at a time (ops_lock):
     two PCs asking at the same moment get different channels. A runner from before the queue sends no "scraped": the
     channel it leaves counts as scraped after LEFT_MIN_S in it; and its candidates' order (stalest first) only breaks
@@ -2090,7 +2090,6 @@ def claim_channel(body):
             "SELECT channel, part, (julianday('now') - julianday(taken_at)) * 86400.0 FROM channel_parts")}
         turns = channel_turns(db)
         pcs = len({m for _, m, _ in live} | {machine})
-        split = channel_split(db, pcs, turns) if body.get("parts") else set()
         place = {c: i for i, c in reversed(list(enumerate(cands)))}
         rooms, part = None, 0
         if body.get("patrol") and len({m for _, m, _ in live} | {machine}) >= PATROL_MIN_PCS and patroller(machine):
@@ -2102,12 +2101,13 @@ def claim_channel(body):
                 db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND looked_at IS NULL "
                            f"AND room IN ({', '.join('?' * len(rooms))})", (pick, *rooms))
         if rooms is None:
-            # (the lanes: a whole channel no other PC is in; a split channel's halves, for a PC that takes halves, each
-            #  the other PCs aren't in. A channel another PC has half of stays split for it while it does)
+            # (the lanes: SPLIT_CHANNELS' halves, each no other PC is in, for a PC that takes halves; every other
+            #  channel whole, no other PC in any of it. A runner that can't take halves gets one of SPLIT_CHANNELS
+            #  whole, only while no PC is in either half)
             lanes = []
             for c in dict.fromkeys(cands):
                 hp = held_parts.get(c, set())
-                if body.get("parts") and (c in split or hp - {0}):
+                if c in SPLIT_CHANNELS and body.get("parts"):
                     lanes += [(c, p) for p in (1, 2) if not hp & {0, p}]
                 elif not hp:
                     lanes.append((c, 0))
@@ -2369,34 +2369,18 @@ def channel_turns(db, now=None):
     return {ch: next(k for n, k in CHANNEL_TURNS if b >= n) for ch, b in busy.items()}
 
 
-# ---------- split channels (owner, 2026-12-09: "sure we can do that. can you assess how to do this well in terms of
-# automatically multiple scrapers vs when you then go back to 1 scraper"). One PC to a channel caps a busy channel's
-# rooms at one PC's pass: 14:10-14:48 that day, 14 PCs, channels 1-4's busy rooms came round every 2.9 min, the other
-# channels' every 1.8-1.9, and 12 of the 20 deals sold before we read them after the patch were in 1-4. A channel whose
-# one pass takes longer than the fleet takes to come round the whole line is handed out in two halves along the
-# route, each to its own PC (never the same rooms twice). The round shortens with every PC scraping: modelled on that
-# day's rooms, nothing splits under ~11 PCs (one PC: never), 12 PCs split channels 1-2, 14 channels 1-3, 16 channels
-# 1-4, their busy rooms then coming round with the rest (~2.0 min at 14 PCs instead of ~2.7). ----------
-SPLIT_ROOM_S = 8.0      # a room's visit, s (the fleet's average 7.4 s, 2026-12-09 14:05-14:24; busy rooms longer)
-SPLIT_CHANGE_S = 6.5    # a channel change, s (the fleet's median the same 19 min)
+# ---------- channels 1-4 in fixed halves (owner, 2026-12-09: "Fixed halves", after "i liked the simplicity of one
+# scraper per channel ... if you can't give me an ultra simple logic for it that is unfallible i'd rather revert").
+# One PC to a channel capped the busiest channels at one PC's pass: 14:10-14:48 that day, 14 PCs, busy rooms came round
+# every 3.7 min in channels 1-2 and 2.9 in 3-4, every 2.1-2.2 in the rest. Split in two (a22b491's first 10 min,
+# 15:16-15:25): 2.1 and 2.0, the rest 1.8-2.1. Channels 1-4 were the four busiest all of 12-08 and 12-09 (~23 shops a
+# room vs 19-21 for 5-8). So they always count as two channels each, the route's first 10 rooms and its last 10; each
+# half has its own place in the line and is never handed to two PCs. Nothing counts the PCs: with few PCs it costs one
+# more channel change per half a round (one PC: ~26 s in ~27 min). a22b491's automatic rule (split a channel when its
+# pass is longer than the fleet's round) is gone. ----------
+SPLIT_CHANNELS = (1, 2, 3, 4)
 FM_ROUTE = (17, 18, 19, 20, 16, 15, 14, 13, 7, 8, 9, 10, 11, 12, 6, 5, 4, 3, 2, 1)   # room_mover.ROUTE's order
 PART_ROOMS = {1: FM_ROUTE[:10], 2: FM_ROUTE[10:]}   # a split channel's halves: the route's first 10 rooms, its last
-FM_CHANNELS = range(1, 41)
-
-
-def channel_split(db, pcs, turns, now=None):
-    """The channels to hand out in halves with `pcs` PCs scraping: those every turn (channel_turns' `turns`) whose
-    pass (its rooms due a pass by the skip rule, SPLIT_ROOM_S each; unknown rooms every pass) takes longer than the
-    round (every channel's channel change and pass over its turns, / the PCs). Fewer PCs, a longer round: fewer
-    split, and with one PC none (the round holds every pass)."""
-    now = time.time() if now is None else now
-    every = {}
-    for ch, room, at, ids_at, shops, new in db.execute("SELECT channel, room, at, ids_at, shops, new FROM room_skip"):
-        if ids_at == at and now - at <= SKIP_STALE_S:
-            every[(ch, room)] = skip_passes(shops or 0, sum(n for t, n in json.loads(new or "[]") if t > now - SKIP_NEW_S))
-    pass_s = {c: SPLIT_ROOM_S * max(sum(1 / every.get((c, r), 1) for r in FM_ROUTE), 1) for c in FM_CHANNELS}
-    round_s = sum((SPLIT_CHANGE_S + s) / turns.get(c, 1) for c, s in pass_s.items()) / max(pcs, 1)
-    return {c for c, s in pass_s.items() if turns.get(c, 1) == 1 and s > round_s}
 
 
 # ---------- each VPN exit's quality, by IP (owner, 2026-12-04: "can we log quality of vpn by ip address and record the

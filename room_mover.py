@@ -3346,8 +3346,8 @@ PATROL = [None]   # ... and, when it made us the setup patrol's scraper for this
 #                   OWNER_DECISIONS 96)
 SKIP = [None]     # ... and, for a PC following the skip rule: (the channel, its rooms to leave out of this pass: few
 #                   shops and none new; central_server.skip_rooms; OWNER_DECISIONS 97, 98)
-PART = [None]     # ... and when the server split the channel between two PCs: (the channel, this PC's half's rooms;
-#                   central_server.channel_split; owner, 2026-12-09)
+PART = [None]     # ... and when the server handed half a channel (channels 1-4: central_server.SPLIT_CHANNELS):
+#                   (the channel, this PC's half's rooms; owner, 2026-12-09)
 
 
 def my_half(rooms, on):
@@ -3451,8 +3451,8 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
                 #  true; read at every claim; owner, 2026-12-07: "by default all wayland scrapers run this skip room
                 #  logic"; OWNER_DECISIONS 98)
                 "skip": keep_line and bool(cfg.get("skip_rooms", sys.platform.startswith("linux"))),
-                # (half of a busy channel when the server splits it between two PCs, central_server.channel_split:
-                #  every scraper unless its config.local.json says "channel_halves": false; owner, 2026-12-09)
+                # (half of channels 1-4, each half its own place in the line, central_server.SPLIT_CHANNELS: every
+                #  scraper unless its config.local.json says "channel_halves": false; owner, 2026-12-09)
                 "parts": keep_line and bool(cfg.get("channel_halves", True))}
         if keep_line:
             PATROL[0] = SKIP[0] = PART[0] = None

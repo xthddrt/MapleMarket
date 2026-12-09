@@ -1446,3 +1446,12 @@ this file behind the live code); each cites the commit that carries the owner's 
    before left out NX items untradable after a trade. Again: an item the server's tooltip labels call untradable after
    a trade, or one a scraper's reason says it never buys (the shop packet's record or the tooltip), isn't kept and isn't
    shown. Buying never changed: those items were never ordered.
+129. **Channels 1-4 in fixed halves (2026-12-09, late; replaces 128's automatic rule)**: "Fixed halves", after "i liked
+   the simplicity of one scraper per channel ... if you can't give me an ultra simple logic for it that is unfallible
+   i'd rather revert to 1 scrapper per channel". Channels 1-4 always count as two channels each (rooms 17-20, 16-13,
+   7, 8 and rooms 9-12, 6-1), every other channel whole; each PC takes the place in the line that has waited longest
+   (quiet channels' waits over their turns, as 97), never one another PC is in. Nothing counts the PCs
+   (`central_server.SPLIT_CHANNELS`; `channel_split` removed). a22b491's first 10 min (15:16-15:25): busy rooms every
+   2.1 min in channels 1-2 (3.7 one PC a channel, 14:10-14:48) and 2.0 in 3-4 (2.9), the rest 1.8-2.1 (2.1-2.2).
+   Channels 1-4 were the four busiest all of 12-08 and 12-09. A runner that can't take halves gets one of them whole
+   only while no PC is in either half.
