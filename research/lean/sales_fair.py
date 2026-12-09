@@ -40,6 +40,7 @@ when asked for (tabs(); owner, 2026-12-06: "deviations and equipments page we on
            ask: each equipment copy's latest unsold listing, kept 4 days, from the listings added since the last run, by id)
 """
 import bisect
+import collections
 import json
 import math
 import os
@@ -140,6 +141,31 @@ def set_meta(st, k, v):
     st.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (k, json.dumps(v)))
 
 
+def anchor(db, st, k):
+    """The last sale read, kept under k (an id), checked against the sale it was: its read and listing, kept under k +
+    "_ref". The server works a read's sales out again now and then (central_server.record_sales deletes them and adds
+    them anew): new ids. On 2026-12-09 the sales since Dec 5 moved up 85,639 ids, and the next run would have read 82,398
+    sales twice (owner: "yes build the GUARD For renumbering"). That sale's id now; gone, the newest sale of the reads
+    up to its own."""
+    last, ref = meta(st, k, 0), meta(st, k + "_ref")
+    if not last or not ref:
+        return last
+    row = db.execute("SELECT scan_id, listing_id FROM sales WHERE id = ?", (last,)).fetchone()
+    if row is not None and list(row) == ref:
+        return last
+    now = db.execute("SELECT MAX(id) FROM sales WHERE scan_id = ? AND listing_id IS ?", ref).fetchone()[0]
+    if now is None:
+        now = db.execute("SELECT MAX(id) FROM sales WHERE scan_id <= ?", (ref[0],)).fetchone()[0] or 0
+    return now
+
+
+def mark(db, st, k, sid):
+    """sid kept under k as the last sale read, with the sale it is (anchor)."""
+    set_meta(st, k, sid)
+    row = db.execute("SELECT scan_id, listing_id FROM sales WHERE id = ?", (sid,)).fetchone()
+    set_meta(st, k + "_ref", list(row) if row else None)
+
+
 def new_group(first):
     # s: [t, log price, qty, seller, serial, slot, fair after]; m: misses; n: sales ever; S: the sales median (log);
     # N, Nt: the sales N as of its newest sale, and that sale's time; f: the fair after its newest sale (log); fl: the
@@ -225,7 +251,7 @@ class Quotes:
             del self.pts[k]
 
 
-def new_quotes(db, st, gi, perm, last_scan, max_scan):
+def new_quotes(db, st, gi, perm, last_scan, max_scan, one=None):
     """(key, t ms, listing id, log price) of every quote of the scans in (last_scan, max_scan], in scan order: the unsold
     listings of the first read of each shop, our own stores' left out. A shop: one opening, the game's seller id and shop
     id (the state's shop table: those read before; a scan without them: a shop of its own). Not scans.session_id: every
@@ -261,7 +287,24 @@ def new_quotes(db, st, gi, perm, last_scan, max_scan):
                 continue
             yield f"{item}|{key_of[stats]}", t, rid, math.log10(pe)
         else:
-            yield str(item), t, rid, math.log10(pe)
+            yield str((one or {}).get(item, item)), t, rid, math.log10(pe)
+
+
+def same_item(db, groups):
+    """{NX id: the id its sales and quotes count for}, of the NX ids one item: one name, category and period (the game's two
+    White Label Rings, 1112100 / 1112222; owner, 2026-12-09: "the fair should just include all the data of all id that are
+    the same item"; Megaphone's 90-day and 30-day ids stay apart, equipment by its id: Blue Moon, an earring and a top).
+    The one: the id with the most sales so far (the lowest on a tie), so a running state keeps its own history."""
+    by = collections.defaultdict(list)
+    for i, name, cat, days in db.execute("SELECT DISTINCT item_id, name, category, nx_period_days FROM game_items "
+                                         "WHERE is_cash = 1 AND name IS NOT NULL AND item_id IS NOT NULL"):
+        by[(name, cat, days)].append(int(i))
+    out = {}
+    for ids in by.values():
+        if len(set(ids)) > 1:
+            top = min(ids, key=lambda i: (-(groups.get(str(i)) or {}).get("n", 0), i))
+            out.update({i: top for i in ids if i != top})
+    return out
 
 
 def sigma(g):
@@ -310,12 +353,16 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     for sub in ("item", "hist"):
         os.makedirs(os.path.join(fair_out, sub), exist_ok=True)
     open(os.path.join(fair_out, MODEL), "w").close()
-    last, last_scan = meta(st, "last_sale", 0), meta(st, "last_scan", 0)
+    last, last_scan = anchor(db, st, "last_sale"), meta(st, "last_scan", 0)
+    if last != meta(st, "last_sale", 0):
+        log(f"sales fair: the sales were numbered again on the server: the last one read, {meta(st, 'last_sale', 0):,}, "
+            f"is {last:,} now")
     max_scan = upto_scan if upto_scan is not None else db.execute("SELECT COALESCE(MAX(id), 0) FROM scans").fetchone()[0]
     run_no = meta(st, "run", 0) + 1
     groups = {k: json.loads(g) for k, g in st.execute("SELECT key, g FROM grp")}
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
+    one = same_item(db, groups)   # (an NX id's sales and quotes: its item's)
     premium = lambda item: F.PREMIUM[F.kind(item, *gi.get(item, (None, None, None))[1:])]   # noqa: E731
     # the items seen listed without an expiry: their copies with one are another product (left out)
     perm = set(meta(st, "perm", []))
@@ -328,7 +375,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     # the state's writes of this run are one transaction: the quote points written as it goes, the groups at its end
     quotes = Quotes(st)
     st.execute("BEGIN")
-    qit = new_quotes(db, st, gi, perm, last_scan, max_scan)
+    qit = new_quotes(db, st, gi, perm, last_scan, max_scan, one)
     nq, pending = 0, next(qit, None)
 
     def quotes_to(t):
@@ -365,7 +412,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         t, lp = jd_ms(seen), math.log10(pe)
         quotes_to(t)
         slot = f"{seller_id}|{shop_id}|{pos}" if seller_id is not None and shop_id is not None and pos is not None else None
-        k = str(item)
+        k = str(one.get(item, item))
         name, cat, cash = gi.get(item, (None, None, None))
         equip = cat == "Equip" and cash != 1
         g = groups.get(k) or groups.setdefault(k, new_group(t))
@@ -413,7 +460,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     # point where they alone moved it LINE_STEP since its last one
     fairs = {}
     for k, g in groups.items():
-        if "|" in k or not g["s"]:
+        if "|" in k or not g["s"] or int(k) in one:   # (an id of another's item: its row is that one's, below)
             continue
         f = fairs[k] = fair_at(g, quotes.get(k), premium(int(k)), now)
         if abs(f - g.get("fl", f)) >= LINE_STEP:
@@ -444,6 +491,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      "s_med": rnd(10 ** g["S"], 6), "s_n": rnd(ns, 3), "q_med": rnd(10 ** q[0], 6) if q else None,
                      "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn) if q else 1.0, 3),
                      "group": rec.get("group", "Unknown"), "tags": rec.get("tags", [])})
+    by_key = {r["key"]: r for r in rows}
+    rows += [{**by_key[str(top)], "key": str(i), "group": (recs.get(i) or {}).get("group", "Unknown"),
+              "tags": (recs.get(i) or {}).get("tags", [])} for i, top in one.items() if str(top) in by_key]
     rows.sort(key=lambda r: r["key"])
     _write_json(os.path.join(fair_out, "items.json"), {
         "meta": {"generated_ms": gen, "snapshot_ms": snap, "fair_model": FAIR_MODEL,
@@ -451,9 +501,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     quotes.flush()
     st.executemany("INSERT OR REPLACE INTO grp VALUES (?, ?)",
                    [(k, json.dumps(groups[k], separators=(",", ":"))) for k in changed])
-    for k, v in (("last_sale", newest), ("last_scan", max_scan), ("run", run_no), ("perm", sorted(perm)),
+    for k, v in (("last_scan", max_scan), ("run", run_no), ("perm", sorted(perm)),
                  ("last_listing", last_listing), ("model", MODEL)):
         set_meta(st, k, v)
+    mark(db, st, "last_sale", newest)
     # (the copies' listings in the same transaction: a run killed between the two left its sold copies listed for 3 days)
     t1 = time.time()
     n_asks = update_asks(db, st, gi, perm, sold, last_listing, _newest_scan(db, max_scan))
@@ -556,7 +607,7 @@ def tabs(db, st, out, log=print):
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
     gen = int(time.time() * 1000)
-    snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id = ?", (meta(st, "last_sale", 0),)).fetchone() or (None,))[0])
+    snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id = ?", (anchor(db, st, "last_sale"),)).fetchone() or (None,))[0])
     qf = {k: quote_fields((q, n, nt)) for k, q, n, nt in st.execute("SELECT key, q, n, nt FROM quote WHERE key LIKE '%|%'")}
     n = equip_tab(db, groups, gi, set(meta(st, "perm", [])), asks_of(st), out, snap or gen, gen, qf)
     log(f"equipment tab: {n:,} rows in {time.time() - t0:.1f} s")

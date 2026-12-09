@@ -1419,3 +1419,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    `sync_client.get_new` sends the Last-Modified it holds; `central_server.send_pulled_file` answers 304 with no body
    when it is the file's (/api/feed, /api/equip-feed). The buyer keeps its copy on a 304. The files change twice an hour
    (123), so a runner downloads ~7 MB an hour in place of ~111. Old PCs and the old server work with either side.
+
+126. **The fair refresh checks its place in the sales (2026-12-09, late)**: "yes build the GUARD For renumbering", after
+   the server worked the sales since Dec 5 out again with new ids (+85,639) and the refresh's last-sale mark pointed 4 days
+   back (82,398 sales would have been read twice; fixed by hand that evening). The mark now keeps its sale's read and
+   listing (`last_sale_ref`, `d_last_sale_ref`); a run whose mark no longer is that sale finds it by them (gone: the newest
+   sale of the reads up to its own) and logs "the sales were numbered again".
+127. **One fair for the NX ids of one item (2026-12-09, late)**: "the fair should just include all the data of all id that
+   are the same item" (White Label Ring: 1112100 at 6.0M from 32 old sales and its asks, 1112222 at 2.76M from 430). NX ids
+   of one name, category and period count their sales and quotes as the id with the most sales, and every id gets its
+   row. Another period stays apart (Megaphone 90 / 30 days), equipment stays by id (Blue Moon: an earring and a top). On
+   the running state it counts from the deploy on: an id's own earlier data stays out until a seed from the first sale.

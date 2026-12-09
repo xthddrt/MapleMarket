@@ -85,6 +85,50 @@ checks.append(("...the buyer prices a copy from it", EF.price(g, "someone", "fff
 hist = [json.loads(x) for x in open(os.path.join(TMP, "ob", "fair_web", "hist", "4000000.jsonl"))]
 checks.append(("the Fair tab's history: a line a run, every sale once", ([h["r"] for h in hist], sum(len(h["s"]) for h in hist)),
                ([1, 2, 3, 4], 15)))
+# the server works reads' sales out again (central_server.record_sales: deleted, added anew, new ids; 2026-12-09 the
+# sales since Dec 5 moved up 85,639 ids): the next run reads only the new sales, never the old ones again
+dbr = make_db(os.path.join(TMP, "r.db"))
+for i in range(6):
+    sale(dbr, i, 4000000, 100, seller=f"r{i}")
+str_ = SF.open_state(os.path.join(TMP, "r"))
+SF.run(dbr, str_, os.path.join(TMP, "or"), log=lambda m: None)
+cols = "scan_id, listing_id, item_id, unit_price, bundle_size, quantity, seen_at, kind, channel, room"
+old = dbr.execute(f"SELECT {cols} FROM sales WHERE id > 2 ORDER BY id").fetchall()
+dbr.execute("DELETE FROM sales WHERE id > 2")
+dbr.execute(f"INSERT INTO sales (id, {cols}) VALUES (1000, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", old[0])
+dbr.executemany(f"INSERT INTO sales ({cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", old[1:])
+sale(dbr, 30, 4000000, 100, seller="new1")
+sale(dbr, 31, 4000000, 100, seller="new2")
+said = []
+r = SF.run(dbr, str_, os.path.join(TMP, "or"), log=said.append)
+checks.append(("sales numbered again: only the 2 new ones read, the 6 before not again",
+               (r["sales"], SF.meta(str_, "last_sale"), any("numbered again" in m for m in said)), (2, 1005, True)))
+dbr.execute("DELETE FROM sales WHERE id = 1005")   # (the last one read gone: the newest of the reads up to its own)
+dbr.execute(f"INSERT INTO sales ({cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            dbr.execute(f"SELECT {cols} FROM sales WHERE id = 1004").fetchone())
+dbr.execute("DELETE FROM sales WHERE id = 1004")
+sale(dbr, 32, 4000000, 100, seller="new3")
+r = SF.run(dbr, str_, os.path.join(TMP, "or"), log=lambda m: None)
+checks.append(("...the last one read gone: the reads up to its own count as read, the new one read", r["sales"], 1))
+r = SF.run(dbr, str_, os.path.join(TMP, "or"), log=lambda m: None)
+checks.append(("...nothing new: nothing read", r["sales"], 0))
+# NX ids of one item (one name, category and period: White Label Ring 1112100 / 1112222): one fair from all their sales;
+# another period (Megaphone 90 / 30 days) stays apart
+dbn = make_db(os.path.join(TMP, "same.db"))
+dbn.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack, nx_period_days) VALUES "
+            "(1112222, 'Ring', 'Equip', 1, '1', NULL), (1112100, 'Ring', 'Equip', 1, '1', NULL), "
+            "(5070000, 'Mega', 'Cash', 1, '1', 90), (5070020, 'Mega', 'Cash', 1, '1', 30)")
+for i in range(6):
+    sale(dbn, i, 1112222, 100, seller=f"n{i}")
+    sale(dbn, 10 + i, 5070000, 100, seller=f"m{i}")
+for i in range(2):
+    sale(dbn, 20 + i, 1112100, 900, seller=f"o{i}")
+    sale(dbn, 30 + i, 5070020, 900, seller=f"p{i}")
+SF.run(dbn, SF.open_state(os.path.join(TMP, "same")), os.path.join(TMP, "osame"), log=lambda m: None)
+tn = table(os.path.join(TMP, "osame"))
+checks.append(("NX ids of one item: one fair from both ids' 8 sales, on both", (tn["1112100"] == tn["1112222"], tn["1112222"][:2]),
+               (True, (100, 8))))
+checks.append(("...another period stays apart", (tn["5070000"][:2], tn["5070020"][1]), ((100, 6), 2)))
 # a shop read twice: the later read's sale replaces the earlier one of the same slot
 db2 = make_db(os.path.join(TMP, "d.db"))
 for i in range(5):

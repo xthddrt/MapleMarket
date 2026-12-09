@@ -38,7 +38,7 @@ def _tenth_sale(db, st):
     added since the last run are read."""
     t10 = {int(k): v for k, v in fair.meta(st, "d_tenth", {}).items()}
     few = {int(k): v for k, v in fair.meta(st, "d_few", {}).items()}
-    last = fair.meta(st, "d_last_sale", 0)
+    last = fair.anchor(db, st, "d_last_sale")   # (checked as the fairs' own: the server's sales numbered again)
     for sid, iid, at in db.execute("SELECT id, item_id, seen_at FROM sales WHERE id > ? AND item_id IS NOT NULL AND seen_at IS NOT NULL",
                                    (last,)):
         last = max(last, sid)
@@ -48,8 +48,9 @@ def _tenth_sale(db, st):
             if len(v) >= BR.MIN_SALES:
                 t10[iid] = sorted(v)[BR.MIN_SALES - 1]
                 del few[iid]
-    for k, v in (("d_tenth", {str(k): v for k, v in t10.items()}), ("d_few", {str(k): v for k, v in few.items()}), ("d_last_sale", last)):
+    for k, v in (("d_tenth", {str(k): v for k, v in t10.items()}), ("d_few", {str(k): v for k, v in few.items()})):
         fair.set_meta(st, k, v)
+    fair.mark(db, st, "d_last_sale", last)
     return t10
 
 
