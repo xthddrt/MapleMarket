@@ -33,15 +33,21 @@ LAYOUT_2026_11_15 = {"enter_account_at": 2, "enter_character_at": 6, "leave_char
 SETS = [
     {"name": "2026-12-09",   # tests/test_opcodes_20261209.py: remap_packets on 12-09 06:14 (:5) -> 12-09 13:08 (:6): S 0x1a5..0x239
      "builds": (0x6B18B39C,),   # -2, S 0x576..0x62b -10, C 0x161..0x194 -5, C 0xd3..0xde and S 0x0..0x8b +0
+     # (HOME-2's remap on wider recordings, 12-08/09 :7 :8 :9 -> 12-09 :10 :9 :11, tools/packet_numbers_2026-12-09.md, gave
+     #  every number here the same; with the traders' messages: S 0xa9..0x188 -1, 0x190..0x239 -2, 0x576..0x5f4 -10,
+     #  C 0x161..0x1a5 -5)
      "from_ns": 1796843400 * 10**9,   # (2026-12-09 13:10 CST: the launcher updated :6's game at 13:09-13:10)
-     "server": {"set_field": 0x1A3, "user_enter_field": 0x227, "user_leave_field": 0x228,
+     "server": {"set_field": 0x1A3, "user_enter_field": 0x227,
+                "user_leave_field": 0x228,   # (8 shop owners leaving found by the character id, :10 13:15-13:21)
                 "change_channel_refused": 0x1B2,   # (not seen: its run 0x1a5..0x239 is -2)
                 "shop_header": 0x56D, "shop_item_list": 0x56E, "opcode_table": 0x32,
                 "inventory_operation": 0x72, "own_stat_changed": 0x7E,
                 "shop_in_field": 0x237, "mini_room_member": 0x56C},
                 # (new-to-fm's mob, drop, quest and NPC messages: none in an FM recording, not placed; 11-24's set has them)
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x17C,
-                "shop_buy": 0x17D,   # (not seen yet: its run 0x161..0x194 is -5, as mini_room_action's)
+                "shop_buy": 0x17D,   # (its run 0x161..0x1a5 is -5; seen as our store's puts, action 2: Brahma's 16
+                                     #  listings at 13:21, each tab, place, bundles and price as listed,
+                                     #  tests/test_store_put_20261209.py; a buy, action 3, not seen yet)
                 "move": 0xDB},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},
