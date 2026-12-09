@@ -1140,7 +1140,11 @@ def post_orders(body):
                                "julianday(?) > julianday(seen_at))", (row["seen_at"], same[0], row["seen_at"], row["seen_at"]))
                     ids.append(same[0])
                     continue
-                lows, refused = _judge_order(row)   # (refused: kept, closed, with why; never routed)
+                try:
+                    lows, refused = _judge_order(row)   # (refused: kept, closed, with why; never routed)
+                except Exception as e:   # noqa: BLE001  (never a reason to lose an order: it goes on unjudged)
+                    print(f"lowest offers: order not judged: {type(e).__name__}: {e}", flush=True)
+                    lows = refused = None
                 if refused:
                     print(f"order refused: {row['item_name']} from {row['seller']}: {refused}", flush=True)
                 cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}, lows, status, result, "

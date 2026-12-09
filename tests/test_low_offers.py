@@ -77,23 +77,49 @@ s.add_scan(T - 5 * MIN, 1, "A", [li(EQ, 1_000_000, stats=A), li(EQ, 100_000, sta
 checks.append(("an identical copy is the offer; a different copy is not", s.lows(ka, T)["30"], [1_000_000.0, 1]))
 checks.append(("equipment is never under its bare item id", s.lows(str(EQ), T)["60"], None))
 
-# the star crash, 2026-12-08 (UTC): the Steely offers as they were read, one seller a step; before it the market at 19M
-s, t0 = L.Store(), T
-s.add_scan(t0 - 20 * MIN, 50, "Before", [li(STEELY, 18_999_999, 800)])
-night = [(0, 51, 16_999_999, 5), (3, 52, 14_500_000, 1), (5, 53, 14_000_000, 1), (9, 54, 12_500_000, 4),
-         (14, 55, 11_000_000, 3), (21, 56, 9_999_999, 3)]   # (minute, seller, price, sets): 17 offers in all
-bought = []
-for m, who, price, n in night:
-    at = t0 + m * MIN
-    if not L.over_line(price, s.lows(str(STEELY), at, seller_id=who)):   # (the order arrives before its shop's scan)
-        bought.append(price)
-        s.take(at, who, f"s{who}", str(STEELY), float(price))
-    s.add_scan(at, who, f"s{who}", [li(STEELY, price, 800)] * n)
-checks.append(("the crash night's 17 Steely offers in order: every one refused at 15%", bought, []))
-checks.append(("... at 12.5% the 14.5M one is bought (the owner gave it up for the margin)",
-               L.over_line(14_500_000, {"30": [16_999_999.0, 6]}, 0.875), False))
-checks.append(("... and all 17 are held as the lowest offers of the 30 minutes after it",
-               s.lows(str(STEELY), t0 + 22 * MIN)["30"], [9_999_999.0, 17]))
+# the star crash as it was read: every Steely offer of 2026-12-08 23:25 to 2026-12-09 01:21 UTC (the evening of 12-08
+# in Regina): (seconds after 00:00 UTC, seller, the set's price, sets), sellers numbered in order. WANTED: the 17 of them
+# today's buy rule ordered that night (research/offer_filter/market.py's replay), in order.
+READS = [(-877, 1, 21900000, 1), (-646, 2, 21999998, 1), (529, 3, 20999999, 1), (603, 4, 21000000, 5), (660, 5, 21000000, 3),
+         (763, 6, 20500000, 1), (831, 7, 20800000, 2), (860, 4, 20399999, 5), (933, 8, 22000000, 1), (999, 3, 19999999, 1),
+         (1140, 5, 20999999, 3), (1155, 9, 20499999, 1), (1332, 10, 18999999, 1), (1378, 11, 20000000, 7),
+         (1391, 5, 19999999, 3), (1397, 12, 19000000, 1), (1413, 9, 20499999, 1), (1443, 13, 19999999, 1),
+         (1514, 3, 18999999, 1), (1579, 14, 16999999, 5), (1633, 15, 18999999, 2), (1673, 9, 19999999, 1),
+         (1680, 16, 18999999, 2), (1742, 7, 19999999, 2), (1743, 17, 14499999, 1), (1795, 18, 21000000, 2),
+         (1879, 19, 21499999, 1), (1982, 20, 18999999, 1), (1983, 21, 18500000, 1), (2079, 22, 19749999, 1),
+         (2348, 1, 21900000, 1), (2353, 13, 18999999, 1), (2361, 23, 19000000, 1), (2382, 15, 17999999, 2),
+         (2481, 7, 18949999, 1), (2595, 22, 18989999, 1), (2727, 24, 17999999, 7), (2937, 25, 19999999, 1),
+         (2937, 25, 20499999, 1), (2937, 25, 20999999, 1), (2937, 25, 21999999, 1), (2937, 25, 22499999, 1),
+         (2937, 25, 22999999, 1), (2937, 25, 23499999, 1), (2937, 25, 23999999, 1), (3000, 26, 13999999, 1),
+         (3261, 27, 17000000, 1), (3270, 3, 16999999, 1), (3279, 23, 18500000, 1), (3292, 28, 21999999, 1),
+         (3521, 22, 16989999, 1), (3547, 20, 17500000, 1), (3700, 29, 17000000, 1), (3780, 30, 19999999, 1),
+         (4031, 16, 17000000, 2), (4326, 31, 16999999, 1), (4413, 8, 20000000, 1), (4548, 16, 15000000, 1),
+         (4624, 32, 17999999, 3), (4775, 16, 16899999, 1), (4828, 20, 16499999, 1)]
+WANTED = [(1579, 14, 16999999, 5), (1743, 17, 14499999, 1), (3000, 26, 13999999, 1), (3261, 27, 17000000, 1),
+          (3270, 3, 16999999, 1), (3521, 22, 16989999, 1), (3700, 29, 17000000, 1), (4031, 16, 17000000, 2),
+          (4326, 31, 16999999, 1), (4548, 16, 15000000, 1), (4775, 16, 16899999, 1), (4828, 20, 16499999, 1)]
+
+
+def crash(line):
+    """The night's orders through the store at this line: the prices let through. The server has what was read a minute
+    before an order (the replay's lag; live a median ~25 s); an order let through takes its offer."""
+    s, bought, j = L.Store(), [], 0
+    for t, who, price, n in WANTED:
+        while j < len(READS) and READS[j][0] + 60 <= t:
+            rt, rw, rp, rn = READS[j]
+            s.add_scan(T + rt * 1000, rw, None, [li(STEELY, rp, 800)] * rn)
+            j += 1
+        for _ in range(n):
+            if not L.over_line(price, s.lows(str(STEELY), T + t * 1000, seller_id=who), line):
+                bought.append(price)
+                s.take(T + t * 1000, who, None, str(STEELY), float(price))
+    return bought
+
+
+checks.append(("the crash night's 17 Steely orders, as read: every one refused at 15%",
+               crash(0.85), []))
+checks.append(("... at 12.5% the 14.5M and then the 14.0M are bought, as the replay had it (given up for the margin: owner)",
+               crash(0.875), [14499999, 13999999]))
 
 # ageing out
 s = L.Store()

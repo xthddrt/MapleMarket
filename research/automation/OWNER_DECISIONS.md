@@ -1242,3 +1242,25 @@ this file behind the live code); each cites the commit that carries the owner's 
    owner's hold list)"), every account alike; the other stars are listed as before. Buying is unchanged (at or under
    0.80 x fair, like any piece). 110's price rule stays in the code (`trade_items.LIST_AT_LOWEST`, the feed's
    "low_ask") for when the stop is lifted: on the owner's word, by taking the line out of the hold list.
+112. **The buy line: 15% under the lowest other offer of the last 30 minutes; built with the line off (2026-12-09)**:
+   "ok so lets use plain 30min, and i want this to be built for all items including equipments"; "i know i want 15%
+   instead of 12.5% as i think we need more margin im ok losing the steelies of 14 and 14.5m"; "buy now, when nothing to
+   compare against"; "build it now and we'll turn it on when it looks good". After the star crash (106), where the fair
+   was hours behind falling prices and today's rule bought the fall. The server keeps every unsold offer of other
+   sellers read in the last 60 minutes in memory (`low_offers.py`, fed as each scan is uploaded:
+   `central_server.lows_add`; every read of a shop; our own stores and an offer one of our orders took left out; an
+   equipment copy only against identical copies, `equip_feed.copy_key`) and writes on every new buy order the lowest
+   other offer of the last 10 / 30 / 60 minutes, how many offers and shop reads are behind them, and the line's verdict
+   (`buy_orders.lows`; the Buyers tab's "Lowest other, 30 min"). The line (`low_offers.LINE` 0.85, `over_line`): an
+   order whose price each is over 0.85 x the lowest other offer of the last 30 minutes is kept as a closed order
+   ("skipped: over the line: ...") and no buyer goes for it. Not judged, bought as now: nothing to compare against in
+   the 30 minutes; a buy for an NPC; an equipment order from a PC on older code (it carries no copy key:
+   `buyer.low_key`). OFF until the owner says: the line refuses only while the file `low_line_on` exists beside the
+   server's databases (`central_server.LOW_LINE_ON`); without it only the numbers and the verdict are written. Today's
+   buy rule is unchanged and still decides first, on the PC. The same numbers serve the stores' list price (POST
+   /api/lows) and go into a history file every 10 minutes (`low_history.py`: "for each point in time there are 3 more
+   additional metrics which is lowest ask right now, lowest ask in the last 30min and lowest as in the last 60min. and
+   we can build off that"). Steely's own 2-hour number (110: `feed.low_asks`, the feed's "low_ask") is gone. Backtest
+   (research/offer_filter: every offer read 11-10 to 12-09 through today's rule): the 26 days before the crash +195.7M
+   without the line, +192.1M with it; the crash night -52.2M without, +5.4M with. Known limit: orders that come in the
+   ~3 minutes a deploy takes to open the big database find an empty store and are bought as now.
