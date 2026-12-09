@@ -1,7 +1,6 @@
 """Steely listed at the higher of fair or the lowest offer (owner, 2026-12-08; OWNER_DECISIONS 110): the feed's low_ask
 (research/lean/feed.low_asks: the cheapest quote point read in the last LOW_ASK_H hours) and store.plan's price on it.
-And its selling stopped for now (owner, 2026-12-08 late; OWNER_DECISIONS 111): on the hold list, no store lists it; the
-price rule is checked with that line taken out, as it will be when the owner lifts the stop.
+Its stop (111) lifted (owner, 2026-12-09; OWNER_DECISIONS 114): off the hold list again.
 Made-up state and stock. Prints each case and ends with "FAILURES: n"."""
 import json
 import math
@@ -43,24 +42,15 @@ def price(row):
     return [e["price"] for e in chosen] or notes
 
 
-# Selling stopped, for now (owner, 2026-12-08 late: "for now stop selling steelies"; OWNER_DECISIONS 111): Steely is on
-# the hold list, so the plan lists none and says why; the other stars are not on it; the server's copy has the same ids.
-# Take these checks out with the line in trade_items.HOLD_IDS when the owner lifts it.
 import re  # noqa: E402
 _src = open(os.path.join(ROOT, "central_server.py"), encoding="utf-8").read()
 _server = {int(n) for n in re.findall(r"\d+", re.search(r"^HOLD_IDS = \{([^}]*)\}", _src, re.M).group(1))}
-checks.append(("Steely's selling is stopped: on the hold list, the only star on it; central_server.HOLD_IDS has the same ids",
-               (STEELY in trade_items.HOLD_IDS, [i for i in trade_items.HOLD_IDS if i // 10000 == 207], _server == set(trade_items.HOLD_IDS)),
-               (True, [STEELY], True)))
-checks.append(("stopped: the plan lists no Steely, whatever the feed says, and says why",
-               price({"fair": 15_000_000, "low_ask": 15_555_555}), ["Steely Throwing Knives: held, not sold (the owner's hold list)"]))
-_held = trade_items.HOLD_IDS.pop(STEELY)   # (the price rule below: as with the stop lifted)
-
+checks.append(("Steely sold again (OWNER_DECISIONS 114): no star on the hold list; central_server.HOLD_IDS has the same ids",
+               ([i for i in trade_items.HOLD_IDS if i // 10000 == 207], _server == set(trade_items.HOLD_IDS)), ([], True)))
 checks.append(("lowest offer over fair: at the lowest offer, rounded down to 3 digits then 9s",
                price({"fair": 15_000_000, "low_ask": 15_555_555}), [15_499_999]))
 checks.append(("lowest offer under fair: at fair", price({"fair": 15_000_000, "low_ask": 14_000_000}), [14_999_999]))
 checks.append(("no lowest offer in the feed: at fair", price({"fair": 15_000_000}), [14_999_999]))
-trade_items.HOLD_IDS[STEELY] = _held
 
 fails = 0
 for name, got, want in checks:

@@ -1242,3 +1242,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    owner's hold list)"), every account alike; the other stars are listed as before. Buying is unchanged (at or under
    0.80 x fair, like any piece). 110's price rule stays in the code (`trade_items.LIST_AT_LOWEST`, the feed's
    "low_ask") for when the stop is lifted: on the owner's word, by taking the line out of the hold list.
+114. **Steely Throwing Knives sold again: the stop (111) lifted (2026-12-09)**: "ok lets remove steelies from our no
+   trade list". Steely (2070005) is off the hold list (`trade_items.HOLD_IDS`, and the server's copy of the ids): the
+   code is 110's again, so a store holding Steely lists it at the higher of its fair and the lowest offer of the last 2
+   hours (`trade_items.LIST_AT_LOWEST`, the feed's "low_ask"), rounded down (3 digits, then 9s). The accounts hold 3 of
+   the 6 bought in the star crash (106). Buying is unchanged (at or under 0.80 x fair, like any piece). (112 and 113 are
+   on the work branch low-offers, not merged yet: 113 replaces this price with its list rule when it is merged.)
