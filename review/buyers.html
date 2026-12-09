@@ -203,7 +203,8 @@ function render() {
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
     (f.length ? `<tr><td class="l" colspan="7"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="9">No sales matched to our buys in the last ${W}.</td></tr>`);
   $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
-    Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee.
+    Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee;
+    a "no order" comes in with the buy orders, the moment the scraper reads the shop (sold before we read it, or skipped there, with why).
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
@@ -232,7 +233,7 @@ function tradeRows() {
     name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order",
     account: "", ch: x.channel, room: x.room,
     why: `${x.seller || "?"}'s shop: ${x.sold_at && x.sold_at === x.first_seen ? `sold before a scraper saw it listed (seen sold ${when(x.sold_at)})`
-      : `first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));
+      : `${x.why ? `${x.why}; ` : ""}first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));
   return o.concat(m);
 }
 function trades(W) {

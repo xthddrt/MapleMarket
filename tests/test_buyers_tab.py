@@ -213,16 +213,37 @@ edge.executescript(buyers.EDGE_SCHEMA)
 nowt = time.time()
 for n, (seller, iid, ago_h) in enumerate([("Ordered", 7, 1), ("Nobody", 8, 2), ("Nobody", 9, 0.5), ("Old", 10, 30)]):
     sold = iso(nowt - ago_h * H)
-    edge.execute("INSERT INTO offers VALUES (?, ?, ?, 'etc', ?, 100, 1, 1000, 1, 2, ?, ?, ?, 1)",
+    edge.execute("INSERT INTO offers VALUES (?, ?, ?, 'etc', ?, 100, 1, 1000, 1, 2, ?, ?, ?, 1, NULL)",
                  (buyers.offer_key(seller, iid, 100 / 1, None), iid, f"Item {iid}", seller, sold, sold, sold))   # (each as edge_update: price / bundle)
 db.execute("INSERT INTO buy_orders (created_at, seller, item_id, item_name, price, bundle_size, units, status, result) "
            "VALUES (?, 'ordered', 7, 'Item 7', 100, 1, 1, 'done', 'gone')", (iso(nowt - 1.2 * H),))
 seen = iso(nowt - 3 * H)   # (a listing never seen sold: still one the buy rule would take; owner, 2026-12-05)
-edge.execute("INSERT INTO offers VALUES (?, 11, 'Item 11', 'etc', 'Up', 100, 4, 1000, 1, 2, ?, ?, NULL, NULL)",
+edge.execute("INSERT INTO offers VALUES (?, 11, 'Item 11', 'etc', 'Up', 100, 4, 1000, 1, 2, ?, ?, NULL, NULL, NULL)",
              (buyers.offer_key("Up", 11, 100 / 1, None), seen, seen))
 un = buyers.edge_view(edge, db, 24, lambda i: "etc", now=nowt)["unordered"]
 checks.append(("edge: every listing the buy rule would take first seen in the window with no order of ours, sold or not, "
                "newest first, at its whole listing", [(r["item_id"], r["units"]) for r in un], [(9, 1), (8, 1), (11, 4)]))
+
+# the scrapers' "no order" offers, sent with the orders (owner, 2026-12-09: "when we scan a shop it should immediately tell
+# us a buy order or no-order and have them share a path"): kept at once, first reason kept, sold once read sold
+import trade_items  # noqa: E402
+old = sqlite3.connect(":memory:")   # (an edge.db made before 2026-12-09: no why column, added on the first no-order)
+old.execute("CREATE TABLE offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT, each REAL, "
+            "units INTEGER, fair REAL, channel INTEGER, room INTEGER, first_seen TEXT, last_seen TEXT, sold_at TEXT, "
+            "sold_units INTEGER)")
+t1, t2 = iso(nowt - 0.5 * H), iso(nowt - 0.2 * H)
+no = lambda seen, sold, why, **k: dict({"seen_at": seen, "channel": 3, "room": 4, "seller": "Skip", "item_id": 12, "item_name": "Item 12",
+                                         "price": 300, "bundle_size": 3, "units": 3, "fair": 200, "serial": None,
+                                         "no_order": why, "sold": sold}, **k)
+buyers.no_orders(old, [no(t1, False, "stock limit reached (5 of 5 held)"), no(t2, True, "sold before we read it"),
+                       no(t2, True, "sold before we read it", seller="Gone", item_id=13, item_name="Item 13"),
+                       no(t2, True, "x", item_id=sorted(trade_items.NOT_TRADED)[0] if trade_items.NOT_TRADED else -1),
+                       no(None, True, "x", item_id=14), no(t2, True, "x", item_id=15, price="bad")], lambda i: "etc")
+un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, lambda i: "etc", now=nowt)["unordered"]}
+checks.append(("no orders: kept as they come (each = price / bundle), a later sending of the same offer keeps its first "
+               "time and reason and marks it sold; not-traded, timeless and bad-price ones left out",
+               {i: (r["each"], r["first_seen"], r["sold_at"], r["why"]) for i, r in un.items() if i not in (9, 8, 11)},
+               {12: (100.0, t1, t2, "stock limit reached (5 of 5 held)"), 13: (100.0, t2, t2, "sold before we read it")}))
 
 # a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)

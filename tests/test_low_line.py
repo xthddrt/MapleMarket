@@ -136,6 +136,16 @@ checks.append(("nothing to compare against: bought as now", (st, lows["30"], low
 star, = cs.post_orders({"orders": [order(7, 14_000_000, "Hank", 26, item=STAR, bundle_size=800)]})["ids"]
 checks.append(("a star set is judged at its set's price: 14.0M against 15.0M refused", row(star)[0], "done"))
 
+# a "no order" (buyer.no_order: sold before we read it, or skipped on the scraper) comes the order's way: kept in edge.db
+# at once, never an order (owner, 2026-12-09: "when we scan a shop it should immediately tell us a buy order or no-order")
+n_before = cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0]
+nid = cs.post_orders({"orders": [dict(order(9, 500, "Jill", 28), no_order="sold before we read it", sold=True)]})["ids"]
+import sqlite3  # noqa: E402
+kept = sqlite3.connect(cs.EDGE_DB_PATH).execute("SELECT item_id, seller, each, why, sold_at IS NOT NULL FROM offers").fetchall()
+checks.append(("a no-order: no id, no order made, kept for the Buyers tab with why, sold",
+               (nid, cs.ops().execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0] - n_before, kept),
+               ([None], 0, [(SCROLL, "Jill", 500.0, "sold before we read it", 1)])))
+
 # equipment: by the copy, and only with the copy's key from the PC
 old, = cs.post_orders({"orders": [order(8, 1_900_000, "Ivy", 27, item=EQ)]})["ids"]
 checks.append(("an equipment order from a PC on older code (no copy key): not judged, ordered", row(old), ("open", None, None)))

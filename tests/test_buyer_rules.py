@@ -317,6 +317,24 @@ checks.append(("... and the buyer takes an equipment order as sent (the sending 
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 
 bad = 0
+# The "no order" offers (owner, 2026-12-09: "when we scan a shop it should immediately tell us a buy order or no-order and
+# have them share a path"): a sold slot the rule takes, and an offer skipped here, sent the order's way at once
+sent = []
+orders.sends_orders, orders.send = (lambda: True), sent.append
+buyer.sync_client.load_config = lambda: {"machine": "test"}
+sr.CURRENT_SIGN, sr.CHANNEL = (1, 2), 5
+TF8 = dict(TF)
+TF8[SCROLL] = dict(TF[SCROLL], n_sales=8)
+_sold, _dear = (dict(offer(SCROLL, "Hat Accuracy Scroll: Intermediate", p), sold=1) for p in (13_000, 90_000))
+_logged = decide([_sold, _dear, offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000), offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF)
+_logged8 = decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF8)
+checks.append(("no orders: a sold slot the rule takes (slot 1) and an offer skipped here (8 sales known) go the order's "
+               "way with why; a sold slot it doesn't take (slot 2) nothing; sold slots never in the would-buy log",
+               ([(o["slot"], o.get("no_order"), o.get("sold")) for o in sent], [r[0] for r in _logged], _logged8),
+               ([(1, "sold before we read it", True), (3, None, None), (4, None, None),
+                 (1, "fewer than 10 sales of the item known (8)", False)], [2, 3], [(0, 1, "fewer than 10 sales of the item known (8)")])))
+orders.sends_orders, orders.send = (lambda: False), (lambda order: None)
+
 for name, got, want in checks:
     ok = got == want
     bad += not ok

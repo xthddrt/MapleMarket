@@ -1362,3 +1362,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    since 12-08 through GET /api/rows; the fair's mesos-weighted miss on the next sale at c = 0.1): the best premium per
    kind on all data; the miss moves under 0.01 points at these values. A premium by price band was looked at and not
    taken (under 0.3 points better in-sample, worse on the held-out half).
+
+120. **"No order" rows sent with the buy orders, at the scan (2026-12-09, late)**: "when we scan a shop it should
+   immediately tell us a buy order or no-order and have them share a path ... then build it and retire the old way".
+   The scraper's buy check (buyer.on_page) now judges sold slots too: one the buy rule takes is sent at once as a no-order
+   ("sold before we read it"), and an offer it skips (fewer sales known, stock limit, NX untradable...) likewise with
+   why (buyer.no_order), through POST /api/orders on the order's own thread; the server keeps them in edge.db, never as
+   orders (central_server.post_orders, buyers.no_orders). Retired: the server's pass over the uploaded shops every 60 s
+   (central_server.edge_loop, buyers.edge_update and Judge). Measured before: of 263 no-order rows in the 24 h to
+   12-09 15:00 UTC, 260 were deals already sold at first read, 3 seen up; 740 orders the same day. Server load: one
+   small write a no-order (~11 an hour) in place of 1,440 passes a day. Scrapers send them from their next runner start.

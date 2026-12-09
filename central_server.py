@@ -1144,12 +1144,18 @@ def post_orders(body):
     """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed isn't ordered
     twice (it's still to be checked); one done, bought or not, is ordered again (owner, 2026-10-15). An order that ended without a buy (failed, not bought,
     skipped) doesn't stop a new one: the offer seen again is gone for again (owner, 2026-10-14: "if its a buy order. we
-    must go check it. unless its past the 1 hour staleness"). Returns {"ids": [the order id of each, new or existing]}."""
-    ids = []
+    must go check it. unless its past the 1 hour staleness"). One with "no_order" (why) is the Buyers tab's "no order"
+    row, sent the same way at the same moment (buyer.no_order): kept in edge.db, never an order (id None).
+    Returns {"ids": [the order id of each, new or existing]}."""
+    ids, no = [], []
     with ops_lock:
         db = ops()
         try:
             for o in body["orders"]:
+                if o.get("no_order"):
+                    no.append(o)
+                    ids.append(None)
+                    continue
                 row = {c: o.get(c) for c in ORDER_COLS}
                 if _blocked_seller(row["seller"]):   # (a PC on older code still orders from it: never routed)
                     print(f"order refused: {row['seller']} is a blocked seller (trade_items.BLOCKED_SELLER_IDS)", flush=True)
@@ -1200,6 +1206,15 @@ def post_orders(body):
             db.rollback()
             raise
     orders_changed()
+    if no:
+        try:
+            edge = sqlite3.connect(EDGE_DB_PATH, timeout=10)
+            try:
+                buyers.no_orders(edge, no, _group_of)
+            finally:
+                edge.close()
+        except Exception as e:   # noqa: BLE001  (a no-order row lost: never the orders beside it)
+            print(f"no orders not kept: {type(e).__name__}: {e}", flush=True)
     return {"ids": ids}
 
 
@@ -4378,9 +4393,7 @@ class Handler(review_server.Handler):
 # ---------- the Buyers tab (buyers.py) ----------
 
 BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")
-EDGE_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "edge.db")
-EDGE_EVERY_S = 60   # (was 600: "no order" rows came in up to 10 min behind the orders; a pass takes ~1 s, judging only
-#                     the shops uploaded since the last one; owner, 2026-12-08: "i want them to show decently promptly just like the actual buy orders")
+EDGE_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "edge.db")   # (the "no order" rows: post_orders)
 _EQUIP_IDS = {"ids": None, "at": 0.0}
 
 
@@ -4468,29 +4481,6 @@ def buyers_api(url):
         db.close()
 
 
-def edge_loop():
-    """The Buyers tab's market edge: the listings and sales that came in judged every EDGE_EVERY_S (buyers.edge_update)."""
-    edge = sqlite3.connect(EDGE_DB_PATH, timeout=30, check_same_thread=False)
-    edge.execute("PRAGMA journal_mode=WAL")
-    edge.executescript(buyers.EDGE_SCHEMA)
-    while True:
-        try:
-            feed = _load_json(os.path.join(ROOT, "feed_web", "items.json")) or {}
-            table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
-            central, ro = _central_ro(), _ops_ro()
-            try:
-                ours = [r[0] for r in ro.execute("SELECT account FROM traders")]
-                judge = buyers.Judge(central, {r["item_id"]: r for r in feed.get("items") or []}, table)
-                n = buyers.edge_update(edge, central, judge, ours=ours)
-                print(f"buyers edge: {n[0]} scans and {n[1]} sales judged", flush=True)
-            finally:
-                central.close()
-                ro.close()
-        except Exception as e:   # noqa: BLE001  (tried again next time; never stops the server)
-            print(f"buyers edge: {type(e).__name__}: {e}", flush=True)
-        time.sleep(EDGE_EVERY_S)
-
-
 def main():
     global DB
     ap = argparse.ArgumentParser()
@@ -4523,7 +4513,6 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     if review_server.LISTS_ON:
         threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
-    threading.Thread(target=edge_loop, daemon=True).start()   # (the Buyers tab's market edge)
     threading.Thread(target=pcs_view, daemon=True).start()   # (the PCs tab's first build begun before anyone asks)
     READY.set()
     print(f"central server ready ({time.time() - t0:.0f} s), data in {ROOT}", flush=True)

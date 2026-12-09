@@ -484,6 +484,24 @@ def npc_buy(item_id, each, units):
     return npc > 1 and each <= NPC_CEILING * npc and units * (npc - each) >= NPC_MIN_PROFIT
 
 
+def no_order(it, first_slot, room, seller, row, units, why):
+    """An offer the buy rule takes that gets no order (sold before we read it, or skipped here: why) sent the buy order's
+    way at the same moment, the Buyers tab's "no order" row (owner, 2026-12-09: "when we scan a shop it should immediately
+    tell us a buy order or no-order and have them share a path"; was: a server pass over the uploaded shops, minutes late).
+    The server keeps it beside the orders, never as one (central_server.post_orders)."""
+    import orders
+    if not orders.sends_orders() or sr.CURRENT_SIGN is None:   # (as an order: only from a shop the crawler opened)
+        return
+    slot = first_slot + it["position"] + 1
+    orders.send({"machine": sync_client.load_config().get("machine"),
+                 "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+                 "channel": sr.CHANNEL, "room": room, "seller": seller, "seller_id": sr.CURRENT_SELLER_ID, "slot": slot,
+                 "item_id": it["item_id"], "item_name": it["item_name"], "price": it["price"],
+                 "bundle_size": it["bundle_size"], "units": units, "fair": row["fair"], "serial": it.get("serial"),
+                 "no_order": why, "sold": bool(it.get("sold"))})
+    print(f"      no order: {it['item_name']} slot {slot}: {why}", flush=True)
+
+
 def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):
     """An offer of an item we don't trade: sent as a buy order when it's a buy to sell to an NPC (npc_buy; a PC that
     sends orders, a shop the crawler opened)."""
@@ -630,8 +648,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         return 0
     n = attempts = 0
     for it in page:
-        if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
+        if not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
+        gone = bool(it.get("sold"))   # (sold before we read it: judged the same, a "no order" if the rule takes it)
         each = it["price"] / it["bundle_size"]
         if it.get("expires_at"):   # (a copy the shop's packet says expires: time-limited, never traded, OWNER_DECISIONS 34)
             continue
@@ -643,17 +662,17 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if tab is None or not it.get("stats_checked"):
                 continue
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
-            if not ok and eq is None:   # (a copy the Equipment tab doesn't price: one we don't trade)
+            if not ok and eq is None and not gone:   # (a copy the Equipment tab doesn't price: one we don't trade)
                 npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
             if ok and not buy_rule.lot_pays(False, eq["sell"], each):   # (buy_rule.MIN_PROFIT, every kind; owner, 2026-12-03)
                 ok, why = False, (f"brings {buy_rule.list_profit(eq['sell'], each):,.0f} at our list, under the "
                                   f"{buy_rule.MIN_PROFIT:,} an offer needs")
             if not ok:
-                if eq and each <= NEAR_MISS * eq["bid"]:
+                if eq and not gone and each <= NEAR_MISS * eq["bid"]:
                     print(f"      near miss (equipment): {it['item_name']} slot {first_slot + it['position'] + 1} at "
                           f"{each:,.0f}: {why} (fair {eq['fair']:,.0f}, {eq['n']} identical sales)", flush=True)
                 continue
-            if not EQUIP_LIVE:   # (logged only: never bought nor sent as an order; no mesos read for it)
+            if not EQUIP_LIVE and not gone:   # (logged only: never bought nor sent as an order; no mesos read for it)
                 _log(DRY_LOG, {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL,
                                "room": room, "seller": seller, "slot": first_slot + it["position"] + 1,
                                "item_id": it["item_id"], "name": it["item_name"], "kind": "equip piece",
@@ -667,7 +686,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                    "sigma_log10": None, "stock_cap": None, "n_sales": None}
         else:
             if not traded(it["item_id"]):
-                npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
+                if not gone:
+                    npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
                 continue   # only NX items, the stat scrolls, stars and the owner's Etc items (trade_items.buy_ids)
             row = items.get(it["item_id"])
             if row is None:
@@ -690,10 +710,14 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             want = buy_rule.units_trigger(mf, stackable, int(available), buy_rule.trigger_fair(row), each, M, row.get("sigma_log10"),
                                           game_name(it["item_id"], it["item_name"]), item_id=it["item_id"])
             if want <= 0 or (stackable and want < it["bundle_size"]):
-                near_miss(it, first_slot, row, mf, stackable, each, M)
+                if not gone:
+                    near_miss(it, first_slot, row, mf, stackable, each, M)
                 continue
         else:
             continue   # (no rule for it, e.g. an equipment piece: never bought; no fallback to the feed's buy_limit)
+        if gone:
+            no_order(it, first_slot, room, seller, row, min(want, available) if want else available, "sold before we read it")
+            continue
         cap = row.get("stock_cap")   # (None: no stock limit)
         room_units = float("inf") if cap is None else max(0.0, cap - held)
         if want is not None:
@@ -778,6 +802,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                  "low_key": low_key(it, row),
                                  "ref_image": _row_ref(hwnd, anchor, it["position"])})
                     print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
+            elif rec["skipped"]:
+                no_order(it, first_slot, room, seller, row, units or available, rec["skipped"])
             print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
                   f"(fair {row['fair']:,.0f}, limit {decided_limit(rec, row):,.0f}, {rec['below_fair_pct']}% below fair)"
                   + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "

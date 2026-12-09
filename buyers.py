@@ -5,11 +5,14 @@ central_server.py (/buyers, /api/buyers, /api/buyers/chart, POST /api/buyers/rep
 plus buy_rule, equip_feed, trade_items and fair_item.
 
 Market edge (owner: "every single shop and offer and sale we saw, if it was something that we would have bought, it is
-recorded ... with profits assuming it sold at what we would have listed it for"): every listing and sale the scrapers
-record is judged once, as it comes in, by the buy rule and the fairs of that moment (edge_update, every 10 minutes);
-the ones it would buy are kept in edge.db's offers. Profit = what our store would net at its list price less the price
-(buy_rule.list_profit). Ours: our bought orders; the market's: the offers seen sold that weren't ours; left: the rest
-(still up, or taken down unsold). A listing that came and sold between two scraper visits is never seen.
+recorded ... with profits assuming it sold at what we would have listed it for"): the scraper judges every slot of a
+shop it reads, sold ones too, by the buy rule as it reads it: one it takes is a buy order, or a "no order" (sold before
+we read it, or skipped on the scraper, with why) sent the same way at the same moment (buyer.no_order; owner,
+2026-12-09: "when we scan a shop it should immediately tell us a buy order or no-order and have them share a path";
+was: a server pass over the uploaded shops, edge_update, minutes late). The no-orders are kept in edge.db's offers
+(no_orders). Profit = what our store would net at its list price less the price (buy_rule.list_profit). Ours: our
+bought orders; the market's: the offers seen sold that weren't ours; left: the rest (still up, or taken down unsold).
+A listing that came and sold between two scraper visits is never seen.
 
     python buyers.py --selfcheck
 """
@@ -27,7 +30,7 @@ SCHEMA = """
 EDGE_SCHEMA = """
     CREATE TABLE IF NOT EXISTS offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT,
         each REAL, units INTEGER, fair REAL, channel INTEGER, room INTEGER, first_seen TEXT, last_seen TEXT,
-        sold_at TEXT, sold_units INTEGER);
+        sold_at TEXT, sold_units INTEGER, why TEXT);
     CREATE INDEX IF NOT EXISTS offers_seen ON offers(last_seen);
     CREATE INDEX IF NOT EXISTS offers_sold ON offers(sold_at);
     CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v);
@@ -35,8 +38,6 @@ EDGE_SCHEMA = """
 TS = "%Y-%m-%dT%H:%M:%SZ"
 LIVE_S = 120          # an account beating this recently is up
 ON_ORDER_S = 600      # a claimed order this recent is the trip it's on
-EDGE_CHUNK = 1500     # scans judged per read
-EDGE_START_H = 24     # the first run judges the scans of this many hours back
 MISSED = ("sold_before", "sold_inside", "relisted", "gone", "no_shop", "full", "not_bought_inside", "no_packets")
 
 
@@ -523,47 +524,6 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
 
 # ---------- the market's edge ----------
 
-class Judge:
-    """The buy rule as the buyer runs it, on the server's feed and equipment table (market_edge.judge)."""
-
-    def __init__(self, central, feed, table):
-        import trade_items
-        self.feed, self.table = feed, table
-        self.groups = trade_items.buy_ids(central)
-        self.equip = {i for i, cat, cash in central.execute("SELECT item_id, category, is_cash FROM game_items")
-                      if cat == "Equip" and not cash}
-        try:
-            self.untradable = {int(i) for i, u in central.execute(
-                "SELECT item_id, MAX(untradable) FROM nx_trade_reads GROUP BY item_id") if u}
-        except sqlite3.OperationalError:
-            self.untradable = set()
-
-    def __call__(self, iid, each, seller, stats, serial, t_ms, units=None):
-        """(kind, fair) when the buy rule takes this offer at `each` a unit, else None. units: the offer's (an offer of any
-        kind brings buy_rule.MIN_PROFIT or more at our list, buy_rule.lot_pays; None: one unit's check only)."""
-        import buy_rule
-        import equip_feed
-        if iid in self.equip:
-            if not stats or not self.table:
-                return None
-            try:
-                ok, _, p = equip_feed.decide(self.table, iid, json.loads(stats), each, seller, serial, now_ms=t_ms)
-            except (ValueError, TypeError, KeyError):
-                return None
-            return ("equipment", p["sell"]) if ok and buy_rule.lot_pays(False, p["sell"], each) else None
-        kind = self.groups.get(iid)
-        row = self.feed.get(iid)
-        if kind is None or iid in self.untradable or row is None or row.get("kind") == "equip piece":
-            return None
-        stackable = row.get("kind") == "stackable"
-        if not row.get("fair") or (not stackable and row["fair"] < buy_rule.PIECE_MIN_FAIR):
-            return None
-        fair = buy_rule.trigger_fair(row, t_ms)
-        ok = buy_rule.is_buy(None, stackable, fair, each, 0, item_id=iid) and (
-            (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid))
-        return (kind, row["fair"]) if ok else None
-
-
 def offer_key(seller, iid, each, serial):
     return f"{(seller or '').lower()}|{iid}|{serial or round(each, 2)}"
 
@@ -573,68 +533,32 @@ def _meta(edge, k, default=None):
     return r[0] if r else default
 
 
-def edge_update(edge, central, judge, budget_s=120, ours=()):
-    """Judge the listings and sales the central database got since the last call (the first: EDGE_START_H back) into
-    edge.offers. ours: our accounts' names (their own store's listings skipped). -> (scans, sales) read."""
-    ours = {a.lower() for a in ours}
-    t_end = time.time() + budget_s
-    scan = _meta(edge, "scan_id")
-    if scan is None:
-        scan = (central.execute("SELECT MIN(id) FROM scans WHERE julianday(scanned_at) >= julianday('now') - ? / 24.0",
-                                (EDGE_START_H,)).fetchone()[0] or 1) - 1
-    top = central.execute("SELECT MAX(id) FROM scans").fetchone()[0] or 0
-    n_scans = 0
-    while scan < top and time.time() < t_end:
-        hi = min(scan + EDGE_CHUNK, top)
-        for sid, at, seller, ch, room, iid, name, price, bundle, qty, stats, serial in central.execute(
-                "SELECT s.id, s.scanned_at, s.seller, s.channel, s.room, l.item_id, l.item_name, l.price, l.bundle_size, "
-                "l.quantity, l.stats, l.serial FROM scans s JOIN listings l ON l.scan_id = s.id WHERE s.id > ? AND "
-                "s.id <= ? AND s.excluded IS NULL AND l.sold = 0 AND l.item_id IS NOT NULL AND l.price > 0",
-                (scan, hi)):
-            if (seller or "").lower() in ours:
-                continue
-            t = utc(at)
-            each = price / max(bundle or 1, 1)
-            got = t and judge(iid, each, seller, stats, serial, t * 1000, units=qty or bundle or 1)
-            if got:
-                _offer(edge, offer_key(seller, iid, each, serial), iid, name, got, seller, each, qty, ch, room, iso(t))
-        n_scans += hi - scan
-        scan = hi
-        edge.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('scan_id', ?)", (scan,))
-        edge.commit()
-    sale = _meta(edge, "sale_id")
-    if sale is None:
-        top_s = central.execute("SELECT MAX(id) FROM sales").fetchone()[0] or 0
-        sale = (central.execute("SELECT MIN(id) FROM sales WHERE id > ? AND julianday(seen_at) >= julianday('now') - ? "
-                                "/ 24.0", (top_s - 200_000, EDGE_START_H)).fetchone()[0] or top_s + 1) - 1
-    n_sales = 0
-    for sid, at, seller, ch, room, iid, name, price, bundle, qty, stats, serial in central.execute(
-            "SELECT id, seen_at, seller, channel, room, item_id, item_name, unit_price, bundle_size, quantity, stats, "
-            "serial FROM sales WHERE id > ? AND item_id IS NOT NULL AND unit_price > 0 ORDER BY id", (sale,)).fetchall():
-        sale, n_sales = sid, n_sales + 1
-        if (seller or "").lower() in ours:
+def no_orders(edge, rows, group_of):
+    """The scrapers' "no order" offers (buyer.no_order, sent with the orders: POST /api/orders) into edge.offers, one row
+    an offer (offer_key): first seen at its first sending, sold_at once a scraper read it sold, why the first reason
+    given. Rows of an item on the not-traded list or with no price or time are left out. Offers last seen 8 days ago go."""
+    import trade_items
+    edge.executescript(EDGE_SCHEMA)
+    if "why" not in {r[1] for r in edge.execute("PRAGMA table_info(offers)")}:   # (an edge.db made before 2026-12-09)
+        edge.execute("ALTER TABLE offers ADD COLUMN why TEXT")
+    for o in rows:
+        try:
+            iid, t, price = int(o["item_id"]), utc(o.get("seen_at")), float(o["price"])
+            each = price / max(int(o.get("bundle_size") or 1), 1)
+        except (KeyError, TypeError, ValueError):
             continue
-        t = utc(at)
-        each = price / max(bundle or 1, 1)
-        key = offer_key(seller, iid, each, serial)
-        if edge.execute("SELECT 1 FROM offers WHERE key = ?", (key,)).fetchone() is None:
-            got = t and judge(iid, each, seller, stats, serial, t * 1000, units=qty or bundle or 1)
-            if not got:
-                continue
-            _offer(edge, key, iid, name, got, seller, each, qty, ch, room, iso(t))
-        edge.execute("UPDATE offers SET sold_at = COALESCE(sold_at, ?), sold_units = COALESCE(sold_units, 0) + ? "
-                     "WHERE key = ?", (iso(t), int(qty or 1), key))
-    edge.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('sale_id', ?)", (sale,))
+        if t is None or not price > 0 or trade_items.not_traded(iid):
+            continue
+        at = iso(t)
+        edge.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, "
+                     "last_seen, sold_at, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE "
+                     "SET last_seen = MAX(last_seen, excluded.last_seen), units = MAX(units, excluded.units), "
+                     "sold_at = COALESCE(sold_at, excluded.sold_at), why = COALESCE(why, excluded.why)",
+                     (offer_key(o.get("seller"), iid, each, o.get("serial")), iid, o.get("item_name"), group_of(iid),
+                      o.get("seller"), each, int(o.get("units") or 1), o.get("fair"), o.get("channel"), o.get("room"), at,
+                      at, at if o.get("sold") else None, str(o["no_order"])[:300]))
     edge.execute("DELETE FROM offers WHERE last_seen < ?", (iso(time.time() - 8 * 86400),))
     edge.commit()
-    return n_scans, n_sales
-
-
-def _offer(edge, key, iid, name, got, seller, each, qty, ch, room, at):
-    edge.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, "
-                 "last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET last_seen = "
-                 "MAX(last_seen, excluded.last_seen), units = MAX(units, excluded.units)",
-                 (key, iid, name, got[0], seller, each, int(qty or 1), got[1], ch, room, at, at))
 
 
 def edge_view(edge, ops, hours, group_of, now=None):
@@ -649,14 +573,15 @@ def edge_view(edge, ops, hours, group_of, now=None):
         "SELECT seller, item_id, price, bundle_size, serial FROM buy_orders WHERE julianday(created_at) >= julianday(?) - 1",
         (lo,))}   # (an order made up to a day before the window, for a listing first seen in it)
     unordered = []
-    for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at in edge.execute(
-            "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at FROM offers "
-            "WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
+    has_why = "why" in {r[1] for r in edge.execute("PRAGMA table_info(offers)")}
+    for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at, why in edge.execute(
+            "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at, "
+            f"{'why' if has_why else 'NULL'} FROM offers WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
         if key in ordered or trade_items.not_traded(iid):   # (on the not-traded list: owner, 2026-12-06)
             continue
         u = units or 1
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
-                          "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room,
+                          "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,
                           "profit": round(buy_rule.list_profit(fair, each, u)) if fair else 0})
     unordered.sort(key=lambda r: r["first_seen"], reverse=True)
     return {"unordered": unordered, "since": _meta(edge, "since")}
