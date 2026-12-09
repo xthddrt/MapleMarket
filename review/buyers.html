@@ -87,6 +87,7 @@ const VERDICT = {
   gone: ["taken off before we got there", "warn"], no_shop: ["shop gone when we got there", "warn"], full: ["shop full", "warn"],
   not_bought_inside: ["up, but we didn't get it", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
+  over_line: ["over the low-offer line", ""],
   on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
 // (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
@@ -95,7 +96,7 @@ const OPEN_FIRST = {trades: true};
 let hours = 1, data = null, fetchedAt = 0;
 // The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
 // (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left]
-const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"],
+const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"], ["low", "Lowest other, 30 min"],
   ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1],
   ["to_shop", "Order → in shop"], ["to_bought", "Order → bought"], ["account", "Account", 1], ["where", "Ch / room"]];
 // (the order's times again, owner 2026-12-05: "i want the columns buy order to shop and buy order to buy in there again. so i
@@ -206,9 +207,17 @@ function render() {
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
+// (the lowest other offers beside an order when it came, and the low-offer line's verdict: owner, 2026-12-09; "over" in
+//  orange while the line is off: the order went on, the line would have refused it)
+function lowsTitle(l) {
+  const w = (k, t) => `${t} ${l[k] ? `${fmt(l[k][0])} (${l[k][1]} offer${l[k][1] === 1 ? "" : "s"})` : "none"}`;
+  return `Lowest other offer: ${w("now", "last 10 min")} · ${w("30", "30 min")} · ${w("60", "60 min")} · ${fmt(l.scans_30)} shop reads in the 30 min`
+    + (l.over ? ` · our price is ${(l.each / l["30"][0]).toFixed(2)} of it: over the line${l.on ? ", refused" : " (line off: ordered anyway)"}` : "");
+}
 function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
     each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict,
+    low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
     account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
     to_shop: x.to_shop_s, to_bought: x.to_bought_s}));
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
@@ -230,7 +239,7 @@ function trades(W) {
   // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
   //  click the item on the trades row and see the sales history for it")
   $("trades").innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
-    <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
+    <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
     <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">No trades in the last ${W}.</td></tr>`;

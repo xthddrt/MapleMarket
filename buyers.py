@@ -62,6 +62,8 @@ def no_trip(result):
         return "no_mesos"
     if r.startswith("skipped: seen"):
         return "too_old"
+    if r.startswith("skipped: over the line"):   # (the server's low-offer line: central_server._judge_order)
+        return "over_line"
     if r.startswith("skipped") or "passed" in r or "login" in r or "declined" in r:
         return "not_tried"
     return None
@@ -340,7 +342,9 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
 
 ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine", "channel", "room", "seller",
               "item_id", "item_name", "price", "bundle_size", "units", "fair", "expected_profit", "status",
-              "claimed_by", "result", "serial")
+              "claimed_by", "result", "serial", "lows")
+# lows: the lowest other offers beside the order when it came, {"now" / "30" / "60": [price each, offers] or null, "at",
+# "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line refused then} (central_server._judge_order)
 
 
 def store_listed(rep, rep_at):
@@ -383,7 +387,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         gap = lambda t: round(utc(t) - made, 1) if t and made else None
         o.update(to_shop_s=gap(o["entered_at"]), to_bought_s=gap(o["bought_at"]), claim_s=gap(o["claimed_at"]),
                  done_s=gap(o["done_at"]), delay_s=round(made - utc(o["seen_at"]), 1) if o["seen_at"] and made else None,
-                 others=json.loads(o["others"]) if o["others"] else None)
+                 others=json.loads(o["others"]) if o["others"] else None, lows=json.loads(o["lows"]) if o["lows"] else None)
         orders.append(o)
     missed = {}
     for o in orders:

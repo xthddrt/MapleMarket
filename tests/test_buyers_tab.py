@@ -128,7 +128,7 @@ db.executescript("""
     CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT, channel INTEGER,
         room INTEGER, seller TEXT, title TEXT, slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER,
         bundle_size INTEGER, units INTEGER, buy_limit REAL, fair REAL, expected_profit REAL, status TEXT, claimed_by TEXT,
-        claimed_at TEXT, result TEXT, done_at TEXT, serial TEXT);
+        claimed_at TEXT, result TEXT, done_at TEXT, serial TEXT, lows TEXT);
     CREATE TABLE traders (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER,
         in_game INTEGER, slots INTEGER, store_open INTEGER, held INTEGER, note TEXT);
     CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, items TEXT,
