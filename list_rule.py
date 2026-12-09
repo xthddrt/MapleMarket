@@ -2,7 +2,7 @@
 more (owner, 2026-12-08: "list it at the higher of fair OR average of fair and lowest current offer", "only if lowest
 current offer is above fair"; 2026-12-09: "ok i like the 25% cap", "lets use plain 30min, and i want this to be built
 for all items including equipments"; the steps as the owner confirmed them that day: under 300k "Stay at fair", 1M or
-more "At the lowest offer", Steely "One rule for all").
+more "At the lowest offer", Steely "One rule for all"; later that day, of 1M or more: "Yes, 2% under").
 
   fair          what the store lists at today: an item's fair in the pricing feed; an equipment copy's own price
                 (store.equip_fair: its fair by its stats, after the two rules that price a copy down)
@@ -12,7 +12,8 @@ more "At the lowest offer", Steely "One rule for all").
 
   fair under 300k        fair, as before
   fair 300k to 1M        halfway between fair and the lowest offer, when that offer is above fair
-  fair 1M or more        the lowest offer, when it is above fair (the higher of the two)
+  fair 1M or more        2% under the lowest offer, when that is above fair (UNDER: exactly at an offer, or the one
+                         meso under it the rounding gives, sells like a tie; an offer under 2% over fair: fair)
   never over fair + 25%, never under fair; no offer read in the 30 minutes, or no answer from the server: fair
   an equipment copy      never over its ceiling (the cheapest identical copy another seller lists now, by the
                          equipment table, that we would not buy ourselves: a bargain is no ceiling; owner, 2026-12-09),
@@ -41,7 +42,11 @@ MODE = "log"
 ON_ALREADY = {2070005}   # Steely Throwing Knives: the rule's price whenever MODE is not "off" (see above)
 WINDOW = "30"            # which of the server's two numbers ("30", "60": minutes) the price follows
 STEP_FROM = 300_000      # fair from which a price may go above fair
-FULL_FROM = 1_000_000    # fair from which it goes all the way to the lowest offer
+FULL_FROM = 1_000_000    # fair from which it goes all the way to UNDER x the lowest offer
+UNDER = 0.98             # (owner, 2026-12-09: "Yes, 2% under". 3.87M first-read listings, 11-15 to 12-08, that offer 5%+
+#                          over fair, selling rate against the item's average listing: 1-3% under it 1.96 (300k-1M) and
+#                          2.22 (1M+); under it by less than 0.1% 1.06 and 0.49; the same price 1.07 and 0.66:
+#                          research/list_above_fair/sim.txt)
 HALF = 0.5               # under FULL_FROM: this share of the way from fair to the lowest offer
 CAP = 1.25               # never over this x fair
 
@@ -59,7 +64,9 @@ def target(fair, low, ceiling=None):
     if low <= fair:
         return fair, "fair: the lowest other offer is not above it"
     if fair >= FULL_FROM:
-        t, step = low, "at the lowest other offer"
+        t, step = UNDER * low, "2% under the lowest other offer"
+        if t <= fair:
+            return fair, "fair: the lowest other offer is under 2% above it"
     else:
         t, step = fair + HALF * (low - fair), "halfway to the lowest other offer"
     if t > CAP * fair:
@@ -119,14 +126,15 @@ if __name__ == "__main__":
     assert target(299_999, 400_000) == (299_999, "fair: under 300k")
     assert target(300_000, 360_000) == (330_000.0, "halfway to the lowest other offer")
     assert target(999_999, 1_100_000)[0] == 999_999 + 0.5 * (1_100_000 - 999_999)
-    assert target(1_000_000, 1_100_000) == (1_100_000, "at the lowest other offer")
-    assert target(1_000_000, 2_000_000) == (1_250_000.0, "at the lowest other offer, capped at fair +25%")
+    assert target(1_000_000, 1_100_000) == (UNDER * 1_100_000, "2% under the lowest other offer")
+    assert target(1_000_000, 1_015_000) == (1_000_000, "fair: the lowest other offer is under 2% above it")
+    assert target(1_000_000, 2_000_000) == (1_250_000.0, "2% under the lowest other offer, capped at fair +25%")
     assert target(500_000, 400_000)[0] == 500_000 and target(500_000, None)[0] == 500_000
     assert target(1_000_000, 1_200_000, ceiling=1_100_000)[0] == 1_100_000
     assert target(1_000_000, 1_200_000, ceiling=900_000)[0] == 1_000_000
-    assert quote(1_000_000, {"30": [1_100_000, 2]}, r)["rule"] == 1_100_000
+    assert quote(1_000_000, {"30": [1_100_000, 2]}, r)["rule"] == 1_078_000
     assert quote(1_000_000, {"30": [1_100_000, 2]}, r, hold="stood unsold")["rule"] == 1_000_000
     assert quote(1_000_000, None, r)["rule"] == 1_000_000
     q = quote(15_000_000, {"30": [16_000_000, 2]}, r)
-    assert MODE == "log" and listed(q, q["at_fair"]) == 15_000_000 and listed(q, q["at_fair"], 2070005) == 16_000_000
+    assert MODE == "log" and listed(q, q["at_fair"]) == 15_000_000 and listed(q, q["at_fair"], 2070005) == 15_680_000
     print("ok")

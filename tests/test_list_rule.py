@@ -1,6 +1,6 @@
 """The stores' list price toward the lowest other offer of the last 30 minutes (list_rule.py; owner, 2026-12-09: "lets
 use plain 30min, and i want this to be built for all items including equipments", "ok i like the 25% cap"; under 300k
-"Stay at fair", 1M or more "At the lowest offer", Steely "One rule for all"): the steps and their edges, store.plan's
+"Stay at fair", 1M or more "At the lowest offer", then "Yes, 2% under", Steely "One rule for all"): the steps and their edges, store.plan's
 price in each mode ("log": as before, the rule's price only recorded; "on": the rule's), equipment on top of its own
 price-down rules, what the store asks the server (store.list_lows) through the server's real store (low_offers.Store),
 and the set-up's record. Steely: its own list (trade_items.LIST_AT_LOWEST, the feed's "low_ask") is gone and its
@@ -27,19 +27,23 @@ plain = lambda f: int(f)   # noqa: E731  (no rounding: the steps alone)
 checks.append(("fair 299,999, an offer far above: fair (under 300k nothing changes)", T(299_999, 500_000), (299_999, "fair: under 300k")))
 checks.append(("fair 300,000, lowest offer 360,000: halfway", T(300_000, 360_000), (330_000.0, "halfway to the lowest other offer")))
 checks.append(("fair 999,999: still halfway", T(999_999, 1_199_999)[0], 999_999 + 0.5 * 200_000))
-checks.append(("fair 1,000,000: at the lowest offer", T(1_000_000, 1_199_999), (1_199_999, "at the lowest other offer")))
+checks.append(("fair 1,000,000: 2% under the lowest offer (owner, 2026-12-09: \"Yes, 2% under\")", T(1_000_000, 1_200_000),
+               (0.98 * 1_200_000, "2% under the lowest other offer")))
+checks.append(("1M or more, an offer under 2% above fair: fair (2% under it is no raise)",
+               (T(1_000_000, 1_020_000), T(1_000_000, 1_020_500)[0] > 1_000_000),
+               ((1_000_000, "fair: the lowest other offer is under 2% above it"), True)))
 checks.append(("the lowest offer under fair, or level with it: fair", (T(500_000, 400_000)[0], T(2_000_000, 2_000_000)[0], T(2_000_000, 1)[0]),
                (500_000, 2_000_000, 2_000_000)))
 checks.append(("no offer read: fair", (T(500_000, None), T(2_000_000, 0)[0]), ((500_000, "fair: no other offer read in the 30 minutes"), 2_000_000)))
-checks.append(("1M or more, the offer at exactly fair +25%: taken whole; one meso over: the cap",
-               (T(1_000_000, 1_250_000), T(1_000_000, 1_250_001)),
-               ((1_250_000, "at the lowest other offer"), (1_250_000.0, "at the lowest other offer, capped at fair +25%"))))
+checks.append(("1M or more, the offer at fair +25%: 2% under it, no cap; 2% under an offer at +30%: the cap",
+               (T(1_000_000, 1_250_000), T(1_000_000, 1_300_000)),
+               ((0.98 * 1_250_000, "2% under the lowest other offer"), (1_250_000.0, "2% under the lowest other offer, capped at fair +25%"))))
 checks.append(("halfway meets the cap only when the offer is over fair +50%", (T(400_000, 600_000)[0], T(400_000, 1_000_000)),
                (500_000.0, (500_000.0, "halfway to the lowest other offer, capped at fair +25%"))))
 checks.append(("a stray offer (the only other one at +118%): the cap, not the offer", T(306_000, 667_000)[0], 382_500.0))
 checks.append(("no fair: nothing", T(0, 500_000)[0], 0))
 checks.append(("an equipment copy's ceiling: no raise passes the cheapest identical copy listed",
-               T(1_000_000, 1_200_000, ceiling=1_100_000), (1_100_000, "at the lowest other offer, held to the cheapest identical copy listed")))
+               T(1_000_000, 1_200_000, ceiling=1_100_000), (1_100_000, "2% under the lowest other offer, held to the cheapest identical copy listed")))
 checks.append(("a ceiling at or under fair: fair", T(1_000_000, 1_200_000, ceiling=900_000),
                (1_000_000, "fair: an identical copy is listed at or under it")))
 checks.append(("a ceiling above the rule's price changes nothing", T(600_000, 700_000, ceiling=690_000)[0], 650_000.0))
@@ -47,8 +51,8 @@ checks.append(("a ceiling above the rule's price changes nothing", T(600_000, 70
 # ---- a listing's quote: the server's three numbers, the rounding, never under fair
 r3 = store.sell_price
 q = list_rule.quote(15_000_000, {"30": [15_555_555.0, 2], "60": [14_000_000.0, 5]}, r3)
-checks.append(("the 30-minute number is the one used (not the lower 60-minute one), rounded down to 3 digits then 9s",
-               (q["at_fair"], q["rule"], q["low"], q["step"]), (14_999_999, 15_499_999, 15_555_555.0, "at the lowest other offer")))
+checks.append(("the 30-minute number is the one used (not the lower 60-minute one): 2% under it, rounded down to 3 digits then 9s",
+               (q["at_fair"], q["rule"], q["low"], q["step"]), (14_999_999, 15_199_999, 15_555_555.0, "2% under the lowest other offer")))
 checks.append(("an offer a hair above fair rounds to the price at fair: never under it",
                list_rule.quote(15_000_000, {"30": [15_010_000.0, 1]}, r3)["rule"], 14_999_999))
 checks.append(("no answer from the server (None), or no 30-minute offer: the price at fair",
@@ -102,13 +106,13 @@ _held = trade_items.HOLD_IDS.pop(STEELY)   # (the price rule below: as with the 
 checks.append(("built in log-only", list_rule.MODE, "log"))
 checks.append(("log: every price as before (at fair, rounded down), the rule's price kept beside it; Steely alone at the "
                "rule's price, as it was listed at the higher of fair and the lowest offer before this rule (110)",
-               prices(lows, "log")[0], {STEELY: (15_499_999, 15_499_999), SCROLL: (499_999, 529_999), CHEAP: (49_999, 49_999)}))
+               prices(lows, "log")[0], {STEELY: (15_199_999, 15_199_999), SCROLL: (499_999, 529_999), CHEAP: (49_999, 49_999)}))
 checks.append(("log, no answer from the server or no offer above fair: Steely at fair like anything else",
                (prices(None, "log")[0][STEELY], prices({str(STEELY): {"30": [14_000_000.0, 1]}}, "log")[0][STEELY]),
                ((14_999_999, None), (14_999_999, 14_999_999))))
 checks.append(("Steely is the only item listed by the rule in log mode", list_rule.ON_ALREADY, {STEELY}))
-checks.append(("on: 1M or more at the lowest other offer, 300k-1M halfway, under 300k at fair",
-               prices(lows, "on")[0], {STEELY: (15_499_999, 15_499_999), SCROLL: (529_999, 529_999), CHEAP: (49_999, 49_999)}))
+checks.append(("on: 1M or more 2% under the lowest other offer, 300k-1M halfway, under 300k at fair",
+               prices(lows, "on")[0], {STEELY: (15_199_999, 15_199_999), SCROLL: (529_999, 529_999), CHEAP: (49_999, 49_999)}))
 checks.append(("on, the server gave no answer (no lows): every price at fair, nothing worked out",
                prices(None, "on")[0], {STEELY: (14_999_999, None), SCROLL: (499_999, None), CHEAP: (49_999, None)}))
 checks.append(("on, an answer without this key's offer: at fair",
@@ -145,9 +149,9 @@ chosen, _ = store.plan(einv, {}, [], lows=elows)
 list_rule.MODE = real
 checks.append(("an equipment copy's key is its item and copy key: another copy's or the bare item's offer is not its own",
                sorted(e["low_key"] for e in chosen), sorted(k for k in elows if "|" in k)))
-checks.append(("on, equipment: 1M+ at the identical copy's offer; 300k-1M halfway; stood 6 h unsold: not raised; a cheaper "
+checks.append(("on, equipment: 1M+ 2% under the identical copy's offer; 300k-1M halfway; stood 6 h unsold: not raised; a cheaper "
                "identical copy in the equipment table: held to it",
-               {e["name"]: e["price"] for e in chosen}, {"Hat a": 1_199_999, "Hat b": 449_999, "Hat c": 999_999, "Hat d": 1_099_999}))
+               {e["name"]: e["price"] for e in chosen}, {"Hat a": 1_169_999, "Hat b": 449_999, "Hat c": 999_999, "Hat d": 1_099_999}))
 chosen, _ = store.plan(einv, {}, [])
 checks.append(("equipment without lows: as before", {e["name"]: e["price"] for e in chosen},
                {"Hat a": 999_999, "Hat b": 399_999, "Hat c": 999_999, "Hat d": 999_999}))
@@ -182,7 +186,7 @@ checks.append(("the answer: our own store's offer and the one read 45 minutes ag
                 ans["lows"][f"{HAT}|{hat_key}"]["30"], ans["lows"][str(CHEAP)]["30"], ans["scans_30"]),
                ([15_555_555.0, 1], [15_100_000.0, 2], [560_000.0, 1], [1_200_000.0, 1], None, 1)))
 checks.append(("the server's answer priced: the same prices as the made-up numbers above", prices(ans["lows"], "on")[0],
-               {STEELY: (15_499_999, 15_499_999), SCROLL: (529_999, 529_999), CHEAP: (49_999, 49_999)}))
+               {STEELY: (15_199_999, 15_199_999), SCROLL: (529_999, 529_999), CHEAP: (49_999, 49_999)}))
 sync_client.post = lambda *a, **k: (_ for _ in ()).throw(OSError("no server"))
 checks.append(("the server does not answer: None, and the plan lists at fair", store.list_lows(inv), None))
 sync_client.post = lambda *a, **k: {"error": "no such path"}
@@ -256,14 +260,14 @@ def eq_case(asks, sales=None, hours=0.0):
 
 checks.append(("the store's key for the copy is the server's (low_offers.key_of on the same stats)",
                next(iter(eq_lows)), low_offers.key_of(HAT, packet_shop.copy_stats(COPY), True)))
-checks.append(("no identical copy in the table: no ceiling, 1M+ at the lowest other offer of the 30 minutes",
-               eq_case([]), ((None, None), 1_199_999, "at the lowest other offer")))
+checks.append(("no identical copy in the table: no ceiling, 1M+ 2% under the lowest other offer of the 30 minutes (1,200,000)",
+               eq_case([]), ((None, None), 1_169_999, "2% under the lowest other offer")))
 checks.append(("an identical copy at 1,150,000 in the table (not in the server's 30 minutes): the ceiling",
-               eq_case([1_150_000]), ((1_150_000, None), 1_149_999, "at the lowest other offer, held to the cheapest identical copy listed")))
+               eq_case([1_150_000]), ((1_150_000, None), 1_149_999, "2% under the lowest other offer, held to the cheapest identical copy listed")))
 checks.append(("a bargain copy (one we would buy ourselves) beside it does not count: the same ceiling (owner, 2026-12-09: "
                "\"if we would have bought it then it doesn't count\")",
-               eq_case([1_150_000, BARGAIN]), ((1_150_000, None), 1_149_999, "at the lowest other offer, held to the cheapest identical copy listed")))
-checks.append(("only a bargain copy in the table: no ceiling at all", eq_case([BARGAIN]), ((None, None), 1_199_999, "at the lowest other offer")))
+               eq_case([1_150_000, BARGAIN]), ((1_150_000, None), 1_149_999, "2% under the lowest other offer, held to the cheapest identical copy listed")))
+checks.append(("only a bargain copy in the table: no ceiling at all", eq_case([BARGAIN]), ((None, None), 1_169_999, "2% under the lowest other offer")))
 lim, price, step = eq_case([1_150_000, UNDER_FAIR])
 checks.append(("a copy under fair but above our bid does count (\"a below fair but not at our buy trigger that does count\"): under 10 "
                "sales our price is already down at it, and it is not raised",
