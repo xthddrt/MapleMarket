@@ -67,6 +67,17 @@ check("order_units: Steely at 16,999,999 (78% of fair) declined and says why; at
       (w1, "throwing-star set at 78% of fair" in why1 and "60% of fair or under" in why1, w2, why2, w3),
       (0, True, 1, "the rule buys it", 1))
 
+# Selling paused (owner, 2026-12-08: "pause the selling of steelies for now"; OWNER_DECISIONS 107): Steely is on the hold
+# list (never listed: store.plan, tests/test_store_plan.py), the other stars aren't; the server's copy has the same ids.
+# Take this check out with the line in trade_items.HOLD_IDS when the owner lifts it.
+import re  # noqa: E402
+import trade_items  # noqa: E402
+_src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "central_server.py"), encoding="utf-8").read()
+_server = {int(n) for n in re.findall(r"\d+", re.search(r"^HOLD_IDS = \{([^}]*)\}", _src, re.M).group(1))}
+check("Steely's selling is paused: on the hold list, the other stars aren't; central_server.HOLD_IDS has the same ids",
+      (STEELY in trade_items.HOLD_IDS, [i for i in trade_items.HOLD_IDS if i // 10000 == 207], _server == set(trade_items.HOLD_IDS)),
+      (True, [STEELY], True))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

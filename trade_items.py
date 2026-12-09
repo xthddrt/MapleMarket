@@ -74,6 +74,10 @@ HOLD_IDS = {
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702046: 'Starlight Heart Scepter',
             1112227: 'Ink-and-Wash Thought Bubble Ring',
+            # SELLING PAUSED, FOR NOW (owner, 2026-12-08: "pause the selling of steelies for now"; OWNER_DECISIONS 107):
+            # the sets held through the star crash stay out of our stores till the patch's new droppers are known;
+            # lifted on the owner's word (take this line out). Buying is as buy_rule.STAR_CEILING has it.
+            2070005: 'Steely Throwing Knives',
 }
 
 

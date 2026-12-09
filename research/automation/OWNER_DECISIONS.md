@@ -1198,3 +1198,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    (`buyer.order_units`: a star order from a PC on older code is declined with the reason, no trip) and the Buyers
    tab's judgement all use it. "For now": lifted on the owner's word. Not built, proposed only: a cap on the mesos
    one item may take, a check for many sellers under the limit at once.
+107. **Steely Throwing Knives: selling paused, for now (2026-12-08)**: "pause the selling of steelies for now". After the
+   star crash (106) the accounts held 6 Steely (5 at 16,999,999, 1 at 14,499,999); Brahma's store sold two at fair
+   (15,799,999 at 20:13, 15,499,999 at 20:56) while the owner weighed holding against selling at the evening's prices
+   (the patch's new droppers are known only once it is live, 12-09). The pause: Steely (2070005) is on the hold list
+   (`trade_items.HOLD_IDS`, and the server's copy of the ids), so no store lists it (`store.plan`: "held, not sold (the
+   owner's hold list)"), every account alike; the other stars are listed as before. Buying is unchanged (106's 0.60 x
+   fair). "For now": lifted on the owner's word, by taking the line out of the list.
