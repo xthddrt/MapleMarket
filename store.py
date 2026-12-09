@@ -1219,7 +1219,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
             kind = ("equip" if tab == "equip" else
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
-            price = sell_price(row["fair"], kind=kind)
+            # (an item of trade_items.LIST_AT_LOWEST: at the higher of fair and the feed's lowest offer; owner, 2026-12-08)
+            price = sell_price(max(row["fair"], row.get("low_ask") or 0), kind=kind)
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then

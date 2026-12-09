@@ -74,11 +74,14 @@ HOLD_IDS = {
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702046: 'Starlight Heart Scepter',
             1112227: 'Ink-and-Wash Thought Bubble Ring',
-            # SELLING PAUSED, FOR NOW (owner, 2026-12-08: "pause the selling of steelies for now"; OWNER_DECISIONS 107):
-            # the sets held through the star crash stay out of our stores till the patch's new droppers are known;
-            # lifted on the owner's word (take this line out). Buying is as buy_rule.STAR_CEILING has it.
-            2070005: 'Steely Throwing Knives',
 }
+
+
+# LISTED AT THE HIGHER OF FAIR OR THE LOWEST OFFER (owner, 2026-12-08, after the star crash: "steelies this is what we
+# will do, we will list it at the higher of fair or current lowest offer (rounded down 3 digits and 9s)"; OWNER_DECISIONS
+# 110): the pricing feed carries these items' lowest offer as "low_ask" (research/lean/feed.py), store.plan lists at
+# store_price(max(fair, low_ask)). Every other item: at fair.
+LIST_AT_LOWEST = {2070005: 'Steely Throwing Knives'}
 
 
 GROUPS = ("Equipment", "NX", "Pet", "Throwing Stars", "Bullets", "Scroll", "Use", "Setup", "Etc")

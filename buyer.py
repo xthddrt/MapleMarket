@@ -240,10 +240,6 @@ def order_units(order):
         return 0, (f"an offer bringing {buy_rule.list_profit(fair, each, lot if stackable else 1):,.0f} at our list "
                    f"({lot if stackable else 1} x "
                    f"{each:,.0f}, fair {row['fair']:,.0f}), under {buy_rule.MIN_PROFIT:,}: not worth a trip")
-    if buy_rule.is_star(order.get("item_id")) and fair and each > buy_rule.STAR_CEILING * fair:
-        # (said plainly: the PCs on older code send a star at up to 0.80 x fair; owner, 2026-12-08, OWNER_DECISIONS 106)
-        return 0, (f"a throwing-star set at {each / fair:.0%} of fair ({each:,.0f}, fair {fair:,.0f}): stars are bought "
-                   f"only at {buy_rule.STAR_CEILING:.0%} of fair or under for now (buy_rule.STAR_CEILING)")
     want = buy_rule.units_trigger(mf, stackable, lot, fair, each,
                                   trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
                                                                                        order.get("item_name")),

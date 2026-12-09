@@ -1220,3 +1220,17 @@ this file behind the live code); each cites the commit that carries the owner's 
    were. Replayed on the order records: before the crash it stops 9 buys of 1.4M (12-05, 12:59 to 17:17) out of 1,856;
    on the crash evening 8.8M of the 115.5M is bought (the day already had 13.3M out, so no Steely at 16,999,999 fits).
    Changed or lifted on the owner's word (`SPEND_LIMIT`; None: no limit). Server side only: live once the server runs it.
+109. **The spend limit and the stars' 40% rule removed (2026-12-08)**: "lets remove the spend limit rule and the stars
+   bought only at 40% off fair or more rule. push and deploy." Both go out whole, with the Steely pause (107, replaced
+   by 110): the code is the hold list's commit again (f068d68). Stars are bought like any piece again, at or under
+   0.80 x fair (`buy_rule.S_CEILING`); `buy_rule.STAR_CEILING`, `is_star` and the trader's refusal of a star order
+   are gone. No spend limit: `buy_rule.SPEND_LIMIT` and the server's count of the mesos bought (`spend_state`, the
+   Buyers tab's line) are gone; the limit never ran on the server. The entries 106 and 108 stay here as the record.
+110. **Steely listed at the higher of fair or the lowest offer (2026-12-08)**: "steelies this is what we will do, we will
+   list it at the higher of fair or current lowest offer (rounded down 3 digits and 9s)". Replaces the pause (107):
+   Steely is off the hold list and listed again. Its list price: `buy_rule.store_price` (3 leading digits, then 9s,
+   rounded down) of the higher of its fair and the lowest offer, where the lowest offer is the cheapest price of
+   another seller's listing read at its shop's first read in the last 2 hours (`research/lean/feed.py` LOW_ASK_H; our
+   own stores never count), sent in the pricing feed as "low_ask" for the items of `trade_items.LIST_AT_LOWEST`; with
+   no offer in those 2 hours, at fair. Every other item: at fair as before. The buy rule and its profit count are
+   unchanged (on fair).

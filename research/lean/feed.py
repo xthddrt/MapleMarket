@@ -61,6 +61,21 @@ def nx_fair(r, floor):
     return f
 
 
+LOW_ASK_H = 2   # an offer read this recently is "the current lowest offer" (Steely: one known at 98% of refreshes)
+
+
+def low_asks(st, ids, now):
+    """{item: the lowest price each of its offers read in the LOW_ASK_H hours to now} for the items of ids that have one:
+    the state's quote points (the unsold listings of each shop's first read, our own stores' left out; sales_fair.Quotes)."""
+    out = {}
+    for iid in ids:
+        r = st.execute("SELECT pts FROM quote WHERE key = ?", (str(iid),)).fetchone()
+        lps = [lp for t, _, lp in json.loads(r[0]) if t >= now - LOW_ASK_H * 3_600_000] if r else []
+        if lps:
+            out[iid] = round(10 ** min(lps))
+    return out
+
+
 def build(db, st, fair_out):
     table = json.load(open(os.path.join(fair_out, "items.json"), encoding="utf-8"))
     R = strategy_rules()
@@ -69,6 +84,7 @@ def build(db, st, fair_out):
         if "stack_limit" in {r[1] for r in db.execute("PRAGMA table_info(game_items)")} else {}
     rows, recs = [], trade_items.item_records(db)   # (each item's group and sub-kinds: trade_items.item_group, item_tags)
     floor = nx_floor(table["items"])
+    low = low_asks(st, trade_items.LIST_AT_LOWEST, fair.meta(st, "ask_now", 0))   # (store.plan lists at the higher)
     for r in table["items"]:
         if not r.get("fair") or not r.get("sigma_pct") or not str(r["key"]).isdigit():
             continue   # (no fair price: nothing to buy by)
@@ -85,7 +101,8 @@ def build(db, st, fair_out):
             "stock_cap": None, "slot_units": (slot.get(iid) or None) if kind == "stackable" else 1,
             "avg_units_12h": fair.rnd(r["units_24h"] / 2, 4), "net_24h": None, "roi_24h": None, "sales_24h": r["sales_24h"],
             "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None,
-            "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"])})   # (buy_rule.trigger_fair)
+            "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"]),   # (buy_rule.trigger_fair)
+            **({"low_ask": low[iid]} if iid in low else {})})
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",
             "rule": "buy_rule.py's S-curve on fair (buy_limit and sell_at here: logged only)",

@@ -55,7 +55,6 @@ review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers 
 import sales           # noqa: E402
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
-import buy_rule        # noqa: E402  (the spend limit: SPEND_LIMIT, SPEND_WINDOW_H)
 
 DB_PATH = os.environ["MARKET_DB"]
 IMAGES = os.path.join(ROOT, "images")
@@ -1023,7 +1022,6 @@ def post_orders(body):
                                  f"(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), {', '.join('?' * len(ORDER_COLS))})",
                                  [row[c] for c in ORDER_COLS])
                 ids.append(cur.lastrowid)
-            _spend_sweep(db)   # (one the spend limit can't let through is closed here, with the reason: buy_rule.SPEND_LIMIT)
             db.commit()
         except Exception:
             db.rollback()
@@ -1342,82 +1340,6 @@ def _affords(t, cost):
     return t["mesos"] is None or t["mesos"] >= cost   # (mesos not known yet: it checks them itself before the trip)
 
 
-# ---------- the spend limit (buy_rule.SPEND_LIMIT) ----------
-
-SPEND_RESERVE_S = 600   # an order an account took counts while its trip is on, this long at most (a trip cut short
-#                         leaves its order claimed until it's opened again: it mustn't hold the limit for ever)
-SPEND_CLOSE_S = 3600    # only an order this young is closed for the limit: an older one nobody could take stays open as
-#                         before (the Buyers tab's "too old"), and is never handed out while it doesn't fit
-
-
-def _bought_cost(price, bundle_size, result):
-    """The mesos a done order took: the units its result says we bought ("bought N at P", orders.results) at the
-    order's own price each (the result's P is rounded to 6 digits); 0 for an order not bought."""
-    m = re.match(r"bought (\d+) at ([0-9.eE+]+)", result or "")
-    if not m:
-        return 0.0
-    each = (price or 0) / (bundle_size or 1)
-    return int(m.group(1)) * (each if each > 0 else float(m.group(2)))
-
-
-def spend_state(db):
-    """The spend limit now (owner, 2026-12-08: "you are allowed to spend max 25mil across any 24 hour time window"):
-    {"limit", "window_h", "spent": what the orders bought in the last window_h hours took, every account together,
-    "reserved": the cost of the orders on a trip now (taken, not done), "left": what a new order may cost, "left_spent":
-    the same were every trip to fail}; None with no limit. The window ends now, so no 24 hours on end can hold more than
-    the limit: each buy fits the 24 hours that end with it."""
-    limit = buy_rule.SPEND_LIMIT
-    if not limit:
-        return None
-    spent = sum(_bought_cost(*r) for r in db.execute(
-        "SELECT price, bundle_size, result FROM buy_orders WHERE status = 'done' AND result LIKE 'bought%' AND "
-        "julianday(done_at) >= julianday('now') - ? / 24.0", (float(buy_rule.SPEND_WINDOW_H),)))
-    reserved = sum(order_cost({"price": p, "bundle_size": b, "units": u}) for p, b, u in db.execute(
-        "SELECT price, bundle_size, units FROM buy_orders WHERE status = 'claimed' AND julianday(claimed_at) >= "
-        "julianday('now') - ? / 86400.0", (float(SPEND_RESERVE_S),)))
-    return {"limit": limit, "window_h": buy_rule.SPEND_WINDOW_H, "spent": round(spent), "reserved": round(reserved),
-            "left": max(0, round(limit - spent - reserved)), "left_spent": max(0, round(limit - spent))}
-
-
-def _spend_close(db, st):
-    """The open orders that can't fit the spend limit even if every trip now on fails (their cost over left_spent):
-    closed unbought, with the reason (the Buyers tab shows them as never gone for), the ones made in the last
-    SPEND_CLOSE_S. One that doesn't fit only because of a trip now on stays open: that trip may fail."""
-    n = 0
-    for oid, p, b, u in db.execute("SELECT id, price, bundle_size, units FROM buy_orders WHERE status = 'open' AND "
-                                   "julianday(created_at) >= julianday('now') - ? / 86400.0", (float(SPEND_CLOSE_S),)).fetchall():
-        cost = order_cost({"price": p, "bundle_size": b, "units": u})
-        if cost > st["left_spent"]:
-            db.execute("UPDATE buy_orders SET status = 'done', done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), result = ? "
-                       "WHERE id = ? AND status = 'open'",
-                       (f"skipped: the spend limit ({st['limit']:,} mesos in any {st['window_h']} h, every account together; "
-                        f"buy_rule.SPEND_LIMIT): {st['spent']:,} bought in the last {st['window_h']} h, this order costs "
-                        f"{cost:,.0f}", oid))
-            n += 1
-    return n
-
-
-def _spend_sweep(db):
-    """(spend_state, how many open orders were closed for the limit, _spend_close): when an order comes in, when one
-    is bought and before a claim, so an order that can't be bought says why at once. No commit."""
-    st = spend_state(db)
-    return st, (_spend_close(db, st) if st else 0)
-
-
-def _spend_fit(rows, left):
-    """The orders of a claim's rows the spend limit lets go together: the highest expected profit first (the oldest of
-    equals), each one whose cost still fits what's left; one another account has taken already (a race) always: its cost
-    is counted in the trips now on. In the rows' own order. The rest stay open."""
-    keep = set()
-    for r in sorted(rows, key=lambda r: (-(r.get("expected_profit") or 0), r["id"])):
-        if r.get("status") == "claimed":
-            keep.add(r["id"])
-        elif order_cost(r) <= left:
-            left -= order_cost(r)
-            keep.add(r["id"])
-    return [r for r in rows if r["id"] in keep]
-
-
 MAX_TRIES = 3          # an order opened again (release) this many times is done
 MAX_RETRIES = 3        # an order opened again for every account, its claimer too (retry), at most this many times; after
 #                        that a retry is a release (not offered to that account again), so a runner that keeps failing on
@@ -1563,16 +1485,7 @@ def trader_state(db, account=None):
             "sell_only": {"until": (shift["until"] if shift["on"] else shift["since"]).timestamp()}
             if shift and shift["stage"] in ("sell_only", "off") else None,
             "full_at": FULL_AT, "room_at": ROOM_AT,
-            "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None,
-            "spend": _spend_or_none(db)}   # (the spend limit now: spend_state)
-
-
-def _spend_or_none(db):
-    """spend_state, None where the orders' table isn't there yet (a new server's first beat)."""
-    try:
-        return spend_state(db)
-    except sqlite3.OperationalError:
-        return None
+            "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}
 
 
 def trader_beat(body):
@@ -1679,14 +1592,8 @@ def claim_orders(body):
     here = _in_shop(body.get("shop"))
     account = body.get("account")   # (an order for one account, for_account, goes only to a claim naming it)
     mine = lambda r: r["for_account"] is None or r["for_account"] == account
-    closed = 0
     with ops_lock:
         db = ops()
-        # (the spend limit, buy_rule.SPEND_LIMIT: the orders that can't fit it are closed first; then only an order
-        #  whose cost fits what's left is one to take, and a room's orders together only as far as they fit, _spend_fit)
-        spend, closed = _spend_sweep(db)
-        left = spend["left"] if spend else float("inf")
-        fits = lambda r: r.get("status") == "claimed" or order_cost(r) <= left
         db.row_factory = sqlite3.Row
         try:
             if race:
@@ -1697,12 +1604,11 @@ def claim_orders(body):
                     "julianday('now') - ? / 86400.0) ORDER BY id", (float(body.get("max_age_s") or 180),))]
                 held = _held_by(db, account)   # (a buyer/seller account racing: never a kind it holds back)
                 open_ = [r for r in open_ if not taken(r) and mine(r) and item_group(r.get("item_id")) not in held
-                         and here(r) and fits(r)]
+                         and here(r)]
                 if not open_:
-                    db.commit()   # (the orders the spend limit closed)
                     return {"orders": []}
                 top = _most_profit(open_)
-                rows = _spend_fit([r for r in open_ if (r["channel"], r["room"]) == (top["channel"], top["room"])], left)
+                rows = [r for r in open_ if (r["channel"], r["room"]) == (top["channel"], top["room"])]
             else:
                 db.row_factory = None
                 live = _live_traders(db)
@@ -1717,7 +1623,7 @@ def claim_orders(body):
                         "SELECT id, channel, room, for_account, price, bundle_size, units, item_id, (julianday('now') - "
                         "julianday(created_at)) * 86400.0, expected_profit, raced_by, passed_by, seller FROM buy_orders "
                         "WHERE status = 'open' AND (for_account IS NULL OR for_account = ?) ORDER BY id", (account,))]
-                    cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account) and here(r) and fits(r)]
+                    cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account) and here(r)]
                     # (a room with a HOT_PROFIT order another account claimed: raced at once when it pays more than
                     #  what's routed here, _hot_claims)
                     hot = [r for r in _hot_claims(db, account, live, float(body.get("max_age_s") or 180)) if here(r)]
@@ -1726,12 +1632,11 @@ def claim_orders(body):
                         ids = [r["id"] for r in hot]
                     elif cand:
                         top = _most_profit(cand)
-                        room = _spend_fit([r for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])], left)
+                        room = [r for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])]
                         ids = [r["id"] for r in room]
                         # (the buyer's mesos don't cover them and ours do: we are the buyer from now)
                         _swap_for_mesos(db, live, account, sum(order_cost(r) for r in room))
                     else:
-                        db.commit()   # (the orders the spend limit closed)
                         return {"orders": []}
                     rows = [dict(r) for r in db.execute(
                         f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY id", ids)]
@@ -1741,12 +1646,11 @@ def claim_orders(body):
                                        (account,)).fetchone() if not body.get("shop") else \
                         {"channel": int(body["shop"]["channel"]), "room": int(body["shop"]["room"])}
                     if first is None:
-                        db.commit()   # (the orders the spend limit closed)
                         return {"orders": []}
                     rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
                                                         "room = ? AND (for_account IS NULL OR for_account = ?) ORDER BY id",
                                                         (first["channel"], first["room"], account))]
-                    rows = _spend_fit([r for r in rows if here(r) and fits(r)], left)
+                    rows = [r for r in rows if here(r)]
         finally:
             db.row_factory = None
         for r in rows:
@@ -1755,7 +1659,7 @@ def claim_orders(body):
                        "COALESCE(claimed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), raced_by = ? WHERE id = ?",
                        (machine, json.dumps(raced) if raced else None, r["id"]))
         db.commit()
-    if rows or closed:
+    if rows:
         orders_changed()   # (an account on a trip now: where the next rooms go may have changed, route_room)
     return with_prices({"orders": rows})
 
@@ -1826,16 +1730,12 @@ def order_results(body):
                            "'now') WHERE id = ?", (new, int(r["id"])))
                 if new.startswith("bought") and machine:
                     _credit_buyer(db, int(r["id"]), machine)
-            # (the spend limit: what was just bought may leave no room for an order still open; it's closed with the reason)
-            limited = _spend_sweep(db)[0] is not None
             db.commit()
         except Exception:
             db.rollback()
             raise
-    if passed or limited:
-        # (handed on: open again for the other account; a trip over: an order that waited on its mesos, under the spend
-        #  limit, may go now: the held polls count again)
-        orders_changed()
+    if passed:
+        orders_changed()   # (handed on: open again for the other account)
     return {"done": len(body["results"]) - len(passed), "passed": passed}
 
 
@@ -3178,10 +3078,9 @@ def money_swap(body):
 STORE_SLOTS = 18   # a store's listing slots
 SWAP_NX = True     # NX pieces among the shop's items again (owner, 2026-10-16: "we buy and sell nx and stat scrolls";
                    # 2026-10-15 for a day: scrolls only) ...
-HOLD_IDS = {1007077, 1112222, 1112100, 1027029, 1107007, 1702326, 1702325, 1007525, 1702017, 1702146, 1107063, 1107024, 1107025, 1112144, 1702260, 1702048, 1112223, 1702046, 1112227, 2070005}   # ... but never these:
-                   # held, never sold (owner, 2026-12-08: the buy and hold list's 18 crate pieces, and Steely Throwing
-                   # Knives while their selling is paused, OWNER_DECISIONS 107; the same as trade_items.HOLD_IDS, which
-                   # has the names)
+HOLD_IDS = {1007077, 1112222, 1112100, 1027029, 1107007, 1702326, 1702325, 1007525, 1702017, 1702146, 1107063, 1107024, 1107025, 1112144, 1702260, 1702048, 1112223, 1702046, 1112227}   # ... but never these:
+                   # held, never sold (owner, 2026-12-08: the buy and hold list's 18 crate pieces; the same as
+                   # trade_items.HOLD_IDS, which has the names)
 SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops
                    # rotate every hour now; 2026-10-14 briefly 20: "so relisting is easily done without another swap")
 
@@ -4070,9 +3969,7 @@ class Handler(review_server.Handler):
                         rs = with_rooms(db, [dict(zip(cols, r)) for r in db.execute(
                             f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
                             (account,) + (() if max_age is None else (float(max_age),)))], live)
-                        # (and only the ones the spend limit lets go now: claim_orders hands out no other)
-                        spend = spend_state(db)
-                        n = sum(1 for r in rs if _goes_to(r, live, account) and (not spend or order_cost(r) <= spend["left"]))
+                        n = sum(1 for r in rs if _goes_to(r, live, account))
                         n += len(_hot_claims(db, account, live, float(max_age or 180))) if account else 0
                     # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
                     # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
@@ -4373,7 +4270,6 @@ def buyers_api(url):
         for a in out["accounts"]:   # as buyer or seller. and the time of last swap and why")
             a["role"] = st["roles"].get(a["account"])
         out["swap"] = st["swap"]
-        out["spend"] = st.get("spend")   # (the spend limit: what's bought in its window, what's left)
         out["edge"] = None
         if os.path.exists(EDGE_DB_PATH):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
