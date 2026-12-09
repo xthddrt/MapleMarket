@@ -1234,3 +1234,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    own stores never count), sent in the pricing feed as "low_ask" for the items of `trade_items.LIST_AT_LOWEST`; with
    no offer in those 2 hours, at fair. Every other item: at fair as before. The buy rule and its profit count are
    unchanged (on fair).
+111. **Steely Throwing Knives: selling stopped, for now (2026-12-08, late)**: "for now stop selling steelies". An hour and
+   a half after 110 (one set listed in Brahma's store at 15,999,999 since 22:10, not sold; the accounts hold 4 from the
+   star crash, 106). The stop is 107's again: Steely (2070005) is on the hold list
+   (`trade_items.HOLD_IDS`, and the server's copy of the ids), so no store lists it (`store.plan`: "held, not sold (the
+   owner's hold list)"), every account alike; the other stars are listed as before. Buying is unchanged (at or under
+   0.80 x fair, like any piece). 110's price rule stays in the code (`trade_items.LIST_AT_LOWEST`, the feed's
+   "low_ask") for when the stop is lifted: on the owner's word, by taking the line out of the hold list.
