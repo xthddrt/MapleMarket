@@ -100,8 +100,13 @@ checks.append(("Steely's own list and the feed's low_ask are gone from the code:
 _held = trade_items.HOLD_IDS.pop(STEELY)   # (the price rule below: as with the stop lifted)
 
 checks.append(("built in log-only", list_rule.MODE, "log"))
-checks.append(("log: every price as before (at fair, rounded down), the rule's price kept beside it",
-               prices(lows, "log")[0], {STEELY: (14_999_999, 15_499_999), SCROLL: (499_999, 529_999), CHEAP: (49_999, 49_999)}))
+checks.append(("log: every price as before (at fair, rounded down), the rule's price kept beside it; Steely alone at the "
+               "rule's price, as it was listed at the higher of fair and the lowest offer before this rule (110)",
+               prices(lows, "log")[0], {STEELY: (15_499_999, 15_499_999), SCROLL: (499_999, 529_999), CHEAP: (49_999, 49_999)}))
+checks.append(("log, no answer from the server or no offer above fair: Steely at fair like anything else",
+               (prices(None, "log")[0][STEELY], prices({str(STEELY): {"30": [14_000_000.0, 1]}}, "log")[0][STEELY]),
+               ((14_999_999, None), (14_999_999, 14_999_999))))
+checks.append(("Steely is the only item listed by the rule in log mode", list_rule.ON_ALREADY, {STEELY}))
 checks.append(("on: 1M or more at the lowest other offer, 300k-1M halfway, under 300k at fair",
                prices(lows, "on")[0], {STEELY: (15_499_999, 15_499_999), SCROLL: (529_999, 529_999), CHEAP: (49_999, 49_999)}))
 checks.append(("on, the server gave no answer (no lows): every price at fair, nothing worked out",
@@ -182,6 +187,9 @@ checks.append(("the server does not answer: None, and the plan lists at fair", s
 sync_client.post = lambda *a, **k: {"error": "no such path"}
 checks.append(("an older server without the endpoint (an answer without lows): None", store.list_lows(inv), None))
 checks.append(("stock that can't be read as stock: None, no error (never in the way of a set-up)", store.list_lows({"use": [None]}), None))
+_cfg, sync_client.load_config = sync_client.load_config, lambda: (_ for _ in ()).throw(SystemExit("config.json: missing 'token'"))
+checks.append(("no config (sync_client ends with SystemExit): None, the set-up goes on", store.list_lows(inv), None))
+sync_client.load_config = _cfg
 sync_client.post = fake_post
 del asked[:]
 real, list_rule.MODE = list_rule.MODE, "off"

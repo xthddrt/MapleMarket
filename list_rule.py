@@ -22,6 +22,9 @@ then the store's rounding (buy_rule.store_price: 3 leading digits, then 9s, down
 MODE: "off" the stores ask nothing and list as before; "log" they ask and list as before, and every set-up records
 what the rule would have listed (logs/list_rule.jsonl); "on" they list at the rule's price. Built "log" (owner,
 2026-12-09, of the buy line it shares its numbers with: "build it now and we'll turn it on when it looks good").
+ON_ALREADY: what was listed at the higher of fair and the lowest offer before this rule existed (Steely; owner,
+2026-12-08, OWNER_DECISIONS 110) gets the rule's price in "log" too, so building this in "log" takes nothing back:
+when its hold (111) is lifted it lists as 110 decided, by this rule's numbers. "off" switches that off as well.
 
 Why these steps (30 days of the server's scans to 2026-12-08, 6.66M listings of 879 non-equipment items): every % over
 fair slows a sale and there is no safe band (5.1 hours a sale at fair, 7.7 at +2%, 12.6 at +7%, 16.7 at +10%), and
@@ -34,6 +37,7 @@ Standard library only: no game, no network, no clock.
     python list_rule.py      its self-check
 """
 MODE = "log"
+ON_ALREADY = {2070005}   # Steely Throwing Knives: the rule's price whenever MODE is not "off" (see above)
 WINDOW = "30"            # which of the server's three numbers ("now" = 10 minutes, "30", "60") the price follows
 STEP_FROM = 300_000      # fair from which a price may go above fair
 FULL_FROM = 1_000_000    # fair from which it goes all the way to the lowest offer
@@ -69,8 +73,8 @@ def target(fair, low, ceiling=None):
 def quote(fair, lows, round_price, ceiling=None, hold=None):
     """What the rule says for one listing: {"at_fair": the price as before, "rule": the rule's price (never under
     at_fair), "step": why, "low": the lowest other offer it used or None, "lows": the server's three numbers as they
-    came, "ceiling": as given}. lows: the server's answer for this key ({"now": [price, offers] or None, "30": ...,
-    "60": ...}) or None (no answer). round_price: fair -> the store's price (store.sell_price). hold: why this listing
+    came, "ceiling": as given}. lows: the server's answer for this key ({"now": [price each, offers read] or None, "30":
+    ..., "60": ...}; an offer read by two passes in the window counts twice) or None (no answer). round_price: fair -> the store's price (store.sell_price). hold: why this listing
     may not be raised at all (an equipment copy held down by one of its own rules), or None."""
     low = (lows or {}).get(WINDOW)
     low = low[0] if low else None
@@ -80,9 +84,10 @@ def quote(fair, lows, round_price, ceiling=None, hold=None):
             "ceiling": ceiling}
 
 
-def listed(q, at_fair):
-    """The price a store lists at: the rule's when MODE is "on" and there is a quote, else the price as before."""
-    return q["rule"] if q and MODE == "on" else at_fair
+def listed(q, at_fair, item_id=None):
+    """The price a store lists at: the rule's when there is a quote and MODE is "on" (or "log" for an item of
+    ON_ALREADY), else the price as before."""
+    return q["rule"] if q and (MODE == "on" or (MODE == "log" and item_id in ON_ALREADY)) else at_fair
 
 
 def could_be(fair, price, round_price):
@@ -121,4 +126,6 @@ if __name__ == "__main__":
     assert quote(1_000_000, {"30": [1_100_000, 2]}, r)["rule"] == 1_100_000
     assert quote(1_000_000, {"30": [1_100_000, 2]}, r, hold="stood unsold")["rule"] == 1_000_000
     assert quote(1_000_000, None, r)["rule"] == 1_000_000
+    q = quote(15_000_000, {"30": [16_000_000, 2]}, r)
+    assert MODE == "log" and listed(q, q["at_fair"]) == 15_000_000 and listed(q, q["at_fair"], 2070005) == 16_000_000
     print("ok")

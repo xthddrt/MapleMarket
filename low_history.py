@@ -13,7 +13,8 @@ can build off that").
     low_history.ticks(path, since_s=0)         [(t s, keys with an offer, rows written)]: every snapshot taken
 
 p10 / p30 / p60: the lowest other offer's price each among the shop reads of the last 10 ("now"), 30 and 60 minutes;
-n10 / n30 / n60: how many offers of other sellers stood in them; no offer: (None, 0).
+n10 / n30 / n60: how many offers of other sellers were read in them (an offer read by two passes in the window counts
+twice: offers read, not distinct offers); no offer: (None, 0).
 
 What is kept: a row only when a key's numbers changed since its last row, one closing row (no price, 0 offers) when its
 last offer leaves the 60 minutes, and a row again after REWRITE_S unchanged, so a key's numbers at any time are its
