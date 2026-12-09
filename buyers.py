@@ -533,11 +533,19 @@ def _meta(edge, k, default=None):
     return r[0] if r else default
 
 
-def no_orders(edge, rows, group_of):
+def never_bought(iid, why=None, untradable=()):
+    """A no-order row the Buyers tab leaves out, as the server's own pass did until 7ba4a27 (owner, 2026-12-09, AP Reset
+    Scroll: "why are we even buy triggering it"): an item on the not-traded list, or an NX item untradable after a trade
+    (untradable: the server's tooltip labels; why: a scraper's reason, by the shop packet's record or the tooltip)."""
+    import trade_items
+    return trade_items.not_traded(iid) or iid in untradable or (why or "").endswith("never bought")
+
+
+def no_orders(edge, rows, group_of, untradable=()):
     """The scrapers' "no order" offers (buyer.no_order, sent with the orders: POST /api/orders) into edge.offers, one row
     an offer (offer_key): first seen at its first sending, sold_at once a scraper read it sold, why the first reason
-    given. Rows of an item on the not-traded list or with no price or time are left out. Offers last seen 8 days ago go."""
-    import trade_items
+    given. Rows of an item never bought (never_bought) or with no price or time are left out. Offers last seen 8 days ago
+    go."""
     edge.executescript(EDGE_SCHEMA)
     if "why" not in {r[1] for r in edge.execute("PRAGMA table_info(offers)")}:   # (an edge.db made before 2026-12-09)
         edge.execute("ALTER TABLE offers ADD COLUMN why TEXT")
@@ -547,7 +555,7 @@ def no_orders(edge, rows, group_of):
             each = price / max(int(o.get("bundle_size") or 1), 1)
         except (KeyError, TypeError, ValueError):
             continue
-        if t is None or not price > 0 or trade_items.not_traded(iid):
+        if t is None or not price > 0 or never_bought(iid, o.get("no_order"), untradable):
             continue
         at = iso(t)
         edge.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, "
@@ -561,12 +569,11 @@ def no_orders(edge, rows, group_of):
     edge.commit()
 
 
-def edge_view(edge, ops, hours, group_of, now=None):
+def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
     """{unordered: every listing the buy rule would take, first seen in the window, that had no buy order of ours, sold or
     not, newest first, at its whole listing's profit; since}. The market is everything we would buy (owner, 2026-12-05:
     "the market edge should be based on everything that we would buy"): the page adds these to our orders."""
     import buy_rule
-    import trade_items
     now = now or time.time()
     lo = iso(now - hours * 3600)
     ordered = {offer_key(seller, iid, price / max(bundle or 1, 1), serial) for seller, iid, price, bundle, serial in ops.execute(
@@ -577,7 +584,7 @@ def edge_view(edge, ops, hours, group_of, now=None):
     for key, iid, name, kind, seller, each, units, fair, ch, room, first, sold_at, why in edge.execute(
             "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, sold_at, "
             f"{'why' if has_why else 'NULL'} FROM offers WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
-        if key in ordered or trade_items.not_traded(iid):   # (on the not-traded list: owner, 2026-12-06)
+        if key in ordered or never_bought(iid, why, untradable):   # (the not-traded list: owner, 2026-12-06)
             continue
         u = units or 1
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,

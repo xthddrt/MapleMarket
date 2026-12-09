@@ -1216,7 +1216,7 @@ def post_orders(body):
         try:
             edge = sqlite3.connect(EDGE_DB_PATH, timeout=10)
             try:
-                buyers.no_orders(edge, no, _group_of)
+                buyers.no_orders(edge, no, _group_of, nx_untradable())
             finally:
                 edge.close()
         except Exception as e:   # noqa: BLE001  (a no-order row lost: never the orders beside it)
@@ -4043,6 +4043,27 @@ def post_nx_trade(body):
     return {"stored": len(rows)}
 
 
+_UNTRADABLE = {"ids": None, "at": 0.0}
+
+
+def nx_untradable():
+    """{item_id} of the NX items a PC's tooltip read found untradable after a trade (nx_trade_reads; the buyer never buys
+    them), read again every 10 min: the Buyers tab leaves out their no-order rows (buyers.never_bought)."""
+    if _UNTRADABLE["ids"] is None or time.time() - _UNTRADABLE["at"] > 600:
+        ids = _UNTRADABLE["ids"] or set()
+        try:
+            db = _central_ro()
+            try:
+                ids = {int(i) for i, u in db.execute(
+                    "SELECT item_id, MAX(untradable) FROM nx_trade_reads GROUP BY item_id") if u}
+            finally:
+                db.close()
+        except Exception:   # noqa: BLE001  (kept as it was; tried again in 10 min)
+            pass
+        _UNTRADABLE.update(ids=ids, at=time.time())
+    return _UNTRADABLE["ids"]
+
+
 def nx_trade_labels(db):
     """{item_id: {"untradable", "reads", "untradable_reads", "machines", "name", "tag"}}: one label per item; untradable
     if any PC's reading said so (an OCR slip can miss the line, never invent it)."""
@@ -4594,7 +4615,7 @@ def buyers_api(url):
         if os.path.exists(EDGE_DB_PATH):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
             try:
-                out["edge"] = buyers.edge_view(edge, db, hours, _group_of)
+                out["edge"] = buyers.edge_view(edge, db, hours, _group_of, untradable=nx_untradable())
             except sqlite3.OperationalError:   # (made but not filled yet)
                 pass
             finally:

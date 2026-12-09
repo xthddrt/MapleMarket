@@ -1440,3 +1440,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    under ~11 PCs and never with one; 12 PCs split 1-2, 14 split 1-3, 16 split 1-4. A half scraped stamps its half; the
    channel's stamp is its staler half's; a whole pass clears both. Replaces "never two PCs in one channel" (2026-10-11)
    only for the two halves of a split channel: never the same rooms twice.
+129. **The Buyers tab leaves out what we never buy again (2026-12-09, late)**: "Build and deploy", after AP Reset Scroll
+   showed as "no order" ("why are we even buy triggering it"; "i don't remember seeing them on my buy tab ever prior").
+   Since 7ba4a27 the scrapers send their no-orders themselves and the server kept all but the not-traded list; its pass
+   before left out NX items untradable after a trade. Again: an item the server's tooltip labels call untradable after
+   a trade, or one a scraper's reason says it never buys (the shop packet's record or the tooltip), isn't kept and isn't
+   shown. Buying never changed: those items were never ordered.

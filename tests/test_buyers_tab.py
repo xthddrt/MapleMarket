@@ -245,6 +245,21 @@ checks.append(("no orders: kept as they come (each = price / bundle), a later se
                {i: (r["each"], r["first_seen"], r["sold_at"], r["why"]) for i, r in un.items() if i not in (9, 8, 11)},
                {12: (100.0, t1, t2, "stock limit reached (5 of 5 held)"), 13: (100.0, t2, t2, "sold before we read it")}))
 
+# items the buyer never buys (owner, 2026-12-09, AP Reset Scroll: "why are we even buy triggering it"): an NX item
+# untradable after a trade by the server's labels or by the scraper's reason, left out as they come and when shown
+nb = sqlite3.connect(":memory:")
+buyers.no_orders(nb, [no(t2, True, "sold before we read it", item_id=20),
+                      no(t2, False, "an NX item untradable after a transaction (its tooltip): never bought", item_id=21),
+                      no(t2, False, "an NX item whose tooltip couldn't be read (untradable after a transaction or not): not bought",
+                         item_id=22), no(t2, False, "stock limit reached (5 of 5 held)", item_id=23)],
+                 lambda i: "NX", untradable={20})
+nb.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, last_seen) "
+           "VALUES ('k24', 24, 'Item 24', 'NX', 'Skip', 100, 1, 200, 3, 4, ?, ?)", (t2, t2))   # (kept before the label)
+checks.append(("no orders: an NX item untradable after a trade (the server's label, the scraper's reason) never shown; "
+               "one whose tooltip couldn't be read yet and other reasons shown",
+               sorted(r["item_id"] for r in buyers.edge_view(nb, db, 24, lambda i: "NX", now=nowt, untradable={20, 24})["unordered"]),
+               [22, 23]))
+
 # a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
 checks.append(("a 1 h window: the page offers it first, and the view answers for it",
