@@ -35,6 +35,7 @@
   th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); position: sticky; top: 0; }
   th.l, td.l { text-align: left; }
+  .tight th, .tight td { padding: 6px 6px; } td.nm { white-space: normal; min-width: 150px; max-width: 250px; }
   td.wrap { white-space: normal; min-width: 220px; max-width: 420px; color: var(--muted); font-size: 12px; }
   th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
   tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
@@ -72,7 +73,7 @@
   <details class="card" id="edgeBox"><summary><div class="sum" id="edge"></div></summary>
   <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Our share of profit</th><th>Ours, units</th><th>Ours, profit</th><th>All market, units</th><th>All market, profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it; click a column to sort, a row for its item's 7 days</span></summary>
-  <div class="tbl"><table><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
+  <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
@@ -82,23 +83,28 @@
 <script>
 const WINDOWS = [[1, "1 h"], [3, "3 h"], [6, "6 h"], [12, "12 h"], [24, "24 h"], [168, "7 d"]];   // (1 h: owner, 2026-12-04)
 const VERDICT = {
-  bought: ["bought", "ok"], bought_part: ["bought part", "ok"], sold_before: ["sold before we got there", "warn"],
-  sold_inside: ["sold while we were inside", "bad"], relisted: ["relisted at another price", "warn"],
-  gone: ["taken off before we got there", "warn"], no_shop: ["shop gone when we got there", "warn"], full: ["shop full", "warn"],
-  not_bought_inside: ["up, but we didn't get it", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
-  too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
-  over_line: ["over the low-offer line", ""],
-  on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
+  bought: ["bought", "ok"], bought_part: ["bought part", "ok"], sold_before: ["sold before us", "warn"],
+  sold_inside: ["sold while inside", "bad"], relisted: ["relisted", "warn"],
+  gone: ["taken off", "warn"], no_shop: ["shop gone", "warn"], full: ["shop full", "warn"],
+  not_bought_inside: ["up, not bought", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
+  too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting", "info"],
+  over_line: ["over low line", ""],
+  on_trip: ["on trip", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
 // (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
 //  window 1 h by default (owner, 2026-12-05; was 3 h). A section or window the viewer picks is kept in the browser)
 const OPEN_FIRST = {trades: true};
 let hours = 1, data = null, fetchedAt = 0;
 // The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
-// (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left]
-const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Category", 1], ["each", "Price each"], ["fair", "Fair"], ["low", "Lowest other, 30 min"],
-  ["units", "Units"], ["profit", "Exp. profit"], ["order", "Buy order", 1], ["outcome", "Outcome", 1],
-  ["to_shop", "Order → in shop"], ["to_bought", "Order → bought"], ["account", "Account", 1], ["where", "Ch / room"]];
+// (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left,
+// hover]: short headers, the words on hover, so it fits without scrolling (owner, 2026-12-09: "i have to scroll right to
+// see channel and room"); Last read: a no-order's seconds since its room was read before (owner, 2026-12-09)
+const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair"],
+  ["low", "Low 30m", 0, "lowest other offer, last 30 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
+  ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "order → in shop"],
+  ["to_bought", "To buy", 0, "order → bought"],
+  ["read", "Last read", 0, "no orders: seconds since a scraper last read this room, before the read that found the listing (6 h+: none in 6 h)"],
+  ["account", "Account", 1], ["where", "Ch/rm", 0, "channel / room"]];
 // (the order's times again, owner 2026-12-05: "i want the columns buy order to shop and buy order to buy in there again. so i
 //  have a good sense if we were slow or something on these orders": from the buyer's packets, buyer_report every 2 min)
 let sortBy = ["t", -1], openRow = null;
@@ -231,7 +237,7 @@ function tradeRows() {
     to_shop: x.to_shop_s, to_bought: x.to_bought_s}));
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
     name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null, verdict: "no_order",
-    account: "", ch: x.channel, room: x.room,
+    account: "", ch: x.channel, room: x.room, read: x.last_read_s,
     why: `${x.seller || "?"}'s shop: ${x.sold_at && x.sold_at === x.first_seen ? `sold before a scraper saw it listed (seen sold ${when(x.sold_at)})`
       : `${x.why ? `${x.why}; ` : ""}first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));
   return o.concat(m);
@@ -242,14 +248,14 @@ function trades(W) {
     : k === "where" ? (r.ch ?? 99) * 100 + (r.room ?? 0) : k === "order" ? r.order ?? -1 : r[k];
   rows.sort((a, b) => { const x = val(a), y = val(b);
     return dir * (x == null ? (y == null ? 0 : -1) : y == null ? 1 : typeof x === "string" ? x.localeCompare(y) : x - y); });
-  $("tradesHead").innerHTML = TRADE_COLS.map(([c, t, l]) => `<th class="sort${l ? " l" : ""}" data-k="${c}">${t}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
+  $("tradesHead").innerHTML = TRADE_COLS.map(([c, t, l, h]) => `<th class="sort${l ? " l" : ""}" data-k="${c}"${h ? ` title="${esc(h)}"` : ""}>${t}${c === k ? (dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tradesHead").querySelectorAll("th").forEach(th => th.onclick = () => {
     const c = th.dataset.k; sortBy = [c, c === sortBy[0] ? -sortBy[1] : (c === "t" || c === "profit" ? -1 : 1)]; trades(W); });
   // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
   //  click the item on the trades row and see the sales history for it")
-  $("trades").innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
+  $("trades").innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
-    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
+    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">No trades in the last ${W}.</td></tr>`;
   $("trades").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; openRow = openRow === r.id ? null : r.id; trades(W); });

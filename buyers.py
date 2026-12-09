@@ -594,6 +594,25 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
     return {"unordered": unordered, "since": _meta(edge, "since")}
 
 
+def room_last_read(central, rows, cache=None, gap=60, back=6 * 3600):
+    """Each no-order row's last_read_s (owner, 2026-12-09: "how long ago the room was last scraped"): seconds from the read
+    that found it back to the room's read before, from central's scans (one visit's shops are read seconds apart, the
+    next visit minutes later: a gap over 60 s). None: no read in the 6 h before. cache: rows over 15 min old (scans in)."""
+    for r in rows:
+        if r.get("channel") is None or r.get("room") is None:
+            continue
+        if cache is not None and r["key"] in cache:
+            r["last_read_s"] = cache[r["key"]]
+            continue
+        t = central.execute("SELECT julianday(?)", (r["first_seen"],)).fetchone()[0]
+        ts = [t] + [x for (x,) in central.execute(
+            "SELECT julianday(scanned_at) FROM scans WHERE channel = ? AND room = ? AND julianday(scanned_at) BETWEEN ? AND ? "
+            "ORDER BY 1 DESC", (r["channel"], r["room"], t - back / 86400, t))]
+        r["last_read_s"] = next((round((t - b) * 86400) for a, b in zip(ts, ts[1:]) if (a - b) * 86400 > gap), None)
+        if cache is not None and time.time() - (t - 2440587.5) * 86400 > 900:
+            cache[r["key"]] = r["last_read_s"]
+
+
 # ---------- an order's chart ----------
 
 def copy_now(central, table, item_id, serial, seller):

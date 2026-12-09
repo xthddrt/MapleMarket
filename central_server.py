@@ -3966,6 +3966,7 @@ def post_nx_trade(body):
 
 
 _UNTRADABLE = {"ids": None, "at": 0.0}
+_LAST_READ = {}   # (a no-order's seconds since its room's read before: buyers.room_last_read; ~250 rows a day, 8 days kept)
 
 
 def nx_untradable():
@@ -4538,6 +4539,11 @@ def buyers_api(url):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
             try:
                 out["edge"] = buyers.edge_view(edge, db, hours, _group_of, untradable=nx_untradable())
+                c = _central_ro()
+                try:
+                    buyers.room_last_read(c, out["edge"]["unordered"], _LAST_READ)
+                finally:
+                    c.close()
             except sqlite3.OperationalError:   # (made but not filled yet)
                 pass
             finally:

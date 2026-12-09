@@ -260,6 +260,20 @@ checks.append(("no orders: an NX item untradable after a trade (the server's lab
                sorted(r["item_id"] for r in buyers.edge_view(nb, db, 24, lambda i: "NX", now=nowt, untradable={20, 24})["unordered"]),
                [22, 23]))
 
+# a no-order's seconds since its room was read before (owner, 2026-12-09): the visit before, past the shops of its own
+cs = sqlite3.connect(":memory:")
+cs.execute("CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT, channel INTEGER, room INTEGER)")
+cs.executemany("INSERT INTO scans (scanned_at, channel, room) VALUES (?, ?, ?)",
+               [("2026-12-09T15:00:00-06:00", 7, 1), ("2026-12-09T15:00:02-06:00", 7, 1),   # (the visit before)
+                ("2026-12-09T21:09:20Z", 7, 1), ("2026-12-09T21:09:40Z", 7, 1), ("2026-12-09T21:10:00Z", 7, 1),   # (its own)
+                ("2026-12-09T21:09:59Z", 7, 2), ("2026-12-09T21:11:00Z", 7, 1)])   # (another room; after it)
+lr = [{"key": "a", "first_seen": "2026-12-09T21:10:00Z", "channel": 7, "room": 1},
+      {"key": "b", "first_seen": "2026-12-09T21:10:00Z", "channel": 7, "room": 3}, {"key": "c", "first_seen": "2026-12-09T21:10:00Z"}]
+cache = {}
+buyers.room_last_read(cs, lr, cache)
+checks.append(("no orders: Last read = the room's read before its own visit (seconds); none in 6 h None; no room left out; cached",
+               ([r.get("last_read_s", "-") for r in lr], cache), ([598, None, "-"], {"a": 598, "b": None})))
+
 # a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
 checks.append(("a 1 h window: the page offers it first, and the view answers for it",
@@ -280,8 +294,8 @@ checks.append(("...open by default: trades only (owner, 2026-12-02: \"auto hide 
 checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
                (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
                (True, True, True)))
-checks.append(("the Trades table's order times again: order -> in shop, order -> bought (owner, 2026-12-05)",
-               ('["to_shop", "Order → in shop"], ["to_bought", "Order → bought"]' in page,
+checks.append(("the Trades table's order times again: order -> in shop, order -> bought (owner, 2026-12-05; short names 12-09)",
+               ('["to_shop", "To shop", 0, "order → in shop"],' in page,
                 "to_shop: x.to_shop_s, to_bought: x.to_bought_s" in page,
                 "<td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td>" in page), (True, True, True)))
 src = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
