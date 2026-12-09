@@ -1471,3 +1471,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    the lowest other offer of the last 30 min, its own seller left out, never "taken"), and its numbers are kept in
    edge.db (`offers.lows`); such a row shows "over low line" with its Low 30m. No-orders from before have no numbers and
    stay counted. Equipment no-orders carry the copy's key from each PC's next start (`buyer.no_order` low_key).
+133. **Equipment priced down after 3 listed hours unsold, not 6 (2026-12-09, late)**: "lets reduce the 6h to 3h and push
+   and merge", after our equipment's median listed time to a sale came out at 1.1 h (3 in 4 by 3.7 h; 184 sales, 7 days).
+   store.UNSOLD_H 6 -> 3: a copy listed 3 h or more unsold lists at the lowest of its fair, the cheapest identical copy
+   listed now and the cheapest identical one listed in the last 3 days that didn't sell (decision of 2026-12-07 otherwise
+   unchanged). The selling PCs use it from their next start.

@@ -680,9 +680,10 @@ def npc_bound(inventory, listing=()):
             and (tab, s.get("slot")) not in kept and (npc_only(s.get("copy")) or npc_sell(tab, s["item_id"], s.get("copy")))]
 
 
-UNSOLD_H = 6   # listed this long unsold: priced down to the cheapest identical offer (equip_fair). Owner, 2026-12-07:
-# "adjust it to listed time instead of held time", "build 6 h": 90% of our sold copies sold by 6.3 listed hours (190 of
-# 3 accounts), the market's median 2.7 h; was 24 h held
+UNSOLD_H = 3   # listed this long unsold: priced down to the cheapest identical offer (equip_fair). Owner, 2026-12-09:
+# "lets reduce the 6h to 3h" (our equipment's median listed time to a sale 1.1 h, 3 in 4 by 3.7 h); 6 h from 2026-12-07
+# ("adjust it to listed time instead of held time", "build 6 h": 90% of our sold copies sold by 6.3 listed hours, the
+# market's median 2.7 h); was 24 h held
 
 
 def listed_hours(since):
