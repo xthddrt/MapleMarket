@@ -1430,3 +1430,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    of one name, category and period count their sales and quotes as the id with the most sales, and every id gets its
    row. Another period stays apart (Megaphone 90 / 30 days), equipment stays by id (Blue Moon: an earring and a top). On
    the running state it counts from the deploy on: an id's own earlier data stays out until a seed from the first sale.
+128. **Busy channels split between two PCs, by the number of PCs (2026-12-09, late)**: "sure we can do that. can you
+   assess how to do this well in terms of automatically multiple scrapers vs when you then go back to 1 scraper", after
+   the skip rule (5848a0a) left channels 1-4 the slow ones (14:10-14:48, 14 PCs: their busy rooms every 2.9 min, the
+   rest every 1.8-1.9; one PC to a channel caps them at one PC's pass). A channel every turn whose pass is longer than
+   the fleet's round (every channel's change and pass over its turns, / the PCs scraping) is handed out in two halves
+   along the route (rooms 17-20, 16-13, 7, 8 and 9-12, 6-1), each its own place in the line and its own PC
+   (`central_server.channel_split`, `claim_channel`'s "parts"; `room_mover.PART`). On that day's rooms nothing splits
+   under ~11 PCs and never with one; 12 PCs split 1-2, 14 split 1-3, 16 split 1-4. A half scraped stamps its half; the
+   channel's stamp is its staler half's; a whole pass clears both. Replaces "never two PCs in one channel" (2026-10-11)
+   only for the two halves of a split channel: never the same rooms twice.
