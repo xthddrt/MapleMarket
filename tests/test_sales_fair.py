@@ -2,8 +2,9 @@
 only the new sales and scans end where one run over all of them ends; a shop read again replaces its slot's sale; the
 quotes (a shop session's first scan, our own stores' left out) pull the fair by the formula; an earlier model's state is
 never read on; an equipment group in the buyer's table has
-its sales and its copies' listings (the cheapest unsold copy caps the bid until it is seen sold; under 10 sales the
-cheapest other ask is the price to sell at), and equip_feed.price prices from it. Made-up sales in a temp folder; ends with "FAILURES: n".
+its sales and its copies' listings (the cheapest unsold copy until it is seen sold, for the store's price-down, never
+the bid since 2026-12-09; under 10 sales the cheapest other ask is the price to sell at), and equip_feed.price prices
+from it. Made-up sales in a temp folder; ends with "FAILURES: n".
 
     python tests/test_sales_fair.py
 """
@@ -125,7 +126,8 @@ checks.append(("...its sales N and its quote side for the formula: the two other
                (round(g["ns"]), g["q"], round(g["nq"])), (5, 200_000, 2)))
 checks.append(("a group's unsold copies: each seller's cheapest, ours left out; its live asks: ours too",
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
-checks.append(("...the cheapest unsold copy caps the bid", (p["stood"], p["bid"] < 200_000 * p["chance"]), (200_000, True)))
+checks.append(("...the cheapest unsold copy is kept, and no longer caps the bid (owner, 2026-12-09: the bid on the fair)",
+               (p["stood"], abs(p["bid"] - EF.share(p["fair"] * p["chance"]) * p["fair"] * p["chance"]) < 1e-6), (200_000, True)))
 checks.append(("...under 10 sales the price to sell at is the cheapest other ask", round(p["sell"]), 200_000))
 SF.tabs(db4, st4, o4, log=lambda m: None)
 q = json.load(open(os.path.join(o4, "equip_deviation_web", "quotes.json")))
@@ -133,7 +135,7 @@ row = next(dict(zip(q["cols"], r)) for r in q["rows"] if r[q["cols"].index("sell
 checks.append(("...the Equipment tab's row of another copy shows both", (row["c1"], row["w"]), (200_000, 200_000)))
 sale(db4, 20, 1002000, 200_000, seller="cheap", stats=STATS, serial=f"{0xa1:016x}")
 SF.run(db4, st4, o4, log=lambda m: None)
-checks.append(("...seen sold, it leaves: the next unsold copy is the cap", [w[:2] for w in group()["w"]], [[450_000, "dear"]]))
+checks.append(("...seen sold, it leaves: the next unsold copy is the one kept", [w[:2] for w in group()["w"]], [[450_000, "dear"]]))
 for i in range(30, 36):   # (10+ sales: the fair alone to sell at)
     sale(db4, i, 1002000, 500_000, seller=f"z{i}", stats=STATS, serial=f"{i:016x}")
 SF.run(db4, st4, o4, log=lambda m: None)

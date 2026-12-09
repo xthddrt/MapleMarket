@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Equipment trigger review</title>
+<meta name="claude:search" content="A review sheet for an equipment buy trigger in a game market: one card per item variant, each with a price chart of sales, listed offers, the fair price and the buy limit over the whole period, and a switch between buy rules to compare. The reader marks each variant with a radio choice (trigger right, should have bought, should not have bought, not sure) and a comment, saved with the page.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a newspaper graphics desk checking a rule, calm and exact
+   IDEA: a reviewer's proof sheet, one marked-up chart per variant, a tick box beside each
+   PICTURE: the price chart itself: sales, offers, fair and the bid line the trigger uses
+   COLOUR and TYPE: white and ink, red tab, slate panels; series blue / orange / aqua; Source Serif 4 + Inter
+   LAYOUT: finding and figures on top, then cards one after another, the call under each chart */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef1f2);--mute:light-dark(#52514e,#a9b4b9);
+--rule:light-dark(#d6dde0,#2a3a42);--panel:light-dark(#e3ecf0,#172630);--red:#e3120b;--slate:light-dark(#2e6f8e,#7fb3cc);
+--s1:light-dark(#2a78d6,#3987e5);--s2:light-dark(#eb6834,#d95926);--s3:light-dark(#1baf7a,#199e70);--shade:light-dark(#f3f6f7,#14222a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:4px 10px;margin-bottom:14px}
+h1{font:600 clamp(30px,4.4vw,48px)/1.05 "Source Serif 4",Georgia,serif;margin:0 0 10px;text-wrap:balance}
+.dek{color:var(--mute);max-width:70ch;margin:0 0 20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));padding:1px 0 0 1px}
+.kpis div{border:1px solid var(--rule);margin:-1px 0 0 -1px;padding:12px 14px}.kpis b{display:block;font:600 26px/1.1 "Source Serif 4",serif}.kpis span{color:var(--mute);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px;position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--rule)}
+.bar .prog{font-weight:600;margin-right:auto}
+button,select{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--slate);outline-offset:2px}
+.card{border-top:3px solid var(--ink);padding:18px 0 28px;margin-top:22px}
+.card.done{border-top-color:var(--slate)}
+.card h2{font:600 26px/1.15 "Source Serif 4",serif;margin:0}.lab{margin:4px 0 8px;color:var(--mute)}
+.rank{color:var(--mute);font-weight:600;margin-right:8px}.badge{display:inline-block;font-size:13px;background:var(--panel);padding:2px 8px;margin:0 6px 4px 0}
+.facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin:6px 0 10px;font-size:15px}.facts b{font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-bottom:6px}.legend svg{vertical-align:-3px;margin-right:5px}
+.fig{position:relative;min-height:320px;background:var(--bg)}.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;max-width:260px;display:none;z-index:2;white-space:normal}
+.note{font-size:14px;color:var(--mute);margin:8px 0 12px}
+fieldset{border:1px solid var(--rule);padding:12px 14px;margin:0;background:var(--panel)}legend{font-weight:600;padding:0 4px}
+.opts{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:10px}.opts label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.opts input{width:20px;height:20px;accent-color:var(--slate)}
+.res{border-collapse:collapse;margin-top:16px;font-size:15px;min-width:640px}.res caption{text-align:left;color:var(--mute);font-size:13px;padding-bottom:6px}
+.res th,.res td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}.res th:first-child,.res td:first-child{text-align:left}.res tr.hi td{font-weight:600;background:var(--panel)}
+textarea{width:100%;min-height:70px;font:inherit;font-size:16px;padding:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink)}
+.saved{font-size:13px;color:var(--mute);margin-top:4px;min-height:1.2em}
+.axis text{fill:var(--mute);font-size:12px}.grid{stroke:var(--rule)}
+@media(max-width:600px){.facts{font-size:14px}.card h2{font-size:22px}}
+</style></head><body>
+<main class="band">
+<span class="tab">Equipment review</span>
+<h1 id="title">Equipment buy trigger, checked by eye</h1>
+<p class="dek" id="dek">Two lists of equipment variants with 1+ sale in the last 7 days and 3+ identical sales in all the data: the top 50 by fair now and the top 50 by mesos sold in 7 days. The real fair job was replayed hour by hour over all the data, so each chart's fair and bids are what the rule had at that hour. Pick the rule drawn: proposal 1 (no cap at the cheapest copy unsold in 3 days: S-curve x list fair x chance), A (proposal 1 with the chance it sells counted as of the variant's newest sale, so the bid stays flat between sales), B (proposal 1 with no chance term), C (A with the bid on the fair, not cut to another seller's cheaper ask under 10 sales) or live; each under the live 12.5% buy line, the live bid beside it in grey. Mark each one, and say why if you think we should or shouldn't have bought.</p>
+<div class="kpis" id="kpis"></div>
+<div class="scroll" id="test"></div>
+<div class="bar"><span class="prog" id="prog">Reviewed 0 of 50</span>
+<select id="rule" aria-label="Rule drawn"><option value="C">Proposal C</option><option value="A">Proposal A</option><option value="p1">Proposal 1</option><option value="B">Proposal B</option><option value="live">Live now</option></select>
+<select id="list" aria-label="List"><option value="tf">Top 50 by fair</option><option value="tm">Top 50 by 7-day mesos</option></select>
+<select id="filt" aria-label="Show"><option value="all">All variants</option><option value="none">Not reviewed</option><option value="missed">Should have bought</option><option value="wrong">Shouldn't have bought</option><option value="unsure">Not sure</option><option value="right">Trigger right</option></select>
+<button id="next">Next not reviewed</button><button id="copy">Copy answers</button></div>
+<p class="saved" id="dbnote">Connecting to the page's saved answers…</p>
+<div id="cards"></div>
+</main>
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+{
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = x => x == null ? "–" : x < 0 ? "−" + fmt(-x) : x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 1 : 2) + "M" : x >= 1e3 ? Math.round(x / 1e3) + "k" : String(Math.round(x));
+const full = x => x == null ? "–" : Math.round(x).toLocaleString("en-US");
+const when = m => { const d = new Date(D.t0 + m * 60000); return d.toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}); };
+const OPTS = [["right", "Trigger right"], ["missed", "Should have bought"], ["wrong", "Shouldn't have bought"], ["unsure", "Not sure"]];
+const T = D.tot;
+const DAYS = Math.round(D.days);
+// the rules: [key, name, L index, O index, backtest key]
+const RULES = [["C", "Proposal C: 1 + A, bid on fair (no cut to a cheaper ask)", 6, 7, "C+line"], ["A", "Proposal A: no cap, chance on N as of the newest sale", 4, 5, "A+line"], ["p1", "Proposal 1: no unsold-copy cap", 3, 4, "prop1+line"],
+  ["B", "Proposal B: no cap, no chance term", 5, 6, "B+line"], ["live", "Live now: cap at the cheapest unsold copy", 2, 3, "live+line"]];
+const RU = Object.fromEntries(RULES.map(r => [r[0], r]));
+let R = "C";
+const code = (o, k) => k === "live" ? (o[3] ? 1 : 0) : o[RU[k][3]];
+function head() {
+  const r = RU[R], t = T[`${R}_take`];
+  $("title").textContent = R === "live" ? `The live rule takes ${full(t)} of ${full(T.offers)} offers of the top equipment variants`
+    : `${r[1].split(":")[0]} takes ${full(t)} of ${full(T.offers)} offers, the live rule ${full(T.live_take)}`;
+  $("kpis").innerHTML = [[T.offers, `offers of the ${D.v.length} variants in ${DAYS} days`], [T[`${R}_take`], `${r[1].split(":")[0]} takes, line included`],
+    [T[`${R}_line`], "under its bid, refused by the 12.5% line"], [T[`${R}_under`], "others' sales at or under its bid then"], [T.bought, `our real orders bought (${T.missed} missed)`]]
+    .map(([n, t]) => `<div><b>${full(n)}</b><span>${t}</span></div>`).join("");
+  if (D.test) { const rows = [["live", "Live before today (cap, no line)"], ...RULES.slice().reverse().map(r => [r[4], r[1].replace(":", ","), r[0]])];
+    $("test").innerHTML = `<table class="res"><caption>Backtest of the ${D.v.length} variants, offers over ${D.test_days.toFixed(0)} days to ${when((D.test_stop - D.t0) / 60000)}, every rule under the 12.5% line but the first: each copy bought once, resold at 0.97 x the lower of our list and 0.98 x the middle of the next 5 identical sales; no later sale counts the price lost</caption>
+    <thead><tr><th>Rule</th><th>Buys</th><th>Spend</th><th>Resale profit</th><th>Losers</th><th>Lost</th><th>Never sold</th></tr></thead><tbody>${rows.filter(([k]) => D.test[k]).map(([k, t, rk]) => { const x = D.test[k];
+    return `<tr${rk === R ? ' class="hi"' : ""}><td>${esc(t)}</td><td>${full(x.buys)}</td><td>${fmt(x.spend)}</td><td>${fmt(x.profit)}</td><td>${full(x.losers)}</td><td>${fmt(-x.lost)}</td><td>${full(x.nosell)}</td></tr>`; }).join("")}</tbody></table>`; }
+  document.querySelectorAll(".lg-rule").forEach(e => e.textContent = R === "live" ? "Live" : r[1].split(":")[0]);
+  document.querySelectorAll(".card").forEach(c => { const v = byId[c.dataset.id]; c.querySelector(".rn").innerHTML = note(v); c.querySelector(".bidnow").textContent = full(v.last && v.last.bids[R]); });
+}
+const dot = (c, f, r = 4) => `<svg width="12" height="12"><circle cx="6" cy="6" r="${r}" fill="${f ? c : "none"}" stroke="${c}" stroke-width="1.5"/></svg>`;
+const LEG = `<span>${dot("var(--s1)", 1)}others' sales</span><span><svg width="12" height="12"><circle cx="6" cy="6" r="4" fill="var(--s1)" stroke="var(--s2)" stroke-width="2"/></svg>a sale at or under the bid then</span>
+<span><svg width="12" height="12"><path d="M6 2L10 6L6 10L2 6Z" fill="var(--ink)"/></svg>our store's sale</span>
+<span>${dot("var(--mute)", 0, 3)}offers (asks)</span><span>${dot("var(--s2)", 1)}<span class="lg-rule">rule</span> buys</span><span>${dot("var(--s2)", 0)}under its bid, refused by the 12.5% line</span>
+<span><svg width="12" height="12"><path d="M6 1L11 11H1Z" fill="var(--s3)"/></svg>our order: bought</span><span><svg width="12" height="12"><path d="M6 1L11 11H1Z" fill="none" stroke="var(--s3)" stroke-width="1.5"/></svg>our order: missed</span>
+<span><svg width="20" height="12"><path d="M1 6H19" stroke="var(--ink)" stroke-width="2"/></svg>fair</span><span><svg width="20" height="12"><path d="M1 6H19" stroke="var(--s2)" stroke-width="2" stroke-dasharray="5 3"/></svg>bid, <span class="lg-rule">rule</span></span><span><svg width="20" height="12"><path d="M1 6H19" stroke="var(--mute)" stroke-width="1.5"/></svg>bid, live (with the cap)</span>`;
+const note = v => { const c = v.c[R], t = v.test[R] || [0, 0], lv = v.test.live || [0, 0];
+  return `Of ${full(v.judged)} offers in ${DAYS} days, ${R === "live" ? "the live rule" : "this rule"} takes <b>${full(c[0])}</b>${R === "live" ? "" : ` (and ${full(c[1])} more under its bid that the 12.5% line refuses); the live rule took <b>${full(v.c.live[0])}</b>`}. ${t[0] || lv[0] ? `Backtest here: ${t[0]} buys, ${fmt(t[1])} resale profit${R === "live" ? "" : `; live now ${lv[0]}, ${fmt(lv[1])}`}. ` : ""}<b>${full(v.under[R])}</b> sales by others went at or under its bid of that hour; our real orders: ${v.B.filter(b => b[2]).length} bought, ${v.B.filter(b => !b[2]).length} missed.${v.cut[0] + v.cut[1] ? ` Thinned for drawing: ${full(v.cut[0])} sales and ${full(v.cut[1])} offers not drawn.` : ""}`; };
+const card = v => `<article class="card" id="c-${v.id}" data-id="${v.id}">
+<h2><span class="rank">${[v.tf && `#${v.tf} by fair`, v.tm && `#${v.tm} by mesos`].filter(Boolean).join(" · ")}</span> ${esc(v.name)}</h2><p class="lab">${esc(v.label)}</p>
+${v.ex ? `<span class="badge">On the not-traded list: never bought</span>` : ""}${v.last && v.last.sell < 60000 ? `<span class="badge">Our list fair under 60k: never bought</span>` : ""}
+<div class="facts"><span>Identical sales <b>${full(v.n_all)}</b> all, <b>${full(v.n7)}</b> in 7 days</span><span>7-day mesos <b>${fmt(v.m7)}</b></span>
+<span>Fair now <b>${full(v.last && v.last.fair)}</b></span><span>Bid now <b class="bidnow"></b> (live ${full(v.last && v.last.bids.live)})</span><span>Sales N <b>${v.last ? v.last.N : "–"}</b></span></div>
+<div class="legend">${LEG}</div><div class="fig"><svg role="img" aria-label="Price chart of ${esc(v.name)}"></svg><div class="tip"></div></div>
+<p class="note"><span class="rn"></span><span class="out"></span></p>
+<fieldset><legend>Your call</legend><div class="opts">${OPTS.map(([k, t]) => `<label><input type="radio" name="r-${v.id}" value="${k}">${t}</label>`).join("")}</div>
+<textarea aria-label="Comment on ${esc(v.name)}" placeholder="What should the trigger have done? e.g. the sale at 1.2M on Dec 4 was a buy"></textarea><div class="saved"></div></fieldset></article>`;
+$("cards").innerHTML = D.v.map(card).join("");
+
+function draw(v, fig) {
+  const s = fig.querySelector("svg"), tip = fig.querySelector(".tip"), bi = RU[R][2];
+  const W = s.clientWidth, H = s.clientHeight, small = W < 520, L = small ? 44 : 58, Rt = 10, Tp = 10, B = 26;
+  const ys = [...v.S.map(r => r[1]), ...v.L.flatMap(r => [r[1], r[bi]]), ...v.O.filter(o => code(o, R) > 0).map(o => o[1]), ...v.B.map(b => b[1])].filter(x => x > 0).sort((a, b) => a - b);
+  if (!ys.length) { s.innerHTML = ""; return; }
+  const q = p => ys[Math.min(ys.length - 1, Math.floor(p * ys.length))];
+  const lo = Math.log10(Math.max(1, q(0.01) / 1.5)), hi = Math.log10(q(0.99) * 1.5), span = (hi - lo) || 1;
+  const X = m => L + (W - L - Rt) * m / D.end, Y = p => Tp + (H - Tp - B) * (1 - (Math.log10(p) - lo) / span);
+  const inY = p => p > 0 && Math.log10(p) >= lo && Math.log10(p) <= hi;
+  const lt = v.L.map(r => r[0]), lineAt = m => { let a = 0, b = lt.length; while (a < b) { const c = (a + b) >> 1; if (lt[c] <= m) a = c + 1; else b = c; } return a ? v.L[a - 1] : null; };
+  let g = `<rect x="${X(0)}" y="${Tp}" width="${X(D.end) - X(0)}" height="${H - Tp - B}" fill="var(--shade)"/>`;
+  const mults = span < 0.7 ? [1, 1.5, 2, 3, 5, 7] : [1, 2, 5];
+  for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const m of mults) { const p = m * 10 ** e;
+    if (inY(p)) g += `<line class="grid" x1="${L}" x2="${W - Rt}" y1="${Y(p)}" y2="${Y(p)}"/><text class="axis" x="${L - 6}" y="${Y(p) + 4}" text-anchor="end" fill="var(--mute)" font-size="12">${fmt(p)}</text>`; }
+  const step = Math.max(1, Math.ceil(D.show / Math.max(2, (W - L) / 72)));
+  for (let dd = 0; dd <= D.show; dd += step) { const m = dd * 1440;
+    g += `<text x="${X(m)}" y="${H - 8}" text-anchor="${X(m) > W - Rt - 30 ? "end" : X(m) < L + 20 ? "start" : "middle"}" font-size="12" fill="var(--mute)">${new Date(D.t0 + m * 60000).toLocaleDateString(undefined, {month: "short", day: "numeric"})}</text>`; }
+  const pts = []; let out = 0;
+  for (const o of v.O) { if (!inY(o[1])) { out++; continue; } const x = X(o[0]), y = Y(o[1]), c = code(o, R);
+    pts.push([x, y, "o", o]); g += c === 1 ? `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--s2)"/>` : c === 2 ? `<circle cx="${x}" cy="${y}" r="4" fill="var(--bg)" stroke="var(--s2)" stroke-width="2"/>` : `<circle cx="${x}" cy="${y}" r="2.5" fill="none" stroke="var(--mute)" stroke-width="1" opacity=".55"/>`; }
+  const path = k => v.L.filter(r => inY(r[k])).map((r, i) => `${i ? "L" : "M"}${X(r[0]).toFixed(1)} ${Y(r[k]).toFixed(1)}`).join("");
+  g += `<path d="${path(1)}" fill="none" stroke="var(--ink)" stroke-width="2"/>${R === "live" ? "" : `<path d="${path(2)}" fill="none" stroke="var(--mute)" stroke-width="1.5" opacity=".8"/>`}<path d="${path(bi)}" fill="none" stroke="var(--s2)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  for (const r of v.S) { if (!inY(r[1])) { out++; continue; } const x = X(r[0]), y = Y(r[1]), l = lineAt(r[0]), u = !r[2] && l && l[bi] && r[1] <= l[bi]; pts.push([x, y, "s", r, u]);
+    g += r[2] === 1 ? `<path d="M${x} ${y - 4}L${x + 4} ${y}L${x} ${y + 4}L${x - 4} ${y}Z" fill="var(--ink)"/>` : `<circle cx="${x}" cy="${y}" r="${u ? 4.5 : 3}" fill="var(--s1)" stroke="${u ? "var(--s2)" : "var(--bg)"}" stroke-width="${u ? 2 : 1}"/>`; }
+  for (const b of v.B) { if (!inY(b[1])) { out++; continue; } const x = X(b[0]), y = Y(b[1]); pts.push([x, y, "b", b]);
+    g += `<path d="M${x} ${y - 7}L${x + 6} ${y + 5}H${x - 6}Z" fill="${b[2] ? "var(--s3)" : "var(--bg)"}" stroke="var(--s3)" stroke-width="2"/>`; }
+  s.innerHTML = g;
+  fig.closest(".card").querySelector(".out").textContent = out ? ` ${full(out)} points sit outside the price range drawn.` : "";
+  const bids = l => R === "live" ? `bid ${full(l[2])}` : `bid ${full(l[bi])} (live ${full(l[2])})`;
+  const show = (ev) => { const bx = s.getBoundingClientRect(), mx = ev.clientX - bx.left, my = ev.clientY - bx.top;
+    let best = null, bd = 196; for (const p of pts) { const d = (p[0] - mx) ** 2 + (p[1] - my) ** 2; if (d < bd) { bd = d; best = p; } }
+    if (!best) { const l = lineAt((mx - L) / (W - L - Rt) * D.end); if (!l) { tip.style.display = "none"; return; } best = [mx, Y(l[1]), "l", l]; }
+    const [x, y, k, r, u] = best, l = lineAt(r[0]), c = k === "o" ? code(r, R) : 0;
+    tip.innerHTML = k === "l" ? `${when(r[0])}<br>fair ${full(r[1])}<br>${bids(r)}`
+      : k === "s" ? `${r[2] === 1 ? "Our store's sale" : "Sale"} ${full(r[1])}<br>${when(r[0])}${l ? `<br>fair ${full(l[1])} · ${bids(l)}${u ? "<br><b>at or under the bid</b>" : ""}` : ""}`
+      : k === "o" ? `Offer ${full(r[1])}<br>${when(r[0])}<br>${R === "live" ? "Live" : "This rule"}: ${c === 1 ? "<b>buys</b>" : c === 2 ? `under its bid, but over 0.875 x the lowest other offer of 30 min (${full(r[8])})` : "not bought"}${R === "live" ? "" : `<br>Live: ${r[3] == null ? "not judged" : esc(D.why[r[2]] ?? (r[3] ? "the trigger fires" : "not taken"))}`}${l ? `<br>${bids(l)}` : ""}`
+      : `Our order ${full(r[1])}<br>${when(r[0])}<br>${esc(r[3])}`;
+    tip.style.display = "block"; tip.style.left = Math.min(x + 12, W - tip.offsetWidth - 4) + "px"; tip.style.top = Math.max(0, y - tip.offsetHeight - 10) + "px"; };
+  s.onpointermove = show; s.onpointerdown = show; s.onpointerleave = () => tip.style.display = "none";
+}
+const byId = Object.fromEntries(D.v.map(v => [v.id, v]));
+const ro = new ResizeObserver(es => es.forEach(e => e.target.dataset.on && draw(byId[e.target.closest(".card").dataset.id], e.target)));
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !e.target.dataset.on) { e.target.dataset.on = 1; draw(byId[e.target.closest(".card").dataset.id], e.target); ro.observe(e.target); } }), {rootMargin: "600px"});
+document.querySelectorAll(".fig").forEach(f => io.observe(f));
+$("rule").onchange = () => { R = $("rule").value; head(); document.querySelectorAll(".fig").forEach(f => f.dataset.on && draw(byId[f.closest(".card").dataset.id], f)); };
+head();
+
+// answers: the page's database (one document a variant), this device's storage as a fallback
+const ans = {}; let db = null; const busy = {}, again = {};
+const local = (id, a) => { try { if (a) localStorage.setItem("eqrev:" + id, JSON.stringify(a)); else return JSON.parse(localStorage.getItem("eqrev:" + id) || "null"); } catch (e) { return null; } };
+function paint(id) { const c = $("c-" + id), a = ans[id] || {};
+  c.querySelectorAll("input").forEach(i => i.checked = i.value === a.verdict);
+  const t = c.querySelector("textarea"); if (document.activeElement !== t) t.value = a.comment || "";
+  c.classList.toggle("done", !!a.verdict); }
+function progress() { const L = $("list").value, inL = D.v.filter(v => v[L]); const n = inL.filter(v => ans[v.id] && ans[v.id].verdict).length; $("prog").textContent = `Reviewed ${n} of ${inL.length}`; filter(); }
+async function save(id) { const v = byId[id], a = ans[id], st = $("c-" + id).querySelector(".saved");
+  local(id, a); if (!db) { st.textContent = "Saved on this device only"; return; }
+  if (busy[id]) { again[id] = 1; return; } busy[id] = 1; st.textContent = "Saving…";
+  try { await db.doc("reviews/" + id).set({key: v.key, name: v.name, label: v.label, rank: v.rank, verdict: a.verdict || null, comment: a.comment || "", at: Date.now()}); st.textContent = "Saved"; }
+  catch (e) { st.textContent = "Not saved to the page (kept on this device): " + (e && e.message || e); }
+  busy[id] = 0; if (again[id]) { again[id] = 0; save(id); } }
+const timers = {};
+document.querySelectorAll(".card").forEach(c => { const id = c.dataset.id;
+  c.querySelectorAll("input").forEach(i => i.onchange = () => { ans[id] = {...(ans[id] || {}), verdict: i.value}; paint(id); progress(); save(id); });
+  const t = c.querySelector("textarea"); t.oninput = () => { ans[id] = {...(ans[id] || {}), comment: t.value}; clearTimeout(timers[id]); timers[id] = setTimeout(() => save(id), 900); };
+  const a = local(id); if (a) { ans[id] = a; paint(id); } });
+progress();
+function filter() { const f = $("filt").value; document.querySelectorAll(".card").forEach(c => { const a = ans[c.dataset.id] || {};
+  c.hidden = !byId[c.dataset.id][$("list").value] || !(f === "all" || (f === "none" ? !a.verdict : a.verdict === f)); }); }
+function order() { const L = $("list").value, box = $("cards");
+  D.v.filter(v => v[L]).sort((a, b) => a[L] - b[L]).forEach(v => box.appendChild($("c-" + v.id))); progress(); }
+$("filt").onchange = filter; $("list").onchange = order; order();
+$("next").onclick = () => { const cs = [...document.querySelectorAll(".card")].filter(c => !c.hidden && !(ans[c.dataset.id] || {}).verdict);
+  const y = window.scrollY + 80, n = cs.find(c => c.getBoundingClientRect().top + window.scrollY > y) || cs[0]; if (n) n.scrollIntoView({behavior: "smooth"}); };
+$("copy").onclick = async () => { const out = D.v.filter(v => ans[v.id]).map(v => ({rank: v.rank, name: v.name, label: v.label, ...ans[v.id]}));
+  try { await navigator.clipboard.writeText(JSON.stringify(out, null, 1)); $("copy").textContent = "Copied"; } catch (e) { $("copy").textContent = "Copy refused"; }
+  setTimeout(() => $("copy").textContent = "Copy answers", 2000); };
+(async () => { const note = $("dbnote"); const tm = setTimeout(() => { note.textContent = "Saved answers not reached yet: your marks are kept on this device meanwhile."; }, 10000);
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { db = null; }
+  if (!db) { clearTimeout(tm); note.textContent = "Answers are kept on this device only here (open the page on claude.ai to save them with it)."; return; }
+  db.collection("reviews").onSnapshot(snap => { clearTimeout(tm); note.textContent = "Your answers save with the page as you mark them.";
+    for (const d of snap.docs) { if (!byId[d.id]) continue; const x = d.data(); if (!busy[d.id]) { ans[d.id] = {verdict: x.verdict || undefined, comment: x.comment || ""}; paint(d.id); } }
+    progress(); }, e => { clearTimeout(tm); note.textContent = "Saved answers could not be read: marks are kept on this device. " + (e && e.message || ""); });
+})();
+}
+</script></body></html>

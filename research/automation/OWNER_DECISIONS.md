@@ -1372,3 +1372,17 @@ this file behind the live code); each cites the commit that carries the owner's 
    (central_server.edge_loop, buyers.edge_update and Judge). Measured before: of 263 no-order rows in the 24 h to
    12-09 15:00 UTC, 260 were deals already sold at first read, 3 seen up; 740 orders the same day. Server load: one
    small write a no-order (~11 an hour) in place of 1,440 passes a day. Scrapers send them from their next runner start.
+
+121. **The equipment bid: no unsold-copy cap, the chance flat between sales, on the fair (proposal C, 2026-12-09,
+   late)**: "Build C as is", after the owner's review of the top 50 variants by fair and by 7-day mesos, hour by hour
+   over all the data (research/equip_review; the page with the owner's comments, one a variant). `equip_feed.price`:
+   bid = S-curve share x fair x chance, chance = N / (N + 2) on the sales N as of the group's newest sale (the median
+   window's n_new: flat between sales; the N faded to now slid the bid every hour and jumped it at each sale). Gone
+   from the bid: the cap at the cheapest copy unsold in 3 days (one copy that vanished, or one we bought, held the bid
+   at a fraction of fair for days: 75% of hours) and the cut to another seller's cheaper ask under 10 sales (a single
+   0.35 x fair ask dropped a bid from 875k to 247k). The 12.5% buy line (low_offers, 117) refuses a price over a
+   cheaper offer instead. Kept: the store's list fair and price-down ("sell", "stood": store.equip_fair), MIN_FAIR and
+   the 10k profit at our list (buyer.py on "sell"). Backtest, 79 variants, 26 days, every rule under the line: live
+   38 buys, 40.5M resale profit, 1 loser, 1 never sold; C 204 buys, 53.8M, 3 losers, 1 never sold (B, no chance
+   term: 225, 46.3M, 7, 3; not taken). Known and left: a sale after a long quiet spell still lowers the bid once (the
+   fading caught up at it; 38 times on 31 variants, 5%+); the owner chose C as is over D (a plain sales count).
