@@ -1354,3 +1354,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    - In place of 113: no step above fair (halfway, 2% under the lowest offer, the +25% cap), no equipment ceiling
      (`store.equip_limits` and equip_feed.price's "offer" removed).
    - `list_rule.MODE` "on": the stores list at it from each runner's restart onto this code.
+
+119. **The quote premium by kind refitted: 1.05 / 1.04 / 1.10 / 1.10 (2026-12-09, late)**: "lets keep it just by kind.
+   and best on all data is the new fit 1.05 1.04 1.1 1.1". `fair_formula.PREMIUM`: stackable (Etc, Use, stars and
+   bullets: anything not a scroll, NX or equipment) 1.043 -> 1.050, scroll 1.041 -> 1.040, NX and equipment 1.10 as
+   before. The fit (research/premium: every sale 11-10 to 12-09 14:59 UTC, the local database plus the server's rows
+   since 12-08 through GET /api/rows; the fair's mesos-weighted miss on the next sale at c = 0.1): the best premium per
+   kind on all data; the miss moves under 0.01 points at these values. A premium by price band was looked at and not
+   taken (under 0.3 points better in-sample, worse on the held-out half).

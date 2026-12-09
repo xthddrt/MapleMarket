@@ -70,16 +70,18 @@ QUOTES_HELD = 3_000     # groups' quote points in memory at once (a run from the
 #                         on the local copy, the PC out of memory at the 24th, 2026-12-07)
 LINES_HELD = 50_000     # sales' Fair tab rows in memory at once (the same)
 LINE_STEP = math.log10(1.01)   # the Fair tab's line gets a point when quotes alone moved an item's fair this far
-MODEL = "four_fair_3"   # (the state's and the Fair tab files' model: one made by another is never read on, see run;
+MODEL = "four_fair_4"   # (the state's and the Fair tab files' model: one made by another is never read on, see run;
 #                          _3: the 1M cap of fair_formula.PRICE_MAX and the 2-sale copies are in the kept points, so a
-#                          state built before them is refused, not seeded)
+#                          state built before them is refused, not seeded; _4: c = 0.1 and the premiums 1.05 / 1.04 /
+#                          1.10 / 1.10, every Fair tab line built again from the first sale (owner, 2026-12-09: "fully
+#                          refit everything with it and publish it"))
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" (equip_feed.price weighs them itself)
 DAY = 86_400_000
 FAIR_MODEL = ("one formula for every item (owner 2026-12-07): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq) "
               "(owner 2026-12-09: c = 0.1); S the sales median, Q the quote median (first-scan asks; weighted medians, half every N / 8 "
               "points, 3-20 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 4-day half-life; premium "
-              "1.04 stackables and scrolls, 1.10 NX and equipment; sigma half the 16th-84th percentile gap of the last 50 "
+              "1.05 stackables, 1.04 scrolls, 1.10 NX and equipment (owner 2026-12-09); sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);

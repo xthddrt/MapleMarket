@@ -32,7 +32,9 @@ HALF_MS = HALF_D * 86_400_000
 N_PER = 8.0                                 # half every N / 8 points ...
 SALES, QUOTES = (3.0, 20.0), (3.0, 50.0)    # ... inside these limits
 Q_SAY = 0.1                                 # a quote's say in the weight, in sales (every kind, equipment too)
-PREMIUM = {"stackable": 1.043, "scroll": 1.041, "NX": 1.100, "equipment": 1.100}
+PREMIUM = {"stackable": 1.050, "scroll": 1.040, "NX": 1.100, "equipment": 1.100}   # (stackable: Etc, Use, stars too)
+# (owner, 2026-12-09: "lets keep it just by kind. and best on all data is the new fit 1.05 1.04 1.1 1.1": the premium
+#  that misses the next sale least at c = 0.1, every sale 11-10 to 12-09; was 1.043 / 1.041; research/premium)
 # One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
 # 1mil. one off exception"): Gloves Accuracy Scroll: Intermediate sells at 200-240k beside a cluster of 1.5-1.8M asks.
 PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote of it counts at, each
