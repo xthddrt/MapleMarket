@@ -5,7 +5,7 @@ everything we see in the deviations tab and equipment tab"), on the table the se
   group  a copy's group: same item, same stats (the tooltip's) and same enhancement slots left
   n      of its group's last 20 sales, the other sellers', other copies' (IDENT_MIN or more to price it)
   fair   fair_formula.py's, the one formula of every item (owner, 2026-12-07): S^w x (Q / 1.10)^(1 - w),
-         w = Ns / (Ns + 10 Nq / (Nq + 30)); S the weighted median of the group's sales, Ns its sales N (4-day half-life),
+         w = Ns / (Ns + 0.1 Nq); S the weighted median of the group's sales, Ns its sales N (4-day half-life),
          Q and Nq its first-read quote median and N. A table without the quote side: S. An ask over ASK_MAX x the sales
          median is no offer to match or undercut (owner, 2026-11-25: a Fish Spear at 100,000,000,000)
   sell   our list fair (our store's price, an order's fair): under CONS_N identical sales the lower of fair and the
@@ -308,11 +308,11 @@ def self_check():
     n9 = 5 * 0.5 ** (9 / HALF_D)
     assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - n9 / (n9 + CHANCE_A)) < 1e-6
     assert p["bid"] > 3_000_000 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
-    # the one formula (fair_formula.py): the table's quote side pulls the fair to Q / 1.10 by w = Ns / (Ns + 10 Nq / (Nq + 30));
+    # the one formula (fair_formula.py): the table's quote side pulls the fair to Q / 1.10 by w = Ns / (Ns + 0.1 Nq);
     # a table without it: the sales median
     fq = {"s": [[100_000, "a", "01", 0], [100_000, "b", "02", 0], [100_000, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0,
           "q": 220_000, "nq": 30.0, "nqt": 0}
-    p, w = price(fq, "x", None, now_ms=0), 3 / (3 + 10 * 30 / 60)
+    p, w = price(fq, "x", None, now_ms=0), 3 / (3 + 0.1 * 30)
     assert abs(p["s_w"] - w) < 1e-12 and abs(p["fair"] - 100_000 ** w * 200_000 ** (1 - w)) < 1e-3 and p["q_med"] == 220_000
     assert round(price({k: v for k, v in fq.items() if k not in ("q", "nq", "nqt")}, "x", None, now_ms=0)["fair"]) == 100_000
     # Ns: the group's sales older than the table's rows count (the table's N over its rows'), the ones left out don't;

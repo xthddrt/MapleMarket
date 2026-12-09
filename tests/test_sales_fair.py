@@ -141,7 +141,7 @@ p = EF.price(group(), "x", None, now_ms=now)
 checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["c1"] == 300_000, True))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
-# left out) pull the fair to Q / premium by w = Ns / (Ns + 10 Nq / (Nq + 30))
+# left out) pull the fair to Q / premium by w = Ns / (Ns + 0.1 Nq)
 db5 = make_db(os.path.join(TMP, "g.db"))
 for i in range(4):
     sale(db5, i, 4000000, 100, seller=f"x{i}")
@@ -153,7 +153,7 @@ row = next(r for r in json.load(open(os.path.join(o5, "fair_web", "items.json"))
 want = 100 ** row["s_w"] * (150 / F.PREMIUM["stackable"]) ** (1 - row["s_w"])
 checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"], row["q_med"], round(row["q_n"]), round(row["s_n"])),
                (3, 150, 3, 4)))
-checks.append(("...the fair: the formula on the four numbers", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - 4 / (4 + 30 / 33)) < 2e-3),
+checks.append(("...the fair: the formula on the four numbers", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - 4 / (4 + 0.1 * 3)) < 2e-3),
                (True, True)))
 st6, o6 = SF.open_state(os.path.join(TMP, "i")), os.path.join(TMP, "oi")
 for upto, upto_scan in ((2, 6), (None, None)):

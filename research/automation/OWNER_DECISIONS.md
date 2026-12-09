@@ -1313,3 +1313,18 @@ this file behind the live code); each cites the commit that carries the owner's 
    `list_rule.listed` lists at the rule's price only when `list_rule.MODE` is "on": until then a store lists Steely at
    its fair, rounded down, like any item, and the rule's price is only recorded (`logs/list_rule.jsonl`). 110's price
    (the higher of fair and the lowest offer) ends with it. Buying is unchanged.
+116. **The fair's quote weight: 0.1 of a sale a quote, every item (2026-12-09)**: "implement this c = 0.1 weight for quotes
+   across all items and update the server and all production code with it". The one formula (`fair_formula.py`) stays
+   fair = S^w x (Q / premium)^(1 - w); only w changes, from Ns / (Ns + 10 Nq / (Nq + 30)) (a quote 10 / (Nq + 30) of a
+   sale, never more than 10 sales' worth in all) to Ns / (Ns + 0.1 Nq) (`fair_formula.Q_SAY`; ten quotes a sale, no
+   ceiling). No look-back cap: the sales median's look-back is unchanged (3 to 20). Every item and every equipment copy:
+   the server's refresh (`research/lean/sales_fair.py`) and every PC's equipment price (`equip_feed.price`) use the same
+   `fair_formula.weight`. Why (12-09 backtest, every sale 11-09 to 12-09, the miss on the next sale, mesos-weighted,
+   ordinary sales): on the 531 traded items 5.42% at c = 0.1 against 5.58% on the old weight (flat from 0.05 to 0.2),
+   nearly all of it since 12-06; by kind the best c was about 0.1 for NX, 0.16 for stars, 0.04 for Etc, no gain for
+   scrolls, and 0.5 for equipment (equipment at 0.1: 13.21% against 12.91% on the old weight; its fair within ~0.3% of
+   the old one on average); the owner chose 0.1 for every kind. The sales' share of the fair falls from 94% to 63% by
+   mesos: the quotes move it much more than before. The server's state needs no
+   rebuild (it keeps the numbers, not the weight): each refresh after the install prices every item with the new
+   weight; the Fair tab's points from before it stay as they were computed. A PC prices equipment with it once its
+   runner pulls main. The buy rule's S-curve (refit 12-08 on the old weight) is unchanged.

@@ -1,5 +1,5 @@
 """A trading filter from the formula's own numbers (owner, 2026-12-07): a variant's value = fair x combined N, the
-combined N = Ns + 10 x Nq / (Nq + 30) (the formula's own: what the quotes count for, in sales); trade a variant with a
+combined N = Ns + 0.1 x Nq (the formula's own: what the quotes count for, in sales); trade a variant with a
 least value AND an item (all its variants summed) with a least total. Beside it the same on sales alone: sales median x Ns.
 Scored on the 14-day replay's buys as of each buy, and counted against live at the end of the local copy. Read-only.
 
@@ -26,7 +26,7 @@ st = sqlite3.connect(f"file:{state}?mode=ro", uri=True)
 pdb = sqlite3.connect(f"file:{points}?mode=ro", uri=True)
 PREM, LP = F.PREMIUM["equipment"], math.log10(F.PREMIUM["equipment"])
 M = lambda v: f"{v / 1e6:,.1f}M"   # noqa: E731
-comb = lambda ns, nq: ns + F.A * nq / (nq + F.C)   # noqa: E731
+comb = lambda ns, nq: ns + F.Q_SAY * nq   # noqa: E731
 
 gid_of, gids_of = {}, {}
 for key, item, gid in st.execute("SELECT key, item, gid FROM grp WHERE variant IS NOT NULL"):

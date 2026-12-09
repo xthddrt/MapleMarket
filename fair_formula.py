@@ -1,13 +1,19 @@
 """The fair price of a group from its four numbers (owner, 2026-12-07: "lets keep this one formula. lets implement this
 across all aspects of the code. including fair, buy triggers, sell listing"):
 
-    fair = S^w x (Q / premium)^(1 - w),    w = Ns / (Ns + A x Nq / (Nq + C))
+    fair = S^w x (Q / premium)^(1 - w),    w = Ns / (Ns + Q_SAY x Nq)
 
   S, Q     the sales median and the quote median: the weighted median of the side's last points (price each, in logs),
            each counting half as much as the one H points newer; H an eighth of that side's N, 3 at least, 20 at most
            for sales and 50 for quotes; the last 6 x H points (20 at least) count
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
   premium  how far quotes run over the next sale, by kind
+  Q_SAY    what a quote counts for, in sales: 0.1, ten quotes a sale, however many (owner, 2026-12-09: "implement this
+           c = 0.1 weight for quotes across all items and update the server and all production code with it"; until
+           then 10 / (Nq + 30) each, never more than 10 sales' worth in all). Backtest of 12-09 (every sale 11-09 to
+           12-09, the miss on the next sale, mesos-weighted, ordinary sales): best c by kind about 0.1 for NX, 0.16 for
+           stars, 0.04 for Etc, no gain for scrolls, 0.5 for equipment (13.21% at 0.1 against 12.91% on the old weight);
+           the owner chose 0.1 for every kind.
 No sales: Q / premium. No quotes: S.
 
 A group: a non-equipment item; an equipment copy its item, stats and slots left. A quote: an unsold listing of the first
@@ -25,7 +31,7 @@ HALF_D = 4.0
 HALF_MS = HALF_D * 86_400_000
 N_PER = 8.0                                 # half every N / 8 points ...
 SALES, QUOTES = (3.0, 20.0), (3.0, 50.0)    # ... inside these limits
-A, C = 10.0, 30.0                           # the quotes' say: about 3 quotes to a sale at low quote N, 10 sales' worth at most
+Q_SAY = 0.1                                 # a quote's say in the weight, in sales (every kind, equipment too)
 PREMIUM = {"stackable": 1.043, "scroll": 1.041, "NX": 1.100, "equipment": 1.100}
 # One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
 # 1mil. one off exception"): Gloves Accuracy Scroll: Intermediate sells at 200-240k beside a cluster of 1.5-1.8M asks.
@@ -79,7 +85,7 @@ def add_n(n, n_t, t):
 
 def weight(ns, nq):
     """The sales median's share of the fair."""
-    d = ns + A * nq / (nq + C)
+    d = ns + Q_SAY * nq
     return ns / d if d > 0 else 1.0
 
 
@@ -106,9 +112,9 @@ def self_check():
     assert add_n(n, t, 0) == (2.0, 4 * day)   # (a point uploaded late: its weight as of the newest)
     assert fair(None, 0, None, 0, 1.1) is None and fair(5.0, 3, None, 0, 1.1) == 5.0
     assert abs(fair(None, 0, 5.0, 9, 1.1) - (5.0 - math.log10(1.1))) < 1e-12
-    assert weight(10, 0) == 1.0 and weight(0, 0) == 1.0 and abs(weight(5, 30) - 0.5) < 1e-12   # (30 quotes: 5 sales' worth)
-    assert weight(128, 1e9) > 0.92                                                          # (never over 10 sales' worth)
-    f = fair(5.0, 5, 6.0 + math.log10(1.1), 30, 1.1)
+    assert weight(10, 0) == 1.0 and weight(0, 0) == 1.0 and abs(weight(5, 50) - 0.5) < 1e-12   # (50 quotes: 5 sales' worth)
+    assert abs(weight(16, 872) - 16 / 103.2) < 1e-12 and weight(1, 1e9) < 1e-7              # (no ceiling on the quotes' say)
+    f = fair(5.0, 5, 6.0 + math.log10(1.1), 50, 1.1)
     assert abs(f - 5.5) < 1e-12
     assert kind(2040000, "Use", 0) == "scroll" and kind(4000000, "Etc", 0) == "stackable" and kind(1002000, "Equip", 0) == "equipment"
     assert kind(5000000, "Cash", 1) == "NX" and kind(1, None, None) == "NX" and kind(1002000, "Equip", 1) == "NX"

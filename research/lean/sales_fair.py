@@ -4,7 +4,7 @@ the data of the last 1 hour. not something you need to recompute the previously 
 
 The rule since 2026-12-07, one for every group (an item; an equipment copy's group also its item, stats and slots left),
 is fair_formula.py's (owner: "lets keep this one formula. lets implement this across all aspects of the code"):
-  fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 10 Nq / (Nq + 30)): S the group's sales median and Q its quote
+  fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq): S the group's sales median and Q its quote
          median (weighted medians of the side's last points, half every N / 8 points, 3-20 for sales and 3-50 for
          quotes), Ns and Nq the side's points, each halving every 4 days; a quote: an unsold listing of the first read
          of a shop (one opening: the game's seller and shop ids), our own stores' left out
@@ -76,8 +76,8 @@ MODEL = "four_fair_3"   # (the state's and the Fair tab files' model: one made b
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" (equip_feed.price weighs them itself)
 DAY = 86_400_000
-FAIR_MODEL = ("one formula for every item (owner 2026-12-07): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 10 Nq / "
-              "(Nq + 30)); S the sales median, Q the quote median (first-scan asks; weighted medians, half every N / 8 "
+FAIR_MODEL = ("one formula for every item (owner 2026-12-07): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq) "
+              "(owner 2026-12-09: c = 0.1); S the sales median, Q the quote median (first-scan asks; weighted medians, half every N / 8 "
               "points, 3-20 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 4-day half-life; premium "
               "1.04 stackables and scrolls, 1.10 NX and equipment; sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
