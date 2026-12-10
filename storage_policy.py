@@ -1,23 +1,20 @@
 """When to put items into storage and take them out (owner, 2026-12-10), storage.py doing it:
 
-  "for any tabs we have if the two accounts that are active have >= 50 items added together, they both have to store
-   until they have 15 items in that tab. they should choose the most expensive items to store first. and the only time
-   you take it out is if you are going to list a shop and you don't have enough items then you take out until you have
-   25 of that tab again the cheapest first."
-  "if you have just 1 account and they are both buyer and seller, you always store if you have >25 slots to 15 slots.
-   This again is not relevant to NX as they have unlimited slots. and you withdraw up to 25 full in all slots if you
-   don't have atleast 18 to list the store."
-  Asked and answered: items are slots (a stack is one); two accounts: over 50 together, "so 51 or more. to keep it
-  consistent with the one account over 25"; a buyer-only account alone (Illusionists) is one account; "most expensive"
-  by the unit's fair; "whichever account is trying to list a shop and doesn't have 18 items and theres items in
-  storage, they will withdrawl"; the buyer stores only while it waits in the Entrance with no order, the seller as it
-  sets its store up, never closing a store to do it, "just make sure you can always be interrupted by a buy order";
-  Equip, Use, Set-up and Etc only.
+  "any time any character has 26 or more slots used in any tab. other than nx, you put items in to storage until you
+   have 15. instead of doing two characters coordination ... its all just one character and their storage and slots
+   fullness that matters." (2026-12-09 22:00; the two accounts' line, 51 together, is gone)
+  "they should choose the most expensive items to store first. and the only time you take it out is if you are going
+   to list a shop and you don't have enough items then you take out until you have 25 of that tab again the cheapest
+   first." "you withdraw up to 25 full in all slots if you don't have atleast 18 to list the store."
+  "storage first then store second. as long as you have enough items for store after storage is done."
+  Asked and answered: items are slots (a stack is one); "most expensive" by the unit's fair; "whichever account is
+  trying to list a shop and doesn't have 18 items and theres items in storage, they will withdrawl"; the buyer stores
+  while it waits in the Entrance with no order, the seller as it sets its store up (before it), never closing a store
+  to do it, "just make sure you can always be interrupted by a buy order"; Equip, Use, Set-up and Etc only.
 
-So, for each of those tabs, counted in slots by the game server's data (packet_shop's inventory; the other live
-account's by its heartbeat, traders.state):
-  - store when this account alone holds over ALONE_OVER, or, with another live buyer/seller account, the two together
-    over BOTH_OVER: down to DOWN_TO in that tab, the highest unit fair first (an equipment copy at its own stats');
+So, for each of those tabs of this character, counted in slots by the game server's data (packet_shop's inventory):
+  - store when it holds over OVER (26 or more): down to DOWN_TO in that tab, the highest unit fair first (an equipment
+    copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store;
   - take out only before listing our store, holding under LIST_MIN in the four tabs together with something stored:
     each tab back up to UP_TO, the lowest unit fair first.
 Items the game won't store (storage.refused) are skipped; a fair not known goes last either way. Every step can be cut
@@ -27,10 +24,9 @@ step.
 import os
 import time
 
-ALONE_OVER = 25    # one live buyer/seller account: a tab over this is stored down
-BOTH_OVER = 50     # two: their tab together over this, each stores down
+OVER = 25          # a tab over this (26 or more slots) is stored down
 DOWN_TO = 15
-LIST_MIN = 18      # under this many in the four tabs, before listing: take out
+LIST_MIN = 18      # under this many in the four tabs, before listing: take out (and storing leaves a seller this many)
 UP_TO = 25
 TABS = ("equip", "use", "setup", "etc")
 DOING = "doing storage"   # the heartbeat's note meanwhile (the Buyers tab's status line)
@@ -40,88 +36,6 @@ _RETRY_AT = [0.0]
 
 def tab_counts(inv):
     return {t: len((inv or {}).get(t) or {}) for t in TABS}
-
-
-def _others_of(st, me):
-    """The tab counts of the live accounts other than me in the server's answer st."""
-    import json
-    live, out = set(st.get("live") or []), []
-    for r in st.get("traders") or []:
-        if r.get("account") in live and r.get("account") != me and r.get("tabs"):
-            tabs = r["tabs"] if isinstance(r["tabs"], dict) else json.loads(r["tabs"])
-            out.append({t: int(tabs.get(t) or 0) for t in TABS})
-    return out
-
-
-def live_others():
-    """The tab counts of the other live buyer/seller accounts (their heartbeats; traders.state), [] alone."""
-    try:
-        import traders
-        return _others_of(traders.state() or {}, traders.account())
-    except Exception:   # noqa: BLE001  (an older server, or out of reach: this account alone)
-        return []
-
-
-TRIGGER_KEEP_S = 900   # a tab seen over BOTH_OVER together is stored down to DOWN_TO for this long after (seen)
-_SEEN = {}             # tab -> when the live accounts held it over BOTH_OVER together, by a beat's answer
-SEEN_FILE = os.path.join("logs", "storage_seen.json")   # ... kept across a restart of the runner (its folder's)
-
-
-def _load_seen():
-    if _SEEN.get("_loaded"):
-        return
-    _SEEN["_loaded"] = True
-    try:
-        import json
-        with open(SEEN_FILE, encoding="utf-8") as f:
-            _SEEN.update({t: float(v) for t, v in json.load(f).items() if t in TABS})
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
-
-
-def _save_seen():
-    try:
-        import json
-        tmp = SEEN_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({t: v for t, v in _SEEN.items() if t in TABS}, f)
-        os.replace(tmp, SEEN_FILE)
-    except OSError:
-        pass
-
-
-def seen(st, mine, me=None):
-    """Every beat's answer (traders.beat): a tab the live accounts hold over BOTH_OVER together, with mine (our beat's
-    slots used by tab), is remembered for TRIGGER_KEEP_S: both store it down to DOWN_TO, though the other stored first
-    and the two are no longer over (owner, 2026-12-10: "they both have to store until they have 15 items in that tab";
-    21:43 Illusionists stored first and Counterfeits' own look saw 38)."""
-    try:
-        import traders
-        me = me or traders.account()
-    except Exception:   # noqa: BLE001
-        pass
-    others = _others_of(st or {}, me)
-    if not others or not mine:
-        return
-    _load_seen()
-    over = [t for t in TABS if int(mine.get(t) or 0) + sum(o.get(t, 0) for o in others) > BOTH_OVER]
-    for t in over:
-        _SEEN[t] = time.time()
-    if over:
-        _save_seen()
-
-
-def triggered(inv=None):
-    """The tabs seen over the two accounts' line in the last TRIGGER_KEEP_S (seen); one we hold DOWN_TO or fewer of is
-    done (forgotten: a later buy doesn't store again until the line is crossed again)."""
-    _load_seen()
-    now, mine = time.time(), tab_counts(inv) if inv is not None else {}
-    gone = [t for t in TABS if t in _SEEN and (now - _SEEN[t] >= TRIGGER_KEEP_S or (t in mine and mine[t] <= DOWN_TO))]
-    for t in gone:
-        del _SEEN[t]
-    if gone:
-        _save_seen()
-    return {t for t in TABS if t in _SEEN}
 
 
 def fair_of(feed=None):
@@ -158,21 +72,23 @@ def _cheapest(f):
     return (f is None, f or 0)
 
 
-def to_store(inv, others, fair, skip=(), free=None, started=()):
-    """[(tab, slot, item_id, units, fair)] to put in, in order: every tab over its line (or in `started`: being stored
-    down already) down to DOWN_TO, its highest unit fair first; free: the storage's free slots (None: not known)."""
+def to_store(inv, fair, skip=(), free=None, started=(), keep=0):
+    """[(tab, slot, item_id, units, fair)] to put in, in order: every tab over OVER (or in `started`: being stored down
+    already) down to DOWN_TO, its highest unit fair first; free: the storage's free slots (None: not known); keep: the
+    four tabs together keep this many (a seller about to list: LIST_MIN), the dearest stored first."""
     mine, out = tab_counts(inv), []
     for tab in TABS:
         n = mine[tab]
-        over = (n + sum(o.get(tab, 0) for o in others) > BOTH_OVER) if others else n > ALONE_OVER
-        if not (over or tab in started) or n <= DOWN_TO:
+        if not (n > OVER or tab in started) or n <= DOWN_TO:
             continue
         rows = [(pos, v) for pos, v in (inv.get(tab) or {}).items() if v[0] not in skip]
         rows.sort(key=lambda pv: _priciest(fair(pv[1][0], pv[1][2] if len(pv[1]) > 2 else None)) + (pv[0],))
         out += [(tab, pos, v[0], v[1], fair(v[0], v[2] if len(v) > 2 else None)) for pos, v in rows[:n - DOWN_TO]]
-    if free is not None and len(out) > free:
-        keep = sorted(out, key=lambda x: _priciest(x[4]))[:max(0, free)]
-        out = [x for x in out if x in keep]
+    room = len(out) if free is None else max(0, free)
+    room = min(room, max(0, sum(mine.values()) - keep))
+    if len(out) > room:
+        top = sorted(out, key=lambda x: _priciest(x[4]))[:room]
+        out = [x for x in out if x in top]
     return out
 
 
@@ -193,17 +109,16 @@ def to_take(inv, stored_tabs, fair, started=False):
     return out
 
 
-def plan(listing, inv=None, others=None, fair=None, d=None):
-    """("store" | "take", [steps]) for now, or (None, []): see to_store / to_take."""
+def plan(listing, inv=None, fair=None, d=None):
+    """("store" | "take", [steps]) for now, or (None, []): see to_store / to_take (listing: our store is set up next)."""
     import storage
     inv = storage._inventory() if inv is None else inv
     if inv is None:
         return None, []
-    others = live_others() if others is None else others
     fair = fair or fair_of()
     d = d or storage.contents()
     free = None if not d.get("slots") else d["slots"] - storage.used(d)
-    puts = to_store(inv, others, fair, storage.refused(), free, started=triggered(inv) if others else set())
+    puts = to_store(inv, fair, storage.refused(), free, keep=LIST_MIN if listing else 0)
     if puts:
         return "store", puts
     if listing and storage.used(d):
@@ -237,14 +152,10 @@ def tick(hwnd, log=print, listing=False, stop=None):
     kind, steps = plan(listing)
     if not kind:
         return None
-    others = live_others()
     mine = tab_counts(storage._inventory())
-    why = ("with " + ", ".join(f"{t} {mine[t]}+{sum(o.get(t, 0) for o in others)}" for t in TABS) + f" (over {BOTH_OVER})"
-           if others else ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (over {ALONE_OVER})") if kind == "store" else \
+    why = ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}"\
+        + (f", {LIST_MIN} kept for our store" if listing else "") + ")" if kind == "store" else \
         f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: each tab back to {UP_TO}"
-    trig = triggered() if kind == "store" and others else set()
-    if trig:
-        why += f"; {', '.join(sorted(trig))} seen over {BOTH_OVER} together in the last {TRIGGER_KEEP_S // 60} min"
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
         log("  a buy order waits: storage later")
@@ -265,7 +176,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
             if kind == "store":
                 free = None if not d.get("slots") else d["slots"] - storage.used(d)
                 started |= {s[0] for s in steps}
-                steps = to_store(inv, others, fair, storage.refused(), free, started)
+                steps = to_store(inv, fair, storage.refused(), free, started, keep=LIST_MIN if listing else 0)
                 if not steps:
                     if free == 0:
                         log(f"  storage full ({d['slots']} slots): no more stored")

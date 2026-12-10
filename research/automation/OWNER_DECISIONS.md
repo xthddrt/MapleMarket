@@ -1551,3 +1551,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    Live on :8 21:18-21:24: 14 in and out with each step confirmed by the game's answer, one past row 6; the store rule
    on a test line stored the two dearest (Steel Slain, Black Napoleon), the take rule took the two cheapest scrolls;
    everything put back as the owner left it (his 17 scrolls stored).
+141. **Storage: one character's own slots, storage before its store (2026-12-09 22:00 CST)**: owner: "any time any
+   character has 26 or more slots used in any tab. other than nx, you put items in to storage until you have 15.
+   instead of doing two characters coordination. so you can just remove the two characters coordination part. its all
+   just one character and their storage and slots fullness that matters"; "you do this before you set up a store ...
+   storage first then store second. as long as you have enough items for store after storage is done". Replaces 140's
+   two-account line (51 together, and the beats' memory of it, storage_policy.seen): storage_policy.to_store stores a
+   tab of 26+ (Equip, Use, Set-up, Etc) down to 15, dearest by unit fair first; a seller about to list keeps 18 in the
+   four tabs for its store (keep=LIST_MIN). The take-out rule (under 18 before listing: cheapest first, each tab back to
+   25) and the order (the storage step, then the store's setup; a buy order first of all) as in 140. Also from the
+   first evening live: to floor 1 by its portal and his tag read once it holds still (storage.open_window); the Buyers
+   tab's listed count by store slots (two copies of an item, one span: Illusionists 18 listed showed 16/18); a star or
+   bullet set in storage one unit (Illusionists' Tobi sets made its holdings 11,017m).

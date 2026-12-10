@@ -134,38 +134,26 @@ fairs = {i: 1000 * i for i in range(1, 100)}
 fair = lambda i, rec=None: fairs.get(i)   # noqa: E731
 inv = lambda n, tab="use", base=1: {tab: {k + 1: [base + k, 1] for k in range(n)}}   # noqa: E731
 ids = lambda steps: [x[2] for x in steps]   # noqa: E731
-checks.append(("alone, Use 28 (over 25): 13 stored, the dearest first, down to 15",
-               ids(sp.to_store(inv(28), [], fair)), list(range(28, 15, -1))))
-checks.append(("alone, Use 25: nothing", sp.to_store(inv(25), [], fair), []))
-checks.append(("two live accounts: 30 + 21 = 51: down to 15; 30 + 20 = 50: nothing",
-               (len(sp.to_store(inv(30), [{"use": 21}], fair)), sp.to_store(inv(30), [{"use": 20}], fair)), (15, [])))
-checks.append(("being stored down already: on to 15 though no longer over", len(sp.to_store(inv(25), [], fair, started={"use"})),
+checks.append(("Use 28 (26 or more): 13 stored, the dearest first, down to 15",
+               ids(sp.to_store(inv(28), fair)), list(range(28, 15, -1))))
+checks.append(("Use 26: 11 stored; Use 25: nothing", (len(sp.to_store(inv(26), fair)), sp.to_store(inv(25), fair)), (11, [])))
+checks.append(("one character only: no other account counts (owner, 2026-12-09 22:00: \"remove the two characters "
+               "coordination\")", "others" in sp.to_store.__code__.co_varnames, False))
+checks.append(("being stored down already: on to 15 though no longer over", len(sp.to_store(inv(25), fair, started={"use"})),
                10))
 checks.append(("an item the game won't store skipped; a fair not known last",
-               (28 in ids(sp.to_store(inv(28), [], fair, skip={28})), ids(sp.to_store(inv(28), [], fair, skip={28}))[0],
-                500 in ids(sp.to_store({"use": {1: [500, 1], **{k: [k, 1] for k in range(2, 28)}}}, [], fair)),
+               (28 in ids(sp.to_store(inv(28), fair, skip={28})), ids(sp.to_store(inv(28), fair, skip={28}))[0],
+                500 in ids(sp.to_store({"use": {1: [500, 1], **{k: [k, 1] for k in range(2, 28)}}}, fair)),
                 ids(sp.to_take(inv(10), {"use": [{"item_id": 500}, {"item_id": 7}]}, fair))),
                (False, 27, False, [7, 500])))
-# both store once the two are seen over the line, though the other stored first (21:43: Illusionists 28 -> 15 first)
-sp.SEEN_FILE = os.path.join(tempfile.mkdtemp(prefix="mm_seen_"), "storage_seen.json")
-st2 = {"live": ["A", "B"], "traders": [{"account": "A", "tabs": {"use": 28}}, {"account": "B", "tabs": {"use": 23}}]}
-sp._SEEN.clear()
-sp._SEEN["_loaded"] = True
-sp.seen(st2, {"use": 23}, "B")
-seen_use = sp.triggered(inv(23))
-checks.append(("B sees 23 + 28 = 51 in a beat; A stores first (A: 15): B still stores down to 15, then forgets",
-               (seen_use, len(sp.to_store(inv(23), [{"use": 15}], fair, started=seen_use)), sp.triggered(inv(15)),
-                sp.to_store(inv(23), [{"use": 15}], fair, started=sp.triggered(inv(23)))), ({"use"}, 8, set(), [])))
-sp._SEEN.clear()
-sp._SEEN["_loaded"] = True
-sp.seen(st2, {"use": 22}, "B")
-checks.append(("22 + 28 = 50: not over, nothing remembered", sp.triggered(inv(22)), set()))
-sp.seen(st2, {"use": 23}, "B")
-sp._SEEN.clear()
-checks.append(("... remembered across a restart (logs/storage_seen.json)", sp.triggered(inv(23)), {"use"}))
-checks.append(("storage nearly full: only the dearest that fit", ids(sp.to_store(inv(28), [], fair, free=3)), [28, 27, 26]))
+checks.append(("storage nearly full: only the dearest that fit", ids(sp.to_store(inv(28), fair, free=3)), [28, 27, 26]))
+# (owner, 2026-12-09 22:00: "storage first then store second. as long as you have enough items for store after storage")
+checks.append(("a seller about to list keeps 18 in the four tabs: Use 28 alone stores 10, not 13 (the dearest)",
+               ids(sp.to_store(inv(28), fair, keep=18)), list(range(28, 18, -1))))
+two = {**inv(28), **inv(5, "equip", 60)}
+checks.append(("... with 5 equipment held too: the full 13 (33 - 13 = 20 left)", len(sp.to_store(two, fair, keep=18)), 13))
 checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip": {k: [1000000 + k, 1, {"x": k}] for k in range(1, 28)}},
-               [], lambda i, rec=None: rec and rec["x"])[0][2], 1000027))
+               lambda i, rec=None: rec and rec["x"])[0][2], 1000027))
 st = {"use": [{"item_id": i, "units": 1} for i in (40, 12, 30, 11, 50, 13, 20, 14, 15, 16, 17)],
       "etc": [{"item_id": 60, "units": 3}]}
 checks.append(("17 held, things stored: take out the cheapest first, each tab back to 25",
