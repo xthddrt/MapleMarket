@@ -143,9 +143,9 @@ function slotLine(h) {
 // (the Storage Keeper's slots, as the account last said: storage.py, owner 2026-12-10; "from the game's message" or its steps)
 function storageLine(st) {
   if (!st) return `<span class="muted">nothing stored yet</span>`;
-  const parts = TABS.filter(t => st.tabs[t[0]]).map(t => `${t[1]} ${st.tabs[t[0]]}`);
+  // (just used/slots: owner, 2026-12-09: "slots used you don't have to duplicate it. just x/50 is fine")
   const full = st.slots && st.used >= st.slots;
-  return `<b${full ? ' style="color:var(--warn)"' : ""}>${st.used}/${st.slots ?? "?"}</b> slots` + (parts.length ? ` · ${parts.join(" · ")}` : "")
+  return `<b${full ? ' style="color:var(--warn)"' : ""}>${st.used}/${st.slots ?? "?"}</b>`
     + ` <span class="muted">(${when(st.at)}${st.from === "packets" ? "" : ", by its steps"})</span>`;
 }
 // what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth

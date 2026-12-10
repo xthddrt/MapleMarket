@@ -490,10 +490,9 @@ ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine",
 # "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line refused then} (central_server._judge_order)
 
 
-def store_listed(rep, rep_at):
-    """How many listings stood in our store at the account's last report (owner, 2026-12-02: "if in store, what the total
-    items listed is. so i know out of 18 or 12 how many slots are used"): its listed spans (buyer_report.listed_spans)
-    still up then, the ones ending at the report. None: no store openings logged on that account yet."""
+def _store_rows(rep, rep_at):
+    """[(item_id, slots)] of the listings that stood in our store at the account's last report: its listed spans
+    (buyer_report.listed_spans) still up then, the ones ending at the report. None: no store openings logged yet."""
     if (rep or {}).get("listed_since") is None or not rep_at:
         return None
     t = utc(rep_at)
@@ -505,17 +504,48 @@ def store_listed(rep, rep_at):
     last = max((s[2] for s, _ in up), default=None)
     # (each span's slots: two copies of an item are one span, two slots; 2026-12-09 Illusionists 18 listed, "16/18";
     #  a report from before listed_rows: a span a slot, as before)
-    return sum(int(n or 0) for s, n in up if s[2] == last)
+    return [(s[0], int(n or 0)) for s, n in up if s[2] == last]
+
+
+def store_listed(rep, rep_at):
+    """How many listings stood in our store at the account's last report (owner, 2026-12-02: "if in store, what the total
+    items listed is. so i know out of 18 or 12 how many slots are used"). None: no store openings logged yet."""
+    rows = _store_rows(rep, rep_at)
+    return None if rows is None else sum(n for _, n in rows)
+
+
+TABS_30 = {1: "equip", 2: "use", 4: "etc"}   # (an item id's millions: the tabs a beat counts, traders.TABS_30)
+
+
+def live_tabs(t, rep, rep_at):
+    """The Equip, Use and Etc slots used now by the account's own beat (traders.note_held: the game server's data, every
+    few seconds), less its open store's rows the beat counts with them (they come back when it closes): {tab: n}; None:
+    no beat counts. The holdings' record can be an hour old: Counterfeits 2026-12-09 22:10, its 21:43 record made Use
+    27/30 with 21 held (8 stored since; owner: "the slots for use is off. we have 21 now but it shows 27")."""
+    try:
+        tabs = json.loads(t.get("tabs") or "{}") if isinstance(t.get("tabs"), (str, bytes)) else dict(t.get("tabs") or {})
+        tabs = {k: int(v) for k, v in tabs.items() if k in TABS_30.values() and v is not None}
+    except (TypeError, ValueError):
+        return None
+    if not tabs:
+        return None
+    for iid, n in (_store_rows(rep, rep_at) or []) if t.get("store_open") else []:
+        tab = TABS_30.get(int(iid) // 1_000_000) if iid is not None else None
+        if tab in tabs:
+            tabs[tab] = max(0, tabs[tab] - n)
+    return tabs
 
 
 def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
     now = now or time.time()
     lo = now - hours * 3600
+    # (tabs: the beat's slots used by tab, a column central_server added 2026-12-05; an older table has none)
+    tabs = "tabs" if "tabs" in {r[1] for r in ops.execute("PRAGMA table_info(traders)")} else "NULL"
     traders = [dict(zip(("account", "machine", "at", "mesos", "in_game", "store_open", "slots", "held", "note",
-                         "available"), r))
-               for r in ops.execute("SELECT account, machine, at, mesos, in_game, store_open, slots, held, note, available "
-                                    "FROM traders WHERE julianday(at) >= julianday('now') - 7 ORDER BY account")]
+                         "available", "tabs"), r))
+               for r in ops.execute("SELECT account, machine, at, mesos, in_game, store_open, slots, held, note, available, "
+                                    f"{tabs} FROM traders WHERE julianday(at) >= julianday('now') - 7 ORDER BY account")]
     reports = {a: (m, at, json.loads(b)) for a, m, at, b in ops.execute("SELECT account, machine, at, body FROM buyer_reports")}
     acct = {t["machine"]: t["account"] for t in traders}
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
@@ -564,6 +594,12 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair)
+        now_tabs = live_tabs(t, rep, rep_at) if up else None
+        if hold and now_tabs:   # (the slots used now, by its beat; Set-up, Deco and Cash still by the record)
+            hold["tabs"].update(now_tabs)
+            hold["slots"] = sum(hold["tabs"].values())
+            if t["store_open"]:
+                hold["store_slots"] = store_listed(rep, rep_at) or 0
         stor = storage_of(ops, t["account"])
         if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
             for r in hold["items"]:
@@ -578,7 +614,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
              for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
         mine = [o for o in orders if o["account"] == t["account"]]
-        accounts.append(dict(t, status=status, live=takes, up=up, sell_only=sell_only, report_at=rep_at,
+        accounts.append(dict({k: v for k, v in t.items() if k != "tabs"}, status=status, live=takes, up=up, sell_only=sell_only, report_at=rep_at,
                              online_h=round(_clip(rep.get("online"), lo, now) / 3600, 2),
                              online_24h=round(_clip(rep.get("online"), now - 86400, now) / 3600, 2),
                              active_h=round(_clip(rep.get("active"), lo, now) / 3600, 2),
@@ -848,6 +884,12 @@ def selfcheck():
     two = [[1, "a", t - 99, t], [2, "b", t - 99, t]]
     assert store_listed({"listed_since": 1, "listed": two, "listed_rows": [2, 1]}, "2026-12-02T18:40:58Z") == 3
     assert store_listed({"listed_since": 1, "listed": two}, "2026-12-02T18:40:58Z") == 2
+    # the slots used now by the beat, less the open store's rows it counts with them (a Use scroll x2, an Etc item)
+    rep = {"listed_since": 1, "listed": [[2040000, "s", t - 99, t], [4000000, "e", t - 99, t]], "listed_rows": [2, 1]}
+    beat = {"tabs": '{"equip": 19, "use": 17, "etc": 8}', "store_open": 1}
+    assert live_tabs(beat, rep, "2026-12-02T18:40:58Z") == {"equip": 19, "use": 15, "etc": 7}
+    assert live_tabs(dict(beat, store_open=0), rep, "2026-12-02T18:40:58Z") == {"equip": 19, "use": 17, "etc": 8}
+    assert live_tabs({"tabs": None}, rep, None) is None
     # transfers: A bought 3 of item 1 (2 at 100, then 1 at 150) and 1 of item 2 at 40, sold 1 of item 1, then handed
     # B 2 of item 1, 1 of item 2 and 1 of item 3 (no buy on record); B sells 2 of item 1 later
     tr = [{"at": "2026-12-01T05:00:00Z", "from": "A", "to": "B",
