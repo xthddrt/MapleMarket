@@ -150,6 +150,20 @@ starts, _, log = run(line=ALERT, nolog=1)
 checks.append(("the last run's log with its alert, the new runner's not there yet: not read as the new one's",
                (starts[:1], "last restart under 10 min ago, waiting" in log), ([1], False)))
 
+# the launcher's download moving (mini-10 :6, 2026-12-10 00:16: the patch at 28% when the keeper's look said the exit
+# reached nothing; owner: "you shouldnt interrupt it and restart it when its downloading"): no restart at all while it
+# moves, not for a dead-looking exit, nor for no room read
+DL = "  account fix: the launcher is updating the game (28%)"
+starts, calls, log = run(line=DL, dead=1)
+checks.append(("a download moving, the exit looking dead: no restart in 1 h", starts, []))
+checks.append(("... no tunnel taken down", ("down 6 new" in calls, "sandbox --stop" in calls), (False, False)))
+checks.append(("... said once", log.count("the launcher is downloading the game (28%): no restart while it moves"), 1))
+starts, _, _ = run(line="  account fix: the launcher is downloading the game (5%)")
+checks.append(("the first install's download moving, no room for an hour: no restart", starts, []))
+# download lines from before the keeper's start, none new: not a download moving now, the dead exit restarted as before
+starts, _, _ = run(dead=1, log_text="Started\nDone: 3 of 9 shops logged\n" + (DL + "\n") * 3)
+checks.append(("old download lines only, the exit dead: restarted at its 3rd look, as before", starts[:1], [3]))
+
 bad = 0
 for name, got, want in checks:
     bad += got != want

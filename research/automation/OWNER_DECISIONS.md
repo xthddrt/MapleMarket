@@ -1656,3 +1656,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    that if its only that category in your shop": holding under 18 in the four tabs after the equipment, the stored
    scrolls, then Etc (and other Use and Set-up items), then NX are taken out, each the cheapest first, until 18 are held
    (storage_policy.to_take, TAKE_ORDER; was each tab back to 25, any kind). The name only when one kind is listed.
+153. **No restart while the launcher's download moves (2026-12-10, mini-10)**: mini-10.1 (:6) clicked PLAY and the 12-09
+   patch downloaded after it; at 28% and moving, the runner's 30-s look at the VPN exit (curl to 1.1.1.1 through the
+   tunnel the download filled) said "reached nothing": ExitDead, everything restarted, the keeper's own look agreeing.
+   The cut-off update left UPDATE in PLAY's place, and two more starts ended in account_fix_stuck until the owner's
+   UPDATE by hand. Owner: "you shouldnt interrupt it and restart it when its downloading. make sure the code is updates
+   that is the case". After PLAY the exit is looked at only once the % has stood still DOWNLOAD_STALL_S (180 s), and the
+   wait runs past UPDATE_MAX_S while it moves; UPDATE seen again after PLAY is clicked like PLAY again (_update_button,
+   the same place 150 uses before PLAY); "Verifying" waited for after PLAY too. The keeper restarts nothing but a GPU
+   hang while the runner's log has a new "downloading"/"updating the game (NN%)" line within DL_STALL_S (180 s): no
+   dead-exit, moved-exit, no-room or failed-fix restart. 150's waits_on_purpose stays as it was.
