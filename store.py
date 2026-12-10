@@ -1324,8 +1324,10 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
             #  you only list 1 of the item until its sold"; NX alone since 2026-10-15). Equipment no longer (owner,
             #  2026-12-09 23:10: "in terms of listing for equipments, there is no need to try to avoid duplicates. just
-            #  list the cheapest 18 you can get"): every copy may be listed, the cheapest first (list_order))
-            single = iid if tab != "equip" and (kind == "NX" or tab == "setup") else None
+            #  list the cheapest 18 you can get"): every copy may be listed, the cheapest first (list_order); star and
+            #  bullet sets too ("and with stars just like equipments you can list them no quantity restrictions"))
+            single = (iid if tab != "equip" and iid // 10000 not in trade_items.RECHARGE and (kind == "NX" or tab == "setup")
+                      else None)
             if npc:   # (bought to sell to an NPC: listed only if it brings more in our store, its list price less the fee,
                 import buyer   #  than at the NPC; owner, 2026-11-30: "items originally bought to sell to npc but if fair
                 at_npc = buyer.npc_price(iid)   # is higher than npc price and you have a space then list it")

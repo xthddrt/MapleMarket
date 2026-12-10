@@ -91,6 +91,10 @@ checks.append(("two identical Rowers and one with other stats: all three listed 
                "listing for equipments, there is no need to try to avoid duplicates\"; one of the twins till then)",
                (sorted(e["slot"] for e in chosen if e["name"] == "Rower"), sum("one already in the store" in n for n in notes)),
                ([0, 1, 2], 0)))
+chosen, _ = store.plan({"use": [{"slot": k, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070006, "why": "ok"}
+                               for k in range(3)]}, {**feed, 2070006: {"item_id": 2070006, "fair": 700_000}}, buys)
+checks.append(("three Subi sets: all three listed (owner, 2026-12-09 23:40: \"with stars just like equipments you can list "
+               "them no quantity restrictions\")", [e["name"] for e in chosen].count("Subi Throwing-Stars"), 3))
 chosen, _ = store.plan({"setup": [{"slot": k, "name": "Chair", "count": 1, "item_id": 3010000, "why": "ok"} for k in range(2)]},
                        {**feed, 3010000: {"item_id": 3010000, "fair": 50_000}}, buys)
 checks.append(("two of a Set-up item (a chair): one listed", [e["name"] for e in chosen], ["Chair"]))
