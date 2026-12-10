@@ -79,8 +79,9 @@ MODEL = "four_fair_4"   # (the state's and the Fair tab files' model: one made b
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" (equip_feed.price weighs them itself)
 DAY = 86_400_000
-FAIR_MODEL = ("one formula for every item (owner 2026-12-07): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq) "
-              "(owner 2026-12-09: c = 0.1); S the sales median, Q the quote median (first-scan asks; weighted medians, half every N / 8 "
+FAIR_MODEL = ("every kind but NX (owner 2026-12-10): fair = min(S, Q / premium), the one there is when only one; NX: "
+              "fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq) (owner 2026-12-07, c = 0.1 2026-12-09); the buyers and "
+              "stores then take the lower of this and the credible low (15% band, none for NX); S the sales median, Q the quote median (first-scan asks; weighted medians, half every N / 8 "
               "points, 3-20 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 4-day half-life; premium "
               "1.05 stackables, 1.04 scrolls, 1.10 NX and equipment (owner 2026-12-09); sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
