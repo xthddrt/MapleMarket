@@ -1362,16 +1362,17 @@ def _account_machine(account):
 #   (trip_at: orders handed to it by claim_orders) is the oldest, not to the buyer; one that can't take it (mesos, a full
 #   tab, tried before) leaves it to the other and keeps its turn for the next room. HOT_PROFIT rooms are still raced by
 #   every account that can. The buyer label stays (the full and mesos swaps move it) but no longer decides who goes.
-#   THREE OR MORE LIVE (owner, 2026-12-10: "with 3 accounts i want 2 sellers and 1 buyer"): dual sellers and turns are
-#   for two live accounts only (_dual); with three, ONE buyer again (no store, waits in the Entrance, every room first)
-#   and two sellers (their stores; a HOT_PROFIT race, or a room the buyer can't take), the short-stock swap back on.
+#   THREE LIVE (owner, 2026-12-10 ~11:00: "i actually don't mind having 3 seller logic. where all 3 are sellers and
+#   there is one that is priority buyer that alternates. lets keep it that way"): the same for any number live, every
+#   one a seller with its store, the rooms going round by turns. (One buyer and two sellers with three live, ac3d6e1,
+#   was live 10:56-11:0x that day and dropped.)
 DUAL_SELLERS = True
 TAKE_TURNS = True
 
 
 def _dual(live):
-    """Dual sellers now: on (DUAL_SELLERS) and exactly two accounts live; with three or more, one buyer and sellers."""
-    return DUAL_SELLERS and len(live) == 2
+    """Dual sellers now (DUAL_SELLERS), however many are live: each keeps its store, the rooms by turns."""
+    return DUAL_SELLERS
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -1789,7 +1790,7 @@ def trader_state(db, account=None):
     roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
     made = next((t for t in rows if t["account"] == buyer), None)   # (the last swap: when the buyer was made it, and why)
     shift = trade_shift(account) if account else None
-    dual = _dual(live)   # (two live only: three or more, one buyer and sellers)
+    dual = _dual(live)
     turns = bool(dual and TAKE_TURNS)
     return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer, "roles": roles,
             "you": roles.get(account), "live_s": TRADER_LIVE_S, "mode": None if len(live) < 2 else "auto",

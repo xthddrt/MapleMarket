@@ -5,8 +5,8 @@ tab and whether its store is open (central_server.trader_beat). The server answe
 
 - "both": the only live account: buyer and seller at once, as the lone buyer always was;
 - "buyer": no store of ours; it waits in the Free Market's Entrance for orders (room_mover.to_wait_spot). With dual
-  sellers (the server's "dual", central_server.DUAL_SELLERS, two live accounts only; owner, 2026-12-10: "so a dual
-  seller logic"; with three live, one buyer with no store and two sellers: "2 sellers and 1 buyer") it keeps a
+  sellers (the server's "dual", central_server.DUAL_SELLERS, however many are live; owner, 2026-12-10: "so a dual
+  seller logic", and with three: "where all 3 are sellers and there is one that is priority buyer that alternates") it keeps a
   store as the seller does, closed for each buy trip and set up again after; it is still the one the orders go to first,
   unless the two take turns (the server's "turns", central_server.TAKE_TURNS: the one whose last trip is older goes);
 - "seller": our store between orders; it buys too (a room the buyer can't take, and every room with an order worth

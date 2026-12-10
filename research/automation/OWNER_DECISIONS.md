@@ -1720,3 +1720,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      keep their stores and buy only HOT_PROFIT races or rooms the buyer can't take (the roomiest of them); the
      short-stock swap is back on with the full and mesos swaps. Back to two live: dual sellers taking turns again.
      Server-side only (the runners read "dual" from the server).
+
+159. **Three accounts live: all three sellers, taking turns (2026-12-10 ~11:00 CST, linux-home-2). Replaces 158.** Owner:
+     "i actually don't mind having 3 seller logic. where all 3 are sellers and there is one that is priority buyer that
+     alternates. lets keep it that way". central_server._dual is DUAL_SELLERS again, however many are live: every live
+     account keeps its store, and each room goes to the one whose last trip is oldest (157) of those that can take it;
+     HOT_PROFIT rooms are raced by all. 158 (one buyer and two sellers) was live on the server from 10:56 to this
+     deploy. Server-side only.

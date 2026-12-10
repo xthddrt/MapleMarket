@@ -472,16 +472,26 @@ order(100_000, room=16)
 checks.append(("turns off: the buyer first again", (cs.trader_state(db)["next_turn"], pending(I), pending(B)), (None, 0, 1)))
 cs.TAKE_TURNS = True
 orders_off()
-# three live (owner, 2026-12-10: "with 3 accounts i want 2 sellers and 1 buyer"): no dual sellers, no turns
+# three live (owner, 2026-12-10: "i actually don't mind having 3 seller logic. where all 3 are sellers and there is one
+# that is priority buyer that alternates. lets keep it that way"): all three dual sellers, the rooms by turns
 MACHINE["Counterfeits"] = "linux-home-2-D"
 beat("Counterfeits", 5_000_000, fullest=3)
 beat(B, 57_000_000, fullest=10)
 beat(I, 2_000_000, fullest=5)
-order(100_000, room=17)
+o5 = order(100_000, room=17)
 st = cs.trader_state(db)
-checks.append(("three live: one buyer (no store: dual off), two sellers, no turns; the room goes to the buyer",
-               (st["dual"], st["turns"], st["next_turn"], st["roles"], pending(B), pending(I), pending("Counterfeits")),
-               (False, False, None, {B: "buyer", I: "seller", "Counterfeits": "seller"}, 1, 0, 0)))
+checks.append(("three live: all three dual sellers taking turns; Counterfeits (no trip yet) goes first",
+               (st["dual"], st["turns"], st["next_turn"], pending(B), pending(I), pending("Counterfeits"),
+                claim("Counterfeits")), (True, True, "Counterfeits", 0, 0, 1, [o5])))
+time.sleep(0.01)
+o6 = order(100_000, room=18)
+checks.append(("... then Brahma, its last trip the oldest of the three",
+               (cs.trader_state(db)["next_turn"], pending(I), pending("Counterfeits"), claim(B)), (B, 0, 0, [o6])))
+time.sleep(0.01)
+o7 = order(100_000, room=19)
+checks.append(("... then Illusionists", (cs.trader_state(db)["next_turn"], pending(B), pending("Counterfeits"), claim(I)),
+               (I, 0, 0, [o7])))
+orders_off()
 db.execute("DELETE FROM traders WHERE account = 'Counterfeits'"); db.commit()
 del MACHINE["Counterfeits"]
 checks.append(("... two live again: dual sellers taking turns", (cs.trader_state(db)["dual"], cs.trader_state(db)["turns"]),
