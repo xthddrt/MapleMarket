@@ -141,26 +141,38 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 MIN_PROFIT = 50_000
 MIN_PROFIT_NX = 25_000
 MIN_PROFIT_TOP = 100_000
+# A SHOP WORTH THE TRIP (owner, 2026-12-10 ~17:30 CST: "if the entire store's combine potential trades expected profit is
+# >=100k, then you buy it as well ... profit needed to be considered is half of what usually you need for 1 trip per unit.
+# so say there is 10 nx items that have expected profit of 13k, then that is 130k of edge in a shop you go. or if its
+# stackable and each per unit is 25k or higher and theres 5 then there is 125k then you go ... so its also per shop";
+# "npc lots separate"; "if some are gone you still buy what you agreed to go buy. an in order from most expected
+# profit"; OWNER_DECISIONS 165): in one shop, every offer under its bid whose one unit brings SHOP_SHARE of its kind's
+# min_profit or more counts with all its units' expected profit (list_profit), the ones over the full minimum too; when
+# they come to SHOP_MIN or more, every one of them is bought (buyer.on_page sends the half-minimum ones as orders of
+# purpose "shop", and the buyer takes such an order at SHOP_SHARE: buyer.order_units). NPC lots are not counted.
+SHOP_MIN = 100_000
+SHOP_SHARE = 0.5
 
 
-def min_profit(nx=False, item_id=None, equip=False):
+def min_profit(nx=False, item_id=None, equip=False, share=1.0):
     """The profit one unit must bring at our list: MIN_PROFIT_NX for an NX piece (nx: is_nx of its feed row),
-    MIN_PROFIT_TOP for an equipment copy (equip) or a star set (its item id), MIN_PROFIT for every other kind."""
+    MIN_PROFIT_TOP for an equipment copy (equip) or a star set (its item id), MIN_PROFIT for every other kind; times share
+    (SHOP_SHARE: an offer counted toward a shop's SHOP_MIN)."""
     if nx:
-        return MIN_PROFIT_NX
+        return share * MIN_PROFIT_NX
     import trade_items
     try:
         star = item_id is not None and int(item_id) // 10000 == trade_items.RECHARGE[0]
     except (TypeError, ValueError):
         star = False
-    return MIN_PROFIT_TOP if equip or star else MIN_PROFIT
+    return share * (MIN_PROFIT_TOP if equip or star else MIN_PROFIT)
 
 
-def lot_pays(stackable, fair, price, units=1, item_id=None, nx=False, equip=False):
-    """True when an offer is worth its trip: one unit bought at price brings min_profit(nx, item_id, equip) or more at our
-    list (list_profit of 1; owner, 2026-12-10: per unit, a stackable's lot no bigger for its size). stackable, units:
-    kept for the callers."""
-    return list_profit(fair, price, 1) >= min_profit(nx, item_id, equip)
+def lot_pays(stackable, fair, price, units=1, item_id=None, nx=False, equip=False, share=1.0):
+    """True when an offer is worth its trip: one unit bought at price brings min_profit(nx, item_id, equip, share) or more
+    at our list (list_profit of 1; owner, 2026-12-10: per unit, a stackable's lot no bigger for its size). share:
+    SHOP_SHARE for an offer of a shop worth the trip. stackable, units: kept for the callers."""
+    return list_profit(fair, price, 1) >= min_profit(nx, item_id, equip, share)
 
 
 def s_curve(stackable, item_id=None):
@@ -304,15 +316,15 @@ def limit_price(mf, stackable, fair, M, name=None, item_id=None):
     return s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id) else 0.0
 
 
-def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, nx=False):
+def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, nx=False, share=1.0):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if one unit is a buy (owner, 2026-10-12:
     "there should be no limit"; only our mesos limit it, buyer.on_page), and only when one unit brings its kind's
     min_profit at our list (lot_pays: per unit; nx: an NX piece's MIN_PROFIT_NX, a star set MIN_PROFIT_TOP by its
-    item_id). item_id: an Etc item's own curve (s_curve)."""
+    item_id). item_id: an Etc item's own curve (s_curve). share: SHOP_SHARE for an offer of a shop worth the trip."""
     if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id):
         return 0
-    if not lot_pays(stackable, fair, price, qty, item_id, nx=nx):
+    if not lot_pays(stackable, fair, price, qty, item_id, nx=nx, share=share):
         return 0
     return int(qty) if stackable else 1
 
@@ -325,4 +337,5 @@ def s_describe():
             f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}; "
             f"the owner's Etc items floor {S_CURVE_ETC[0]:g}, top {S_TOP_ETC:g}, half-way {S_CURVE_ETC[1]:,.0f}, "
             f"steepness {S_CURVE_ETC[2]:g}; every offer only when one unit brings {MIN_PROFIT:,}+ at our list "
-            f"(an NX piece {MIN_PROFIT_NX:,}+, an equipment copy or a star set {MIN_PROFIT_TOP:,}+)")
+            f"(an NX piece {MIN_PROFIT_NX:,}+, an equipment copy or a star set {MIN_PROFIT_TOP:,}+), or {SHOP_SHARE:g} of "
+            f"that when a shop's such offers bring {SHOP_MIN:,}+ together")

@@ -246,7 +246,9 @@ def order_cost(o):
 
 
 def split_whole(batch, mesos):
-    """(go, cant): the orders our mesos cover whole, in turn; the rest, whole, for another account. Orders for one
+    """(go, cant): the orders our mesos cover whole, the most profitable listing first (owner, 2026-12-10: "in order from
+    most expected profit"; the batch's order breaks a tie; was the batch's order alone); the rest, whole, for another
+    account. Orders for one
     listing (one seller's slot: a listing repriced, two orders for it, e.g. 427/428 on 2026-10-15) go or are handed on
     together, as one: only one of them can be bought, so none goes to another account for a listing we travel to
     (HOME-1's review, 2026-12-01). A listing goes when its cheapest order is covered; it sets aside the dearest of its
@@ -256,7 +258,7 @@ def split_whole(batch, mesos):
         key = (o.get("seller"), o.get("slot"))
         groups.setdefault(key if None not in key else ("order", id(o)), []).append(o)   # (no listing named: its own)
     go, cant, left = [], [], mesos
-    for os_ in groups.values():
+    for os_ in sorted(groups.values(), key=lambda g: -max((o.get("expected_profit") or 0) for o in g)):
         costs = [order_cost(o) for o in os_]
         if min(costs) <= left:
             go += os_

@@ -1778,3 +1778,20 @@ this file behind the live code); each cites the commit that carries the owner's 
      together. so we can build everything else out, implement it and then we can back test ... no n/n+a, n/n+1 and
      n/n+2 with all the new logic first": equip_feed.CHANCE_A stays 2 until that backtest. Server deploy (the refresh
      and feed_cl) and the runners' restart the same evening.
+165. **A shop worth the trip: its offers' expected profit 100,000+ together, each at half its minimum (2026-12-10 ~17:30
+     CST, linux-home-2).** Owner: "if the entire store's combine potential trades expected profit is >=100k, then you buy
+     it as well. so if theres multiple slots that are potential trades with expected profit. and then profit needed to be
+     considered is half of what usually you need for 1 trip per unit. so say there is 10 nx items that have expected
+     profit of 13k, then that is 130k of edge in a shop you go. or if its stackable and each per unit is 25k or higher and
+     theres 5 then there is 125k then you go ... so its also per shop"; "npc lots separate"; "if some are gone you still
+     buy what you agreed to go buy. an in order from most expected profit"; "the half-minimum offers has to satisfy the
+     s-curve too". buy_rule.SHOP_MIN 100,000, SHOP_SHARE 0.5: in one shop (buyer.on_page; a shop read on the screen page
+     by page keeps a running total), every offer at or under its S-curve bid (equipment: its table's bid) whose one unit
+     brings SHOP_SHARE of its kind's min_profit or more (NX 12,500, scrolls / Etc / Use 25,000, equipment and stars
+     50,000) counts with all its units' expected profit, the ones over the full minimum too (sent at once as before); once
+     the total reaches SHOP_MIN the half-minimum ones are sent as orders of purpose "shop", each with the shop's total.
+     NPC lots are not counted. The money account takes a "shop" order at SHOP_SHARE (buyer.order_units) and doesn't ask
+     the shop's total again (what's gone is gone, the rest bought). In the shop the most profitable order is bought first
+     (room_crawler.next_order, since 2026-12-04; now also the screen's careful way, buyer._orders), and when our mesos
+     don't cover a batch the most profitable listings go first (traders.split_whole). PC-side only: the server keeps an
+     order's purpose already; it still picks the next room by its best single order. tests/test_shop_total.py.
