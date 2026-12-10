@@ -65,6 +65,15 @@ hi = cs.post_orders({"orders": [order(channel=21, room=2, seller="Hi", expected_
 checks.append(("next trip: the highest expected profit first, not the oldest",
                [[o["id"] for o in cs.claim_orders({"machine": "desk2"})["orders"]] for _ in range(2)], [hi, lo]))
 cs.order_results({"results": [{"id": hi[0], "result": "not seen"}, {"id": lo[0], "result": "not seen"}]})
+# (owner, 2026-12-10, OWNER_DECISIONS 165: a shop is worth the trip by its offers together: the next trip is the room whose
+#  open orders bring the most together, not the room of the best single order)
+one = cs.post_orders({"orders": [order(channel=22, room=3, seller="One", expected_profit=120000.0)]})["ids"]
+many = [cs.post_orders({"orders": [order(channel=23, room=4, seller="Many", slot=s, sign_x=100 * s,
+                                         expected_profit=50000.0)]})["ids"][0] for s in (1, 2, 3)]
+checks.append(("next trip: the room whose orders bring the most together (3 x 50,000 before 1 x 120,000)",
+               [sorted(o["id"] for o in cs.claim_orders({"machine": "desk2"})["orders"]) for _ in range(2)],
+               [sorted(many), one]))
+cs.order_results({"results": [{"id": i, "result": "not seen"} for i in many + one]})
 # an order that ended without a buy doesn't block the same offer seen again (owner, 2026-10-14: "if its a buy order. we
 # must go check it"): Ann's slot-5 order ended 'not seen' above, so the same offer again is a NEW order
 h = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]

@@ -586,13 +586,16 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
     acct = {t["machine"]: t["account"] for t in traders}
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
     reports = apply_transfers(reports)   # (items handed between our accounts: TRANSFERS)
-    rows = ops.execute(f"SELECT {', '.join('o.' + c for c in ORDER_COLS)}, v.verdict, v.detail, v.entered_at, "
+    # (purpose: "npc" a lot bought to sell to an NPC, "shop" an offer at half the minimum in a shop whose offers bring
+    #  buy_rule.SHOP_MIN together, owner 2026-12-10 decision 165; an older table has no column)
+    purpose = "o.purpose" if "purpose" in {r[1] for r in ops.execute("PRAGMA table_info(buy_orders)")} else "NULL"
+    rows = ops.execute(f"SELECT {', '.join('o.' + c for c in ORDER_COLS)}, {purpose}, v.verdict, v.detail, v.entered_at, "
                        "v.bought_at, v.others, v.sold_after_s FROM buy_orders o LEFT JOIN order_verdicts v ON "
                        "v.order_id = o.id WHERE julianday(o.created_at) >= julianday('now') - ? / 24.0 ORDER BY o.id DESC",
                        (hours,)).fetchall()
     orders = []
     for r in rows:
-        o = dict(zip(ORDER_COLS + ("verdict", "detail", "entered_at", "bought_at", "others", "sold_after_s"), r))
+        o = dict(zip(ORDER_COLS + ("purpose", "verdict", "detail", "entered_at", "bought_at", "others", "sold_after_s"), r))
         o["verdict"] = o["verdict"] or from_result(o)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])

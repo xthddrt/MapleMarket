@@ -71,7 +71,7 @@
 <body>
 <header>
   <h1>MapleStory Market</h1>
-  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button class="on">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
+  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button class="on">Fair price</button><button data-retired hidden onclick="location.href='/deviation'">Deviation</button><button data-retired hidden onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
   <div class="spacer"></div>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
@@ -91,6 +91,16 @@ const S = {items: [], meta: null, sort: {k: "mesos_24h", dir: -1}, f: {q: "", ca
 const n1 = v => v == null ? "–" : v.toLocaleString(undefined, {maximumFractionDigits: 1});
 const chg = v => v == null ? "–" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${v.toLocaleString(undefined, {maximumFractionDigits: 1})}%</span>`;
 // [key, label, cell, class, first-click direction]
+// What the fair is made from (owner, 2026-12-10, OWNER_DECISIONS 164): NX the blend (the sales median's share, s_w);
+// every other kind the lower of the sales median and the quote median over its premium, whichever that is
+const PREMIUM = {stackable: 1.05, equipment: 1.10};
+const fairFrom = r => {
+  if (r.fair == null) return "–";
+  if (r.kind === "NX") return r.s_w == null ? "–" : `blend, ${Math.round(100 * r.s_w)}% sales`;
+  if (r.q_med == null || r.s_med == null) return r.s_med == null ? "quotes" : "sales";
+  const prem = String(r.key).startsWith("204") ? 1.04 : PREMIUM[r.kind] || 1.05;
+  return r.q_med / prem < r.s_med ? "quotes ÷ premium" : "sales";
+};
 const COLS = [
   ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>` + (r.timed ? ` <span class="flag" title="Sales and offers of time-limited copies (they expire): another product, left out of this item's fair price and numbers">+${fmt(r.timed)} time-limited</span>` : ""), "wrap", 1],
   ["category", "Category", r => esc(r.category), "", 1],
@@ -100,10 +110,12 @@ const COLS = [
   ["lo", "±1σ range", r => r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`, "num", -1],
   ["sigma_pct", "σ", r => r.sigma_pct == null ? "–" : `±${r.sigma_pct.toLocaleString(undefined, {maximumFractionDigits: 1})}%`, "num", -1],
   ["chg_24h", "Fair 24 h", r => chg(r.chg_24h), "num", -1],
-  // the fair's four numbers (fair_formula.py): each median with its N, and the sales median's share of the fair
+  // the fair's numbers (fair_formula.py): each median with its N, and what the fair is made from: every kind but NX the
+  // lower of the sales median and the quote median over its premium; NX the blend, the sales median's share shown
+  // (owner, 2026-12-10, OWNER_DECISIONS 164)
   ["s_med", "Sales median", r => r.s_med == null ? "–" : `${each(r.s_med)} <span class="muted">N ${n1(r.s_n)}</span>`, "num", -1],
   ["q_med", "Quote median", r => r.q_med == null ? "–" : `${each(r.q_med)} <span class="muted">N ${n1(r.q_n)}</span>`, "num", -1],
-  ["s_w", "Sales share", r => r.s_w == null ? "–" : `${Math.round(100 * r.s_w)}%`, "num", 1],
+  ["s_w", "Fair from", fairFrom, "num", 1],
   ["sales_24h", "Sales 24 h", r => fmt(r.sales_24h), "num", -1],
   ["units_24h", "Units 24 h", r => fmt(r.units_24h), "num", -1],
   ["mesos_24h", "Mesos 24 h", r => fmt(r.mesos_24h), "num", -1],
@@ -146,7 +158,7 @@ function render() {
         <b>Model</b><span>fair ${esc(m.fair_model)} with its ±1σ band; ${fmt(m.n_priced)} of ${fmt(S.items.length)} items priced (the rest have too few sales so far)</span>
       </div>
       <details style="margin-top:8px"><summary class="muted">Definitions</summary>
-        <p class="def" style="margin-top:4px">Fair: the model's price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). Equipment: the fair of its typical copy (stats as most sold copies); a copy with better or worse stats is worth more or less (equip_value.py), so its points sit above or below the line. ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31).</p>
+        <p class="def" style="margin-top:4px">Fair: the price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). Every kind but NX: the lower of the sales median and the quote median ÷ its premium (scrolls 1.04, Etc and Use 1.05, equipment 1.10); with only one of them, that one. NX: the blend of the two, the sales median's share N<sub>s</sub> ÷ (N<sub>s</sub> + 0.1 N<sub>q</sub>), quotes ÷ 1.10 (owner, 2026-12-10). The buyers and stores then go by the lower of this and the <b>credible low</b> (the cheapest other seller's offer over our buy limit with another within 15% over it, last 60 min; equipment copies 24 h; none for NX). Equipment: the fair of its typical copy (stats as most sold copies); a copy with better or worse stats sits above or below the line, priced on its own identical sales (3 or more). ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31). Refreshed every 15 minutes.</p>
         <p class="def" style="margin-top:4px">Fair 24 h: how much the fair price moved over the last 24 hours. Offers now: offers seen on each room's latest visit. Sales: every sale seen, including sold on first sight (already sold when the shop was first seen). Quantities are exact except where marked “qty assumed” (one bundle: a lower bound); sales read from the game server's own data are always exact. Time-limited copies (they expire) are another product: listed apart under each item, never in its fair price.</p></details>
     </div>
     <div class="card" id="detail"><span class="muted">Click an item below to see its chart.</span></div>

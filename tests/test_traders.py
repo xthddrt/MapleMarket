@@ -472,6 +472,16 @@ order(100_000, room=16)
 checks.append(("turns off: the buyer first again", (cs.trader_state(db)["next_turn"], pending(I), pending(B)), (None, 0, 1)))
 cs.TAKE_TURNS = True
 orders_off()
+# (owner, 2026-12-10, OWNER_DECISIONS 165: a shop is worth the trip by its offers together): the next trip is the room
+# whose open orders bring the most together, not the room of the best single order
+trips = db.execute("SELECT account, trip_at FROM traders").fetchall()   # (put back after: the turns below go by them)
+r17 = order(100_000, room=17, profit=120_000)
+r18 = [order(100_000, room=18, profit=50_000, slot=s, seller=f"m{s}") for s in (1, 2, 3)]
+first = sorted(claim(cs.trader_state(db)["next_turn"]))
+checks.append(("the next trip: the room whose orders bring the most together (3 x 50,000 before 1 x 120,000), then the other",
+               (first, claim(cs.trader_state(db)["next_turn"])), (sorted(r18), [r17])))
+orders_off()
+db.executemany("UPDATE traders SET trip_at = ? WHERE account = ?", [(t, a) for a, t in trips]); db.commit()
 # three live (owner, 2026-12-10: "i actually don't mind having 3 seller logic. where all 3 are sellers and there is one
 # that is priority buyer that alternates. lets keep it that way"): all three dual sellers, the rooms by turns
 MACHINE["Counterfeits"] = "linux-home-2-D"

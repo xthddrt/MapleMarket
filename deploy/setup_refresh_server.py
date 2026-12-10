@@ -1,4 +1,4 @@
-"""The website's Fair price tab and the PCs' pricing feed refreshed ON the central server every 30 minutes (at :20 and :50; hourly before 2026-12-09), and its Deviation
+"""The website's Fair price tab and the PCs' pricing feed refreshed ON the central server every 15 minutes (at :05, :20, :35 and :50; every 30 minutes from 2026-12-09, hourly before), and its Deviation
 and Equipment deviation tabs when asked for from their pages (mm-refresh-tabs: started by the request file's writing;
 owner, 2026-12-06: "deviations and equipments page we only refresh if i click it and request it"), so no PC has to (owner, 2026-11-24: "can you see if you can just add in there to automatically update
 deviations and equipments and fair price tabs as well? ... and the pricing feed which is so stale"; "why can't we just
@@ -93,7 +93,7 @@ JOBS = {   # name: (what, the command's arguments, its user, its environment, ho
     #        calendar time, or the file whose writing starts it)
     "mm-refresh-fair": ("Fair price tab, the buyers' equipment table and the pricing feed",
                         f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --feed",
-                        "market", "", 1800, "*-*-* *:20,50:00"),   # (owner, 2026-12-09: "shorten updates from hourly to 30min ... for fairs"; ~20 s a run)
+                        "market", "", 900, "*-*-* *:05,20,35,50:00"),   # (owner, 2026-12-10: "set up the server to update fairs every 15min instead of 30min"; ~20 s a run)
     # (owner, 2026-12-06: "deviations and equipments page we only refresh if i click it and request it")
     "mm-refresh-tabs": ("Deviation and Equipment deviation tabs",
                         f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --tabs",

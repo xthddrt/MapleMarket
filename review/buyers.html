@@ -64,7 +64,7 @@
 <body>
 <header>
   <h1>MapleStory Market</h1>
-  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button class="on">Buyers</button></div>
+  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button data-retired hidden onclick="location.href='/deviation'">Deviation</button><button data-retired hidden onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button class="on">Buyers</button></div>
 </header>
 <main>
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
@@ -101,6 +101,10 @@ let hours = 1, data = null, fetchedAt = 0;
 // (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left,
 // hover]: short headers, the words on hover, so it fits without scrolling (owner, 2026-12-09: "i have to scroll right to
 // see channel and room"); Last read: a no-order's seconds since its room was read before (owner, 2026-12-09)
+// An order's purpose (buy_orders.purpose): a lot bought to sell to an NPC, or an offer bought at half its kind's minimum
+// profit because the shop's offers together bring 100,000 or more (owner, 2026-12-10, OWNER_DECISIONS 165)
+const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more for the whole lot"],
+  shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 100,000 or more"]};
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair"],
   ["low", "Low 30m", 0, "lowest other offer, last 30 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "order → in shop"],
@@ -230,6 +234,13 @@ function render() {
     Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee,
     less those over the low line (orders it refused, and no-orders it would have);
     a "no order" comes in with the buy orders, the moment the scraper reads the shop (sold before we read it, or skipped there, with why).
+    <br>The buy rule (owner, 2026-12-10): at or under its S-curve bid on the fair (every kind but NX the lower of the sales
+    median, the quote median ÷ its premium and the credible low; NX the blend), and a unit bringing at our list at least
+    25,000 for NX, 100,000 for equipment and star sets, 50,000 for the rest; a lot for an NPC 25,000 for the whole lot
+    (<span class="v">npc</span>). A shop whose offers together bring 100,000 or more is bought down to half those minimums
+    (<span class="v">shop</span>). The server sends the next trip to the room whose open orders bring the most together, to the
+    account whose last trip is oldest of those that can take it (every account at once for an order of 250,000 or more);
+    in the shop it buys the most profitable first and everything it was sent for, gone ones aside.
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
@@ -256,7 +267,7 @@ function lowsTitle(l) {
 }
 function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
-    each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict,
+    each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict, purpose: x.purpose,
     low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
     account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
     to_shop: x.to_shop_s, to_bought: x.to_bought_s, read: x.last_read_s}));
@@ -290,7 +301,7 @@ function tradeTable(rows, head, body, W, empty) {
   // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
   //  click the item on the trades row and see the sales history for it")
   $(body).innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
-    <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}</td>
+    <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>
     <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">${empty}</td></tr>`;

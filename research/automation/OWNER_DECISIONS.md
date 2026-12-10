@@ -1795,3 +1795,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      (room_crawler.next_order, since 2026-12-04; now also the screen's careful way, buyer._orders), and when our mesos
      don't cover a batch the most profitable listings go first (traders.split_whole). PC-side only: the server keeps an
      order's purpose already; it still picks the next room by its best single order. tests/test_shop_total.py.
+166. **Rooms by their orders together, fairs every 15 minutes, the website on the new rules, Deviation and Equipment tabs
+     retired (2026-12-10 ~17:45 CST, linux-home-2).** Owner: "you can push and deploy and have the entire website
+     updated as well. this should reflect all account buying and selling and what is coordinated and shown in the
+     websites. everything. also let set up the server to update fairs every 15min instead of 30min. when done restart
+     runner and have buyer seller relist their shops"; then "you can just retire the equipments and deviations tab. keep
+     the code but we don't need it anymore". The server's next trip (central_server.claim_orders, _hot_claims) is the
+     room whose open orders together are expected to make the most (_best_room), the room of the best single order
+     before; racing stays an order of HOT_PROFIT (250,000) or more. mm-refresh-fair at :05, :20, :35 and :50
+     (deploy/setup_refresh_server.py JOBS; ~20 s a run). The Deviation and Equipment buttons hidden on every page
+     (data-retired; their pages, data and the on-request rebuild, mm-refresh-tabs, kept). The Fair tab says how the fair
+     is made now (min(S, Q / premium) but NX, the credible low) and shows each item's "Fair from"; the Buyers tab marks a
+     "shop" or "npc" order and states the buy rule and the coordination.

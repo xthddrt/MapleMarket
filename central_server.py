@@ -1106,7 +1106,7 @@ def post_lows(body):
 
 
 # ---------- the fair: the lower of the formula's and the credible low (owner, 2026-12-10) ----------
-# The refresh writes the formula's feed (FEED_RAW, every 30 min); every FEED_CL_S this rewrites it with each item's fair
+# The refresh writes the formula's feed (FEED_RAW, every 15 min); every FEED_CL_S this rewrites it with each item's fair
 # at the lower of the formula's and its credible low of the hour (LOWS.credible over our buy limit on the formula's fair:
 # fair_formula.credible_low, 15% band), keeping "fair_formula" and "cl" beside it; an NX item (buy_rule.is_nx) has no
 # credible low since 2026-12-10 ~17:00 (OWNER_DECISIONS 164), so its floor ("fair_floor", the palette coupon's / 5; it
@@ -1350,7 +1350,9 @@ def _account_machine(account):
 #   owner: "if an account has 25 or more items in any one slot it should automatically swap with a seller", "Slots and
 #   mesos"). No seller with room: no swap.
 #   1. A room's open orders go together to one account that can take them all (its mesos cover the room, a slot free,
-#      not tried before): the buyer first, else the seller with the most room (route_room).
+#      not tried before): the buyer first, else the seller with the most room (route_room). The next trip is the room
+#      whose open orders together are expected to make the most (_best_room; owner, 2026-12-10, OWNER_DECISIONS 165: a
+#      shop is worth the trip by its offers together; the room of the best single order before).
 #   2. A room with an order worth HOT_PROFIT or more goes to every live account that can take it, at once: the first
 #      there buys (route_room's all, _hot_claims for one already claimed).
 #   3. An account that can't take an order after all (it reports so: release; or its trip never reports:
@@ -1708,8 +1710,8 @@ def reopen_stale_claims(db):
 
 def _hot_claims(db, account, live, max_age_s):
     """The orders another live account has claimed, no result yet, in a room with a HOT_PROFIT order, that `account` may
-    race for now: made in the last max_age_s, never tried by its machine, the most profitable one's room (as much of it
-    as it can take: the room, else that order alone). [] for none."""
+    race for now: made in the last max_age_s, never tried by its machine, the room they together make the most in (as
+    much of it as it can take: the room, else its most profitable order alone). [] for none."""
     me = next((t for t in live if t["account"] == account), None)
     if me is None:
         return []
@@ -1723,8 +1725,8 @@ def _hot_claims(db, account, live, max_age_s):
     rows = [r for r in rows if (r["channel"], r["room"]) in hot and me["machine"] not in _tried(r)]
     if not rows:
         return []
-    top = _most_profit(rows)
-    room = [r for r in rows if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+    room = _best_room(rows)
+    top = _most_profit(room)
     return room if _can_take(me, room) else [top] if _can_take(me, [top]) else []
 
 
@@ -1884,8 +1886,23 @@ def _credit_buyer(db, oid, machine):
 
 
 def _most_profit(orders):
-    """The order of highest expected profit, the oldest (lowest id) of equals: the next trip's (claim_orders)."""
+    """The order of highest expected profit, the oldest (lowest id) of equals."""
     return max(orders, key=lambda r: (r.get("expected_profit") or 0, -r["id"]))
+
+
+def _total(orders):
+    """What orders are expected to make together."""
+    return sum(r.get("expected_profit") or 0 for r in orders)
+
+
+def _best_room(orders):
+    """The orders of the room (channel, room) they together are expected to make the most in, the room of the oldest
+    order of equals: the next trip's (claim_orders; owner, 2026-12-10, OWNER_DECISIONS 165: "if the entire store's
+    combine potential trades expected profit is >=100k ... you buy it"; the best single order's room before)."""
+    rooms = {}
+    for r in orders:
+        rooms.setdefault((r["channel"], r["room"]), []).append(r)
+    return max(rooms.values(), key=lambda rs: (_total(rs), -min(r["id"] for r in rs)))
 
 
 def _in_shop(shop):
@@ -1898,9 +1915,9 @@ def _in_shop(shop):
 
 
 def claim_orders(body):
-    """The money account takes the open order of highest expected profit (the oldest of equals; owner, 2026-12-05: "the
-    next one queued is always the one with highest expected profit") and every other open one in its channel and room
-    (one trip):
+    """The money account takes the open orders of the channel and room they together are expected to make the most in
+    (_best_room; owner, 2026-12-10: a shop worth the trip is its offers together; the room of the single best order
+    before, owner 2026-12-05: "the next one queued is always the one with highest expected profit") (one trip):
     {"machine": name} -> {"orders": [...]} (none: []). With "race": true (two money accounts, neither the shop: owner,
     2026-10-13, "both go for it. so its a race to see who gets it first") an order another account has already taken
     can be taken too, once per account, while it isn't done.
@@ -1927,8 +1944,7 @@ def claim_orders(body):
                          and here(r)]
                 if not open_:
                     return {"orders": []}
-                top = _most_profit(open_)
-                rows = [r for r in open_ if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+                rows = _best_room(open_)
             else:
                 db.row_factory = None
                 live = _live_traders(db)
@@ -1947,12 +1963,10 @@ def claim_orders(body):
                     # (a room with a HOT_PROFIT order another account claimed: raced at once when it pays more than
                     #  what's routed here, _hot_claims)
                     hot = [r for r in _hot_claims(db, account, live, float(body.get("max_age_s") or 180)) if here(r)]
-                    profit = lambda rs: max((r.get("expected_profit") or 0) for r in rs)
-                    if hot and (not cand or profit(hot) > profit(cand)):
+                    room = _best_room(cand) if cand else []
+                    if hot and (not room or _total(hot) > _total(room)):
                         ids = [r["id"] for r in hot]
-                    elif cand:
-                        top = _most_profit(cand)
-                        room = [r for r in cand if (r["channel"], r["room"]) == (top["channel"], top["room"])]
+                    elif room:
                         ids = [r["id"] for r in room]
                         # (the buyer's mesos don't cover them and ours do: we are the buyer from now)
                         _swap_for_mesos(db, live, account, sum(order_cost(r) for r in room))
@@ -1962,8 +1976,8 @@ def claim_orders(body):
                         f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY id", ids)]
                 else:
                     first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
-                                       "OR for_account = ?) ORDER BY COALESCE(expected_profit, 0) DESC, id LIMIT 1",
-                                       (account,)).fetchone() if not body.get("shop") else \
+                                       "OR for_account = ?) GROUP BY channel, room ORDER BY SUM(COALESCE(expected_profit, "
+                                       "0)) DESC, MIN(id) LIMIT 1", (account,)).fetchone() if not body.get("shop") else \
                         {"channel": int(body["shop"]["channel"]), "room": int(body["shop"]["room"])}
                     if first is None:
                         return {"orders": []}
@@ -4499,7 +4513,7 @@ class Handler(review_server.Handler):
                 db.close()
             return self.send({"inventories": [{"machine": m, "taken_at": t, "reason": r, "mesos": me, "items": json.loads(it),
                                                "received_at": rc} for m, t, r, me, it, rc in rows]})
-        if url.path == "/api/feed":   # for the PCs: the pricing feed (research/lean/feed.py, every 30 min)
+        if url.path == "/api/feed":   # for the PCs: the pricing feed (research/lean/feed.py, every 15 min)
             return self.send_pulled_file(_feed_path(), "no feed yet")
         if url.path == "/api/equip-feed":   # for the PCs: the equipment price table (equip_feed.py; owner, 2026-11-21)
             return self.send_pulled_file(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"), "no equipment feed yet")
