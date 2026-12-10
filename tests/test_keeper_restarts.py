@@ -24,11 +24,12 @@ STUBS = {
     # a start: the runner's crawl log, named for the clock a few seconds on; a room done in it when the scenario says so
     "systemd-run": 'k=$(( $(cat "$STARTS") + 1 )); echo $k > "$STARTS"; echo $(( $(cat "$CLOCK") - 1764547200 )) >> "$STARTS.at"; w=$(echo "$WORKS" | awk -v k=$k \'{print (k<=NF) ? $k : $NF}\')\n'
                    'f=logs/crawl_$(' + DATE + ' -d "@$(( $(cat "$CLOCK") + 4 ))" +%F_%H%M%S).log; echo "Started" > "$f"\n'
-                   '[ "$w" = 1 ] && echo "Done: 3 of 21 shops logged, 17 read before (skipped), 0 didn\'t open, 0 full" >> "$f"; exit 0',
+                   '[ "$w" = 1 ] && echo "${WLINE:-Done: 3 of 21 shops logged, 17 read before (skipped), 0 not opened, 0 full}" >> "$f"; '
+                   'exit 0',
 }
 
 
-def run(works, hours=3):
+def run(works, hours=3, line=None):
     """The keeper for `hours` (fake) with every look a GPU hang; works: per restart 1 (rooms read after it) or 0, the
     last one for the rest. Returns (restarts, gave up?, the keeper's log, start times in fake seconds from 0)."""
     d = tempfile.mkdtemp(prefix="keeper-")
@@ -49,7 +50,7 @@ def run(works, hours=3):
         open(clock, "w").write("1764547200")   # (2025-12-01 00:00 UTC)
         open(starts, "w").write("0")
         env = dict(os.environ, PATH=os.path.join(d, "stubs") + ":" + os.environ["PATH"], CLOCK=clock, STARTS=starts,
-                   WORKS=" ".join(map(str, works)), MM_DISPLAY=":6", TZ="UTC")
+                   WORKS=" ".join(map(str, works)), MM_DISPLAY=":6", TZ="UTC", **({"WLINE": line} if line else {}))
         p = subprocess.run(["bash", os.path.join(d, "linux", "keep_runner.sh"), str(hours)], cwd=d, env=env,
                            capture_output=True, text=True, timeout=120)
         log = open(os.path.join(d, "logs", "keep_runner_6.log")).read()
@@ -81,6 +82,16 @@ checks.append(("6 without, slowed, then one with rooms read: the count back to 0
 i = 7   # (the 8th start read rooms: the next restart after it is no longer held to 10 min)
 checks.append(("... the restart after the working one comes at the next hang, not 10 min later",
                at[i + 1] - at[i] < 180, True))
+# a buy/sell runner (--orders-only) reads no rooms: its own loop's lines count (Counterfeits :8, 2026-12-09: 6 restarts of
+# the evening for updates, then 10 min with no runner; owner: "fix the keeper wait")
+for line, slow in (("=== our store stands: waiting for buy orders in it", False),
+                   ("[  23.8s] ADDED  Vaulter 2000 x1 at 405,999: listed as typed", False),
+                   ("      BUY bought: Blue Sauna Robe slot 3 (server list): 1 x 29,999", False),
+                   ("=== back to waiting for buy orders", False),
+                   ("=== buy orders only (no scraping): waiting in the Entrance", True)):
+    n, gave_up, log, at = run([1], hours=2, line=line)
+    checks.append((f"a buy/sell runner's log with {line.strip()[:40]!r}: " + ("still slowed (not its work)" if slow else
+                   "worked, restarts not slowed"), "from now on one every 10 min" in log, slow))
 bad = 0
 for name, got, want in checks:
     bad += got != want

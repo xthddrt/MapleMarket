@@ -145,12 +145,17 @@ PY
 blocked() {   # Nexon blocked this checkout's account (account_block.py: the login saw its box): says so, else nothing
   local out; out=$(.venv/bin/python account_block.py check 2>/dev/null); [ $? -eq 3 ] && echo "$out"
 }
-worked() {   # a room read since the last restart: a crawl log of a runner started after it ("Done: ..." per room)
-  local since f t
+# (a buy/sell runner, --orders-only, reads no rooms: its work is its loop's own lines, our store standing or set up, a buy,
+#  the wait in the Entrance after one. Counterfeits :8, 2026-12-09: its 6 restarts of the evening (updates, by hand) all
+#  counted as not helping, and the 7th, at 23:10, waited 10 min with its store up and no runner; owner: "fix the keeper
+#  wait")
+WORKED_RE='^Done: |our store stands|STORE ALREADY OPEN|^\[ *[0-9.]+s\] ADDED |BUY bought|back to waiting for buy orders'
+worked() {   # the runner worked since the last restart: a crawl log of a runner started after it with a room read ("Done:
+  local since f t   #  ..." per room), or a buy/sell runner's own loop (WORKED_RE)
   since=$(date -d "@$last" '+%Y%m%d%H%M%S')
   for f in logs/crawl_*.log; do
     t=${f//[!0-9]/}   # (crawl_2026-12-01_015918.log: the runner's start)
-    [ -n "$t" ] && [ "$t" -ge "$since" ] && grep -q -m1 '^Done: ' "$f" && return 0
+    [ -n "$t" ] && [ "$t" -ge "$since" ] && grep -q -m1 -E "$WORKED_RE" "$f" && return 0
   done
   return 1
 }
@@ -222,7 +227,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
     fi
   fi
   [ -z "$why" ] && continue
-  if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; slow=""; fi
+  if [ $n -gt 0 ] && worked; then say "the runner worked after the last restart (rooms read, or its store and orders): restarts counted from 0 again"; n=0; slow=""; fi
   if [ "$drift" != moved ] && [ $n -ge $MAX_RESTARTS ]; then
     if [ -z "$slow" ]; then
       say "$why; $n restarts in a row without a room read: from now on one every $SLOW_GAP_MIN min until rooms are read"; slow=1
