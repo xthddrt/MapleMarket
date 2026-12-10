@@ -908,6 +908,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN stock INTEGER")   # (... and before the store rows its stock fills, 2026-12-06)
     if "moved_at" not in tcols:   # (... and before its last move, the PCs tab's idle colour, 2026-12-07)
         db.execute("ALTER TABLE traders ADD COLUMN moved_at TEXT")
+    if "trip_at" not in tcols:   # (... and before its last trip, the dual sellers' turns, 2026-12-10)
+        db.execute("ALTER TABLE traders ADD COLUMN trip_at TEXT")
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -1355,7 +1357,13 @@ def _account_machine(account):
 #   seller logic"): the buyer keeps a store too (the state's "dual": traders.no_store), closed for each buy trip and set
 #   up again after it; the rules above stand (the buyer first; a seller on a HOT_PROFIT room, or one the buyer can't
 #   take). No short-stock swap then (_swap_if_short: both stores list what they hold); full and mesos swaps stand.
+#   TAKING TURNS (owner, 2026-12-10: "for 2 seller logic, lets have it they alternate who goes for buy order if they can
+#   alternate. instead of just one priority buyer"): with DUAL_SELLERS, a room goes first to the account whose last trip
+#   (trip_at: orders handed to it by claim_orders) is the oldest, not to the buyer; one that can't take it (mesos, a full
+#   tab, tried before) leaves it to the other and keeps its turn for the next room. HOT_PROFIT rooms are still raced by
+#   every account that can. The buyer label stays (the full and mesos swaps move it) but no longer decides who goes.
 DUAL_SELLERS = True
+TAKE_TURNS = True
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -1363,7 +1371,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "holds", "setup", "channel", "fullest", "tabs", "stock")
+            "holds", "setup", "channel", "fullest", "tabs", "stock", "trip_at")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1540,6 +1548,12 @@ def _used(t):
 def _roomiest(ts):
     """Of these accounts, the one with the most room (its fullest tab the emptiest), then the most mesos."""
     return min(ts, key=lambda t: (_used(t), -(t["mesos"] or 0), t["account"]))
+
+
+def _next_turn(ts):
+    """Of these accounts, the one whose turn it is to go for a room (TAKE_TURNS): the one whose last trip (trip_at) is the
+    oldest, one never on a trip first; even: the one with the most room, then the most mesos."""
+    return min(ts, key=lambda t: (t.get("trip_at") or "", _used(t), -(t["mesos"] or 0), t["account"]))
 
 
 def _make_buyer(db, account, why):
@@ -1721,6 +1735,8 @@ def route_room(orders, live):
         return set()
     if any((o.get("expected_profit") or 0) >= HOT_PROFIT for o in orders):
         return {t["account"] for t in can}
+    if DUAL_SELLERS and TAKE_TURNS:   # (whose turn it is, of those that can take it: the other's turn stays its own)
+        return {_next_turn(can)["account"]}
     buyer = _buyer(live)
     return {(next((t for t in can if t["account"] == buyer), None) or _roomiest(can))["account"]}
 
@@ -1765,6 +1781,7 @@ def trader_state(db, account=None):
     roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
     made = next((t for t in rows if t["account"] == buyer), None)   # (the last swap: when the buyer was made it, and why)
     shift = trade_shift(account) if account else None
+    turns = bool(DUAL_SELLERS and TAKE_TURNS)
     return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer, "roles": roles,
             "you": roles.get(account), "live_s": TRADER_LIVE_S, "mode": None if len(live) < 2 else "auto",
             # (its shift's last hour, or past it: our store only until its logout, then its runner turns it off;
@@ -1772,6 +1789,8 @@ def trader_state(db, account=None):
             "sell_only": {"until": (shift["until"] if shift["on"] else shift["since"]).timestamp()}
             if shift and shift["stage"] in ("sell_only", "off") else None,
             "full_at": FULL_AT, "room_at": ROOM_AT, "dual": DUAL_SELLERS,   # (the buyer keeps a store too)
+            # (taking turns: who goes for the next room, of those live, as route_room picks it when both can take it)
+            "turns": turns, "next_turn": _next_turn(live)["account"] if turns and len(live) >= 2 else None,
             "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}
 
 
@@ -1945,6 +1964,8 @@ def claim_orders(body):
             db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = COALESCE(claimed_by, ?), claimed_at = "
                        "COALESCE(claimed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), raced_by = ? WHERE id = ?",
                        (machine, json.dumps(raced) if raced else None, r["id"]))
+        if rows and account:   # (its trip: the other's turn next, TAKE_TURNS)
+            db.execute("UPDATE traders SET trip_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account = ?", (account,))
         db.commit()
     if rows:
         orders_changed()   # (an account on a trip now: where the next rooms go may have changed, route_room)
@@ -4640,6 +4661,7 @@ def buyers_api(url):
         for a in out["accounts"]:   # as buyer or seller. and the time of last swap and why")
             a["role"] = st["roles"].get(a["account"])
         out["swap"], out["dual"] = st["swap"], st.get("dual")
+        out["turns"], out["next_turn"] = st.get("turns"), st.get("next_turn")   # (dual sellers taking turns)
         out["edge"] = None
         if os.path.exists(EDGE_DB_PATH):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)

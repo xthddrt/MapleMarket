@@ -1701,3 +1701,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      HOT_PROFIT (250k) or more (a race), or one the buyer can't take (its mesos short, its tab full, it handed the order
      back). The short-stock swap is off (both stores list what they hold); the full and mesos swaps stand. Config
      "role": "buyer_only" still keeps no store. The Buyers tab says "priority buyer (and seller)".
+
+157. **Dual sellers take turns (2026-12-10 ~10:05 CST, linux-home-2).** Owner: "for 2 seller logic, lets have it they
+     alternate who goes for buy order if they can alternate. instead of just one priority buyer". central_server.TAKE_TURNS
+     (on, with DUAL_SELLERS): a room goes first to the live account whose last trip is the oldest (traders.trip_at, stamped
+     to the millisecond whenever claim_orders hands it orders; never on a trip: first; even: the most room, then the most
+     mesos), not to the buyer. One that can't take the room (mesos short, its tab full, tried before) leaves it to the
+     other and keeps its turn for the next room. HOT_PROFIT (250k) rooms are still raced by every account that can. The
+     buyer label stays (the full and mesos swaps still move it; the buyer holding nothing still stays in the game) but no
+     longer decides who goes. The trader state carries "turns" and "next_turn"; the Buyers tab says "buyer and seller,
+     taking turns" and marks the one that goes next. Server-side only: no runner restart. To go back to one priority
+     buyer: TAKE_TURNS = False.

@@ -444,6 +444,34 @@ beat(B, 57_000_000, fullest=10, stock=30)
 beat(I, 2_000_000, fullest=5, store_open=True, stock=6)
 checks.append(("dual sellers: the seller short (6), the buyer's fills 18: no swap; the state says dual",
                (buyer(), cs.trader_state(db)["dual"]), (B, True)))
+# taking turns (owner, 2026-12-10: "lets have it they alternate who goes for buy order if they can alternate. instead of
+# just one priority buyer"): the room goes to the one whose last trip is older, whoever the buyer is
+orders_off()
+db.execute("UPDATE traders SET trip_at = NULL"); db.commit()
+beat(B, 57_000_000, fullest=10)
+beat(I, 2_000_000, fullest=5)
+o1 = order(100_000, room=11)
+st = cs.trader_state(db)
+checks.append(("turns: no trips yet: the one with the most room goes first (Illusionists), though Brahma is the buyer",
+               (st["turns"], buyer(), st["next_turn"], pending(I), pending(B), claim(I)), (True, B, I, 1, 0, [o1])))
+time.sleep(0.01)
+o2 = order(100_000, room=12)
+checks.append(("... Illusionists went last: Brahma's turn", (cs.trader_state(db)["next_turn"], pending(I), claim(B)), (B, 0, [o2])))
+time.sleep(0.01)
+o3 = order(3_000_000, room=13)
+checks.append(("... Illusionists' turn, but its mesos (2M) don't cover it: Brahma goes again", (pending(I), claim(B)), (0, [o3])))
+time.sleep(0.01)
+o4 = order(100_000, room=14)
+checks.append(("... and Illusionists keeps its turn for the next room", (cs.trader_state(db)["next_turn"], pending(B), claim(I)),
+               (I, 0, [o4])))
+order(900_000, room=15, profit=cs.HOT_PROFIT)
+checks.append(("... a HOT_PROFIT room: both go for it, turns or not", (pending(I), pending(B)), (1, 1)))
+orders_off()
+cs.TAKE_TURNS = False
+order(100_000, room=16)
+checks.append(("turns off: the buyer first again", (cs.trader_state(db)["next_turn"], pending(I), pending(B)), (None, 0, 1)))
+cs.TAKE_TURNS = True
+orders_off()
 cs.DUAL_SELLERS = False
 # (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
 beat(I, 2_000_000, fullest=28)
