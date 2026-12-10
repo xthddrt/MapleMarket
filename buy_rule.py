@@ -131,13 +131,25 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # orders, 806 trips, 116 a day): 253 orders were under 15,000 (scrolls 215, Etc 19, NX 12, equipment 4, NPC 3); without
 # them 29 fewer trips a day (25%) for 281k a day, 3.0% of all the expected profit. Scroll lots under it also sold slowest
 # (1-2k realized per slot-hour against 12-86k for 20k+ lots).
-MIN_PROFIT = 15_000
+# TEMPORARY, 50,000 for every kind but NX (owner, 2026-12-10 ~13:20 CST: "ok i want to add a temporary thing min 50k profit
+# to go on buy trip implement that until i say otherwise for all trades", then "only exception to this is nx. nx is still
+# min 15k"; OWNER_DECISIONS 162): stat scrolls, Etc, Use, star sets and equipment copies need MIN_PROFIT, an NX piece
+# (is_nx: group NX; stars and bullets are not) MIN_PROFIT_NX; an NPC lot buyer.NPC_MIN_PROFIT, 50,000 too. Until the owner
+# says otherwise: then MIN_PROFIT and buyer.NPC_MIN_PROFIT go back to 15,000 (decision 161) and every kind is alike again.
+MIN_PROFIT = 50_000
+MIN_PROFIT_NX = 15_000
 
 
-def lot_pays(stackable, fair, price, units=1, item_id=None):
-    """True when an offer is worth its trip: the units we'd buy (a stackable's whole offer, a piece's one) bring MIN_PROFIT
-    or more at our list (list_profit), any kind. item_id: kept for the callers (no kind is left out)."""
-    return list_profit(fair, price, max(int(units or 1), 1) if stackable else 1) >= MIN_PROFIT
+def min_profit(nx=False):
+    """The profit an offer must bring at our list: MIN_PROFIT_NX for an NX piece (is_nx), MIN_PROFIT for every other kind."""
+    return MIN_PROFIT_NX if nx else MIN_PROFIT
+
+
+def lot_pays(stackable, fair, price, units=1, item_id=None, nx=False):
+    """True when an offer is worth its trip: the units we'd buy (a stackable's whole offer, a piece's one) bring
+    min_profit(nx) or more at our list (list_profit). nx: an NX piece (is_nx of its feed row). item_id: kept for the
+    callers."""
+    return list_profit(fair, price, max(int(units or 1), 1) if stackable else 1) >= min_profit(nx)
 
 
 def s_curve(stackable, item_id=None):
@@ -278,14 +290,14 @@ def limit_price(mf, stackable, fair, M, name=None, item_id=None):
     return s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id) else 0.0
 
 
-def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None):
+def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, nx=False):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if one unit is a buy (owner, 2026-10-12:
     "there should be no limit"; only our mesos limit it, buyer.on_page), and only when those units bring MIN_PROFIT or
-    more at our list (lot_pays, every kind). item_id: an Etc item's own curve (s_curve)."""
+    more at our list (lot_pays, every kind; nx: an NX piece's MIN_PROFIT_NX). item_id: an Etc item's own curve (s_curve)."""
     if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id):
         return 0
-    if not lot_pays(stackable, fair, price, qty, item_id):
+    if not lot_pays(stackable, fair, price, qty, item_id, nx=nx):
         return 0
     return int(qty) if stackable else 1
 
@@ -297,4 +309,5 @@ def s_describe():
             f"stackable floor {sl:g}, top {S_TOP[True]:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; "
             f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}; "
             f"the owner's Etc items floor {S_CURVE_ETC[0]:g}, top {S_TOP_ETC:g}, half-way {S_CURVE_ETC[1]:,.0f}, "
-            f"steepness {S_CURVE_ETC[2]:g}; every offer only when it brings {MIN_PROFIT:,}+ at our list")
+            f"steepness {S_CURVE_ETC[2]:g}; every offer only when it brings {MIN_PROFIT:,}+ at our list "
+            f"(an NX piece {MIN_PROFIT_NX:,}+)")

@@ -86,9 +86,10 @@ STARS = 2070006   # Ilbi Throwing Stars (Subi is on the not-traded list): an NX 
 _lowF = dict(TF)
 _lowF[STARS] = dict(TF[RING], item_id=STARS, fair=39_999.0, sell_at=39_999.0, buy_limit=10_000.0)
 _lowF[SCROLL] = dict(TF[SCROLL], fair=39_999.0, sell_at=39_999.0)
-checks.append(("a piece (Subi stars) with fair 39,999, at a quarter of it: not a buy; a stackable scroll at that fair still is",
+checks.append(("a piece (Subi stars) with fair 39,999, at a quarter of it: not a buy; a stackable scroll at that fair still is "
+               "(2 at 5,000: ~67k at our list, over MIN_PROFIT)",
                (decide([offer(STARS, "Subi Throwing Stars", 100)], feed=_lowF),
-                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 5_000)], feed=_lowF)), ([], [(0, 1, None)])))
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 5_000, 2)], feed=_lowF)), ([], [(0, 2, None)])))
 _saved_feed, _saved_rp = buyer.feed, buyer.rule_params
 buyer.feed = lambda: _lowF
 try:
@@ -103,25 +104,26 @@ finally:
 _cheap, _ten = dict(TF), dict(TF)
 _cheap[SCROLL] = dict(TF[SCROLL], fair=9_999.0, sell_at=9_999.0)
 _ten[SCROLL] = dict(TF[SCROLL], fair=10_000.0, sell_at=10_000.0)
-checks.append(("a stackable scroll with fair 9,999, 2 at 100: not a buy; at fair 10,000 it is (2 bring 10,000+)",
-               (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 2)], feed=_cheap),
-                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 2)], feed=_ten)), ([], [(0, 2, None)])))
-# An offer is a buy only when its units together bring buy_rule.MIN_PROFIT (15,000 since 2026-12-10; 10,000 from
-# 2026-12-07; 15,000 from 2026-12-03, "ok add the 15k scroll minimum") or more at our list: one unit at fair 10,000 brings under
-# 15,000, two bring more
+# An offer is a buy only when its units together bring buy_rule.MIN_PROFIT (for now 50,000, an NX piece 15,000: owner,
+# 2026-12-10, "a temporary thing min 50k profit to go on buy trip"; 15,000 from 2026-12-10, 10,000 from 2026-12-07, 15,000
+# from 2026-12-03, "ok add the 15k scroll minimum") or more at our list: at fair 10,000 and 100 each, _n units do, _n - 1 don't
 _one = buy_rule.list_profit(10_000, 100)
-checks.append(("... one unit at fair 10,000 brings under 15,000 at our list: not a buy (the price alone is under the limit)",
-               (_one < buy_rule.MIN_PROFIT <= 2 * _one, decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100)],
-                                                                   feed=_ten)), (True, [])))
+_n = math.ceil(buy_rule.MIN_PROFIT / _one)
+checks.append((f"a stackable scroll with fair 9,999, {_n} at 100: not a buy; at fair 10,000 it is ({_n} bring MIN_PROFIT+)",
+               (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, _n)], feed=_cheap),
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, _n)], feed=_ten)), ([], [(0, _n, None)])))
+checks.append((f"... {_n - 1} units at fair 10,000 bring under MIN_PROFIT at our list: not a buy (the price alone is under the limit)",
+               ((_n - 1) * _one < buy_rule.MIN_PROFIT <= _n * _one,
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, _n - 1)], feed=_ten)), (True, [])))
 buyer.feed = lambda: _ten
 try:
-    checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip; 2 units it takes",
+    checks.append((f"... and the buyer declines such an order sent by a PC on older code, before any trip; {_n} units it takes",
                    (buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
-                                       "bundle_size": 1, "units": 1}),
+                                       "bundle_size": 1, "units": _n - 1}),
                     buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
-                                       "bundle_size": 1, "units": 2})),
-                   ((0, f"an offer bringing {_one:,.0f} at our list (1 x 100, fair 10,000), under {buy_rule.MIN_PROFIT:,}: not "
-                        "worth a trip"), (2, "the rule buys it"))))
+                                       "bundle_size": 1, "units": _n})),
+                   ((0, f"an offer bringing {buy_rule.list_profit(10_000, 100, _n - 1):,.0f} at our list ({_n - 1} x 100, "
+                        f"fair 10,000), under {buy_rule.MIN_PROFIT:,}: not worth a trip"), (_n, "the rule buys it"))))
 finally:
     buyer.feed = _saved_feed
 # ... every kind (owner, 2026-12-03: "no i want it for all items effectively 15k profit min. so including nx, equip, etc,
@@ -134,19 +136,23 @@ try:
     checks.append(("... and the buyer declines such an NX order before any trip",
                    buyer.order_units({"item_id": RING, "item_name": "Kitty Chat Ring", "price": 29_000, "bundle_size": 1,
                                       "units": 1}),
-                   (0, f"an offer bringing {_nx_one:,.0f} at our list (1 x 29,000, fair 40,000), under {buy_rule.MIN_PROFIT:,}: not worth a "
-                       "trip")))
+                   (0, f"an offer bringing {_nx_one:,.0f} at our list (1 x 29,000, fair 40,000), under {buy_rule.MIN_PROFIT_NX:,}: not "
+                       "worth a trip")))
+    checks.append(("... at 23,000 it brings MIN_PROFIT_NX (15,000) and more: taken, though under MIN_PROFIT (an NX piece's own)",
+                   buyer.order_units({"item_id": RING, "item_name": "Kitty Chat Ring", "price": 23_000, "bundle_size": 1,
+                                      "units": 1}), (1, "the rule buys it")))
 finally:
     buyer.feed = _saved_feed
 _is_equip, _live = buyer.is_equip, buyer.EQUIP_LIVE
 buyer.is_equip, buyer.EQUIP_LIVE = (lambda i: i == 1302000), True
 try:
     _eq = buy_rule.list_profit(70_000, 60_000)
-    checks.append(("... an equipment order bringing under 15,000 at our list (60,000 on a 70,000 sell): declined before "
-                   "the trip; at 40,000: the sending PC's table decided it",
+    _eq_ok = int(buy_rule.list_profit(70_000, 0) - buy_rule.MIN_PROFIT) - 1_000   # (brings a little over MIN_PROFIT)
+    checks.append((f"... an equipment order bringing under MIN_PROFIT at our list (60,000 on a 70,000 sell): declined before "
+                   f"the trip; at {_eq_ok:,}: the sending PC's table decided it",
                    (buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 60_000, "bundle_size": 1,
                                        "units": 1, "fair": 70_000.0}),
-                    buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 40_000, "bundle_size": 1,
+                    buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": _eq_ok, "bundle_size": 1,
                                        "units": 1, "fair": 70_000.0})),
                    ((0, f"an equipment copy bringing {_eq:,.0f} at our list (at 60,000, fair 70,000), under {buy_rule.MIN_PROFIT:,}: not "
                         "worth a trip"), (None, "equipment: the Equipment tab's rule decided it on the sending PC"))))

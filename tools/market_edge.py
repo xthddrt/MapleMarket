@@ -56,7 +56,7 @@ def judge(sale, feed, tab, units=None):
         return None
     fair = buy_rule.trigger_fair(row, t_ms)
     ok = buy_rule.is_buy(None, stackable, fair, each, 0, item_id=iid) and (
-        (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid))
+        (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid, nx=buy_rule.is_nx(row)))
     return ("dev", row["fair"]) if ok else None
 
 

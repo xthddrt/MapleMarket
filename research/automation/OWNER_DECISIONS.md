@@ -1741,3 +1741,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      10,000 -> 15,000 (a lot bought for the NPC: at 25% under its NPC price it now takes 60,000 there, at half price
      30,000). 95's 10,000 (2026-12-07) is replaced; 81's 15,000 (2026-12-03) is back. PC-side only: the scrapers judge
      each offer with it from their next start; no server deploy.
+162. **TEMPORARY: an offer needs 50,000 profit, NX 15,000 (2026-12-10 ~13:20 CST, linux-home-2)**: owner: "ok i want to add
+     a temporary thing min 50k profit to go on buy trip implement that until i say otherwise for all trades", then "only
+     exception to this is nx. nx is still min 15k". buy_rule.MIN_PROFIT 15,000 -> 50,000 (stat scrolls, Etc, Use, star
+     sets, equipment copies) with buy_rule.MIN_PROFIT_NX 15,000 for an NX piece (buy_rule.is_nx: a feed row of group NX;
+     stars and bullets are not), and buyer.NPC_MIN_PROFIT 15,000 -> 50,000 (an NPC lot: at 25% under its NPC price it now
+     takes 200,000 there). Until the owner says otherwise: then MIN_PROFIT and NPC_MIN_PROFIT back to 15,000 (161). The
+     scrapers judge offers with it from their next start; the buyer/sellers decline an order under it before the trip
+     (buyer.order_units) from theirs. No server deploy.
