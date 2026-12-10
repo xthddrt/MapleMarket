@@ -230,10 +230,23 @@ checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip
                lambda i, rec=None: rec and rec["x"])[0][2], 1000027))
 st = {"use": [{"item_id": i, "units": 1} for i in (40, 12, 30, 11, 50, 13, 20, 14, 15, 16, 17)],
       "etc": [{"item_id": 60, "units": 3}]}
-checks.append(("17 held, things stored: take out the cheapest first, each tab back to 25",
-               ids(sp.to_take(inv(17), st, fair)), [11, 12, 13, 14, 15, 16, 17, 20, 60]))
+checks.append(("17 held, things stored: the cheapest one out, to 18 (owner, 2026-12-10; was each tab back to 25)",
+               ids(sp.to_take(inv(17), st, fair)), [11]))
 checks.append(("18 held: nothing taken out (enough to list)", sp.to_take(inv(18), st, fair), []))
-checks.append(("taking out already: on to 25", len(sp.to_take(inv(20), st, fair, started=True)), 6))
+checks.append(("20 held, taking out already: nothing more (18 is enough)", sp.to_take(inv(20), st, fair, started=True), []))
+# (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until you have enough or even a full
+# scrolls 18. then etc then nx")
+_mix = {"use": [{"item_id": 2430045, "units": 1}] + [{"item_id": 2040300 + k, "units": 1} for k in range(6)],   # NX, 6 scrolls
+        "etc": [{"item_id": 4000000 + k, "units": 5} for k in range(10)]}                                     # 10 Etc
+gfree = lambda i, rec=None: 1000 * (i % 100)   # noqa: E731  (the NX coupon the cheapest of all: the order still holds)
+checks.append(("nothing held, no equipment stored: the 6 scrolls, then 10 Etc, then the NX: 17 out",
+               [sp.take_kind(x[2]) for x in sp.to_take({}, _mix, gfree)], ["scroll"] * 6 + ["other"] * 10 + ["NX"]))
+checks.append(("... 5 held: the 6 scrolls, then the 7 cheapest Etc (to 18), no NX",
+               [x[2] for x in sp.to_take(inv(5, "etc"), _mix, gfree)],
+               [2040300 + k for k in range(6)] + [4000000 + k for k in range(7)]))
+checks.append(("... 30 scrolls stored, nothing held: 18 scrolls, the cheapest, no Etc",
+               [sp.take_kind(x[2]) for x in sp.to_take({}, {"use": [{"item_id": 2040300 + k, "units": 1} for k in range(30)],
+                                                            "etc": _mix["etc"]}, gfree)], ["scroll"] * 18))
 
 # at storage anyway, a tab over 15 stored down to 15, not swapped one for one (owner, 2026-12-10: "Yes, fix both"; 00:48
 # Counterfeits took 5 scrolls out with Use at 25 and stored all 5 again at 00:50, after one more buy)

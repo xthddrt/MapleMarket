@@ -130,12 +130,29 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     return out
 
 
+TAKE_ORDER = ("scroll", "other", "NX")   # after equipment and star sets, what's taken out to fill the store, in turn
+
+
+def take_kind(item_id):
+    """"gear" (equipment, star and bullet sets), "scroll" (STAT_SCROLL_IDS), "NX" (trade_items.NX_LIKE) or "other" (Etc,
+    Set-up and the Use tab's other items): to_take's order."""
+    import trade_items
+    if is_gear(item_id):
+        return "gear"
+    if item_id in trade_items.NX_LIKE:
+        return "NX"
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    return "scroll" if lo <= item_id <= hi else "other"
+
+
 def to_take(inv, stored_tabs, fair, started=False):
     """[(tab, index, item_id, units, fair, why)] to take out before listing, in order (index: in that tab's stored list as
-    it stands; why: "gear" or "tabs", the rule): holding under GEAR_MIN equipment and star and bullet sets, the stored ones, the cheapest first, up to it
-    (owner, 2026-12-09: "all the equipments (all 18 if you can) pull from storage to get to 18 if you need"); then, when
-    we hold under LIST_MIN in the four tabs (or `started`: taking out to UP_TO already) and something is stored, each
-    tab back up to UP_TO, its lowest unit fair first."""
+    it stands; why: "gear" or "tabs", the rule): holding under GEAR_MIN equipment and star and bullet sets, the stored
+    ones, the cheapest first, up to it (owner, 2026-12-09: "all the equipments (all 18 if you can) pull from storage to get
+    to 18 if you need"); then, holding under LIST_MIN in the four tabs, the scrolls, then the Etc (and the other Use and
+    Set-up items), then the NX, each the cheapest first, until LIST_MIN are held (owner, 2026-12-10: "if all equipments is
+    sold out then you take out scrolls until you have enough or even a full scrolls 18. then etc then nx"; was: each tab
+    back to UP_TO, the cheapest first, whatever the kind). started: kept for the callers (no longer changes anything)."""
     mine = tab_counts(inv)
     out, picked = [], set()
     need = GEAR_MIN - gear_count(inv)
@@ -146,14 +163,16 @@ def to_take(inv, stored_tabs, fair, started=False):
             out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "gear"))
             picked.add((tab, i))
             mine[tab] += 1
-    if not started and sum(mine.values()) >= LIST_MIN:
-        return out
-    for tab in TABS:
-        room = UP_TO - mine[tab]
-        rows = [x for x in enumerate(stored_tabs.get(tab) or []) if (tab, x[0]) not in picked]
-        rows.sort(key=lambda x: _cheapest(fair(x[1]["item_id"], x[1].get("record"))) + (x[0],))
-        out += [(tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "tabs")
-                for i, it in rows[:max(0, room)]]
+    held = sum(mine.values())
+    for kind in TAKE_ORDER:
+        if held >= LIST_MIN:
+            break
+        rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
+                if (tab, i) not in picked and take_kind(it["item_id"]) == kind]
+        rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (TABS.index(x[0]), x[1]))
+        for tab, i, it in rows[:LIST_MIN - held]:
+            out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "tabs"))
+            held += 1
     return out
 
 
@@ -269,8 +288,8 @@ def tick(hwnd, log=print, listing=False, stop=None):
         if kind == "store" else \
         "; ".join(([f"{gear} equipment and stars held (under {GEAR_MIN}): the cheapest stored out"]
                    if any(st[5] == "gear" for st in steps) else [])
-                  + ([f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: each tab "
-                      f"back to {UP_TO}"] if fill else []))
+                  + ([f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: the "
+                      f"scrolls, then Etc, then NX out, the cheapest first, to {LIST_MIN}"] if fill else []))
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
         log("  a buy order waits: storage later")

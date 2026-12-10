@@ -1651,4 +1651,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    trip takes them out too. Star and bullet sets count toward the 18 (they are listed with equipment first). And: "if all
    i sell is equipments then shop name is \"Equips\", same with scrolls \"Scrolls\", Nx as \"Nx\"" (store.store_name, by
    the plan count_listable makes before the store is named); a mix keeps the account's name (Counterfeits "Low",
-   Illusionists "Cheap", else "Items"); star sets alone are not "Nx".
+   Illusionists "Cheap", else "Items"); star sets alone are not "Nx". Then: "and same thing if all equipments is sold out
+   then you take out scrolls until you have enough or even a full scrolls 18. then etc then nx. and again you only name it
+   that if its only that category in your shop": holding under 18 in the four tabs after the equipment, the stored
+   scrolls, then Etc (and other Use and Set-up items), then NX are taken out, each the cheapest first, until 18 are held
+   (storage_policy.to_take, TAKE_ORDER; was each tab back to 25, any kind). The name only when one kind is listed.
