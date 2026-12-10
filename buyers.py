@@ -559,6 +559,19 @@ def live_tabs(t, rep, rep_at):
     return tabs
 
 
+def beat_tabs(t, rep, rep_at, up, taken_at):
+    """The Equip, Use and Etc slots the tab shows: the beat's (live_tabs) while the account is up; once it's down, its
+    last beat's, its store closed (the rows back in the tabs), if that beat came after its inventory record. None: the
+    record's count stands. Owner, 2026-12-10, Brahma down at Use 36/30: its 03:36 record plus its buys since, the 18 Use
+    slots it put in storage at 06:25 still in the tab ("that's a bug right"); its last beat at 07:03 had the game's count."""
+    if up:
+        return live_tabs(t, rep, rep_at)
+    beat, taken = utc(t.get("at")), utc(taken_at)
+    if not beat or not taken or beat <= taken:
+        return None
+    return live_tabs(dict(t, store_open=0), rep, rep_at)
+
+
 def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
     now = now or time.time()
@@ -617,11 +630,11 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair)
-        now_tabs = live_tabs(t, rep, rep_at) if up else None
+        now_tabs = beat_tabs(t, rep, rep_at, up, inv[0]) if inv else None
         if hold and now_tabs:   # (the slots used now, by its beat; Set-up, Deco and Cash still by the record)
             hold["tabs"].update(now_tabs)
             hold["slots"] = sum(hold["tabs"].values())
-            if t["store_open"]:
+            if up and t["store_open"]:
                 hold["store_slots"] = store_listed(rep, rep_at) or 0
         stor = storage_of(ops, t["account"])
         if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
@@ -913,6 +926,11 @@ def selfcheck():
     assert live_tabs(beat, rep, "2026-12-02T18:40:58Z") == {"equip": 19, "use": 15, "etc": 7}
     assert live_tabs(dict(beat, store_open=0), rep, "2026-12-02T18:40:58Z") == {"equip": 19, "use": 17, "etc": 8}
     assert live_tabs({"tabs": None}, rep, None) is None
+    # down: its last beat's count, the store's rows back in the tabs, if the beat came after the record; else the record's
+    down = dict(beat, at="2026-12-02T18:40:58Z")
+    assert beat_tabs(down, rep, "2026-12-02T18:40:58Z", True, "2026-12-02T15:00:00Z") == {"equip": 19, "use": 15, "etc": 7}
+    assert beat_tabs(down, rep, "2026-12-02T18:40:58Z", False, "2026-12-02T15:00:00Z") == {"equip": 19, "use": 17, "etc": 8}
+    assert beat_tabs(down, rep, "2026-12-02T18:40:58Z", False, "2026-12-02T19:00:00Z") is None
     # transfers: A bought 3 of item 1 (2 at 100, then 1 at 150) and 1 of item 2 at 40, sold 1 of item 1, then handed
     # B 2 of item 1, 1 of item 2 and 1 of item 3 (no buy on record); B sells 2 of item 1 later
     tr = [{"at": "2026-12-01T05:00:00Z", "from": "A", "to": "B",
