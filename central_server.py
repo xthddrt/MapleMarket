@@ -1362,8 +1362,16 @@ def _account_machine(account):
 #   (trip_at: orders handed to it by claim_orders) is the oldest, not to the buyer; one that can't take it (mesos, a full
 #   tab, tried before) leaves it to the other and keeps its turn for the next room. HOT_PROFIT rooms are still raced by
 #   every account that can. The buyer label stays (the full and mesos swaps move it) but no longer decides who goes.
+#   THREE OR MORE LIVE (owner, 2026-12-10: "with 3 accounts i want 2 sellers and 1 buyer"): dual sellers and turns are
+#   for two live accounts only (_dual); with three, ONE buyer again (no store, waits in the Entrance, every room first)
+#   and two sellers (their stores; a HOT_PROFIT race, or a room the buyer can't take), the short-stock swap back on.
 DUAL_SELLERS = True
 TAKE_TURNS = True
+
+
+def _dual(live):
+    """Dual sellers now: on (DUAL_SELLERS) and exactly two accounts live; with three or more, one buyer and sellers."""
+    return DUAL_SELLERS and len(live) == 2
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -1596,10 +1604,10 @@ def _swap_if_short(db, live):
     """A seller whose stock can't fill its store, with room to buy (ROOM_AT), and a buyer whose stock would fill more
     rows of a store: the seller is the buyer from now, so the stock goes on sale (owner, 2026-12-06: "add a swap logic
     where illusionist didn't even have enough items to fill out their entire shop. that should also be a swap trigger").
-    Not within SHORT_GAP_S of the last swap, nor with DUAL_SELLERS (the buyer's store lists its stock too). Its account,
-    or None: no swap."""
+    Not within SHORT_GAP_S of the last swap, nor with dual sellers (_dual: the buyer's store lists its stock too). Its
+    account, or None: no swap."""
     buyer = _buyer(live)
-    if buyer is None or DUAL_SELLERS:
+    if buyer is None or _dual(live):
         return None
     b = next(t for t in live if t["account"] == buyer)
     try:
@@ -1735,7 +1743,7 @@ def route_room(orders, live):
         return set()
     if any((o.get("expected_profit") or 0) >= HOT_PROFIT for o in orders):
         return {t["account"] for t in can}
-    if DUAL_SELLERS and TAKE_TURNS:   # (whose turn it is, of those that can take it: the other's turn stays its own)
+    if _dual(live) and TAKE_TURNS:   # (whose turn it is, of those that can take it: the other's turn stays its own)
         return {_next_turn(can)["account"]}
     buyer = _buyer(live)
     return {(next((t for t in can if t["account"] == buyer), None) or _roomiest(can))["account"]}
@@ -1781,14 +1789,15 @@ def trader_state(db, account=None):
     roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
     made = next((t for t in rows if t["account"] == buyer), None)   # (the last swap: when the buyer was made it, and why)
     shift = trade_shift(account) if account else None
-    turns = bool(DUAL_SELLERS and TAKE_TURNS)
+    dual = _dual(live)   # (two live only: three or more, one buyer and sellers)
+    turns = bool(dual and TAKE_TURNS)
     return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer, "roles": roles,
             "you": roles.get(account), "live_s": TRADER_LIVE_S, "mode": None if len(live) < 2 else "auto",
             # (its shift's last hour, or past it: our store only until its logout, then its runner turns it off;
             #  traders.sell_only, sell_only_until)
             "sell_only": {"until": (shift["until"] if shift["on"] else shift["since"]).timestamp()}
             if shift and shift["stage"] in ("sell_only", "off") else None,
-            "full_at": FULL_AT, "room_at": ROOM_AT, "dual": DUAL_SELLERS,   # (the buyer keeps a store too)
+            "full_at": FULL_AT, "room_at": ROOM_AT, "dual": dual,   # (the buyer keeps a store too)
             # (taking turns: who goes for the next room, of those live, as route_room picks it when both can take it)
             "turns": turns, "next_turn": _next_turn(live)["account"] if turns and len(live) >= 2 else None,
             "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}

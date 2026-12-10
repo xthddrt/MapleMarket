@@ -472,6 +472,21 @@ order(100_000, room=16)
 checks.append(("turns off: the buyer first again", (cs.trader_state(db)["next_turn"], pending(I), pending(B)), (None, 0, 1)))
 cs.TAKE_TURNS = True
 orders_off()
+# three live (owner, 2026-12-10: "with 3 accounts i want 2 sellers and 1 buyer"): no dual sellers, no turns
+MACHINE["Counterfeits"] = "linux-home-2-D"
+beat("Counterfeits", 5_000_000, fullest=3)
+beat(B, 57_000_000, fullest=10)
+beat(I, 2_000_000, fullest=5)
+order(100_000, room=17)
+st = cs.trader_state(db)
+checks.append(("three live: one buyer (no store: dual off), two sellers, no turns; the room goes to the buyer",
+               (st["dual"], st["turns"], st["next_turn"], st["roles"], pending(B), pending(I), pending("Counterfeits")),
+               (False, False, None, {B: "buyer", I: "seller", "Counterfeits": "seller"}, 1, 0, 0)))
+db.execute("DELETE FROM traders WHERE account = 'Counterfeits'"); db.commit()
+del MACHINE["Counterfeits"]
+checks.append(("... two live again: dual sellers taking turns", (cs.trader_state(db)["dual"], cs.trader_state(db)["turns"]),
+               (True, True)))
+orders_off()
 cs.DUAL_SELLERS = False
 # (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
 beat(I, 2_000_000, fullest=28)

@@ -1712,3 +1712,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      longer decides who goes. The trader state carries "turns" and "next_turn"; the Buyers tab says "buyer and seller,
      taking turns" and marks the one that goes next. Server-side only: no runner restart. To go back to one priority
      buyer: TAKE_TURNS = False.
+
+158. **Three accounts live: one buyer and two sellers (2026-12-10 ~10:35 CST, linux-home-2).** Owner: "i want to set it up
+     where i can have all 3 buyer sellers running", "with 3 accounts i want 2 sellers and 1 buyer". central_server._dual:
+     dual sellers (156) and taking turns (157) hold only while exactly two accounts are live. With three, the server's
+     buyer (chosen_at, as before) keeps no store and waits in the Entrance; every room goes to it first; the two sellers
+     keep their stores and buy only HOT_PROFIT races or rooms the buyer can't take (the roomiest of them); the
+     short-stock swap is back on with the full and mesos swaps. Back to two live: dual sellers taking turns again.
+     Server-side only (the runners read "dual" from the server).
