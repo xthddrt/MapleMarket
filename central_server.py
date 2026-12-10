@@ -1364,7 +1364,7 @@ def item_group(item_id):
 # displays run now (shift_plan, /api/shift).
 # Scrapers: "clump and group the scrapers into 2 buckets. They are one of each 12 hour shift ... every 12 hours at say 8PM
 # to 8AM regina Time you have one set act as runner scraper. then at the 12h mark you swap it fully for the other set":
-# set 1 runs 8 PM to 8 AM Regina (UTC-6 all year: 02:00 to 14:00 UTC), set 2 the other 12 h. HOME-1's sets: C F G / B D E
+# set 1 runs 8 PM to 8 AM Regina (UTC-6 all year: 02:00 to 14:00 UTC), set 2 the other 12 h. HOME-1's sets: B C E / D F G
 # (owner, 2026-12-07 night: "B D E are part of the bottom shift ... the other 2 and the one i just set up should be part of
 # the top shift"; was B C F / D E G).
 # Buyer/seller accounts: "there are 3. the logic is each takes 12h shift. and there is exactly 2 accounts playing at the
@@ -1374,12 +1374,15 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-11", "mini-6", "mini-7-5", "mini-8-5", "mini-9-5", "mini-10",
-     "richard-linux-6", "linux-home-2-G", "linux2", "linux-F", "linux-G"},   # set 1: mini-1, mini-2, mini-3.1, mini-4.2,
-    #   mini-5.4, mini-6 ... mini-10, work-1.1.1, home-2-D, home-1-C, home-1-F, home-1-G (the ones up at night on 12-07)
-    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-10", "mini-6-2", "mini-7-6", "mini-8-6", "mini-9-6",
-     "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux7", "linux9"})   # set 2: mini-1.1, mini-2.1,
-#       mini-3.2, mini-4.3, mini-5.3, mini-6.1 ... mini-10.1, work-1.1, home-2-C, home-1-B, home-1-D, home-1-E
+    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-10", "mini-6", "mini-7-6", "mini-8-5", "mini-9-6",
+     "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9"},   # set 1: mini-1.1, mini-2.1,
+    #   mini-3.2, mini-4.3, mini-5.3, mini-6, mini-7.1, mini-8, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B, home-1-C,
+    #   home-1-E (the ones resting 12-09 noon to midnight)
+    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-11", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
+     "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G"})   # set 2: mini-1, mini-2, mini-3.1, mini-4.2,
+#       mini-5.4, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F, home-1-G (owner,
+#       2026-12-10 00:00 Regina: "everything that was running for last 12 hours is one and the other is the other": the
+#       ones that crawled 12-09 13:10 to midnight, then rest as the others take the night)
 TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order; Illusionists and Brahma were the two in
 #   on 2026-12-07, so Illusionists leaves first, at 8 AM Regina, and Counterfeits comes in)
 TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", "linux-home-2-D": "Counterfeits"}

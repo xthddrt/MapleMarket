@@ -1597,3 +1597,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    kept (one put, one take). Done at the end of every trip (at most 30 swaps, a buy order first), and a trip of its own
    when equipment or a star set is stored while a stackable is held in that tab (misplaced); other swaps only when at
    storage anyway.
+146. **Scraper sets regrouped by who ran (2026-12-10 00:00 CST)**: owner: "can you adjust the scrapers into 2 categories.
+   everything that was running for last 12 hours is one and the other is the other. i had to switch it up because of
+   something earlier". The 15 that crawled 12-09 13:10 CST to midnight (old set 1 with home-1-D, mini-6.1, mini-8.1 in
+   place of home-1-C, mini-6, mini-8) are set 2 (8 AM to 8 PM); the other 15 are set 1 (8 PM to 8 AM, on now), since
+   the owner swaps every PC to them now. HOME-1: B C E / D F G.
