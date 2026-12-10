@@ -9,7 +9,8 @@
 # moved (its address seen from inside mm<N> not the one the sandbox started under) and is still so a minute later, or one
 # that reaches nothing on DEAD_LOOKS looks in a row: the runner, the sandbox and the display restarted at once, past the
 # RESTART_GAP_S wait, a dead one onto a new exit (a moved exit not counted as a restart that didn't help; a dead one
-# counted, so a VPN that stays down slows the restarts to SLOW_GAP_MIN). Not after a stop on purpose
+# counted, so a VPN that stays down slows the restarts to SLOW_GAP_MIN). Nothing but a GPU hang while the runner's log
+# shows the launcher's download moving (a new "(NN%)" line within DL_STALL_S). Not after a stop on purpose
 # (stop_now.txt, the uploader's when the disk is full, or stop_after_pass.txt): the keeper ends too. Nor for an account
 # Nexon blocked (account_block.py; the login saw its box): the keeper ends at its next look. At the end the runner is left running.
 #
@@ -84,6 +85,19 @@ DEAD_LOOKS=3        # (looks a minute apart: the runner's own restart for a dead
 #  room read for NO_ROOM_MIN (was 20) is one too. The 10-minute wait between restarts that didn't help still holds.)
 NO_ROOM_MIN=10
 SKIPS_IN_A_ROW=2
+# (mini-10 :6, 2026-12-10 00:16: the launcher downloading the 12-09 patch, 28% and moving, and this keeper's look at the
+#  exit said "reaches nothing" while the runner's own look restarted everything for it: the update cut off, UPDATE left
+#  in PLAY's place, two more restarts for the runner's failed fix. Owner: "you shouldnt interrupt it and restart it when
+#  its downloading". So while the runner's log shows the launcher's download moving, a new "(NN%)" or "(verifying)"
+#  line within DL_STALL_S, before PLAY ("downloading") or after it ("updating"), nothing restarts it: not the exit, nor
+#  no room read, nor a failed fix, nor a runner gone (it writes the lines: gone, they stop, and the hold ends). Only a GPU
+#  hang still restarts. The runner's own exit look waits as long. waits_on_purpose's "downloading" (5acd0c8) still holds
+#  the no-room and failed-fix restarts once it stops moving, while it's in the last 40 lines.)
+DL_STALL_S=180
+DL_RE='account fix: the launcher is (updating|downloading) the game \(([0-9]+%|verifying)\)'
+dl_key() {   # $1: the crawl log; its download lines counted (a new one each time the % moves), with its name
+  local c; c=$(grep -c -E "$DL_RE" "$1" 2>/dev/null); echo "$1:${c:-0}"
+}
 # (mini-8 :5, 2026-12-07: the VPN exit went dead at 03:37 and Mysterium took ~20 min to connect one again; every restart
 #  at 03:37-03:45 found "no sandbox: its VPN isn't connected", the 6 were used up in 8 min, and the keeper gave up for
 #  good. The runner's own sandbox start got the tunnel at 03:58 and read rooms until 04:17, when the Xwayland hung on the
@@ -166,6 +180,8 @@ say "watching $D until $(date -d @$END '+%F %T')"
 #  runners in". A runner already up at the start writes its stop into the newest log: that one counts)
 before=""; runner_up || before=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
 rooms=""; room_at=$(date +%s)   # (the newest crawl log and its rooms read, and when that last changed)
+dls=$(dl_key "$(ls -t logs/crawl_*.log 2>/dev/null | head -1)"); dl_at=0; dl_said=""   # (its download lines: as rooms;
+#                                                       the ones there at the keeper's start aren't a download moving now)
 slow=""   # (set once MAX_RESTARTS in a row didn't help: restarts SLOW_GAP_MIN apart)
 while [ "$(date +%s)" -lt "$END" ]; do
   # (mini-5 :8, 2026-12-05 03:29-05:58: Nexon blocked the account, and 7 restarts in 2.5 h each signed in and logged in
@@ -180,13 +196,20 @@ while [ "$(date +%s)" -lt "$END" ]; do
   why=""; display=""; drift=""; newexit=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
   r="$crawl:$(grep -c '^Done: ' "$crawl" 2>/dev/null)"; [ "$r" != "$rooms" ] && { rooms=$r; room_at=$(date +%s); }
+  k=$(dl_key "$crawl"); [ "$k" != "$dls" ] && { dls=$k; [ "${k##*:}" -gt 0 ] && dl_at=$(date +%s); }
+  dl=""; [ $(( $(date +%s) - dl_at )) -lt "$DL_STALL_S" ] && { dl=1; room_at=$(date +%s); }   # (the download moving)
   xpid=$(xwayland | head -1)
-  moved=""; [ $(( $(date +%s) - last )) -ge "$DRIFT_GRACE_S" ] && [ -n "$xpid" ] && moved=$(exit_moved)
+  moved=""; [ -z "$dl" ] && [ $(( $(date +%s) - last )) -ge "$DRIFT_GRACE_S" ] && [ -n "$xpid" ] && moved=$(exit_moved)
   [ "$moved" = nothing ] && dead=$(( ${dead:-0} + 1 )) || dead=0
   [ "$moved" = nothing ] && moved=""
   [ -z "$moved" ] && drift_seen=""
   if [ -n "$xpid" ] && gpu_hung "$xpid" && all_black && sleep 10 && all_black; then
     why="Xwayland $D (pid $xpid) had a GPU hang and draws only black"; display=1
+  elif [ -n "$dl" ]; then
+    if [ "$dl_said" != "$crawl" ]; then
+      say "the launcher is downloading the game ($(grep -o -E "$DL_RE" "$crawl" | tail -1 | sed -E 's/.*\(([^)]*)\)$/\1/')): no restart while it moves"
+      dl_said=$crawl
+    fi
   elif [ "$dead" -ge "$DEAD_LOOKS" ]; then
     why="the VPN exit has reached nothing for $dead looks and the runner hasn't restarted for it"; display=1; drift=dead; newexit=1
   elif [ "$dead" -gt 0 ]; then

@@ -977,7 +977,7 @@ def _launcher_next(ws, w, h, pick_classic=False):
         if pill:
             return "Classic World", pill
     d = next(((x, y) for t, x, y in ws if t.strip() == "DOWNLOAD" or _letters(t) == "playnow"
-              or (t.strip() == "UPDATE" and x < w * 0.3 and y < h * 0.5)), None)
+              or _update_button([(t, x, y)], w, h)), None)
     if d:
         return "DOWNLOAD", d
     if "pcgames" in joined and "allgames" in joined:   # (the games page and its bar at the bottom)
@@ -1069,14 +1069,15 @@ def play(log):
             log("  account fix: PLAY" + (" (once it stopped moving)" if play_moved else ""))
             _click(*at)
             break
-        if step and step[0] == "wait":   # (the game's first download: as long as it goes on, up to INSTALL_MAX_S)
+        if step and step[0] == "wait":   # (a download or a patch: as long as it moves, INSTALL_MAX_S at least)
             install_end = install_end or time.time() + INSTALL_MAX_S
-            end = max(end, min(install_end, time.time() + GAME_START_S))
             pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()),
                        "verifying" if "verifying" in _letters(" ".join(w for w, _, _ in ws)) else None)
-            if pct and pct != said_pct:   # (linux/keep_runner.sh's waits_on_purpose reads this line: no restart mid-patch)
+            if pct and pct != said_pct:   # (linux/keep_runner.sh reads this line: no restart mid-patch)
                 log(f"  account fix: the launcher is downloading the game ({pct})")
                 said_pct = pct
+                install_end = max(install_end, time.time() + DOWNLOAD_STALL_S)   # (moving: never cut off)
+            end = max(end, min(install_end, time.time() + GAME_START_S))
             time.sleep(2)
             continue
         if step and step[0] == "DOWNLOAD" and not navigated:   # (Classic World picked first)
@@ -1111,11 +1112,17 @@ def play(log):
     # downloaded the patch, the launcher showing its %, then PLAY came back and a second PLAY started the game): the
     # launcher read every UPDATE_LOOK_S while we wait: its What's New popup closed (on the Mac it shows after PLAY);
     # "under maintenance" -> Maintenance at once (the login's next round in half an hour); a download or install in
-    # progress -> waited for, up to UPDATE_MAX_S; PLAY back after an update (or PLAY_AGAIN_S without one) -> PLAY again.
+    # progress -> waited for, up to UPDATE_MAX_S and for as long as its % moves; PLAY (or UPDATE, _update_button) back
+    # after an update (or PLAY_AGAIN_S without one) -> clicked again.
+    # Never a restart while the download moves (mini-10 :6, 2026-12-10 00:16: the 12-09 patch at 28% and moving, and
+    # the 10-s look at the exit, curl to 1.1.1.1 through the tunnel the download filled, said "reached nothing": ExitDead,
+    # everything restarted, and the update cut off left UPDATE in PLAY's place for every start after it; owner: "you
+    # shouldnt interrupt it and restart it when its downloading"): the exit is looked at only once the % has stood still
+    # DOWNLOAD_STALL_S, a download that moves proving the exit works better than the look can.
     import maintenance
     end, hard_end = time.time() + GAME_START_S, time.time() + UPDATE_MAX_S
     plays, said_pct, looked, last_play, updating = 1, None, 0.0, time.time(), False
-    vpn_looked = time.time()
+    vpn_looked, moved_at = time.time(), None
     while time.time() < end:
         if maintenance.close(log):
             raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again in half an hour")
@@ -1127,8 +1134,10 @@ def play(log):
             return hwnd
         if time.time() - vpn_looked >= VPN_LOOK_S:   # (a dead exit: no game ever, however long the wait)
             vpn_looked = time.time()
-            if vpn_dead():
-                raise ExitDead("the VPN exit reached nothing while the game was waited for after PLAY")
+            moving = moved_at is not None and time.time() - moved_at < DOWNLOAD_STALL_S
+            if not moving and vpn_dead():
+                raise ExitDead("the VPN exit reached nothing while the game was waited for after PLAY"
+                               + (f" (its download stood still {DOWNLOAD_STALL_S} s)" if moved_at is not None else ""))
         if time.time() - looked >= UPDATE_LOOK_S:
             looked = time.time()
             wins = _launcher_windows()
@@ -1161,17 +1170,23 @@ def play(log):
                 hard_end = max(hard_end, time.time() + INSTALL_MAX_S)
                 continue
             pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
-            if pct is not None or "downloaded" in text.lower() or "installed" in text.lower():
+            if (pct is not None or "downloaded" in text.lower() or "installed" in text.lower()
+                    or "verifying" in _letters(text)):
                 updating = True
-                end = min(hard_end, time.time() + GAME_START_S)   # (an update: as long as it goes on)
                 if pct is not None and pct != said_pct:
                     log(f"  account fix: the launcher is updating the game ({pct})")
-                    said_pct = pct
+                    said_pct, moved_at = pct, time.time()
+                    hard_end = max(hard_end, moved_at + DOWNLOAD_STALL_S)   # (moving: never cut off)
+                end = min(hard_end, time.time() + GAME_START_S)   # (an update: as long as it goes on)
             else:
-                p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
+                p, what = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None), "PLAY"
+                if p is None and img is not None:   # (the update stopped before it finished: UPDATE again)
+                    p, what = _update_button(ws, img.shape[1], img.shape[0]), "UPDATE"
                 if p and plays < PLAY_TRIES and (updating or time.time() - last_play >= PLAY_AGAIN_S):
-                    _shot(img, "play_again")
-                    log("  account fix: PLAY again" + (" (the update is done)" if updating else " (the game didn't start)"))
+                    _shot(img, f"{what.lower()}_again")
+                    log(f"  account fix: {what} again" + ((" (the update is done)" if what == "PLAY" else
+                                                            " (the update stopped before it finished)") if updating
+                                                           else " (the game didn't start)"))
                     _click(l + p[0], t + p[1])
                     plays, last_play, updating = plays + 1, time.time(), False
                     end = min(hard_end, time.time() + GAME_START_S)
@@ -1188,9 +1203,19 @@ def play(log):
 
 UPDATE_LOOK_S = 2         # how often the launcher is read while waiting for the game after PLAY
 VPN_LOOK_S = 30           # ... and the VPN exit looked at (vpn_dead: ~0.3 s when it answers, 10 s when dead)
-UPDATE_MAX_S = 30 * 60    # a patch download after PLAY waited for at most this long
+UPDATE_MAX_S = 30 * 60    # a patch download after PLAY waited for at most this long, unless its % still moves
+DOWNLOAD_STALL_S = 180    # a download whose % hasn't moved this long is stalled: the exit looked at again, the wait's
+#                           end no longer pushed on (1% of the 12-09 patch's 655 MB: ~65 s at 0.1 MB/s)
 PLAY_TRIES = 3            # PLAY clicked at most this many times in one start (the 2nd: after the update)
 PLAY_AGAIN_S = 45         # PLAY seen again this long after a click, with no update seen: clicked again
+
+
+def _update_button(ws, w, h):
+    """The launcher's UPDATE where PLAY stands (x, y), or None: a patch not downloaded yet, or one that stopped before it
+    finished (mini-10 :6, 2026-12-10 00:21-00:33: the 12-09 patch cut off at 28%, UPDATE in PLAY's place after it). Only
+    in the left of the page, upper half, where PLAY is: a news tile's "Update" and a banner's "V.3 UPDATE PATCH NOTES"
+    are lower or to the right. ws: the launcher's words, (text, x, y) in its w x h picture."""
+    return next(((x, y) for t, x, y in ws if t.strip() == "UPDATE" and x < w * 0.3 and y < h * 0.5), None)
 
 
 def _last_restart():
