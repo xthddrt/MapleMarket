@@ -157,8 +157,40 @@ def to_take(inv, stored_tabs, fair, started=False):
     return out
 
 
+SWAP_MAX = 30   # swaps in one trip at most (each a put and a take, ~8 s)
+
+
+def to_swap(inv, stored_tabs, fair, skip=()):
+    """[(tab, slot, item_id, fair, index, stored_item_id, stored_fair)]: storage reorganized, the counts kept: in each
+    tab, what belongs in storage the most (_store_first: the dearest stackables, then equipment and star and bullet sets)
+    put in for what belongs there the least, taken out, while the one held belongs there more (owner, 2026-12-09 23:31:
+    "when you are at storage, you don't just put in but you reorganize to get to the 15 slots. so you can withdrawl what
+    doesn't belong there the most. so in brahma situation he should withdrawl steelies and stars and put in expensive
+    scrolls as a priority"). index: in that tab's stored list as it stands."""
+    out = []
+    for tab in TABS:
+        held = sorted(((_store_first(v[0], fair(v[0], v[2] if len(v) > 2 else None)), pos, v)
+                       for pos, v in (inv.get(tab) or {}).items() if v[0] not in skip), key=lambda x: x[0] + (x[1],))
+        kept = sorted(((_store_first(it["item_id"], fair(it["item_id"], it.get("record"))), i, it)
+                       for i, it in enumerate(stored_tabs.get(tab) or [])), key=lambda x: x[0] + (-x[1],), reverse=True)
+        for (kh, pos, v), (ks, i, it) in zip(held, kept):
+            if not kh < ks:
+                break
+            out.append((tab, pos, v[0], fair(v[0], v[2] if len(v) > 2 else None), i, it["item_id"],
+                        fair(it["item_id"], it.get("record"))))
+    return out
+
+
+def misplaced(inv, stored_tabs, skip=()):
+    """The tabs with equipment or a star or bullet set in storage while a stackable we may store is held there: a trip
+    of its own to swap them (to_swap); other swaps only when at storage anyway."""
+    return [t for t in TABS if any(is_gear(it["item_id"]) for it in stored_tabs.get(t) or [])
+            and any(not is_gear(v[0]) and v[0] not in skip for v in (inv.get(t) or {}).values())]
+
+
 def plan(listing, inv=None, fair=None, d=None):
-    """("store" | "take", [steps]) for now, or (None, []): see to_store / to_take (listing: our store is set up next)."""
+    """("store" | "take" | "swap", [steps]) for now, or (None, []): see to_store / to_take / to_swap (listing: our store
+    is set up next)."""
     import storage
     inv = storage._inventory() if inv is None else inv
     if inv is None:
@@ -174,7 +206,33 @@ def plan(listing, inv=None, fair=None, d=None):
         takes = to_take(inv, d["tabs"], fair)
         if takes:
             return "take", takes
+    if storage.used(d) and misplaced(inv, d["tabs"], storage.refused()):
+        swaps = to_swap(inv, d["tabs"], fair, storage.refused())
+        if swaps:
+            return "swap", swaps
     return None, []
+
+
+def _swap_one(hwnd, d, inv, fair, log):
+    """The first of to_swap's swaps: the one held put in and the stored one taken out (the take first when storage is
+    full). False: none left."""
+    import storage
+    pairs = to_swap(inv, d["tabs"], fair, storage.refused())
+    if not pairs:
+        return False
+    tab, pos, _, _, i, sid, _ = pairs[0]
+    if d.get("slots") and storage.used(d) >= d["slots"]:
+        storage.take_at(hwnd, tab, i, log)
+        storage.put_slot(hwnd, tab, pos, log)
+        return True
+    if not storage.put_slot(hwnd, tab, pos, log):
+        return True   # (the game won't store it: remembered, skipped from now; the next pair)
+    # (the stored one again by its item and the least place in storage of its copies: the list moved with the put)
+    rows = storage.contents()["tabs"].get(tab) or []
+    cands = [(_store_first(sid, fair(sid, it.get("record"))), k) for k, it in enumerate(rows) if it["item_id"] == sid]
+    if cands:
+        storage.take_at(hwnd, tab, max(cands)[1], log)
+    return True
 
 
 def _note(on):
@@ -204,7 +262,9 @@ def tick(hwnd, log=print, listing=False, stop=None):
     inv0 = storage._inventory()
     mine, gear = tab_counts(inv0), gear_count(inv0)
     fill = kind == "take" and any(st[5] == "tabs" for st in steps)   # (the four tabs' rule, each back to UP_TO)
-    why = ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}" \
+    why = (f"{', '.join(misplaced(inv0, storage.contents()['tabs'], storage.refused()))}: equipment or star sets stored "
+           f"while stackables are held: swapped") if kind == "swap" else \
+        ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}" \
         + (f", {LIST_MIN} and {GEAR_MIN} equipment and stars kept for our store" if listing else "") + ")" \
         if kind == "store" else \
         "; ".join(([f"{gear} equipment and stars held (under {GEAR_MIN}): the cheapest stored out"]
@@ -216,13 +276,14 @@ def tick(hwnd, log=print, listing=False, stop=None):
         log("  a buy order waits: storage later")
         return None
     _note(True)
-    done, started = 0, set()
+    done, started, swapped, cut = 0, set(), 0, False
     fair = fair_of()
     try:
         storage.open_window(hwnd, log, stop=stop)
-        while True:
+        while kind != "swap":
             if stop and stop():
                 log("  a buy order waits: storage left for now")
+                cut = True
                 break
             d = storage.contents()
             inv = storage._inventory()
@@ -246,6 +307,15 @@ def tick(hwnd, log=print, listing=False, stop=None):
                 tab, i = steps[0][:2]
                 storage.take_at(hwnd, tab, i, log)
                 done += 1
+        # (at storage: reorganized, what belongs there the most in for what belongs there the least, to_swap)
+        while not cut and swapped < SWAP_MAX:
+            if stop and stop():
+                log("  a buy order waits: storage left for now")
+                break
+            d, inv = storage.contents(), storage._inventory()
+            if inv is None or not _swap_one(hwnd, d, inv, fair, log):
+                break
+            swapped += 1
     except storage.Failed as e:
         cut = bool(stop and stop())
         if not cut:
@@ -264,7 +334,8 @@ def tick(hwnd, log=print, listing=False, stop=None):
             os.remove(os.path.join(storage.sr.ROOT, "logs", "store_preread.json"))
         except OSError:
             pass
-    log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}; "
-        f"{storage.used()} of {storage.contents().get('slots') or '?'} slots used")
+    log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}"
+        + (f", {swapped} swapped (the dearest stackables in, equipment and star sets out)" if swapped else "")
+        + f"; {storage.used()} of {storage.contents().get('slots') or '?'} slots used")
     time.sleep(0.2)
-    return kind, done
+    return kind, done + swapped

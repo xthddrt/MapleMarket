@@ -175,6 +175,53 @@ checks.append(("... 20 star sets and 8 scrolls (28): the 8 scrolls, then the 5 d
                ids(sp.to_store(few, gfair)), [2040000 + k for k in range(7, -1, -1)] + [2070900 + k for k in range(19, 14, -1)]))
 checks.append(("... storage nearly full (3 free): the 3 dearest scrolls, not the stars",
                ids(sp.to_store(mixed, gfair, free=3)), [2040022, 2040021, 2040020]))
+# reorganized at storage (owner, 2026-12-09 23:31: "you don't just put in but you reorganize to get to the 15 slots ... in
+# brahma situation he should withdrawl steelies and stars and put in expensive scrolls as a priority")
+import copy as _copy  # noqa: E402
+import storage as _stg  # noqa: E402
+_held = {"use": {**{k + 1: [2040010 + k, 1] for k in range(15)}}}                       # 15 scrolls, 10k-24k
+_kept = {"use": [{"item_id": 2070900 + k, "units": 1000} for k in range(7)]            # 7 star sets, 900k+
+         + [{"item_id": 2040001 + k, "units": 1} for k in range(8)]}                   # 8 scrolls, 1k-8k
+checks.append(("Brahma's storage: 7 star sets and 8 cheap scrolls stored, 15 dearer scrolls held: the stars misplaced",
+               sp.misplaced(_held, _kept), ["use"]))
+checks.append(("... swaps: the dearest held scroll in for the cheapest star set, ... then dearer scrolls for cheaper ones",
+               [(x[2], x[5]) for x in sp.to_swap(_held, _kept, gfair)][:2] + [len(sp.to_swap(_held, _kept, gfair))],
+               [(2040024, 2070900), (2040023, 2070901), 15]))
+checks.append(("... only scrolls stored, held ones cheaper: nothing misplaced, no trip of its own",
+               sp.misplaced({"use": {1: [2040001, 1]}}, {"use": [{"item_id": 2040020, "units": 1}]}), []))
+_saved_stg = {k: getattr(_stg, k) for k in ("_inventory", "contents", "put_slot", "take_at", "open_window", "close_window",
+                                            "report", "refused")}
+_saved_fair, _saved_retry = sp.fair_of, sp._RETRY_AT[0]
+_inv, _sto = _copy.deepcopy(_held), _copy.deepcopy(_kept)
+
+
+def _put(hwnd, tab, pos, log=print):
+    v = _inv[tab].pop(pos)
+    _sto[tab].append({"item_id": v[0], "units": v[1]})
+    return v[1]
+
+
+def _take(hwnd, tab, i, log=print):
+    it = _sto[tab].pop(i)
+    _inv[tab][max(_inv[tab], default=0) + 1] = [it["item_id"], it["units"]]
+    return it["units"]
+
+
+_stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots": 50, "tabs": _copy.deepcopy(_sto), "from": "packets"}
+_stg.put_slot, _stg.take_at, _stg.refused = _put, _take, lambda: set()
+_stg.open_window = _stg.close_window = lambda *a, **k: None
+_stg.report = lambda *a, **k: None
+sp.fair_of, sp._RETRY_AT[0] = (lambda feed=None: gfair), 0.0
+_logs = []
+_got = sp.tick(None, _logs.append)
+for k, v in _saved_stg.items():
+    setattr(_stg, k, v)
+sp.fair_of, sp._RETRY_AT[0] = _saved_fair, _saved_retry
+checks.append(("a trip of its own: 15 swapped; storage the 15 dearest scrolls, the star sets and the cheapest scrolls held",
+               (_got, sorted(it["item_id"] for it in _sto["use"]), sorted(v[0] for v in _inv["use"].values())),
+               (("swap", 15), list(range(2040010, 2040025)),
+                [2040001 + k for k in range(8)] + [2070900 + k for k in range(7)])))
+checks.append(("... and the runner's log says so", any("15 swapped" in m for m in _logs), True))
 checks.append(("15 pieces held, 4 stored and a star set: the 3 cheapest of them out (to 18), nothing else (33 held)",
                [(x[0], x[2], x[5]) for x in sp.to_take({**eq(15), "use": {k: [2040000 + k, 1] for k in range(18)}}, stg, gfair)],
                [("use", 2070005, "gear"), ("equip", 1000020, "gear"), ("equip", 1000030, "gear")]))

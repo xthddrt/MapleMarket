@@ -1588,3 +1588,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    stars. as again you are looking to list stars and equips before scrolls". storage_policy._store_first: the
    stackables (scrolls, Etc), the highest unit fair first, then equipment and star and bullet sets (dearest first) only
    if a tab still needs it to reach 15; the same order when storage is nearly full.
+145. **Storage reorganized at every trip (2026-12-09 23:31 CST)**: owner: "when you are at storage, you don't just put
+   in but you reorganize to get to the 15 slots. so you can withdrawl what doesn't belong there the most. so in brahma
+   situation he should withdrawl steelies and stars and put in expensive scrolls as a priority". storage_policy.to_swap:
+   in each tab, what belongs in storage the most (144's order: the dearest stackables, then equipment and star and
+   bullet sets) put in for what belongs there the least, taken out, while the held one belongs there more; the counts
+   kept (one put, one take). Done at the end of every trip (at most 30 swaps, a buy order first), and a trip of its own
+   when equipment or a star set is stored while a stackable is held in that tab (misplaced); other swaps only when at
+   storage anyway.
