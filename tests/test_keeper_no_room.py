@@ -99,7 +99,8 @@ for name, line in (("the game's maintenance", "=== login: not in the game after 
                                                "for maintenance): waiting 30 min, then trying again"),
                    ("the owner's turn", "  account fix: Google asks for its own check: no full restart left for it; "
                                         "waiting for the owner"),
-                   ("a buy-order trip", "=== buy order trip, channel 12: Room 3")):
+                   ("a buy-order trip", "=== buy order trip, channel 12: Room 3"),
+                   ("the launcher's patch", "  account fix: the launcher is downloading the game (37%)")):
     starts, _, _ = run(line=line)
     checks.append((f"{name}: no restart in 1 h", starts, []))
 # the automatic sign-in's own "waiting for the owner to sign in" heading is not a wait on purpose

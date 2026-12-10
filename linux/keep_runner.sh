@@ -93,7 +93,7 @@ SKIPS_IN_A_ROW=2
 #  helps), and any room read brings the count, and the 1-minute gap, back.)
 SLOW_GAP_MIN=10
 waits_on_purpose() {   # $1: the crawl log; its last lines say the runner waits for something a restart can't hurry
-  tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|stopped for the owner|=== buy order trip|=== the buyer waits'
+  tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|stopped for the owner|=== buy order trip|=== the buyer waits|the launcher is downloading the game'
 }
 fix_failed() {   # $1: the crawl log; after its last room read ("Done: ..."), the runner's own fix failed ("ALERT
   #              account_fix_stuck", not a stop for the owner) or SKIPS_IN_A_ROW rooms were skipped (not for the

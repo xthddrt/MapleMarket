@@ -25,6 +25,8 @@ DIALOG = PAGE[:5] + [("DOWNLOAD", 151, 292), ("Download", 533, 144), ("MapleStor
 LOADING = PAGE[:5] + [("37%", 166, 291), ("Downloaded I 357.71 MB / 1.08 GB 12.42 MB/s", 341, 281), ("Installed", 233, 299)] + BAR
 READY = PAGE + [("PLAY", 151, 291)]
 SCREENS = {"games": GAMES, "download": PAGE + [("DOWNLOAD", 151, 292)], "dialog": DIALOG, "loading": LOADING,
+           "update": PAGE + [("UPDATE", 150, 291)],   # (a patch after maintenance: :5 and :9, 2026-12-10 00:40)
+           "verifying": PAGE[:5] + [("Verifying", 160, 291)] + BAR,
            "play": READY,
            "playnow": PAGE + [("PLAY NOW", 151, 290)]}   # (a Nexon account that never played: :5, 2026-12-03 14:10)
 checks = []
@@ -42,6 +44,9 @@ checks.append(("the Download window: its Download button, not its title or the p
 checks.append(("downloading: wait", nxt("loading"), ("wait", None)))
 checks.append(("PLAY's page: nothing to click before PLAY (MAPLAYer isn't PLAY)", nxt("play"), None))
 checks.append(("a new Nexon account's PLAY NOW: taken as DOWNLOAD", nxt("playnow"), ("DOWNLOAD", (151, 290))))
+checks.append(("a patch's UPDATE where PLAY stands: taken as DOWNLOAD (not the news tile's UPDATE)", nxt("update"),
+               ("DOWNLOAD", (150, 291))))
+checks.append(("the patch verifying (no %): wait", nxt("verifying"), ("wait", None)))
 
 
 # -- play() through the whole way, the launcher's page going as the clicks take it

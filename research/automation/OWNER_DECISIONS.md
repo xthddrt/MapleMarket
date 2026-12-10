@@ -1629,3 +1629,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    already fit). linux-home-2-I (:6) and Brahma (:11) already fit. After: every identifying value differs between the six
    (user, LAN, machine-id, MAC, host name, GUID, router MAC, board serial, RAM, install date); display_walls "nothing
    shared"; :7 and :8 audit all PASS. Board models repeat (B860M D3HP on four), as real boards do.
+150. **A launcher patch waited out, not restarted round (2026-12-10 00:45 CST)**: B (:5) and E (:9) signed in on new
+   exits but the launcher showed UPDATE (Classic World's 12-09 patch) where PLAY stands; the runner knew only PLAY and
+   DOWNLOAD, said "no PLAY" and restarted everything for 15 min. Owner: "if there is a patch or update or download you
+   let it finish and then immediately continue not stall or restart when you pressed update or download". UPDATE (left,
+   upper half only) is taken as DOWNLOAD; "Verifying" is waited for like a %; the keeper's waits_on_purpose counts "the
+   launcher is downloading the game" lines, so no no-room restart mid-patch.

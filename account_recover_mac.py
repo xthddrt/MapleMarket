@@ -960,19 +960,24 @@ def _launcher_next(ws, w, h, pick_classic=False):
       - MapleStory's page with DOWNLOAD (the game not installed: a display built from nothing), or PLAY NOW (the same
         button for a Nexon account that never played, 2026-12-03 on :5): it, then in the Download window it opens
         (C:\\Nexon\\Library\\maplestorycw, the folder linux/setup_own_display.sh checks) Download
-      - its progress ("Downloaded ... / 1.08 GB", "Installed ...", a %): waited for, then PLAY"""
+      - UPDATE in PLAY's place (a patch after maintenance; owner, 2026-12-10, :5 and :9 restarted round it for 15 min: "if
+        there is a patch or update or download you let it finish and then immediately continue"): taken as DOWNLOAD, no
+        Download window after it. Only where PLAY stands (left, upper half): a news tile's "UPDATE" isn't it
+      - its progress ("Downloaded ... / 1.08 GB", "Installed ...", a %, "Verifying"): waited for, then PLAY"""
     joined = _letters(" ".join(t for t, _, _ in ws))
     if "changefolder" in joined or "diskspacerequired" in joined:   # (the Download window)
         # (its button "Download", the lowest of its words so: its title is one too, the page's DOWNLOAD behind it isn't)
         btn = max(((y, x) for t, x, y in ws if t.strip() == "Download"), default=None)
         return ("the Download window's Download", (btn[1], btn[0])) if btn and "cancel" in joined else None
-    if any(t.strip().endswith("%") and t.strip()[:-1].isdigit() for t, _, _ in ws) or "downloaded" in joined:
+    if (any(t.strip().endswith("%") and t.strip()[:-1].isdigit() for t, _, _ in ws) or "downloaded" in joined
+            or "verifying" in joined):
         return "wait", None
     if pick_classic:
         pill = next(((x, y) for t, x, y in ws if _letters(t) == "classicworld" and x < w * 0.45 and y < h * 0.5), None)
         if pill:
             return "Classic World", pill
-    d = next(((x, y) for t, x, y in ws if t.strip() == "DOWNLOAD" or _letters(t) == "playnow"), None)
+    d = next(((x, y) for t, x, y in ws if t.strip() == "DOWNLOAD" or _letters(t) == "playnow"
+              or (t.strip() == "UPDATE" and x < w * 0.3 and y < h * 0.5)), None)
     if d:
         return "DOWNLOAD", d
     if "pcgames" in joined and "allgames" in joined:   # (the games page and its bar at the bottom)
@@ -1067,8 +1072,9 @@ def play(log):
         if step and step[0] == "wait":   # (the game's first download: as long as it goes on, up to INSTALL_MAX_S)
             install_end = install_end or time.time() + INSTALL_MAX_S
             end = max(end, min(install_end, time.time() + GAME_START_S))
-            pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
-            if pct and pct != said_pct:
+            pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()),
+                       "verifying" if "verifying" in _letters(" ".join(w for w, _, _ in ws)) else None)
+            if pct and pct != said_pct:   # (linux/keep_runner.sh's waits_on_purpose reads this line: no restart mid-patch)
                 log(f"  account fix: the launcher is downloading the game ({pct})")
                 said_pct = pct
             time.sleep(2)
