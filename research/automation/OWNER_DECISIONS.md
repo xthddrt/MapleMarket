@@ -1635,3 +1635,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    let it finish and then immediately continue not stall or restart when you pressed update or download". UPDATE (left,
    upper half only) is taken as DOWNLOAD; "Verifying" is waited for like a %; the keeper's waits_on_purpose counts "the
    launcher is downloading the game" lines, so no no-room restart mid-patch.
+151. **At storage, a tab over 15 stored down to 15, not swapped one for one (2026-12-10 01:00 CST, linux-home-2)**:
+   Counterfeits' 00:47 trip stored 11 pieces of equipment (Equip 26), then, at storage anyway, swapped 5 dearer scrolls in
+   for the 5 cheapest stored ones with Use at 25; one buy later (Use 26) its 00:50 trip stored all 5 again: 10 steps and
+   500 mesos for nothing. Proposed: "while at storage, if a tab holds more than 15, store it down to 15 instead of trading
+   one for one. Take things out only when the tab is at 15 or fewer"; owner: "Yes, fix both". storage_policy.tick: when not
+   about to list and not taking out, every tab over DOWN_TO stored down to it (dearest first, as to_store) before the
+   swaps; a seller about to list keeps what it lists (no storing down, swaps as before). Also: the game's answer checked
+   by units (storage.moved), so a put onto a stored stack of its own kind is no longer logged "ANOTHER ITEM" (two at 00:48).

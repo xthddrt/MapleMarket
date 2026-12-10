@@ -197,7 +197,7 @@ _inv, _sto = _copy.deepcopy(_held), _copy.deepcopy(_kept)
 
 def _put(hwnd, tab, pos, log=print):
     v = _inv[tab].pop(pos)
-    _sto[tab].append({"item_id": v[0], "units": v[1]})
+    _sto.setdefault(tab, []).append({"item_id": v[0], "units": v[1]})
     return v[1]
 
 
@@ -234,6 +234,70 @@ checks.append(("17 held, things stored: take out the cheapest first, each tab ba
                ids(sp.to_take(inv(17), st, fair)), [11, 12, 13, 14, 15, 16, 17, 20, 60]))
 checks.append(("18 held: nothing taken out (enough to list)", sp.to_take(inv(18), st, fair), []))
 checks.append(("taking out already: on to 25", len(sp.to_take(inv(20), st, fair, started=True)), 6))
+
+# at storage anyway, a tab over 15 stored down to 15, not swapped one for one (owner, 2026-12-10: "Yes, fix both"; 00:48
+# Counterfeits took 5 scrolls out with Use at 25 and stored all 5 again at 00:50, after one more buy)
+def _trip(held, kept, listing=False):
+    global _inv, _sto
+    _inv, _sto = _copy.deepcopy(held), _copy.deepcopy(kept)
+    saved = {k: getattr(_stg, k) for k in _saved_stg}
+    saved_fair, saved_retry = sp.fair_of, sp._RETRY_AT[0]
+    _stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots": 50, "tabs": _copy.deepcopy(_sto), "from": "packets"}
+    _stg.put_slot, _stg.take_at, _stg.refused = _put, _take, lambda: set()
+    _stg.open_window = _stg.close_window = lambda *a, **k: None
+    _stg.report = lambda *a, **k: None
+    sp.fair_of, sp._RETRY_AT[0] = (lambda feed=None: gfair), 0.0
+    logs = []
+    try:
+        got = sp.tick(None, logs.append, listing=listing)
+    finally:
+        for k, v in saved.items():
+            setattr(_stg, k, v)
+        sp.fair_of, sp._RETRY_AT[0] = saved_fair, saved_retry
+    return got, logs
+
+
+_cf_held = {"equip": {k + 1: [1000100 + k, 1] for k in range(26)},                    # Equip 26: 100k-125k
+            "use": {k + 1: [2040100 + k, 1] for k in range(25)}}                      # Use 25: 100k-124k
+_cf_kept = {"use": [{"item_id": 2040001 + k, "units": 1} for k in range(5)]}          # 5 cheap scrolls, 1k-5k
+_got, _logs = _trip(_cf_held, _cf_kept)
+checks.append(("Counterfeits 00:47 again: Equip 26 stored to 15, Use 25 stored to 15 too while there (the 10 dearest), "
+               "then the 5 cheap stored ones out for the 5 dearest held",
+               (_got, len(_inv["equip"]), len(_inv["use"]), sorted(it["item_id"] for it in _sto["use"]),
+                sorted(v[0] for v in _inv["use"].values())),
+               (("store", 26), 15, 15, list(range(2040110, 2040125)),
+                [2040001 + k for k in range(5)] + list(range(2040100, 2040110)))))
+checks.append(("... the log says it", any("=== storage: 21 stored, 5 swapped" in m for m in _logs), True))
+_inv["use"][99] = [2040200, 1]   # (the next buy: Use 16)
+_stg_saved = (_stg._inventory, _stg.contents)
+_stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots": 50, "tabs": _copy.deepcopy(_sto)}
+checks.append(("... the next buy: Use 16, no trip (the old way: Use 26, the 5 taken out stored again)",
+               sp.plan(False, fair=gfair)[0], None))
+_stg._inventory, _stg.contents = _stg_saved
+_got, _logs = _trip({"use": {k + 1: [2040100 + k, 1] for k in range(25)}},
+                    {"use": [{"item_id": 2070900, "units": 1000}] + _cf_kept["use"]})
+checks.append(("a swap trip (a star set stored, Use 25 held): Use stored down to 15 first, then swapped",
+               (_got[0], len(_inv["use"]), any("10 stored to bring a tab down to 15" in m for m in _logs)), ("swap", 15, True)))
+_got, _logs = _trip({"equip": {k + 1: [1000100 + k, 1] for k in range(26)},
+                     "use": {k + 1: [2040100 + k, 1] for k in range(25)}}, _cf_kept, listing=True)
+checks.append(("a seller about to list: no storing down while there (it keeps what it lists), the swaps as before",
+               (_got[0], len(_inv["use"]), len(_inv["equip"])), ("store", 25, 18)))
+
+# the game's answer checked by units: a put onto a stored stack of its own kind is no new stack, not "ANOTHER ITEM"
+_d0 = {"tabs": {"use": [{"item_id": 2040800, "units": 1}, {"item_id": 2040504, "units": 1}]}}
+_lg, _lg2 = [], []
+checks.append(("moved by units: one more onto its stack is that item, gained",
+               storage.moved(_d0["tabs"]["use"], [{"item_id": 2040800, "qty": 2}, {"item_id": 2040504, "qty": 1}]),
+               ([2040800], [])))
+checks.append(("_check: a put onto its own stack is ours (Gloves Attack Scroll: Lesser, 00:48:11)",
+               (storage._check(_d0, (None, None, {"tabs": {"use": [{"item_id": 2040800, "qty": 2}, {"item_id": 2040504, "qty": 1}]}}),
+                               "use", 2040800, True, _lg.append), _lg), (True, [])))
+checks.append(("_check: another item moved: still said",
+               storage._check(_d0, (None, None, {"tabs": {"use": [{"item_id": 2040800, "qty": 1}, {"item_id": 2040504, "qty": 2}]}}),
+                              "use", 2040800, True, _lg2.append), False))
+checks.append(("_check: a take of one from a stack of 3 is ours",
+               storage._check({"tabs": {"use": [{"item_id": 2040800, "units": 3}]}},
+                              (None, None, {"tabs": {"use": [{"item_id": 2040800, "qty": 2}]}}), "use", 2040800, False, _lg2.append), True))
 
 # the server: what each account has stored, and its holdings' rows
 import buyers  # noqa: E402

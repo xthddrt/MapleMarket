@@ -614,15 +614,21 @@ def put_slot(hwnd, tab, pos, log=print):
 
 
 def moved(before, after):
-    """The item ids one list gained or lost (before, after: a tab's stored stacks): (gained, lost) as sorted lists."""
-    a = collections.Counter(it["item_id"] for it in before)
-    b = collections.Counter(it["item_id"] for it in after)
-    return sorted((b - a).elements()), sorted((a - b).elements())
+    """The item ids one list gained or lost units of (before, after: a tab's stored stacks, "units" or the packet's "qty"):
+    (gained, lost) as sorted lists, each id once. By units, not stacks: a scroll put onto a stack of its own kind already
+    stored is no new stack (2026-12-10, Counterfeits: two such puts were logged as "ANOTHER ITEM")."""
+    def units(rows):
+        c = collections.Counter()
+        for it in rows:
+            c[it["item_id"]] += it.get("units") or it.get("qty") or 1
+        return c
+    a, b = units(before), units(after)
+    return sorted(b - a), sorted(a - b)
 
 
 def _check(d0, hit, tab, item_id, gained, log):
     """Log it when his answer moved another item than ours (a cell off: the next steps go by his lists anyway)."""
-    after = [{"item_id": it["item_id"]} for it in hit[2]["tabs"].get(tab) or []]
+    after = [{"item_id": it["item_id"], "units": it.get("qty") or 1} for it in hit[2]["tabs"].get(tab) or []]
     g, lost = moved(d0["tabs"].get(tab) or [], after)
     got = g if gained else lost
     if got != [item_id]:

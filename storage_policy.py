@@ -276,7 +276,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
         log("  a buy order waits: storage later")
         return None
     _note(True)
-    done, started, swapped, cut = 0, set(), 0, False
+    done, started, swapped, cut, down = 0, set(), 0, False, 0
     fair = fair_of()
     try:
         storage.open_window(hwnd, log, stop=stop)
@@ -307,7 +307,29 @@ def tick(hwnd, log=print, listing=False, stop=None):
                 tab, i = steps[0][:2]
                 storage.take_at(hwnd, tab, i, log)
                 done += 1
-        # (at storage: reorganized, what belongs there the most in for what belongs there the least, to_swap)
+        # (at storage anyway, not about to list and not taking out: every tab over DOWN_TO stored down to it, the dearest
+        # first, rather than swapped one for one: a buyer's swap at 25 came straight back at its next buy, 5 scrolls out and
+        # in again within 2 minutes (owner, 2026-12-10: "Yes, fix both": "while at storage, if a tab holds more than 15,
+        # store it down to 15 instead of trading one for one; take things out only when the tab is at 15 or fewer"))
+        for _ in range(4 * DOWN_TO):
+            if cut or listing or kind == "take":
+                break
+            if stop and stop():
+                log("  a buy order waits: storage left for now")
+                cut = True
+                break
+            d, inv = storage.contents(), storage._inventory()
+            if inv is None:
+                break
+            free = None if not d.get("slots") else d["slots"] - storage.used(d)
+            more = to_store(inv, fair, storage.refused(), free, started=TABS)
+            if not more:
+                break
+            put = bool(storage.put_slot(hwnd, *more[0][:2], log))
+            done += put if kind == "store" else 0
+            down += put
+        # (at storage: reorganized, what belongs there the most in for what belongs there the least, to_swap; after the
+        # above, a buyer's tabs are at DOWN_TO or under, so what's taken out stays out)
         while not cut and swapped < SWAP_MAX:
             if stop and stop():
                 log("  a buy order waits: storage left for now")
@@ -335,6 +357,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
         except OSError:
             pass
     log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}"
+        + (f", {down} stored to bring a tab down to {DOWN_TO} while there" if down and kind != "store" else "")
         + (f", {swapped} swapped (the dearest stackables in, equipment and star sets out)" if swapped else "")
         + f"; {storage.used()} of {storage.contents().get('slots') or '?'} slots used")
     time.sleep(0.2)
