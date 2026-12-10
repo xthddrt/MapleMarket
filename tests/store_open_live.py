@@ -126,6 +126,19 @@ elif store_window is not None:
     inv_now = store.ensure_open(hwnd)
     if inv_now is not None:
         store.clear_cursor(hwnd, inv_now)
+    else:
+        # (the inventory closed under a store window: no I is pressed there (it goes into the title field), so nothing
+        #  could be listed and the store opened with what was in it: Illusionists 2026-12-10 09:15, 11 of 18 after its
+        #  runner was restarted in the middle of its fill; owner: "look into it". Closed and opened again on the same
+        #  spot: the permit's double-click leaves the inventory open, and everything, what was in it too, listed anew)
+        print("the inventory is closed under the store window (no I can be pressed there): the store closed and "
+              "opened again here, everything listed anew", flush=True)
+        reopened = store.reopen_here(hwnd)
+        lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
+        if not reopened:
+            raise SystemExit("STOPPED: the store window was up with the inventory closed; closed, and not opened again "
+                             "here: tried again later")
+        listed = []
     for r in listed:
         print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at "
               f"{'?' if r['price'] is None else format(r['price'], ',')}", flush=True)
