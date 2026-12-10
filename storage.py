@@ -508,6 +508,14 @@ def close_window(hwnd, log=print):
     if p is False or (p is None and not is_open(hwnd)):
         return True
     feeds = _feeds()
+    # (every box closed first: EXIT does nothing under one; owner, 2026-12-09 23:39: "it needed to close storage asap.
+    #  but you need to close all popups before you can click close storage")
+    for _ in range(3):
+        if not _box(hwnd, 0):
+            break
+        log("  storage: a box is up: Esc first")
+        sr.press_key("esc")
+        time.sleep(0.3)
     for k in range(3):
         if k:   # (a box over the window: EXIT does nothing under it; Esc cancels it, then EXIT again)
             log("  storage: EXIT didn't close it: Esc (a box over it?), then EXIT again")
