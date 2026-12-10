@@ -1582,3 +1582,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    do server swap only at 29. because we can do storage now if we need to". central_server.FULL_AT 25 -> 29 (= MUST_AT):
    the buyer at 29 in a tab swaps with a live seller under 29; ROOM_AT (20) no longer matters for that swap (the
    short-stock and mesos swaps keep it). The keeper's wait for buy/sell runners was fixed the same evening (4bffa04).
+144. **Storage: the stackables first, star and bullet sets last (2026-12-09 23:30 CST)**: Brahma's first trip (Use 30 ->
+   15, the dearest first) stored its Steely and Kumbi sets and five Wooden Top sets. Owner: "store the most valuable
+   single item fair value stackable first. so you earlier store steelies. don't do that. just store the scrolls before
+   stars. as again you are looking to list stars and equips before scrolls". storage_policy._store_first: the
+   stackables (scrolls, Etc), the highest unit fair first, then equipment and star and bullet sets (dearest first) only
+   if a tab still needs it to reach 15; the same order when storage is nearly full.

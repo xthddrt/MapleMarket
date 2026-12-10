@@ -161,9 +161,20 @@ checks.append(("a seller about to list, Equip 28: the 10 dearest stored, the 18 
 checks.append(("... the buyer (not listing), Equip 28: down to 15 as before", len(sp.to_store(eq(28), gfair)), 13))
 stars = {"use": {k + 1: [2070900 + k, 1000] for k in range(4)}}   # (900k each: the dearest of the tab)
 both = {**eq(16), "use": {**stars["use"], **{k + 10: [2040000 + k, 1] for k in range(24)}}}
-checks.append(("... Use 28 with 4 star sets, 16 pieces of equipment: the 900k stars dearest, only 2 stored (20 gear, 18 kept), then scrolls",
-               sum(1 for x in sp.to_store(both, gfair, keep=18, keep_gear=18) if sp.is_gear(x[2])), 2))
+checks.append(("... Use 28 with 4 star sets (900k), 24 scrolls, 16 pieces of equipment: 13 scrolls stored, no star set "
+               "(the scrolls first since 23:30)",
+               sum(1 for x in sp.to_store(both, gfair, keep=18, keep_gear=18) if sp.is_gear(x[2])), 0))
 stg = {"equip": [{"item_id": 1000000 + k} for k in (50, 20, 90, 30)], "use": [{"item_id": 2070005}, {"item_id": 2040007}]}
+# (owner, 2026-12-09 23:30: "just store the scrolls before stars"; Brahma had stored its Steely and Wooden Top sets first)
+mixed = {"use": {**{k + 1: [2070900 + k, 1000] for k in range(7)}, **{k + 20: [2040000 + k, 1] for k in range(23)}}}
+checks.append(("Use 30: 7 star sets at 900k+, 23 scrolls at 0-22k: the 15 dearest scrolls stored, no star set",
+               (ids(sp.to_store(mixed, gfair)), any(sp.is_gear(x) for x in ids(sp.to_store(mixed, gfair)))),
+               ([2040000 + k for k in range(22, 7, -1)], False)))
+few = {"use": {**{k + 1: [2070900 + k, 1000] for k in range(20)}, **{k + 30: [2040000 + k, 1] for k in range(8)}}}
+checks.append(("... 20 star sets and 8 scrolls (28): the 8 scrolls, then the 5 dearest star sets",
+               ids(sp.to_store(few, gfair)), [2040000 + k for k in range(7, -1, -1)] + [2070900 + k for k in range(19, 14, -1)]))
+checks.append(("... storage nearly full (3 free): the 3 dearest scrolls, not the stars",
+               ids(sp.to_store(mixed, gfair, free=3)), [2040022, 2040021, 2040020]))
 checks.append(("15 pieces held, 4 stored and a star set: the 3 cheapest of them out (to 18), nothing else (33 held)",
                [(x[0], x[2], x[5]) for x in sp.to_take({**eq(15), "use": {k: [2040000 + k, 1] for k in range(18)}}, stg, gfair)],
                [("use", 2070005, "gear"), ("equip", 1000020, "gear"), ("equip", 1000030, "gear")]))

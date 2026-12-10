@@ -17,8 +17,8 @@
   try to list the cheapest items first. so we store the most expensive ones"; "1. the cheapest" (out of storage too).
 
 So, for each of those tabs of this character, counted in slots by the game server's data (packet_shop's inventory):
-  - store when it holds over OVER (26 or more): down to DOWN_TO in that tab, the highest unit fair first (an equipment
-    copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
+  - store when it holds over OVER (26 or more): down to DOWN_TO in that tab, the stackables (scrolls, Etc) first, then
+    equipment and star and bullet sets, each the highest unit fair first (an equipment copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
     of its equipment and star and bullet sets (the dearest stored, so the cheapest stay to be listed);
   - take out only before listing our store: holding under GEAR_MIN equipment and star and bullet sets, those stored,
     the cheapest first, up to GEAR_MIN; then, holding under LIST_MIN in the four tabs together with something stored,
@@ -89,9 +89,18 @@ def _cheapest(f):
     return (f is None, f or 0)
 
 
+def _store_first(item_id, f):
+    """The order things are stored in: the stackables (scrolls, Etc) before equipment and star and bullet sets, the store's
+    first pick (owner, 2026-12-09 23:30: "store the most valuable single item fair value stackable first. so you earlier
+    store steelies. don't do that. just store the scrolls before stars. as again you are looking to list stars and equips
+    before scrolls"; Brahma's first trip stored its Steely, Kumbi and Wooden Top sets); each the highest unit fair first."""
+    return (is_gear(item_id),) + _priciest(f)
+
+
 def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     """[(tab, slot, item_id, units, fair)] to put in, in order: every tab over OVER (or in `started`: being stored down
-    already) down to DOWN_TO, its highest unit fair first; free: the storage's free slots (None: not known); keep: the
+    already) down to DOWN_TO, the stackables first, then equipment and star and bullet sets, each its highest unit fair
+    first (_store_first); free: the storage's free slots (None: not known); keep: the
     four tabs together keep this many (a seller about to list: LIST_MIN), the dearest stored first; keep_gear: the
     equipment and star and bullet sets kept (a seller about to list: GEAR_MIN), the dearest of them stored, a tab short
     of DOWN_TO then."""
@@ -102,7 +111,7 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
         if not (n > OVER or tab in started) or n <= DOWN_TO:
             continue
         rows = [(pos, v) for pos, v in (inv.get(tab) or {}).items() if v[0] not in skip]
-        rows.sort(key=lambda pv: _priciest(fair(pv[1][0], pv[1][2] if len(pv[1]) > 2 else None)) + (pv[0],))
+        rows.sort(key=lambda pv: _store_first(pv[1][0], fair(pv[1][0], pv[1][2] if len(pv[1]) > 2 else None)) + (pv[0],))
         took = 0
         for pos, v in rows:
             if took >= n - DOWN_TO:
@@ -116,7 +125,7 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     room = len(out) if free is None else max(0, free)
     room = min(room, max(0, sum(mine.values()) - keep))
     if len(out) > room:
-        top = sorted(out, key=lambda x: _priciest(x[4]))[:room]
+        top = sorted(out, key=lambda x: _store_first(x[2], x[4]))[:room]
         out = [x for x in out if x in top]
     return out
 
