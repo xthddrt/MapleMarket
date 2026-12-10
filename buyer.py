@@ -21,9 +21,9 @@ THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger,
 under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's Etc items,
 trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC), a stackable only at a fair of
 buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and an
-offer of any kind only when the units bought bring buy_rule.min_profit or more at our list (owner, 2026-12-03;
-equipment too, its table's sell price as the fair): for now MIN_PROFIT 50,000, an NX piece MIN_PROFIT_NX 15,000 (owner,
-2026-12-10, temporary). An NX piece: 1; a stat scroll: the whole offer. The same answer
+offer of any kind only when one unit brings buy_rule.min_profit or more at our list (owner, 2026-12-03; per unit by
+kind since 2026-12-10, OWNER_DECISIONS 163; equipment too, its table's sell price as the fair): NX 25,000, equipment and
+star sets 100,000, the rest 50,000. An NX piece: 1; a stat scroll: the whole offer. The same answer
 on every PC. Equipment: equip_feed.decide, the Equipment tab's rule on a copy's identical sales (owner, 2026-11-21).
 
 An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
@@ -94,8 +94,9 @@ _held = {}                # item_id -> units that would have been bought this ru
 # trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
 # an item we don't trade (not NX, a stat scroll or stars, not an equipment copy the Equipment tab prices) is a buy when
 # it is at least 25% under its NPC price (NPC_CEILING) and its units bring at least NPC_MIN_PROFIT more at the NPC than
-# they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 60,000 at the NPC, at half price
-# 30,000, and a lot worth 15,000 or less there is never a buy. 15,000 since 2026-12-10, with buy_rule.MIN_PROFIT (owner:
+# they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 100,000 at the NPC, at half price
+# 50,000, and a lot worth 25,000 or less there is never a buy. 25,000 since 2026-12-10 ~17:00 (OWNER_DECISIONS 163; 50,000
+# that afternoon, 162). 15,000 from 2026-12-10 morning, with buy_rule.MIN_PROFIT (owner:
 # "increase minimum profit needed from 10k to 15k for all buy order across everything"; OWNER_DECISIONS 161). 10,000 from
 # 2026-12-07, with buy_rule.MIN_PROFIT (owner:
 # "lets set NPC trip to 10k as well"; OWNER_DECISIONS 95). 15,000 from 2026-12-03 ("add it for npc trips too. need 15k
@@ -106,10 +107,9 @@ _held = {}                # item_id -> units that would have been bought this ru
 # lot's NPC value (floor 0, half-way 3,342, steepness 4.15), fitted so an order brought about 2,000: 10.6 orders a day
 # bringing 54k over 2026-11-15..25. Of the 3 real orders of 2026-11-26 (3,400 to 6,000 each) none reaches 10,000.
 NPC_CEILING = 0.75        # the most it pays: 25% under the NPC price
-NPC_MIN_PROFIT = 50_000   # the least a lot must bring at the NPC over its cost. TEMPORARY 50,000 with buy_rule.MIN_PROFIT
-#                           (owner, 2026-12-10: "min 50k profit to go on buy trip ... until i say otherwise for all trades";
-#                           OWNER_DECISIONS 162): back to 15,000 when the owner says. At 25% under it takes 200,000 at the
-#                           NPC, at half price 100,000.
+NPC_MIN_PROFIT = 25_000   # the least a lot must bring at the NPC over its cost, the WHOLE lot's (owner, 2026-12-10: "Lots
+#                           bought to sell to NPC set it to 25k minimum"; OWNER_DECISIONS 163, replacing 162's 50,000). At
+#                           25% under it takes 100,000 at the NPC, at half price 50,000.
 _npc = {}                 # item_id -> the game's NPC price each (game_items.npc_price; 0: none)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
@@ -214,9 +214,9 @@ def order_units(order):
     if order.get("item_id") is not None and is_equip(order["item_id"]):
         if not EQUIP_LIVE:
             return 0, "equipment buying is off (buyer.EQUIP_LIVE)"
-        if order.get("fair") and order.get("price") and not buy_rule.lot_pays(False, order["fair"], order["price"]):
+        if order.get("fair") and order.get("price") and not buy_rule.lot_pays(False, order["fair"], order["price"], equip=True):
             return 0, (f"an equipment copy bringing {buy_rule.list_profit(order['fair'], order['price']):,.0f} at our list "
-                       f"(at {order['price']:,}, fair {order['fair']:,.0f}), under {buy_rule.MIN_PROFIT:,}: not worth a trip")
+                       f"(at {order['price']:,}, fair {order['fair']:,.0f}), under {buy_rule.MIN_PROFIT_TOP:,}: not worth a trip")
         return None, "equipment: the Equipment tab's rule decided it on the sending PC"
     if order.get("item_id") is not None and not traded(order["item_id"]):
         units, each = int(order.get("units") or order["bundle_size"]), order["price"] / order["bundle_size"]
@@ -247,9 +247,9 @@ def order_units(order):
     lot = int(order.get("units") or order["bundle_size"])
     nx = buy_rule.is_nx(row)   # (an NX piece: buy_rule.MIN_PROFIT_NX)
     if not buy_rule.lot_pays(stackable, fair, each, lot, order.get("item_id"), nx=nx):   # (said plainly: a PC on older code sent it)
-        return 0, (f"an offer bringing {buy_rule.list_profit(fair, each, lot if stackable else 1):,.0f} at our list "
-                   f"({lot if stackable else 1} x "
-                   f"{each:,.0f}, fair {row['fair']:,.0f}), under {buy_rule.min_profit(nx):,}: not worth a trip")
+        return 0, (f"a unit bringing {buy_rule.list_profit(fair, each):,.0f} at our list "
+                   f"(at {each:,.0f}, fair {row['fair']:,.0f}), under {buy_rule.min_profit(nx, order.get('item_id')):,} "
+                   f"a unit: not worth a trip")
     want = buy_rule.units_trigger(mf, stackable, lot, fair, each,
                                   trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
                                                                                        order.get("item_name")),
@@ -685,9 +685,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                        time.time() * 1000)
             if ok and each > eq["bid"] * share:
                 ok, why = False, f"a new item: over the bid cut {(1 - share) * 100:.0f}% to {eq['bid'] * share:,.0f}"
-            if ok and not buy_rule.lot_pays(False, eq["sell"] * share, each):   # (buy_rule.MIN_PROFIT, every kind; owner, 2026-12-03)
+            if ok and not buy_rule.lot_pays(False, eq["sell"] * share, each, equip=True):   # (buy_rule.MIN_PROFIT_TOP)
                 ok, why = False, (f"brings {buy_rule.list_profit(eq['sell'] * share, each):,.0f} at our list, under the "
-                                  f"{buy_rule.MIN_PROFIT:,} an offer needs")
+                                  f"{buy_rule.MIN_PROFIT_TOP:,} an equipment copy needs")
             if not ok:
                 if eq and not gone and each <= NEAR_MISS * eq["bid"]:
                     print(f"      near miss (equipment): {it['item_name']} slot {first_slot + it['position'] + 1} at "
@@ -911,11 +911,11 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
         lot = int((it.get("quantity") or 0) or it["bundle_size"]) if stackable else 1
         if each <= lim and not buy_rule.lot_pays(stackable, buy_rule.trigger_fair(row), each, lot, it["item_id"],
                                                  nx=buy_rule.is_nx(row)):
-            # (under the price limit, but the whole offer brings too little: buy_rule.min_profit)
-            print(f"      buy check: not a buy: {it['item_name']} slot {first_slot + it['position'] + 1}: {lot} x {each:,.0f} "
-                  f"brings {buy_rule.list_profit(buy_rule.trigger_fair(row), each, lot):,.0f} at our list, under the "
-                  f"{buy_rule.min_profit(buy_rule.is_nx(row)):,} an offer needs (limit {lim:,.0f}, fair {row['fair']:,.0f}, feed {age:.0f} "
-                  "min old)", flush=True)
+            # (under the price limit, but a unit brings too little: buy_rule.min_profit, per unit)
+            print(f"      buy check: not a buy: {it['item_name']} slot {first_slot + it['position'] + 1}: {lot} x {each:,.0f}, "
+                  f"a unit brings {buy_rule.list_profit(buy_rule.trigger_fair(row), each):,.0f} at our list, under the "
+                  f"{buy_rule.min_profit(buy_rule.is_nx(row), it['item_id']):,} a unit needs (limit {lim:,.0f}, "
+                  f"fair {row['fair']:,.0f}, feed {age:.0f} min old)", flush=True)
             return
         print(f"      buy check: not a buy: {it['item_name']} slot {first_slot + it['position'] + 1}: 1 x {each:,.0f} "
               f"(limit {lim:,.0f}, fair {row['fair']:,.0f}, feed {age:.0f} min old)", flush=True)

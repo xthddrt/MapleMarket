@@ -1,5 +1,12 @@
-"""The fair price of a group from its four numbers (owner, 2026-12-07: "lets keep this one formula. lets implement this
-across all aspects of the code. including fair, buy triggers, sell listing"):
+"""The fair price of a group from its four numbers. Since 2026-12-10 ~17:00 (owner: "I want fair price to now be the lower
+of median sales and median quotes for all items except NX"; "quote median should be divided by preimum and then used. so
+min (s_med, q_med/prem)"; with only one of them, that one; OWNER_DECISIONS 164) every kind but NX (fair_min, fair_of):
+
+    fair = min(S, Q / premium)
+
+and NX keeps the blend (owner, 2026-12-07: "lets keep this one formula. lets implement this across all aspects of the
+code. including fair, buy triggers, sell listing"; NX alone since 12-10: "NX has no credible low either ... its just fair
++ s-curve"):
 
     fair = S^w x (Q / premium)^(1 - w),    w = Ns / (Ns + Q_SAY x Nq)
 
@@ -42,17 +49,21 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "set that as our fair just going forward for all items so buy triggers also get
 # filtered from it ... its just fair and the usual adjustments to fair"; then "fair = lower of today's and the credible
-# low"): every item's fair is the lower of this formula's and the credible low, the cheapest offer another seller makes
-# that is not a bargain and not alone:
+# low"): every item's fair but an NX piece's (owner, 2026-12-10 ~17:00: "NX has no credible low either and no, NX has no
+# band"; OWNER_DECISIONS 164) is the lower of this formula's and the credible low, the cheapest offer another seller
+# makes that is not a bargain and not alone:
 #   the other sellers' offers read in the window (items CL_ITEM_MIN minutes, an equipment copy CL_EQUIP_H hours) and not
 #   seen sold, each seller's cheapest, above our buy limit on this formula's fair (an offer we'd buy ourselves is a
-#   bargain, not a price), the cheapest of them with another within CL_BAND over it.
+#   bargain, not a price), the cheapest of them with another within CL_BAND over it. CL_BAND 15% since 2026-12-10 ~17:00
+#   (owner: "2 offers in the last 60min for all other items and 24h for equips that are above the minimum buy target and
+#   is within 15% of each other. instead of 10%"; the buy limit on the new fair, fair_min: "yes on whatever the buy limit
+#   for new fair is"); 10% before.
 # Backtest (all_7d.db, buys 12-05..12-09, each with the price-down counting only offers over our limit): today's fair
 # +105.8M revenue less spent, 1,656 trades, 185.7M spent, 186 lots unsold; the lower of the two +108.0M, 1,343 trades,
 # 139.5M spent, 0 losses, 166 lots unsold. The credible low as the fair outright lost (NX asks sit over their sales).
 # Applied by the server's feed (central_server.feed_cl: items, every 5 minutes, low_offers.Store.credible) and the
 # equipment table's "cl" (research/lean/sales_fair: equip_feed.price takes the lower).
-CL_BAND, CL_ITEM_MIN, CL_EQUIP_H = 0.10, 60, 24
+CL_BAND, CL_ITEM_MIN, CL_EQUIP_H = 0.15, 60, 24
 
 
 def credible_low(prices, above):
@@ -60,7 +71,7 @@ def credible_low(prices, above):
     over above with another within CL_BAND over it; None without such a pair."""
     asks = sorted(p for p in prices if p is not None and p > (above or 0))
     for i, a in enumerate(asks[:-1]):
-        if asks[i + 1] <= a * (1 + CL_BAND):
+        if asks[i + 1] - a <= CL_BAND * a + 1e-9:   # (exactly CL_BAND over counts: 100 x 1.15 is 114.999... in floats)
             return a
     return None
 
@@ -117,7 +128,8 @@ def weight(ns, nq):
 
 
 def fair(s, ns, q, nq, premium):
-    """The fair (log10) from the sales median s and the quote median q (log10; None: none) and their N's as of now."""
+    """The blended fair (log10, NX's since 2026-12-10: fair_of) from the sales median s and the quote median q (log10;
+    None: none) and their N's as of now."""
     if q is None:
         return s
     q -= math.log10(premium)
@@ -125,6 +137,26 @@ def fair(s, ns, q, nq, premium):
         return q
     w = weight(ns, nq)
     return w * s + (1 - w) * q
+
+
+def fair_min(s, q, premium):
+    """The fair (log10) of every kind but NX (owner, 2026-12-10, OWNER_DECISIONS 164): the lower of the sales median s and
+    the quote median q over the kind's premium (log10; None: none); only one of them: that one; neither: None."""
+    if q is not None:
+        q -= math.log10(premium)
+    sides = [x for x in (s, q) if x is not None]
+    return min(sides) if sides else None
+
+
+BLEND_KINDS = ("NX",)   # the kinds still on the blend (fair); every other kind's fair is fair_min
+
+
+def fair_of(kind_, s, ns, q, nq):
+    """The fair (log10) of a group of this kind (kind: NX, scroll, stackable, equipment): NX the blend (fair), every other
+    kind the lower of its sales median and its quote median over its premium (fair_min)."""
+    if kind_ in BLEND_KINDS:
+        return fair(s, ns, q, nq, PREMIUM[kind_])
+    return fair_min(s, q, PREMIUM[kind_])
 
 
 def self_check():
@@ -145,12 +177,20 @@ def self_check():
     assert abs(f - 5.5) < 1e-12
     assert kind(2040000, "Use", 0) == "scroll" and kind(4000000, "Etc", 0) == "stackable" and kind(1002000, "Equip", 0) == "equipment"
     assert kind(5000000, "Cash", 1) == "NX" and kind(1, None, None) == "NX" and kind(1002000, "Equip", 1) == "NX"
-    # the credible low: Dark Cleave 12-10 (1,799,999 alone, 2,005,000 with 2,149,999 within 10%); Blue Sauna Robe (the
+    # the lower of the two (every kind but NX): Dark Cleave's variant 12-10 (S 3,299,999, Q 2,599,999: Q / 1.1 the lower);
+    # one side only: that one; NX still the blend
+    lg = math.log10
+    assert abs(fair_min(lg(3_299_999), lg(2_599_999), 1.1) - lg(2_599_999 / 1.1)) < 1e-12
+    assert fair_min(lg(100), lg(1_000), 1.04) == lg(100) and fair_min(5.0, None, 1.1) == 5.0 and fair_min(None, None, 1.1) is None
+    assert abs(fair_min(None, 5.0, 1.05) - (5.0 - lg(1.05))) < 1e-12
+    assert fair_of("NX", 5.0, 5, 6.0 + lg(1.1), 50) == fair(5.0, 5, 6.0 + lg(1.1), 50, 1.1)
+    assert fair_of("scroll", 5.0, 5, 6.0, 50) == 5.0 and abs(fair_of("equipment", 6.0, 5, 6.0, 50) - (6.0 - lg(1.1))) < 1e-12
+    # the credible low, within 15%: Dark Cleave 12-10 (1,799,999 with 2,005,000 11.4% over it); Blue Sauna Robe (the
     # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)
-    assert credible_low([2_200_000, 1_799_999, 2_005_000, 2_149_999], 1_592_127) == 2_005_000
+    assert credible_low([2_200_000, 1_799_999, 2_005_000, 2_149_999], 1_592_127) == 1_799_999
     assert credible_low([5_000, 8_500, 9_000, 70_000, 75_000], 54_191) == 70_000
     assert credible_low([60_000, 69_400], 21_649) is None and credible_low([], 0) is None and credible_low([5], None) is None
-    assert credible_low([100, 110], 0) == 100 and credible_low([100, 111], 0) is None
+    assert credible_low([100, 115], 0) == 100 and credible_low([100, 116], 0) is None
     print("fair_formula self-check ok")
 
 

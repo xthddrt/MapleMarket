@@ -148,8 +148,8 @@ for i in range(8):
 for i in range(8, 16):
     sale(db3, i, 1002000, 50000, seller=f"g{i}", stats=GOOD, serial=f"{i:016x}")
 SF.run(db3, SF.open_state(os.path.join(TMP, "e")), os.path.join(TMP, "oe"), log=lambda m: None)
-checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 2 left out: equip_feed.IDENT_MIN)",
-               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 14)))
+checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 3 left out: equip_feed.IDENT_MIN)",
+               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
 
 # the buyer's table: a group's listings. The cheapest copy unsold caps the bid and, under 10 sales, is the price to sell
 # at; our own store's copy is an offer to match but no cap; a copy seen sold leaves
@@ -172,7 +172,9 @@ checks.append(("a group's unsold copies: each seller's cheapest, ours left out; 
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
 checks.append(("...the cheapest unsold copy is kept, and no longer caps the bid (owner, 2026-12-09: the bid on the fair)",
                (p["stood"], abs(p["bid"] - EF.share(p["fair"] * p["chance"]) * p["fair"] * p["chance"]) < 1e-6), (200_000, True)))
-checks.append(("...under 10 sales the price to sell at is the cheapest other ask", round(p["sell"]), 200_000))
+checks.append(("...under 10 sales the price to sell at the lower of the fair and the cheapest other ask; the fair Q / 1.10 "
+               "(181,818), the lower of the two medians (owner, 2026-12-10)", (round(p["sell"]), round(p["fair"]), p["c1"]),
+               (181_818, 181_818, 200_000)))
 SF.tabs(db4, st4, o4, log=lambda m: None)
 q = json.load(open(os.path.join(o4, "equip_deviation_web", "quotes.json")))
 row = next(dict(zip(q["cols"], r)) for r in q["rows"] if r[q["cols"].index("seller")] == "dear")
@@ -187,7 +189,7 @@ p = EF.price(group(), "x", None, now_ms=now)
 checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["c1"] == 300_000, True))
 
 # the credible low of a copy (owner, 2026-12-10: the fair the lower of the formula's and it): the other sellers' copies
-# of the last 24 h over the bid, the cheapest with another within 10% over it; ours left out, a bargain left out
+# of the last 24 h over the bid, the cheapest with another within 15% over it; ours left out, a bargain left out
 dbc = make_db(os.path.join(TMP, "cl.db"))
 for i in range(5):
     sale(dbc, i, 1002000, 500_000, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
@@ -196,17 +198,18 @@ for i, (price, seller) in enumerate(((20_000, "bargain"), (440_000, "b1"), (430_
 stc, oc6 = SF.open_state(os.path.join(TMP, "cl")), os.path.join(TMP, "ocl")
 grp6 = lambda: json.load(open(os.path.join(oc6, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]   # noqa: E731
 SF.run(dbc, stc, oc6, log=lambda m: None)
-checks.append(("a copy's credible low: none while no two other copies over the bid are within 10% (ours not one)",
+checks.append(("a copy's credible low: none while no two other copies over the bid are within 15% (ours not one)",
                grp6().get("cl"), None))
 listing(dbc, 20, 1002000, 470_000, "b2", STATS, f"{0xd0:016x}")
 SF.run(dbc, stc, oc6, log=lambda m: None)
 g6 = grp6()
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
-checks.append(("...440,000 with 470,000 within 10%: the credible low; the buyer's fair the lower of the formula's and it",
+checks.append(("...440,000 with 470,000 within 15%: the credible low; the buyer's fair the lower of the formula's and it",
                (g6.get("cl"), round(p6["fair"]), p6["fair_formula"] == f6["fair"]), (440_000, round(min(f6["fair"], 440_000)), True)))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
-# left out) pull the fair to Q / premium by w = Ns / (Ns + 0.1 Nq)
+# left out); the fair the lower of the sales median and Q / premium (owner, 2026-12-10: every kind but NX; s_w, the
+# blend's weight, still on the row)
 db5 = make_db(os.path.join(TMP, "g.db"))
 for i in range(4):
     sale(db5, i, 4000000, 100, seller=f"x{i}")
@@ -215,11 +218,24 @@ for i, (price, seller, shop) in enumerate(((150, "q1", 1), (150, "q2", 2), (999,
 st5, o5 = SF.open_state(os.path.join(TMP, "g")), os.path.join(TMP, "og")
 r5 = SF.run(db5, st5, o5, log=lambda m: None)
 row = next(r for r in json.load(open(os.path.join(o5, "fair_web", "items.json")))["items"] if r["key"] == "4000000")
-want = 100 ** row["s_w"] * (150 / F.PREMIUM["stackable"]) ** (1 - row["s_w"])
+want = min(100, 150 / F.PREMIUM["stackable"])
 checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"], row["q_med"], round(row["q_n"]), round(row["s_n"])),
                (3, 150, 3, 4)))
-checks.append(("...the fair: the formula on the four numbers", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - 4 / (4 + 0.1 * 3)) < 2e-3),
+checks.append(("...the fair: the lower of S and Q / premium", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - 4 / (4 + 0.1 * 3)) < 2e-3),
                (True, True)))
+# ...an NX item the same numbers: still the blend, S^w x (Q / 1.10)^(1 - w) (owner, 2026-12-10: "for all items except NX")
+dbx = make_db(os.path.join(TMP, "x.db"))
+dbx.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (5000000, 'Kitty', 'Cash', 1, '1')")
+for i in range(4):
+    sale(dbx, i, 5000000, 100, seller=f"x{i}")
+for i, (price, seller, shop) in enumerate(((150, "q1", 1), (150, "q2", 2), (150, "q3", 3))):
+    listing(dbx, 10 + i, 5000000, price, seller, None, None, shop=shop)
+ox = os.path.join(TMP, "ox")
+SF.run(dbx, SF.open_state(os.path.join(TMP, "x")), ox, log=lambda m: None)
+rx = next(r for r in json.load(open(os.path.join(ox, "fair_web", "items.json")))["items"] if r["key"] == "5000000")
+wantx = 100 ** rx["s_w"] * (150 / F.PREMIUM["NX"]) ** (1 - rx["s_w"])
+checks.append(("...an NX item: the blend of the four numbers, over the lower of S and Q / premium",
+               (abs(rx["fair"] / wantx - 1) < 1e-3, rx["fair"] > min(100, 150 / F.PREMIUM["NX"]) + 1), (True, True)))
 st6, o6 = SF.open_state(os.path.join(TMP, "i")), os.path.join(TMP, "oi")
 for upto, upto_scan in ((2, 6), (None, None)):
     SF.run(db5, st6, o6, log=lambda m: None, upto=upto, upto_scan=upto_scan)

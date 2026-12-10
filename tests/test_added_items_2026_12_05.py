@@ -46,9 +46,11 @@ checks.append(("min_fair_ok at fair 3,307: Black Crystal Ore yes, Iron Ore (not 
                (BR.min_fair_ok(True, F, ORE), BR.min_fair_ok(True, F, IRON_ORE), BR.min_fair_ok(False, F)), (True, False, True)))
 checks.append(("its bid: the Etc curve's cap, 0.80 x 3,307 (2,646; the list price is fair since 2026-12-07); Iron Ore's none", (round(lim), BR.limit_price(MF, True, F, 4e6, item_id=IRON_ORE)),
                (round(0.80 * F), 0.0)))
-checks.append(("100 at 2,000: bought whole (they bring 10,000+); 5 at 2,000: not (under 10,000); 100 at 2,700: over the bid",
-               (BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=ORE), BR.units_trigger(MF, True, 5, F, 2_000, 4e6, item_id=ORE),
-                BR.units_trigger(MF, True, 100, F, 2_700, 4e6, item_id=ORE)), (100, 0, 0)))
+checks.append(("100 at 2,000: under the bid, but one unit brings ~1,200, under MIN_PROFIT a unit (per unit since 2026-12-10): "
+               "not a buy, 100 or 5; 100 at 2,700: over the bid",
+               (BR.is_buy(MF, True, F, 2_000, 4e6, item_id=ORE), BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=ORE),
+                BR.units_trigger(MF, True, 5, F, 2_000, 4e6, item_id=ORE),
+                BR.units_trigger(MF, True, 100, F, 2_700, 4e6, item_id=ORE)), (True, 0, 0, 0)))
 checks.append(("... and Iron Ore at the same: never", BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=IRON_ORE), 0))
 checks.append(("the others keep a stackable's 10,000 minimum: the One-Handed Catalyst or Piece of Ice at 9,999 no, at 23,929 yes",
                (BR.min_fair_ok(True, 9_999, 4130000), BR.min_fair_ok(True, 9_999, ICE), BR.min_fair_ok(True, 23_929, 4130000)),
@@ -62,7 +64,9 @@ buyer.feed = lambda: {ORE: row}
 buyer.rule_params = lambda: MF
 try:
     got = buyer.order_units({"item_id": ORE, "item_name": "Black Crystal Ore", "price": 200_000, "bundle_size": 100, "units": 100})
-    checks.append(("buyer.order_units: an order of 100 Black Crystal Ore at 2,000 each is taken (not 'under 10,000')", got[0], 100))
+    checks.append(("buyer.order_units: an order of 100 Black Crystal Ore at 2,000 each is declined for its unit's profit "
+                   "(per unit since 2026-12-10), not for 'under 10,000'",
+                   (got[0], "under 10,000" in got[1], got[1].startswith("a unit bringing")), (0, False, True)))
 finally:
     buyer.feed, buyer.rule_params = _saved
 

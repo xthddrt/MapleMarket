@@ -4,10 +4,10 @@ everything we see in the deviations tab and equipment tab"), on the table the se
 
   group  a copy's group: same item, same stats (the tooltip's) and same enhancement slots left
   n      of its group's last 20 sales, the other sellers', other copies' (IDENT_MIN or more to price it)
-  fair   fair_formula.py's, the one formula of every item (owner, 2026-12-07): S^w x (Q / 1.10)^(1 - w),
-         w = Ns / (Ns + 0.1 Nq); S the weighted median of the group's sales, Ns its sales N (4-day half-life),
-         Q and Nq its first-read quote median and N. A table without the quote side: S. An ask over ASK_MAX x the sales
-         median is no offer to match or undercut (owner, 2026-11-25: a Fish Spear at 100,000,000,000)
+  fair   fair_formula.fair_min (owner, 2026-12-10 ~17:00, OWNER_DECISIONS 164: every kind but NX): min(S, Q / 1.10), S the
+         weighted median of the group's sales, Ns its sales N (4-day half-life), Q its first-read quote median. A table
+         without the quote side: S. Then the lower of it and the table's credible low ("cl"). An ask over ASK_MAX x the
+         sales median is no offer to match or undercut (owner, 2026-11-25: a Fish Spear at 100,000,000,000)
   sell   our list fair (our store's price, an order's fair): under CONS_N identical sales the lower of fair and the
          cheapest identical copy another seller lists now that we wouldn't buy ourselves (owner, 2026-11-26); else fair
   stood  the cheapest identical copy another seller listed in the last STOOD_D days that we haven't seen sold (owner,
@@ -21,7 +21,7 @@ is"; "i like how in the scrolls and nx situation it all can be shown in 1 graph"
            might as well consolidate it": it was the last 20 rows' own count, which topped out near 20)
   base   = min(sell, stood) x chance: what our store would list it at, times the chance it sells
   buy    = n >= IDENT_MIN, sell >= MIN_FAIR, price <= min(0.80, S(base)) x base, S the CURVE below; and the copy brings
-           buy_rule.MIN_PROFIT at our list (the buyer's check)
+           buy_rule.MIN_PROFIT_TOP at our list (the buyer's check)
 
 Pure Python: the scraping PCs run it on every equipment offer."""
 import json
@@ -32,11 +32,13 @@ import time
 TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "MaxMP": "MP", "Weapon Attack": "WATK",
        "Magic Attack": "MATK", "Weapon Def.": "WDEF", "Magic Def.": "MDEF", "Accuracy": "ACC", "Evasion": "EVA",
        "Speed": "SPD", "Jump": "JMP", "Critical Rate": "CR", "Critical Damage": "CD"}   # (research/equip_scrolled/build.py)
-# IDENT_MIN: the identical sales by other sellers a copy's group needs. 2 since the one-formula fair (owner, 2026-12-07:
+# IDENT_MIN: the identical sales by other sellers a copy's group needs. 3 since 2026-12-10 ~17:00 (owner: "for equipments,
+# we will increase this to 3 identical sales minimum going forward from 2"; OWNER_DECISIONS 164). 2 from the one-formula
+# fair (owner, 2026-12-07:
 # "lets choose 2+ identical sales with new fair and 60k minimum for fair as the equipment buying requirements. of course
 # 15k profit and excluding the ones in the list of not traded"; 3 before): in 14 days 5 buys from 2-sale groups made
 # +3.9M with no loser; 13 from 1-sale groups lost 7.5M net, the worst the highest fairs, so no fair floor saves them.
-IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 2, 5, 3, 10    # (the other three were the fair
+IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (the other three were the fair
 # before 2026-12-07's, half every 5 sales and the 10th percentile of 3+ asks: only its replays in research/ read them)
 MIN_FAIR, CONS_N = 100_000, 10                        # (the tab's MIN_FAIR and CONS_N; 100,000 since 2026-12-09, owner:
 # "also lets set minimum equipment fair we trade to be 100k+"; 60,000 from 2026-11-28, owner: "i want to make each trip
@@ -173,7 +175,8 @@ def price(group, seller, serial, now_ms=None, ours=()):
     n_new = ns if nt is None else ns * 2 ** (max(0.0, now - nt) / F.HALF_MS)
     s_med = F.wmedian(older + [math.log10(p) for p in sales], F.half_n(n_new, F.SALES))
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
-    fair = F.fair(s_med, ns, math.log10(q) if q else None, nq, F.PREMIUM["equipment"])
+    fair = F.fair_min(s_med, math.log10(q) if q else None, F.PREMIUM["equipment"])   # (every kind but NX: the lower of
+    #                                                                                     the two, owner 2026-12-10)
     asks = [math.log10(p) for p, s, c in group["a"] if other(s, c)]
     asks = [a for a in asks if a <= s_med + math.log10(ASK_MAX)]
     fair = fair_formula = 10 ** fair
@@ -247,8 +250,8 @@ def self_check():
         key_of({"WATK": 7}, 0)
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
-    assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", "03") is not None
-    assert price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (one sale left: under IDENT_MIN)
+    assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None   # (3 others' sales: IDENT_MIN 3)
+    assert price(g, "a", "03") is None and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 and 1 left: under it)
     # the unsold copies of the last days: "stood", for the store's price-down (store.equip_fair), never the bid since
     # 2026-12-09 (the buy line refuses a price over a cheaper offer); the copy's own seller's and its own reading don't count
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
@@ -327,12 +330,13 @@ def self_check():
     n9 = 5 * 0.5 ** (9 / HALF_D)
     assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - 5 / (5 + CHANCE_A)) < 1e-6
     assert p["bid"] > 3_000_000 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
-    # the one formula (fair_formula.py): the table's quote side pulls the fair to Q / 1.10 by w = Ns / (Ns + 0.1 Nq);
-    # a table without it: the sales median
+    # the fair (fair_formula.fair_min since 2026-12-10, every kind but NX): the lower of the sales median and Q / 1.10;
+    # a table without the quote side: the sales median (s_w, the blend's weight, still reported)
     fq = {"s": [[100_000, "a", "01", 0], [100_000, "b", "02", 0], [100_000, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0,
           "q": 220_000, "nq": 30.0, "nqt": 0}
     p, w = price(fq, "x", None, now_ms=0), 3 / (3 + 0.1 * 30)
-    assert abs(p["s_w"] - w) < 1e-12 and abs(p["fair"] - 100_000 ** w * 200_000 ** (1 - w)) < 1e-3 and p["q_med"] == 220_000
+    assert abs(p["s_w"] - w) < 1e-12 and abs(p["fair"] - 100_000) < 1e-3 and p["q_med"] == 220_000   # (S the lower)
+    assert abs(price(dict(fq, q=99_000), "x", None, now_ms=0)["fair"] - 90_000) < 1e-3   # (Q / 1.10 the lower)
     assert round(price({k: v for k, v in fq.items() if k not in ("q", "nq", "nqt")}, "x", None, now_ms=0)["fair"]) == 100_000
     # Ns: the group's sales older than the table's rows count (the table's N over its rows'), the ones left out don't;
     # the copies we hold (ours) are left out as the offering seller's are

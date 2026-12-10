@@ -83,9 +83,11 @@ P = 18_800   # (between the two bids)
 check("is_buy at 18,800: the Etc item yes; the same numbers on the scroll curve no; a mesos over the Etc bid no",
       (BR.is_buy(MF, True, F1, P, 4e6, item_id=ONE_H), BR.is_buy(MF, True, F1, P, 4e6),
        BR.is_buy(MF, True, F1, int(lim_e) + 1, 4e6, item_id=ONE_H)), (True, False, False))
-check("units_trigger: the whole stack (37) at 18,800; none over the bid",
-      (BR.units_trigger(MF, True, 37, F1, P, 4e6, item_id=ONE_H), BR.units_trigger(MF, True, 37, F1, 19_500, 4e6, item_id=ONE_H)),
-      (37, 0))
+check("units_trigger: the catalyst at 18,800 under its bid, but one unit brings ~4,400, under MIN_PROFIT a unit (per unit "
+      "since 2026-12-10): none; none over the bid; the Mushmom Spore (one unit ~70k): the whole stack",
+      (BR.units_trigger(MF, True, 37, F1, P, 4e6, item_id=ONE_H), BR.units_trigger(MF, True, 37, F1, 19_500, 4e6, item_id=ONE_H),
+       BR.units_trigger(MF, True, 3, 356_789, 275_000, 4e6, item_id=SPORE)),
+      (0, 0, 3))
 check("a stackable's minimum fair (10,000) holds for an Etc item too",
       (BR.is_buy(MF, True, 9_999, 1, 4e6, item_id=ONE_H), BR.limit_price(MF, True, 9_999, 4e6, item_id=ONE_H)), (False, 0.0))
 check("s_describe says the Etc curve", "Etc items floor 0.1478, top 1.2, half-way 2,461, steepness 8" in BR.s_describe(),
@@ -138,25 +140,26 @@ try:
                    offer(ORE, "Iron Ore", 2_000, 100, 3)])
 finally:
     pass
-check("on_page: the catalyst at 18,800 (under the Etc bid, over the scroll curve's): all 37, no skip; at 19,500: nothing; "
-      "Mushmom Spore at 275,000 (bid 285,431): all 3; Iron Ore at 2,000 (fair 30,000): not ours, no trigger",
-      [(r["slot"], r["units"], r["skipped"]) for r in recs], [(1, 37, None), (3, 3, None)])
-check("... each logged with the Etc limit and the profit at our list",
+check("on_page: the catalyst at 18,800 (under the Etc bid, but ~4,400 a unit, under MIN_PROFIT): nothing; at 19,500: "
+      "nothing; Mushmom Spore at 275,000 (bid 285,431): all 3; Iron Ore at 2,000 (fair 30,000): not ours, no trigger",
+      [(r["slot"], r["units"], r["skipped"]) for r in recs], [(3, 3, None)])
+check("... logged with the Etc limit and the profit at our list",
       [(r["rule_limit"], r["expected_profit"]) for r in recs],
-      [(round(etc_share(F1) * F1, 1), round(BR.list_profit(F1, P, 37))),
-       (round(etc_share(356_789) * 356_789, 1), round(BR.list_profit(356_789, 275_000, 3)))])
-check("... and sent as buy orders: item, slot, price, units, limit (the Etc bid), no NPC purpose",
+      [(round(etc_share(356_789) * 356_789, 1), round(BR.list_profit(356_789, 275_000, 3)))])
+check("... and sent as a buy order: item, slot, price, units, limit (the Etc bid), no NPC purpose",
       [(o["item_id"], o["slot"], o["price"], o["units"], round(o["buy_limit"]), o.get("purpose")) for o in sent],
-      [(ONE_H, 1, P, 37, round(etc_share(F1) * F1), None), (SPORE, 3, 275_000, 3, round(etc_share(356_789) * 356_789), None)])
-check("... each with its shop owner's account number (the packets' key for the shop: room_crawler.order_click)",
-      [o.get("seller_id") for o in sent], [4242, 4242])
+      [(SPORE, 3, 275_000, 3, round(etc_share(356_789) * 356_789), None)])
+check("... with its shop owner's account number (the packets' key for the shop: room_crawler.order_click)",
+      [o.get("seller_id") for o in sent], [4242])
 
 # ---- the money account: takes the order with its own check, the same Etc curve
 buyer.feed = lambda: FEED
 try:
-    check("order_units: the catalyst order at 18,800: all 37 units (the rule buys it)",
-          buyer.order_units({"item_id": ONE_H, "item_name": "One-Handed Weapon Crafting Catalyst", "price": P,
-                             "bundle_size": 1, "units": 37}), (37, "the rule buys it"))
+    check("order_units: the catalyst order at 18,800: declined for its unit's profit; the Mushmom Spore's at 275,000: all 3",
+          (buyer.order_units({"item_id": ONE_H, "item_name": "One-Handed Weapon Crafting Catalyst", "price": P,
+                              "bundle_size": 1, "units": 37})[0],
+           buyer.order_units({"item_id": SPORE, "item_name": "Mushmom Spore", "price": 275_000,
+                              "bundle_size": 1, "units": 3})), (0, (3, "the rule buys it")))
     check("... at 19,500 (fair moved since?): declined",
           buyer.order_units({"item_id": ONE_H, "item_name": "One-Handed Weapon Crafting Catalyst", "price": 19_500,
                              "bundle_size": 1, "units": 37})[0], 0)

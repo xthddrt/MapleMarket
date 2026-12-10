@@ -5,9 +5,9 @@ every PC alike. A unit is a buy at or under min(S_CEILING, S(fair)) x fair, S th
     S(fair) = floor + (top - floor) / (1 + (half_way / fair) ^ steepness)
 
 a stackable only at STACK_MIN_FAIR or more (an item of trade_items.ANY_FAIR at any fair), a piece at PIECE_MIN_FAIR or
-more (the buyer's check), an item only once MIN_SALES of its sales are known, and an offer only when the units we'd buy
-bring MIN_PROFIT or more at our list (list_profit). Equipment: its own base (equip_feed.py) under the same cap and
-MIN_PROFIT. The rules before it (the margin rule's slot charges, K_REF and 0.80 CAP; the sigma and ratio triggers; the
+more (the buyer's check), an item only once MIN_SALES of its sales are known, and an offer only when one unit brings its
+kind's min_profit at our list (list_profit; NX 25,000, equipment and stars 100,000, the rest 50,000). Equipment: its own
+base (equip_feed.py) under the same cap and MIN_PROFIT_TOP. The rules before it (the margin rule's slot charges, K_REF and 0.80 CAP; the sigma and ratio triggers; the
 LP's factors) were switched off 2026-11-19 and removed 2026-12-08 (owner: "remove all the dead code"): git history and
 research/optimize/mesos_filter.py have them.
 """
@@ -131,25 +131,36 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # orders, 806 trips, 116 a day): 253 orders were under 15,000 (scrolls 215, Etc 19, NX 12, equipment 4, NPC 3); without
 # them 29 fewer trips a day (25%) for 281k a day, 3.0% of all the expected profit. Scroll lots under it also sold slowest
 # (1-2k realized per slot-hour against 12-86k for 20k+ lots).
-# TEMPORARY, 50,000 for every kind but NX (owner, 2026-12-10 ~13:20 CST: "ok i want to add a temporary thing min 50k profit
-# to go on buy trip implement that until i say otherwise for all trades", then "only exception to this is nx. nx is still
-# min 15k"; OWNER_DECISIONS 162): stat scrolls, Etc, Use, star sets and equipment copies need MIN_PROFIT, an NX piece
-# (is_nx: group NX; stars and bullets are not) MIN_PROFIT_NX; an NPC lot buyer.NPC_MIN_PROFIT, 50,000 too. Until the owner
-# says otherwise: then MIN_PROFIT and buyer.NPC_MIN_PROFIT go back to 15,000 (decision 161) and every kind is alike again.
+# PER UNIT, BY KIND (owner, 2026-12-10 ~17:00 CST: "I want to set minimum profit needed per trip (by trip i mean per unit,
+# so for stackable 1 unit is 1) and it is set at 25k for NX, 50k for Scrolls and ETC and all others, 100k+ for Equipments
+# and Stars"; asked whether a lot of 3 bringing 20,000 each is skipped: "Per Unit"; "Yes fully replace the 50k rule thats we
+# set today"; OWNER_DECISIONS 163, replacing 162's temporary 50,000 / NX 15,000): ONE unit bought at the price must bring
+# this much at our list (list_profit of 1), whatever the offer's size: MIN_PROFIT_NX an NX item (is_nx: a cash item, not
+# a star set), MIN_PROFIT_TOP an equipment copy or a star set, MIN_PROFIT a stat scroll, an Etc or Use item, a bullet set.
+# An NPC lot has its own, a whole lot's (buyer.NPC_MIN_PROFIT, 25,000).
 MIN_PROFIT = 50_000
-MIN_PROFIT_NX = 15_000
+MIN_PROFIT_NX = 25_000
+MIN_PROFIT_TOP = 100_000
 
 
-def min_profit(nx=False):
-    """The profit an offer must bring at our list: MIN_PROFIT_NX for an NX piece (is_nx), MIN_PROFIT for every other kind."""
-    return MIN_PROFIT_NX if nx else MIN_PROFIT
+def min_profit(nx=False, item_id=None, equip=False):
+    """The profit one unit must bring at our list: MIN_PROFIT_NX for an NX piece (nx: is_nx of its feed row),
+    MIN_PROFIT_TOP for an equipment copy (equip) or a star set (its item id), MIN_PROFIT for every other kind."""
+    if nx:
+        return MIN_PROFIT_NX
+    import trade_items
+    try:
+        star = item_id is not None and int(item_id) // 10000 == trade_items.RECHARGE[0]
+    except (TypeError, ValueError):
+        star = False
+    return MIN_PROFIT_TOP if equip or star else MIN_PROFIT
 
 
-def lot_pays(stackable, fair, price, units=1, item_id=None, nx=False):
-    """True when an offer is worth its trip: the units we'd buy (a stackable's whole offer, a piece's one) bring
-    min_profit(nx) or more at our list (list_profit). nx: an NX piece (is_nx of its feed row). item_id: kept for the
-    callers."""
-    return list_profit(fair, price, max(int(units or 1), 1) if stackable else 1) >= min_profit(nx)
+def lot_pays(stackable, fair, price, units=1, item_id=None, nx=False, equip=False):
+    """True when an offer is worth its trip: one unit bought at price brings min_profit(nx, item_id, equip) or more at our
+    list (list_profit of 1; owner, 2026-12-10: per unit, a stackable's lot no bigger for its size). stackable, units:
+    kept for the callers."""
+    return list_profit(fair, price, 1) >= min_profit(nx, item_id, equip)
 
 
 def s_curve(stackable, item_id=None):
@@ -248,8 +259,11 @@ def traded_enough(n, fair):
 
 
 def is_nx(row):
-    """An NX piece of group NX (cut_group's NX: stars and bullets are not)."""
-    return cut_group(row) == "NX"
+    """An NX item (fair_formula.kind's NX, by its feed row): an NX piece of group NX (a feed without groups: NX) or Pet, or
+    an NX stackable (group NX: Megaphones, Mystery Fashion Crates, slot films). Star and bullet sets, NX pieces of another
+    group, are not. Its fair the blend with no credible low and its minimum profit MIN_PROFIT_NX (owner, 2026-12-10)."""
+    kind, group = row.get("kind"), row.get("group", "NX")
+    return (kind == "NX piece" and group in ("NX", "Pet")) or (kind == "stackable" and row.get("group") == "NX")
 
 
 def trigger_fair(row, now_ms=None):
@@ -293,8 +307,9 @@ def limit_price(mf, stackable, fair, M, name=None, item_id=None):
 def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, nx=False):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if one unit is a buy (owner, 2026-10-12:
-    "there should be no limit"; only our mesos limit it, buyer.on_page), and only when those units bring MIN_PROFIT or
-    more at our list (lot_pays, every kind; nx: an NX piece's MIN_PROFIT_NX). item_id: an Etc item's own curve (s_curve)."""
+    "there should be no limit"; only our mesos limit it, buyer.on_page), and only when one unit brings its kind's
+    min_profit at our list (lot_pays: per unit; nx: an NX piece's MIN_PROFIT_NX, a star set MIN_PROFIT_TOP by its
+    item_id). item_id: an Etc item's own curve (s_curve)."""
     if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id):
         return 0
     if not lot_pays(stackable, fair, price, qty, item_id, nx=nx):
@@ -309,5 +324,5 @@ def s_describe():
             f"stackable floor {sl:g}, top {S_TOP[True]:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; "
             f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}; "
             f"the owner's Etc items floor {S_CURVE_ETC[0]:g}, top {S_TOP_ETC:g}, half-way {S_CURVE_ETC[1]:,.0f}, "
-            f"steepness {S_CURVE_ETC[2]:g}; every offer only when it brings {MIN_PROFIT:,}+ at our list "
-            f"(an NX piece {MIN_PROFIT_NX:,}+)")
+            f"steepness {S_CURVE_ETC[2]:g}; every offer only when one unit brings {MIN_PROFIT:,}+ at our list "
+            f"(an NX piece {MIN_PROFIT_NX:,}+, an equipment copy or a star set {MIN_PROFIT_TOP:,}+)")

@@ -194,23 +194,29 @@ cs._equip_ids = real
 cs.LOW_EQUIP.update(held)
 
 # the fair the buyers and stores go by (owner, 2026-12-10): the feed with each item's fair the lower of the formula's and
-# its credible low (feed_cl), an NX piece never under its floor, equipment rows as they are; served while fresh
-CL = {"10": 70_000.0, "11": 200_000.0, "12": 30_000.0, "13": None}
+# its credible low (feed_cl); an NX item (a cash item: no credible low since 12-10 ~17:00, OWNER_DECISIONS 164) and an
+# equipment row as they are; a star set (an NX piece of another group) has one; served while fresh
+CL = {"10": 70_000.0, "11": 200_000.0, "12": 30_000.0, "13": None, "15": 80_000.0, "16": 1_000.0}
 fd = {"meta": {"snapshot_ms": 1}, "items": [
     {"item_id": 10, "kind": "stackable", "fair": 100_000.0},
     {"item_id": 11, "kind": "stackable", "fair": 100_000.0},                       # (credible low over fair: fair)
     {"item_id": 12, "kind": "NX piece", "fair": 100_000.0, "fair_floor": 50_000.0},  # (never under the floor)
     {"item_id": 13, "kind": "NX piece", "fair": 100_000.0},
-    {"item_id": 14, "kind": "equip piece", "fair": 100_000.0}]}
+    {"item_id": 14, "kind": "equip piece", "fair": 100_000.0},
+    {"item_id": 15, "kind": "NX piece", "group": "Throwing Stars", "fair": 100_000.0},   # (a star set: its credible low)
+    {"item_id": 16, "kind": "stackable", "group": "NX", "fair": 100_000.0}]}            # (a Megaphone: NX, none)
 asked = []
 out = cs.feed_cl(fd, 123, credible=lambda k, at, over: asked.append((k, at, round(over))) or CL.get(k))
-checks.append(("feed_cl: fair the lower of the formula's and the credible low; NX not under its floor; equipment as is",
+checks.append(("feed_cl: fair the lower of the formula's and the credible low; NX (pieces, a Megaphone) and equipment as "
+               "they are; a star set lowered",
                [(r["item_id"], r["fair"], r.get("fair_formula"), r.get("cl")) for r in out["items"]],
-               [(10, 70_000.0, 100_000.0, 70_000.0), (11, 100_000.0, 100_000.0, 200_000.0), (12, 50_000.0, 100_000.0, 30_000.0),
-                (13, 100_000.0, 100_000.0, None), (14, 100_000.0, None, None)]))
+               [(10, 70_000.0, 100_000.0, 70_000.0), (11, 100_000.0, 100_000.0, 200_000.0), (12, 100_000.0, None, None),
+                (13, 100_000.0, None, None), (14, 100_000.0, None, None), (15, 80_000.0, 100_000.0, 80_000.0),
+                (16, 100_000.0, None, None)]))
 checks.append(("... asked over our buy limit on the formula's fair (the S-curve), at the time given",
                asked[0], ("10", 123, round(buy_rule.s_share(True, 100_000.0, 10) * 100_000.0))))
 checks.append(("... the feed's meta says so", (out["meta"]["cl_at_ms"], out["meta"]["cl_lower"], out["meta"]["snapshot_ms"]), (123, 2, 1)))
+checks.append(("... only the rows that have one asked", [a[0] for a in asked], ["10", "11", "15"]))
 os.makedirs(os.path.dirname(cs.FEED_RAW), exist_ok=True)
 with open(cs.FEED_RAW, "w") as fh:
     json.dump(fd, fh)

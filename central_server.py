@@ -1108,8 +1108,9 @@ def post_lows(body):
 # ---------- the fair: the lower of the formula's and the credible low (owner, 2026-12-10) ----------
 # The refresh writes the formula's feed (FEED_RAW, every 30 min); every FEED_CL_S this rewrites it with each item's fair
 # at the lower of the formula's and its credible low of the hour (LOWS.credible over our buy limit on the formula's fair:
-# fair_formula.credible_low), keeping "fair_formula" and "cl" beside it; an NX piece never under its floor ("fair_floor",
-# the palette coupon's / 5). /api/feed, the claims' prices (with_prices) and the Buyers tab read it (_feed_path): the
+# fair_formula.credible_low, 15% band), keeping "fair_formula" and "cl" beside it; an NX item (buy_rule.is_nx) has no
+# credible low since 2026-12-10 ~17:00 (OWNER_DECISIONS 164), so its floor ("fair_floor", the palette coupon's / 5; it
+# only ever held a credible low up) no longer comes in. /api/feed, the claims' prices (with_prices) and the Buyers tab read it (_feed_path): the
 # buyers buy and the stores list on that fair. Missing or older than FEED_CL_MAX_S (the loop stopped): the formula's.
 FEED_RAW = os.path.join(ROOT, "feed_web", "items.json")
 FEED_CL = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "feed_cl.json")
@@ -1118,13 +1119,15 @@ FEED_CL_S, FEED_CL_MAX_S = 300, 900
 
 def feed_cl(feed, now_ms, credible=None):
     """The feed with each item's fair the lower of the formula's and its credible low as of now_ms (credible: key, at,
-    over -> the credible low; LOWS.credible). An equipment row (its copies go by the equipment table) as it is."""
+    over -> the credible low; LOWS.credible). An equipment row (its copies go by the equipment table) and an NX item
+    (buy_rule.is_nx: a cash item, star sets not; owner, 2026-12-10 ~17:00: "NX has no credible low either ... its just fair + s-curve";
+    OWNER_DECISIONS 164) as they are."""
     credible = credible or LOWS.credible
     rows, lower = [], 0
     for r in feed.get("items") or ():
         r = dict(r)
         f = r.get("fair")
-        if f and r.get("item_id") is not None and r.get("kind") != "equip piece":
+        if f and r.get("item_id") is not None and r.get("kind") != "equip piece" and not buy_rule.is_nx(r):
             iid = int(r["item_id"])
             cl = credible(str(iid), now_ms, buy_rule.s_share(r.get("kind") == "stackable", f, iid) * f)
             r["fair_formula"], r["cl"] = f, cl
@@ -1133,7 +1136,8 @@ def feed_cl(feed, now_ms, credible=None):
                 lower += r["fair"] < f
         rows.append(r)
     meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
-                fair_rule="the lower of the formula's fair (fair_formula) and the credible low of the hour (owner, 2026-12-10)")
+                fair_rule="every item but NX: the lower of the formula's fair (fair_formula.fair_min) and the credible low of "
+                          "the hour, 15% band; NX: the formula's blend alone (owner, 2026-12-10)")
     return {"meta": meta, "items": rows}
 
 

@@ -1749,3 +1749,32 @@ this file behind the live code); each cites the commit that carries the owner's 
      takes 200,000 there). Until the owner says otherwise: then MIN_PROFIT and NPC_MIN_PROFIT back to 15,000 (161). The
      scrapers judge offers with it from their next start; the buyer/sellers decline an order under it before the trip
      (buyer.order_units) from theirs. No server deploy.
+163. **Minimum profit per unit, by kind; NPC lots 25,000 (2026-12-10 ~17:00 CST, linux-home-2). Replaces 162.** Owner: "I
+     want to set minimum profit needed per trip (by trip i mean per unit, so for stackable 1 unit is 1) and it is set at
+     25k for NX, 50k for Scrolls and ETC and all others, 100k+ for Equipments and Stars"; asked whether a lot of 3 units
+     bringing 20,000 each (60,000 together) is skipped: "Per Unit"; "Lots bought to sell to NPC set it to 25k minimum";
+     "Yes fully replace the 50k rule thats we set today". buy_rule.lot_pays now asks ONE unit bought at the price to bring
+     buy_rule.min_profit at our list (list_profit of 1, after the fee), whatever the offer's size: MIN_PROFIT_NX 25,000 an
+     NX item (buy_rule.is_nx, widened to every cash item: an NX piece of group NX or Pet, an NX stackable such as a
+     Megaphone, Mystery Fashion Crate or slot film; star sets are not), MIN_PROFIT_TOP 100,000 an equipment copy or a
+     star set (207xxxx), MIN_PROFIT 50,000 the rest (stat scrolls, Etc, Use, bullets). buyer.NPC_MIN_PROFIT 25,000, a
+     whole NPC lot's (at 25% under its NPC price it takes 100,000 there, at half price 50,000). So a stackable whose one
+     unit can't bring 50,000 (a fair under ~52,000) is never a buy, however big the offer. The scrapers judge offers and
+     the buyer/sellers check orders (buyer.order_units) with it from their next start.
+164. **Fair = min(sales median, quote median / premium) for every kind but NX; credible low 15%, none for NX; equipment
+     3 identical sales (2026-12-10 ~17:00 CST, linux-home-2).** Owner: "I want fair price to now be the lower of median
+     sales and median quotes for all items except NX", "quote median should be divided by preimum and then used. so min
+     (s_med, q_med/prem)"; with only one of them: "then you use the only 1 it has"; "Fair value should include credible
+     low which is 2 offers in the last 60min for all other items and 24h for equips that are above the minimum buy target
+     and is within 15% of each other. instead of 10%"; "yes on whatever the buy limit for new fair is"; "NX has no
+     credible low either and no, NX has no band. its just fair + s-curve"; "for equipments, we will increase this to 3
+     identical sales minimum going forward from 2". fair_formula.fair_min / fair_of: scrolls, Etc, Use, star sets and
+     equipment copies take the lower of the two medians (S, and Q over the kind's PREMIUM); NX items keep the blend
+     (fair_formula.fair, w = Ns / (Ns + 0.1 Nq)). The server's refresh (research/lean/sales_fair.fair_at, by
+     fair_formula.kind) and every PC's equipment table (equip_feed.price) use it. fair_formula.CL_BAND 0.10 -> 0.15 (an
+     offer counts when another is within 15% over it, exactly 15% included), over our buy limit on the new fair; the
+     server's feed_cl leaves NX items (buy_rule.is_nx) as they are. equip_feed.IDENT_MIN 2 -> 3. The equipment chance
+     factor (point 4: N / (N + 2) -> N / (N + 1)) is NOT changed: owner, "i am actually thinking of removing this all
+     together. so we can build everything else out, implement it and then we can back test ... no n/n+a, n/n+1 and
+     n/n+2 with all the new logic first": equip_feed.CHANCE_A stays 2 until that backtest. Server deploy (the refresh
+     and feed_cl) and the runners' restart the same evening.

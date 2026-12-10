@@ -173,15 +173,18 @@ def new_group(first):
     return {"s": [], "m": [], "n": 0, "first": first, "S": None, "N": 0.0, "Nt": None, "f": None, "f0": None}
 
 
-def fair_at(g, q, prem, now):
+def fair_at(g, q, prem, now, kind=None):
     """The group's fair (log) as of now: fair_formula's on its sales median and N and its quote side q ([median, N, N's
-    time], None: no quotes), prem its kind's premium."""
-    return F.fair(g["S"], F.n_at(g["N"], g["Nt"], now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0, prem)
+    time], None: no quotes), prem its kind's premium. kind (fair_formula.kind): its kind's rule (fair_formula.fair_of:
+    NX the blend, every other kind the lower of the two medians, owner 2026-12-10); None: the blend on prem (research)."""
+    s, ns, qm, nq = g["S"], F.n_at(g["N"], g["Nt"], now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0
+    return F.fair_of(kind, s, ns, qm, nq) if kind is not None else F.fair(s, ns, qm, nq, prem)
 
 
-def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0):
-    """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem: fair_at's."""
-    before = fair_at(g, q, prem, t)
+def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None):
+    """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem, kind:
+    fair_at's."""
+    before = fair_at(g, q, prem, t, kind)
     s = g["s"]
     if slot is not None:   # (the same slot read again: this read's sale replaces the kept one)
         for i in range(len(s) - 1, -1, -1):
@@ -200,7 +203,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     while n24 < k and s[k - 1 - n24][0] > cut:
         n24 += 1
     g["S"] = F.wmedian([r[1] for r in s], F.half_n(g["N"], F.SALES))
-    g["f"] = fair_at(g, q, prem, g["Nt"])
+    g["f"] = fair_at(g, q, prem, g["Nt"], kind)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes its part of them)
         del s[:-KEEP_MIN]
@@ -363,7 +366,8 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
     one = same_item(db, groups)   # (an NX id's sales and quotes: its item's)
-    premium = lambda item: F.PREMIUM[F.kind(item, *gi.get(item, (None, None, None))[1:])]   # noqa: E731
+    fkind = lambda item: F.kind(item, *gi.get(item, (None, None, None))[1:])   # noqa: E731  (the fair's kind)
+    premium = lambda item: F.PREMIUM[fkind(item)]   # noqa: E731
     # the items seen listed without an expiry: their copies with one are another product (left out)
     perm = set(meta(st, "perm", []))
     last_listing = (db.execute("SELECT MAX(id) FROM listings").fetchone()[0] if upto_scan is None else
@@ -441,7 +445,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                 continue
             lp, pe = lp + adj, pe * 10 ** adj
         g["first"] = min(g["first"], t)
-        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item))
+        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item), kind=fkind(item))
         changed.add(k)
         f, sg = g["f"], sigma(g)
         g["fl"] = f
@@ -462,7 +466,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     for k, g in groups.items():
         if "|" in k or not g["s"] or int(k) in one:   # (an id of another's item: its row is that one's, below)
             continue
-        f = fairs[k] = fair_at(g, quotes.get(k), premium(int(k)), now)
+        f = fairs[k] = fair_at(g, quotes.get(k), premium(int(k)), now, fkind(int(k)))
         if abs(f - g.get("fl", f)) >= LINE_STEP:
             sg = sigma(g)
             lines.setdefault(k, {"f": [], "s": []})["f"].append([now, rnd(10 ** f), rnd(10 ** (f - sg)), rnd(10 ** (f + sg))])

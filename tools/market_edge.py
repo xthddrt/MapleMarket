@@ -38,7 +38,7 @@ def tally(others, ours):
 
 def judge(sale, feed, tab, units=None):
     """(kind, fair) when the buy rule takes this sale's listing at its price, else None. units: the sale's (an offer
-    of any kind brings buy_rule.MIN_PROFIT or more at our list, buy_rule.lot_pays)."""
+    of any kind brings its kind's buy_rule.min_profit or more a unit at our list, buy_rule.lot_pays)."""
     import buy_rule
     import buyer
     import equip_feed
@@ -47,7 +47,7 @@ def judge(sale, feed, tab, units=None):
         if tab is None or not stats:
             return None
         ok, _, eq = equip_feed.decide(tab, iid, json.loads(stats), each, seller, serial, now_ms=t_ms)
-        return ("equip", eq["sell"]) if ok and buy_rule.lot_pays(False, eq["sell"], each) else None
+        return ("equip", eq["sell"]) if ok and buy_rule.lot_pays(False, eq["sell"], each, equip=True) else None
     row = (feed or {}).get(iid)
     if not buyer.traded(iid) or row is None or row["kind"] == "equip piece":
         return None

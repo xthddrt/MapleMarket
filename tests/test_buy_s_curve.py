@@ -43,10 +43,11 @@ check("no fair, no price: never a buy", (BR.is_buy(MF, True, 0, 1, 4e6), BR.is_b
                                          BR.limit_price(MF, True, 0, 4e6)), (False, False, 0.0))
 # a stackable under 10,000 fair is never a buy (owner, 2026-11-26: "for stackables the minimum is 10k"); a piece's
 # minimum is the buyer's own check (buyer.PIECE_MIN_FAIR), not this rule's
-check("a stackable at fair 9,999: never a buy, no bid, no units; at 10,000 its bid again (0.66 x)",
+check("a stackable at fair 9,999: never a buy, no bid, no units; at 10,000 its bid again (0.66 x; its units only when one "
+      "brings MIN_PROFIT, below)",
       (BR.is_buy(MF, True, 9_999, 1, 4e6), BR.limit_price(MF, True, 9_999, 4e6), BR.units_trigger(MF, True, 50, 9_999, 1, 4e6),
-       BR.is_buy(MF, True, 10_000, 3_900, 4e6), round(BR.limit_price(MF, True, 10_000, 4e6)), BR.units_trigger(MF, True, 50, 10_000, 3_900, 4e6)),
-      (False, 0.0, 0, True, 6_577, 50))
+       BR.is_buy(MF, True, 10_000, 3_900, 4e6), round(BR.limit_price(MF, True, 10_000, 4e6))),
+      (False, 0.0, 0, True, 6_577))
 check("... a non-stackable under it is this rule's as before", BR.is_buy(MF, False, 9_999, 4_000, 4e6), True)
 
 # the expected profit logged with a buy and sent with an order: at our store's real list price (fair since 2026-12-07, rounded
@@ -56,42 +57,48 @@ check("list_profit: 47,682 fair (lists 47,599) bought at 30,000", round(BR.list_
 check("... 2 units: twice", round(BR.list_profit(47_682, 30_000, 2), 2), round(2 * (0.97 * 47_599 - 30_000), 2))
 check("... under the old count at fair (0.97 x fair - price)", BR.list_profit(47_682, 30_000) < 0.97 * 47_682 - 30_000, True)
 
-# An offer is a buy only when the units bought bring MIN_PROFIT or more at our list, every kind (owner, 2026-12-03: "ok
-# add the 15k scroll minimum", then "no i want it for all items"; OWNER_DECISIONS 81; 10,000 since 2026-12-07, "lets
-# implement rule C ... 10k min-profit", decision 95; 15,000 since 2026-12-10, decision 161; for now 50,000 for every kind
-# but NX, an NX piece 15,000, decision 162): by list_profit, so it follows LIST_AT
+# An offer is a buy only when ONE UNIT bought brings its kind's minimum at our list (owner, 2026-12-03: "ok add the 15k
+# scroll minimum", then "no i want it for all items"; OWNER_DECISIONS 81, 95, 161, 162; per unit by kind since 2026-12-10
+# ~17:00, decision 163: "minimum profit needed per trip (by trip i mean per unit, so for stackable 1 unit is 1) ... 25k
+# for NX, 50k for Scrolls and ETC and all others, 100k+ for Equipments and Stars"): by list_profit, so it follows LIST_AT
 M = BR.MIN_PROFIT
-check("MIN_PROFIT 50,000, MIN_PROFIT_NX 15,000 for now (owner, 2026-12-10: \"a temporary thing min 50k profit to go on buy "
-      "trip\", \"only exception to this is nx. nx is still min 15k\")",
-      (M, BR.MIN_PROFIT_NX, BR.min_profit(), BR.min_profit(nx=True)), (50_000, 15_000, 50_000, 15_000))
+check("MIN_PROFIT 50,000, MIN_PROFIT_NX 25,000, MIN_PROFIT_TOP 100,000 (equipment, star sets; bullets and scrolls the 50,000)",
+      (M, BR.MIN_PROFIT_NX, BR.MIN_PROFIT_TOP, BR.min_profit(), BR.min_profit(nx=True), BR.min_profit(equip=True),
+       BR.min_profit(item_id=2070005), BR.min_profit(item_id=2330000), BR.min_profit(item_id=2040000)),
+      (50_000, 25_000, 100_000, 50_000, 25_000, 100_000, 100_000, 50_000, 50_000))
 F, P = 100_000, 40_000   # (a scroll at fair 100,000 bought at 40,000: one unit brings ~57k, a buy)
 one = BR.list_profit(F, P)
-check("lot minimum: one unit bringing MIN_PROFIT+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
+check("one unit bringing MIN_PROFIT+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
       (True, 3))
+check("... per unit: 3 units bringing ~20,800 each (~62k together) not a buy (owner, 2026-12-10: \"Per Unit\")",
+      (BR.list_profit(40_000, 18_000, 3) > M, BR.lot_pays(True, 40_000, 18_000, 3), BR.units_trigger(MF, True, 3, 40_000, 18_000, 4e6)),
+      (True, False, 0))
 F2 = 10_000
-_k = int(M // (F2 * BR.LIST_AT * 0.97)) + 1   # (k units of a fair-10,000 stackable can't bring MIN_PROFIT even free; k + 1 can)
-p_hi = int(F2 * BR.LIST_AT * 0.97 - M / _k) + 50   # (k units bring a little under MIN_PROFIT; k + 1 bring more)
-check(f"... a stackable at fair 10,000: {_k} units bringing under MIN_PROFIT not a buy, {_k + 1} units of the same price are",
-      (BR.is_buy(MF, True, F2, p_hi, 4e6), BR.list_profit(F2, p_hi, _k) < M <= BR.list_profit(F2, p_hi, _k + 1),
-       BR.units_trigger(MF, True, _k, F2, p_hi, 4e6), BR.units_trigger(MF, True, _k + 1, F2, p_hi, 4e6)), (True, True, 0, _k + 1))
-check("... lot_pays: no units known counts as one",
-      BR.lot_pays(True, F2, p_hi, 0) == BR.lot_pays(True, F2, p_hi, 1), True)
+check("... a stackable at fair 10,000: under its bid but one unit brings under MIN_PROFIT, so never a buy, 1 unit or 1,000",
+      (BR.is_buy(MF, True, F2, 3_900, 4e6), BR.units_trigger(MF, True, 1, F2, 3_900, 4e6),
+       BR.units_trigger(MF, True, 1_000, F2, 3_900, 4e6)), (True, 0, 0))
+check("... lot_pays: no units known counts as one", BR.lot_pays(True, F, P, 0) == BR.lot_pays(True, F, P, 1), True)
 _pm = int(BR.list_profit(F, 0) - M)   # (one unit bought at this price brings MIN_PROFIT or a little more)
 check("... at MIN_PROFIT: a buy; a mesos under: not", (BR.lot_pays(True, F, _pm, 1), BR.lot_pays(True, F, _pm + 1, 1)),
       (True, False))
-check("... an NX piece under the S-curve's bid but bringing under MIN_PROFIT_NX: not a buy; one bringing more (at 23,000): 1",
+check("... an NX piece under the S-curve's bid but bringing under MIN_PROFIT_NX: not a buy; one bringing more (at 13,000): 1",
       (BR.is_buy(MF, False, 40_000, 29_000, 4e6), BR.list_profit(40_000, 29_000) < BR.MIN_PROFIT_NX,
-       BR.units_trigger(MF, False, 1, 40_000, 29_000, 4e6, nx=True), BR.units_trigger(MF, False, 1, 40_000, 23_000, 4e6, nx=True)),
+       BR.units_trigger(MF, False, 1, 40_000, 29_000, 4e6, nx=True), BR.units_trigger(MF, False, 1, 40_000, 13_000, 4e6, nx=True)),
       (True, True, 0, 1))
-check("... the same piece not NX (a star set): 23,000 brings under MIN_PROFIT, not a buy; at 0 (~38k) still not",
-      (BR.units_trigger(MF, False, 1, 40_000, 23_000, 4e6), BR.lot_pays(False, 40_000, 0)), (0, False))
-check("... is_nx: an NX piece of group NX only (stars and bullets are NX pieces of another group); a feed without groups: NX",
+check("... the same piece a star set (Steely's id): 13,000 brings under MIN_PROFIT_TOP, not a buy; at 0 (~38k) still not",
+      (BR.units_trigger(MF, False, 1, 40_000, 13_000, 4e6, item_id=2070005), BR.lot_pays(False, 40_000, 0, item_id=2070005)),
+      (0, False))
+check("... is_nx: an NX piece of group NX or Pet, an NX stackable (Megaphones); not a star set, not another stackable; "
+      "a feed without groups: NX",
       (BR.is_nx({"kind": "NX piece", "group": "NX"}), BR.is_nx({"kind": "NX piece", "group": "Use"}),
-       BR.is_nx({"kind": "NX piece"}), BR.is_nx({"kind": "stackable", "group": "Scroll"})), (True, False, True, False))
+       BR.is_nx({"kind": "NX piece"}), BR.is_nx({"kind": "stackable", "group": "Scroll"}),
+       BR.is_nx({"kind": "NX piece", "group": "Pet"}), BR.is_nx({"kind": "stackable", "group": "NX"}),
+       BR.is_nx({"kind": "NX piece", "group": "Throwing Stars"}), BR.is_nx({"kind": "stackable"})),
+      (True, False, True, False, True, True, False, False))
 import trade_items  # noqa: E402
 _etc = 2100010   # (Black Sack: Mano, an Etc-curve item: trade_items.is_etc)
-check("... an Etc item of the owner's the same: its lot under MIN_PROFIT not a buy, one unit more is",
-      (BR.lot_pays(True, F2, p_hi, _k, _etc), BR.lot_pays(True, F2, p_hi, _k + 1, _etc)), (False, True))
+check("... an Etc item of the owner's the same: one unit at MIN_PROFIT a buy, a mesos under not, whatever the lot",
+      (BR.lot_pays(True, F, _pm, 5, _etc), BR.lot_pays(True, F, _pm + 1, 500, _etc)), (True, False))
 check("... a piece's lot is its one unit, whatever the offer's quantity",
       (BR.lot_pays(False, 40_000, 29_000, 5), BR.lot_pays(False, 40_000, 29_000, 1)), (False, False))
 
