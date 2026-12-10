@@ -288,21 +288,9 @@ if not already_open:
             # alone two copies of one item could swap prices), each slot once, a listing's own slot first
             now = {e["tab"]: store.read_tab(hwnd, e["tab"])}
             store.LAST_TAB[0] = None
-            moved, used = [], set()
-            for r in todo:
-                if r["tab"] not in now:
-                    moved.append(r)
-                    continue
-                fits = [s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]
-                        and s["slot"] not in used
-                        and (r["tab"] != "equip" or store._copy_key(s.get("copy")) == (r.get("one") or (None, None))[1])]
-                hit = next((s for s in fits if s["slot"] == r["slot"]), fits[0] if fits else None)
-                if hit is None:
-                    print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
-                    continue
-                used.add(hit["slot"])
-                moved.append(dict(r, slot=hit["slot"]))
-            todo = moved
+            todo, lost = store.find_again(todo, now)
+            for r in lost:
+                print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
             lap(f"inventory read again after the failure: {len(todo)} still to list")
         if not ok and why != store.STOPPED:
             # (a failed listing's clicks may have taken a listed item back out (store.taken_out: the client's take-out
@@ -312,7 +300,7 @@ if not already_open:
                 used = {x["slot"] for x in todo if x["tab"] == r["tab"]}
                 hit = next((s for s in store.server_tab(r["tab"]) or [] if s.get("item_id") == r["item_id"]
                             and (s.get("count") or 1) >= r["count"] and s["slot"] not in used
-                            and (r["tab"] != "equip" or store._copy_key(s.get("copy")) == (r.get("one") or (None, None))[1])),
+                            and (r["tab"] != "equip" or store._copy_key(s.get("copy")) == r.get("ck"))),
                            None)
                 if hit is None:
                     print(f"   {r['name']}: taken back out of the store, not found in the {r['tab']} tab: left out", flush=True)

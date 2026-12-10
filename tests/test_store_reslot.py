@@ -45,9 +45,13 @@ checks = []
 
 
 def listing(tab, slot, name, iid, count, price, one):
+    """A listing as store.plan makes it: an equipment copy's key in "ck", its "one" None (copies alike listed side by
+    side since fc8de61; this test's listings still had the key in "one" then, so it passed while the stores skipped
+    every equipment listing after a failure: 2026-12-10)."""
+    eq = tab == "equip"
     return {"tab": tab, "slot": slot, "name": name, "item_id": iid, "count": count, "price": price, "fair": price,
-            "cost_each": 0, "proceeds": price * count, "profit": 0, "kind": "equip" if tab == "equip" else "scroll",
-            "one": one, "npc": False}
+            "cost_each": 0, "proceeds": price * count, "profit": 0, "kind": "equip" if eq else "scroll",
+            "one": None if eq else one, "ck": (one or (None, None))[1] if eq else None, "npc": False}
 
 
 def run(rows, plan):

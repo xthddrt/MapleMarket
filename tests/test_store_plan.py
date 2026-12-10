@@ -98,6 +98,20 @@ checks.append(("three Subi sets: all three listed (owner, 2026-12-09 23:40: \"wi
 chosen, _ = store.plan({"setup": [{"slot": k, "name": "Chair", "count": 1, "item_id": 3010000, "why": "ok"} for k in range(2)]},
                        {**feed, 3010000: {"item_id": 3010000, "fair": 50_000}}, buys)
 checks.append(("two of a Set-up item (a chair): one listed", [e["name"] for e in chosen], ["Chair"]))
+# After a failed listing the rest found again in the tab read anew (store.find_again): an equipment copy by its own key
+# ("ck"), so after the twins became listable side by side ("one" None for equipment) none came up "not found"
+# (Counterfeits' store, 2026-12-10 08:41: 7 of 18 listed; owner: "why is our seller's store half open")
+chosen, _ = store.plan(_rowers, feed, buys)
+_rw = sorted((e for e in chosen if e["name"] == "Rower"), key=lambda e: e["slot"])
+_moved = [dict(r, slot=r["slot"] + 5) for r in _rowers["equip"]]   # (the tab read again: every copy 5 slots on)
+_left, _lost = store.find_again(_rw, {"equip": _moved})
+_left2, _lost2 = store.find_again(_rw, {"equip": _moved[:2]})       # (the WATK 77 copy gone)
+_left3, _ = store.find_again(_rw, {"use": []})                       # (another tab read: the equipment as it was)
+checks.append(("after a failed listing every equipment copy is found again by its own key, each slot once; a copy gone: "
+               "that one only; a tab not read: as it was",
+               ([e["ck"] for e in _rw], [(r["slot"], r["ck"]) for r in _left], _lost, [r["ck"] for r in _lost2],
+                [r["slot"] for r in _left2], _left3 == _rw),
+               (["WATK 75", "WATK 75", "WATK 77"], [(5, "WATK 75"), (6, "WATK 75"), (7, "WATK 77")], [], ["WATK 77"], [5, 6], True)))
 store._copy_key, store.equip_fair = _ck, _fair_of
 import buyer as _buyer  # noqa: E402
 import packet_shop as _ps  # noqa: E402

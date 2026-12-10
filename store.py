@@ -764,6 +764,30 @@ def _copy_key(copy):
         return None
 
 
+def find_again(todo, now):
+    """After a failed listing, the listings still to make found again in the tabs read now ({tab: read_tab rows}): by
+    name and units, an equipment copy by its own copy key too ("ck": by name alone two copies of one item could swap
+    prices), each slot once, a listing's own slot first; a listing whose tab wasn't read stays as it was. Returns
+    (still to list, not found). (The key was e["one"]'s until equipment copies alike could be listed side by side,
+    fc8de61; from then on "one" is None for equipment and every equipment listing after a failure came up not found:
+    Counterfeits' store opened 2026-12-10 08:41 with 7 of its 18; owner: "why is our seller's store half open")"""
+    moved, lost, used = [], [], set()
+    for r in todo:
+        if r["tab"] not in now:
+            moved.append(r)
+            continue
+        fits = [s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]
+                and (r["tab"], s["slot"]) not in used
+                and (r["tab"] != "equip" or _copy_key(s.get("copy")) == r.get("ck"))]
+        hit = next((s for s in fits if s["slot"] == r["slot"]), fits[0] if fits else None)
+        if hit is None:
+            lost.append(r)
+            continue
+        used.add((r["tab"], hit["slot"]))
+        moved.append(dict(r, slot=hit["slot"]))
+    return moved, lost
+
+
 def server_permit_slot():
     """The store permit's Cash tab slot by the game server's data (packet_shop.inventory_now), or None: not known this
     way, or past the tab's first page (then found by its icon, as before). Two held: a booth's (the Pink, 18 slots)
@@ -1352,6 +1376,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
                                  f"{price * (1 - FEE):,.0f} in our store)")
                     continue
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price, "one": single,
+                        "ck": _copy_key(s.get("copy")) if tab == "equip" else None,   # (find_again's: the copy's own key)
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
