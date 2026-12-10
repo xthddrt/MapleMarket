@@ -1812,3 +1812,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      too". central_server._hot: a room's open orders together expected to make HOT_PROFIT (250,000) or more, or one of
      them alone, go to every live account that can take them (route_room; _hot_claims for a room another account has
      claimed); under it together, by turns as before.
+168. **Minimum profit a unit 20,000 NX / 40,000 the rest / 80,000 equipment and star sets (2026-12-10 ~18:00 CST,
+     linux-home-2).** Owner: "lets reduce it to 20k 40k 80k for the minimum profit instead of 25, 50, 100 push and merge
+     and deploy". buy_rule.MIN_PROFIT_NX 20,000, MIN_PROFIT 40,000, MIN_PROFIT_TOP 80,000 (163's 25,000 / 50,000 /
+     100,000); a shop's offers count at half of them (SHOP_SHARE: 10,000 / 20,000 / 40,000), SHOP_MIN 100,000 unchanged.
+     NPC lots keep their own 25,000 a whole lot (buyer.NPC_MIN_PROFIT; not among the three named).

@@ -24,7 +24,7 @@ FEED = {RING: {"item_id": RING, "kind": "NX piece", "group": "NX", "fair": 40_00
                "sell_at": 40_000.0, "sigma_log10": 0.1, "stock_cap": None, "n_sales": 50, "s_n": 20.0},
         SCROLL: {"item_id": SCROLL, "kind": "stackable", "group": "Scroll", "fair": 100_000.0, "buy_limit": 80_000.0,
                  "sell_at": 100_000.0, "sigma_log10": 0.1, "stock_cap": None, "n_sales": 50, "s_n": 20.0}}
-BIG = 1112216   # (an NX piece at fair 200,000: its bid under the price of a 12,500+ unit, below)
+BIG = 1112216   # (an NX piece at fair 200,000: its bid under the price of a 10,000+ unit, below)
 FEED[BIG] = dict(FEED[RING], item_id=BIG, fair=200_000.0, sell_at=200_000.0)
 
 sent = []
@@ -63,7 +63,7 @@ def shop(pages, seller="Seller", room=4, fresh=True):
             [(r["slot"], r["skipped"]) for r in recs])
 
 
-p13 = 25_800   # (an NX piece at fair 40,000 bought here brings ~13,000 at our list: over half its 25,000, under the whole)
+p13 = 25_800   # (an NX piece at fair 40,000 bought here brings ~13,000 at our list: over half its 20,000, under the whole)
 one13 = BR.list_profit(40_000, p13)
 checks.append(("an NX unit at 25,800 on fair 40,000 brings ~13k: under MIN_PROFIT_NX alone, over SHOP_SHARE of it, and under "
                "its S-curve bid", (BR.SHOP_MIN, BR.SHOP_SHARE, BR.min_profit(nx=True, share=BR.SHOP_SHARE) <= one13 < BR.MIN_PROFIT_NX,
@@ -90,17 +90,17 @@ got, _ = shop([[offer(RING, 13_000)] + [offer(RING, p13) for _ in range(6)]])
 checks.append(("an NX piece at 13,000 (~26k, its minimum met) and 6 of ~13k (~78k): 104k, all 7 ordered; the first an "
                "ordinary order", got, [(1, 1, None)] + [(k, 1, "shop") for k in range(2, 8)]))
 # under SHOP_SHARE a unit: not counted
-p12 = 26_400   # (~12,400 a unit, under 12,500)
+p12 = 29_400   # (~9,400 a unit, under 10,000: half NX's 20,000)
 got, _ = shop([[offer(RING, p12) for _ in range(12)]])
-checks.append(("12 NX pieces of ~12.4k each (~149k, but each under half its minimum): none",
+checks.append(("12 NX pieces of ~9.4k each (~113k, but each under half its minimum): none",
                (BR.list_profit(40_000, p12) < BR.MIN_PROFIT_NX * BR.SHOP_SHARE, got), (True, [])))
 # the S-curve first: an offer over its bid never counts, whatever it brings (owner: "has to satisfy the s-curve too")
 lim = BR.limit_price(dict(BR.SAVED), False, 200_000, 4e6)
-pover = int(BR.list_profit(200_000, 0) - 20_000)   # (~20,000 a unit: over half NX's minimum, under the whole)
-checks.append(("an NX piece at fair 200,000 at ~20k a unit: over its bid", (pover > lim, BR.min_profit(nx=True, share=BR.SHOP_SHARE)
+pover = int(BR.list_profit(200_000, 0) - 15_000)   # (~15,000 a unit: over half NX's minimum, under the whole)
+checks.append(("an NX piece at fair 200,000 at ~15k a unit: over its bid", (pover > lim, BR.min_profit(nx=True, share=BR.SHOP_SHARE)
                <= BR.list_profit(200_000, pover) < BR.MIN_PROFIT_NX), (True, True)))
 got, _ = shop([[offer(BIG, pover) for _ in range(8)]])
-checks.append(("... 8 of them over the bid (~8 x 20k): none", got, []))
+checks.append(("... 8 of them over the bid (~8 x 15k): none", got, []))
 # NPC lots apart: an NPC buy is its own order and adds nothing to the shop's total
 got, _ = shop([[offer(RING, p13) for _ in range(7)] + [offer(ORE, 50, 1000, "Orihalcon Ore")]])
 checks.append(("7 NX pieces of ~13k (~91k) and an NPC lot of 1,000 ores at 50 (NPC 100: 50,000 more there): the NPC order "
@@ -122,7 +122,7 @@ _feed = buyer.feed
 buyer.feed = lambda: FEED
 o = {"item_id": RING, "item_name": "Kitty Chat Ring", "price": p13, "bundle_size": 1, "units": 1}
 checks.append(("order_units: a \"shop\" NX order of ~13k: taken; the same order without the purpose: declined; one of "
-               "~12.4k with it: declined",
+               "~9.4k with it: declined",
                (buyer.order_units(dict(o, purpose="shop")), buyer.order_units(o)[0], buyer.order_units(dict(o, purpose="shop",
                                                                                                          price=p12))[0]),
                ((1, "the rule buys it"), 0, 0)))

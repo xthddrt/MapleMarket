@@ -22,8 +22,8 @@ under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rul
 trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC), a stackable only at a fair of
 buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and an
 offer of any kind only when one unit brings buy_rule.min_profit or more at our list (owner, 2026-12-03; per unit by
-kind since 2026-12-10, OWNER_DECISIONS 163; equipment too, its table's sell price as the fair): NX 25,000, equipment and
-star sets 100,000, the rest 50,000. An NX piece: 1; a stat scroll: the whole offer. The same answer
+kind since 2026-12-10, OWNER_DECISIONS 163 and 168; equipment too, its table's sell price as the fair): NX 20,000,
+equipment and star sets 80,000, the rest 40,000. An NX piece: 1; a stat scroll: the whole offer. The same answer
 on every PC. Equipment: equip_feed.decide, the Equipment tab's rule on a copy's identical sales (owner, 2026-11-21).
 
 An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
