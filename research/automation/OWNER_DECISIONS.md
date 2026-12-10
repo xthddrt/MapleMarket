@@ -1577,3 +1577,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    back to 25). Then (23:10): "in terms of listing for equipments, there is no need to try to avoid duplicates. just
    list the cheapest 18 you can get": equipment copies alike may stand side by side (the 2026-11-27 one-of-each rule
    now for NX, star and bullet sets and Set-up items only).
+143. **The server swaps buyer and seller by fullness only at 29 (2026-12-09 23:25 CST)**: the server made Illusionists
+   the buyer at 22:26 because Counterfeits "was full (25 slots in a tab)" while storage only starts at 26. Owner: "lets
+   do server swap only at 29. because we can do storage now if we need to". central_server.FULL_AT 25 -> 29 (= MUST_AT):
+   the buyer at 29 in a tab swaps with a live seller under 29; ROOM_AT (20) no longer matters for that swap (the
+   short-stock and mesos swaps keep it). The keeper's wait for buy/sell runners was fixed the same evening (4bffa04).

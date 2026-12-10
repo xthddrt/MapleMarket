@@ -129,17 +129,19 @@ c1 = order(100_000)
 checks.append(("no swapping back: an order both can afford is the new buyer's", (pending(B), pending(I)), (1, 0)))
 orders_off()
 
-# the full swap
-beat(B, 57_000_000, fullest=24)
-checks.append(("the buyer at 24 in its fullest tab: still the buyer", buyer(), B))
+# the full swap: only at 29 since storage (owner, 2026-12-09 23:25: "lets do server swap only at 29. because we can do
+# storage now if we need to"; was 25, the seller at 20 or under)
 beat(I, 2_000_000, fullest=21)
-beat(B, 57_000_000, fullest=25)
-checks.append(("the buyer at 25, the seller at 21 (over 20): no swap", buyer(), B))
-st = beat(I, 2_000_000, fullest=20)
-beat(B, 57_000_000, fullest=25)
-checks.append(("the buyer at 25, the seller at 20: the seller is the buyer now", buyer(), I))
+beat(B, 57_000_000, fullest=28)
+checks.append(("the buyer at 28 in its fullest tab (25-28 swapped before storage): still the buyer", buyer(), B))
+beat(I, 2_000_000, fullest=29)
+beat(B, 57_000_000, fullest=29)
+checks.append(("the buyer at 29, the seller at 29 too: no swap", buyer(), B))
+st = beat(I, 2_000_000, fullest=21)
+beat(B, 57_000_000, fullest=29)
+checks.append(("the buyer at 29, the seller at 21 (over the old 20, under 29): the seller is the buyer now", buyer(), I))
 checks.append(("... why: the buyer was full", cs.trader_state(db)["swap"]["why"],
-               "Brahma was full (25 slots in a tab); Illusionists had room (20)"))
+               "Brahma was full (29 slots in a tab); Illusionists had room (21)"))
 d1 = order(100_000)
 checks.append(("... and an order both can afford is its", (pending(I), pending(B)), (1, 0)))
 orders_off()
@@ -272,9 +274,9 @@ checks.append(("its beat reaches the server with its fullest tab: it has the mos
                (ok, traders.role(), traders.multi(), traders.no_store(), traders.may_list(),
                 db.execute("SELECT fullest FROM traders WHERE account = ?", (I,)).fetchone()[0]),
                (True, "buyer", True, True, False, 3)))
-traders.STATUS.update(tabs={"equip": 0, "use": 25, "etc": 0})
+traders.STATUS.update(tabs={"equip": 0, "use": 29, "etc": 0})
 traders.beat(log=lambda *a: None)
-checks.append(("full at 25: the server makes Brahma the buyer; this one is a seller and may list",
+checks.append(("full at 29: the server makes Brahma the buyer; this one is a seller and may list",
                (traders.role(), traders.no_store(), traders.may_list()), ("seller", False, True)))
 db.execute("DELETE FROM traders WHERE account = ?", (B,))
 db.commit()

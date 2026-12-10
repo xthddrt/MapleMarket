@@ -1315,7 +1315,9 @@ def _live_traders(db):
     return out
 
 
-FULL_AT = 25       # the buyer with this many slots used in any one tab (of TAB_SLOTS) is full: a seller takes over
+FULL_AT = 29       # the buyer with this many slots used in any one tab (of TAB_SLOTS) is full: a seller takes over (owner,
+#                    2026-12-09 23:25: "lets do server swap only at 29. because we can do storage now if we need to":
+#                    storage_policy stores a tab of 26+ down to 15; was 25, which swapped before storage could act)
 ROOM_AT = 20       # ... one with this many or fewer in its fullest tab (its store's rows counted: they come back when it
 #                    closes), so the two don't swap back and forth at the line
 MUST_AT = 29       # the buyer with this many in a tab swaps with a seller under it, ROOM_AT or not (owner, 2026-12-09: "swap
