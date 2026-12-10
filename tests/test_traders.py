@@ -284,6 +284,18 @@ checks.append(("Brahma gone: buyer and seller, a store of ours", (traders.role()
 traders._state.update(state=None, at=0.0)
 checks.append(("nothing known from the server: buyer and seller", (traders.role(), traders.may_list()), ("both", True)))
 
+# buyer only (owner, 2026-12-10: "keep brahma as just a buyer only"): the buyer alone too, never a store
+cfg["role"] = "buyer_only"
+traders.beat(log=lambda *a: None)
+alone = (traders.state() or {}).get("you")
+checks.append(("role buyer_only: the only live account (the server says both), still the buyer: no store, takes orders",
+               (alone, traders.role(), traders.no_store(), traders.may_list(), traders.sell_only()),
+               ("both", "buyer", True, False, False)))
+traders._state.update(state=None, at=0.0)
+checks.append(("... and with nothing known from the server", (traders.role(), traders.may_list()), ("buyer", False)))
+cfg.pop("role")
+checks.append(("role removed: buyer and seller again", traders.role(), "both"))
+
 # shop sell only mode: config role "seller_only" (or the old shop_sell_only): its beat says it takes no orders
 cfg["role"] = "seller_only"
 traders.beat(log=lambda *a: None)

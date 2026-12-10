@@ -1492,3 +1492,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    and skipped only rooms 4, 5, 6 and 12 (the ones under a minute old; a busy channel's pass takes ~2.5 min). Owner:
    "i think we should shorten it from 1min to 30 seconds". room_mover.ROOM_FRESH_MIN 0.5 (was 1 since 2026-12-04): a
    room any PC crawled completely in the last 30 s isn't crawled again when a channel starts. Runner-side only.
+138. **Brahma buyer only, Counterfeits off for the storage lesson (2026-12-10)**: owner: "keep brahma as just a buyer
+   only. stop the runner and keeper for counterfeits and record me as i show you how to use the storage to do inventory
+   management. so in this time period only 1 account is buyer seller and that is brahma". Config "role": "buyer_only"
+   (traders.role): the account is the buyer even as the only live account (the server says "both"): no store of ours, it
+   waits in the Entrance for orders, what it buys stays in its inventory. Set on Brahma (:11); Counterfeits' (:8) keeper
+   and runner stopped at 20:20 CST, its game left open for the owner. Runner-side only.

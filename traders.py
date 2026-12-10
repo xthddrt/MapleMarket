@@ -18,6 +18,7 @@ config.local.json, per PC:
     "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")
     "store_slots": 12                 its store permit's slots (18 if not given)
     "role": "seller_only"             our store only, no buy orders (shop sell only mode; "shop_sell_only": true too)
+    "role": "buyer_only"              buy orders only, never a store of ours: the buyer even as the only live account
 
 The buy triggers stay the one-account ones (buy_rule.ACCOUNTS 1). A server without traders (an older one) answers
 nothing: then this account is buyer and seller, as before.
@@ -140,7 +141,12 @@ def state():
 
 
 def role():
-    """"buyer", "seller" or "both" (one live account, or nothing known from the server)."""
+    """"buyer", "seller" or "both" (one live account, or nothing known from the server). Config "role": "buyer_only":
+    always "buyer", alone too (owner, 2026-12-10: "keep brahma as just a buyer only ... in this time period only 1
+    account is buyer seller and that is brahma"): no store of ours, it waits in the Entrance for orders, what it buys
+    stays in its inventory."""
+    if account() is not None and _cfg().get("role") == "buyer_only":
+        return "buyer"
     st = state()
     if account() is None or st is None:
         return "both"
