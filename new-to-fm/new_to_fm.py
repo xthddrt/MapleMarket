@@ -31,10 +31,26 @@ restarted on the same exit, and fm started again, up to STUCK_RESTARTS times. (B
 held for minutes and nothing hit; the stage's "status:" line every 10 s the same (1960, -205); owner: "it looks like
 it got stuck, have reset logic of restarting wayland when it gets stuck in new to fm and resume it".)
 
+A stage that stops by itself on something it doesn't know (its own error: "Shanks: no dialog after the double-click", a
+name box it can't read, a Traceback) is not restarted: the run stops there and leaves the game and launcher as they are,
+the screen saved (logs/new_to_fm-STAGE-HHMMSS.png), for whoever runs it (a Claude session) to look, put it right, and go
+on --from that stage (owner, 2026-12-10: "not just shutdown everything when you run into an unknown. you can just stop
+pass it to the claude, let them figure it out and save a restart": the restart it had took ~3 min and changed nothing
+the stage didn't know). A stall and a silent server, above, still restart: those are the restart's to clear.
+
 A game server that sends nothing for SILENT_S in fm (the display's packet recording, captures/packets) is a dead
 connection: the same restart at once, not after STALL_S. (That same 16:37: the server's last message, then nothing; the
 VPN tunnel had died under the same exit IP, so no drift was seen, and the fight swung at a world that no longer moved.
 In fm the server is never quiet a second: mobs and other players; 25 s at most on the tutorial's empty maps.)
+
+A game build whose island numbers aren't in packet_numbers.py (a game update; new-to-fm/island_numbers.py) is a run that
+can't finish: the fm stage stops at once with maple_island.NO_NUMBERS and the run with it, no restart (a restart can't
+bring numbers). So that the run still leaves what's needed to place them (owner, 2026-12-10: "make it robust so future
+patches it can still functional or be easily made functional"), the proxy's RECORD_ALL (packet_proxy.py) is on for the
+whole run while the game's build lacks any of them, required or optional (looked at before each stage: the build is
+known once the game is installed), and the fm stage plays a short probe first when it can't play; then
+new-to-fm/place_numbers.py on that recording. (An optional one missing, the fm stage plays on and the recording catches
+it where it comes: Shanks's dialog, a level-up's AP.)
 """
 import argparse
 import fcntl
@@ -67,6 +83,8 @@ STALLED = "stalled"      # run_stage's answer for a stage stopped here for no pr
 SILENT_S = 60            # fm with no message from the game server this long: its connection is dead
 SILENT = "silent"        # run_stage's answer for a stage stopped here for a silent server
 CAPTURES = os.path.join(ROOT, "captures", "packets")   # (the display's sandbox records the game's messages here)
+RECORD_ALL = os.path.join(CAPTURES, "RECORD_ALL")     # (packet_proxy.py: every message of the connections made meanwhile)
+NO_NUMBERS = 4           # maple_island.NO_NUMBERS: the game's build has no island numbers
 
 
 class ServerWatch:
@@ -176,6 +194,7 @@ def stop(signum, frame):
     and the next run's stage beside it, two fights pressing keys over each other (work-1 :5, 2026-12-03 15:44-15:48:
     every line twice, pick-ups back and forth, an Enter into the chat)."""
     p = STAGE[0]
+    record_all(False, quiet=True)
     if p is not None and p.poll() is None:
         p.terminate()
         try:
@@ -184,6 +203,33 @@ def stop(signum, frame):
             p.kill()
     let_go()
     sys.exit(f"stopped (signal {signum})")
+
+
+def record_all(on, why="", quiet=False):
+    """The proxy's RECORD_ALL on or off (its connections made from now on); said when it changes (quiet: the run's own
+    end, after its last word)."""
+    if on and not os.path.exists(RECORD_ALL):
+        os.makedirs(CAPTURES, exist_ok=True)
+        open(RECORD_ALL, "w").close()
+        log(f"every message recorded from the game's next connection (captures/packets/RECORD_ALL): {why}")
+    elif not on and os.path.exists(RECORD_ALL):
+        os.remove(RECORD_ALL)
+        if not quiet:
+            log("RECORD_ALL off: the build's island numbers are all known")
+
+
+def numbers_check():
+    """RECORD_ALL on while the game's build lacks an island number a recording can place (island_numbers.missing: the
+    required ones, whose lack stops the fm stage, and the optional ones it does without, npc_talk, ap_up, ..., of those
+    place_numbers.py has a shape for: island_numbers.shaped), off once it has them. A run on such a build so records what
+    place_numbers.py needs as it plays. (One with no shape, quest, sp_up, use_item, would keep it on every run for
+    nothing: each run ~10 MB.)"""
+    import island_numbers as isn
+    build = isn.build_of_game()
+    shaped = isn.shaped()
+    lack = isn.missing(build) + [n for n in isn.missing(build, isn.OPTIONAL) if n in shaped]
+    record_all(bool(lack), f"build {build:#x} lacks {', '.join(lack)}" if build is not None and lack else
+               "the game's build isn't known yet (not installed?)")
 
 
 def end_stage(p):
@@ -264,8 +310,32 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     drift()   # (starts the exit watch now, so it has looked by the time the stages run)
-    t_all, restarts, stucks = time.time(), 0, 0
+    t_all = time.time()
+    sys.path.insert(0, tools)
+    try:
+        run(a, cmds, t_all)
+    finally:
+        record_all(False, quiet=True)
+
+
+def snapshot(stage):
+    """The display as a stopped stage left it, for the look: ', the screen in PATH' ('' when it can't be taken)."""
+    try:
+        import mss
+        import mss.tools
+        path = os.path.join(ROOT, "logs", f"new_to_fm-{stage}-{time.strftime('%H%M%S')}.png")
+        with mss.mss() as m:
+            img = m.grab(m.monitors[0])
+            mss.tools.to_png(img.rgb, img.size, output=path)
+        return f", the screen in {path}"
+    except Exception:   # (no display, no mss: the log's lines only)
+        return ""
+
+
+def run(a, cmds, t_all):
+    restarts = stucks = 0
     for stage in STAGES[STAGES.index(a.start):]:
+        numbers_check()
         while True:
             t0 = time.time()
             log(f"== {stage}")
@@ -275,11 +345,17 @@ def main():
                 break
             # (a stage that stopped by itself or got nowhere: a moved exit may be why, a look of its own through the
             #  tunnel)
+            if code == NO_NUMBERS:   # (the build has no island numbers: no restart brings them)
+                sys.exit(f"stopped at {stage}: the game's build has no island numbers (above). Place them "
+                         "(new-to-fm/README.md, \"After a game update\"), then --from {stage}")
             d = code if isinstance(code, tuple) else drift(look=True)
             if not d:
                 what = {STALLED: f"no progress for {STALL_S} s",
                         SILENT: f"the game server silent for {SILENT_S} s"}.get(code, f"exit {code}")
                 log(f"== {stage}: STOPPED ({what}) in {time.time() - t0:.0f} s")
+                if code not in (STALLED, SILENT):   # (its own stop, on something it doesn't know: for a look, no restart)
+                    sys.exit(f"stopped at {stage} for a look ({what}): the game is left as it is{snapshot(stage)}. The "
+                             f"stage's last lines above say what it met; once it's put right: --from {stage}")
                 if stage in RESUMABLE and stucks < STUCK_RESTARTS:
                     # (stuck: the whole client and its display restarted, then the stage again from wherever the
                     #  character is; a character the server won't move on is what a restart clears)
