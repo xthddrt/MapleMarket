@@ -1353,8 +1353,9 @@ def _account_machine(account):
 #      not tried before): the buyer first, else the seller with the most room (route_room). The next trip is the room
 #      whose open orders together are expected to make the most (_best_room; owner, 2026-12-10, OWNER_DECISIONS 165: a
 #      shop is worth the trip by its offers together; the room of the best single order before).
-#   2. A room with an order worth HOT_PROFIT or more goes to every live account that can take it, at once: the first
-#      there buys (route_room's all, _hot_claims for one already claimed).
+#   2. A room whose open orders together are worth HOT_PROFIT or more goes to every live account that can take it, at
+#      once: the first there buys (route_room's all, _hot_claims for one already claimed; _hot). One order worth it
+#      before 2026-12-10 (owner: "Room total too").
 #   3. An account that can't take an order after all (it reports so: release; or its trip never reports:
 #      reopen_stale_claims) isn't offered it again (_tried); the order is open for the others.
 #   A room no one account can take whole: each order alone, by the same rules.
@@ -1366,8 +1367,9 @@ def _account_machine(account):
 #   TAKING TURNS (owner, 2026-12-10: "for 2 seller logic, lets have it they alternate who goes for buy order if they can
 #   alternate. instead of just one priority buyer"): with DUAL_SELLERS, a room goes first to the account whose last trip
 #   (trip_at: orders handed to it by claim_orders) is the oldest, not to the buyer; one that can't take it (mesos, a full
-#   tab, tried before) leaves it to the other and keeps its turn for the next room. HOT_PROFIT rooms are still raced by
-#   every account that can. The buyer label stays (the full and mesos swaps move it) but no longer decides who goes.
+#   tab, tried before) leaves it to the other and keeps its turn for the next room. HOT_PROFIT rooms (rule 2) are still
+#   raced by every account that can. The buyer label stays (the full and mesos swaps move it) but no longer decides who
+#   goes.
 #   THREE LIVE (owner, 2026-12-10 ~11:00: "i actually don't mind having 3 seller logic. where all 3 are sellers and
 #   there is one that is priority buyer that alternates. lets keep it that way"): the same for any number live, every
 #   one a seller with its store, the rooms going round by turns. (One buyer and two sellers with three live, ac3d6e1,
@@ -1416,8 +1418,9 @@ TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with
 #                    (owner, 2026-12-05: "only if its the orders for that tab. they should still be able to take orders
 #                    for other tabs")
 TAB_OF_KIND = {"equipment": "equip", "stat scroll": "use", "stars": "use", "etc": "etc"}   # (_group_of's kinds; NX: Deco)
-HOT_PROFIT = 250_000   # a room with an order expected to make this much or more goes to every account that can take it
-#                        (owner, 2026-12-07: "raise the race threshold to 250k"; was 200k)
+HOT_PROFIT = 250_000   # a room whose orders together are expected to make this much or more goes to every account that
+#                        can take it (owner, 2026-12-07: "raise the race threshold to 250k"; was 200k; the room's orders
+#                        together since 2026-12-10, owner: "Room total too", one order before)
 SHORT_GAP_S = 30 * 60  # the short-stock swap (_swap_if_short) waits this long after the last swap of any kind: a store
 #                        closed and opened again costs minutes, and the mesos swap mustn't be undone on the next beat
 
@@ -1709,9 +1712,9 @@ def reopen_stale_claims(db):
 
 
 def _hot_claims(db, account, live, max_age_s):
-    """The orders another live account has claimed, no result yet, in a room with a HOT_PROFIT order, that `account` may
-    race for now: made in the last max_age_s, never tried by its machine, the room they together make the most in (as
-    much of it as it can take: the room, else its most profitable order alone). [] for none."""
+    """The orders another live account has claimed, no result yet, in a room they make HOT_PROFIT in together (_hot),
+    that `account` may race for now: made in the last max_age_s, never tried by its machine, the room they together
+    make the most in (as much of it as it can take: the room, else its most profitable order alone). [] for none."""
     me = next((t for t in live if t["account"] == account), None)
     if me is None:
         return []
@@ -1721,7 +1724,10 @@ def _hot_claims(db, account, live, max_age_s):
         f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'claimed' AND claimed_by != ? AND (for_account IS NULL "
         "OR for_account = ?) AND julianday(created_at) >= julianday('now') - ? / 86400.0 ORDER BY id",
         (me["machine"], account, max_age_s))]
-    hot = {(r["channel"], r["room"]) for r in rows if (r["expected_profit"] or 0) >= HOT_PROFIT}
+    rooms = {}
+    for r in rows:
+        rooms.setdefault((r["channel"], r["room"]), []).append(r)
+    hot = {k for k, rs in rooms.items() if _hot(rs)}
     rows = [r for r in rows if (r["channel"], r["room"]) in hot and me["machine"] not in _tried(r)]
     if not rows:
         return []
@@ -1742,13 +1748,13 @@ def _goes_to(o, live, account):
 
 def route_room(orders, live):
     """The accounts a room's open orders go to, together (rules 1 and 2 above): the buyer if it can take them all, else
-    the seller with the most room that can; a room with a HOT_PROFIT order: every account that can. Empty: no one account
-    can take it whole."""
+    the seller with the most room that can; a room whose orders make HOT_PROFIT together (_hot): every account that
+    can. Empty: no one account can take it whole."""
     tried = set().union(*(_tried(o) for o in orders))
     can = [t for t in live if _can_take(t, orders, tried)]
     if not can:
         return set()
-    if any((o.get("expected_profit") or 0) >= HOT_PROFIT for o in orders):
+    if _hot(orders):
         return {t["account"] for t in can}
     if _dual(live) and TAKE_TURNS:   # (whose turn it is, of those that can take it: the other's turn stays its own)
         return {_next_turn(can)["account"]}
@@ -1895,6 +1901,12 @@ def _total(orders):
     return sum(r.get("expected_profit") or 0 for r in orders)
 
 
+def _hot(orders):
+    """True when these orders (one room's) are raced by every account that can take them: together expected to make
+    HOT_PROFIT or more (owner, 2026-12-10: "Room total too"), or one of them alone."""
+    return _total(orders) >= HOT_PROFIT or any((r.get("expected_profit") or 0) >= HOT_PROFIT for r in orders)
+
+
 def _best_room(orders):
     """The orders of the room (channel, room) they together are expected to make the most in, the room of the oldest
     order of equals: the next trip's (claim_orders; owner, 2026-12-10, OWNER_DECISIONS 165: "if the entire store's
@@ -1960,8 +1972,8 @@ def claim_orders(body):
                         "julianday(created_at)) * 86400.0, expected_profit, raced_by, passed_by, seller FROM buy_orders "
                         "WHERE status = 'open' AND (for_account IS NULL OR for_account = ?) ORDER BY id", (account,))]
                     cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account) and here(r)]
-                    # (a room with a HOT_PROFIT order another account claimed: raced at once when it pays more than
-                    #  what's routed here, _hot_claims)
+                    # (a room whose orders another account claimed make HOT_PROFIT together: raced at once when it pays
+                    #  more than what's routed here, _hot_claims)
                     hot = [r for r in _hot_claims(db, account, live, float(body.get("max_age_s") or 180)) if here(r)]
                     room = _best_room(cand) if cand else []
                     if hot and (not room or _total(hot) > _total(room)):

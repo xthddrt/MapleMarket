@@ -9,8 +9,8 @@ tab and whether its store is open (central_server.trader_beat). The server answe
   seller logic", and with three: "where all 3 are sellers and there is one that is priority buyer that alternates") it keeps a
   store as the seller does, closed for each buy trip and set up again after; it is still the one the orders go to first,
   unless the two take turns (the server's "turns", central_server.TAKE_TURNS: the one whose last trip is older goes);
-- "seller": our store between orders; it buys too (a room the buyer can't take, and every room with an order worth
-  central_server.HOT_PROFIT or more).
+- "seller": our store between orders; it buys too (a room the buyer can't take, and every room whose orders together
+  are worth central_server.HOT_PROFIT or more).
 
 The server makes one live account the buyer and swaps it by itself: when the buyer is full (25 slots used in a tab) or
 can't afford an order a seller can, a seller with room becomes the buyer (central_server._swap_if_full, _swap_for_mesos;

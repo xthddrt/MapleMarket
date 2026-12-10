@@ -467,6 +467,18 @@ checks.append(("... and Illusionists keeps its turn for the next room", (cs.trad
 order(900_000, room=15, profit=cs.HOT_PROFIT)
 checks.append(("... a HOT_PROFIT room: both go for it, turns or not", (pending(I), pending(B)), (1, 1)))
 orders_off()
+# (owner, 2026-12-10: "Room total too"): a room whose orders together make HOT_PROFIT is raced, none of them alone does;
+# under it together: by turns
+for s in (1, 2, 3):
+    order(100_000, room=19, profit=100_000, slot=s, seller=f"h{s}")
+checks.append(("... a room of 3 x 100,000 (300,000 together): both go for it",
+               (pending(I), pending(B)), (3, 3)))
+orders_off()
+for s in (1, 2):
+    order(100_000, room=20, profit=100_000, slot=s, seller=f"h{s}")
+checks.append(("... a room of 2 x 100,000 (200,000 together): one goes, by turns",
+               sorted((pending(I), pending(B))), [0, 2]))
+orders_off()
 cs.TAKE_TURNS = False
 order(100_000, room=16)
 checks.append(("turns off: the buyer first again", (cs.trader_state(db)["next_turn"], pending(I), pending(B)), (None, 0, 1)))

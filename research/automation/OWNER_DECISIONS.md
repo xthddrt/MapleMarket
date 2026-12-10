@@ -1807,3 +1807,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      (data-retired; their pages, data and the on-request rebuild, mm-refresh-tabs, kept). The Fair tab says how the fair
      is made now (min(S, Q / premium) but NX, the credible low) and shows each item's "Fair from"; the Buyers tab marks a
      "shop" or "npc" order and states the buy rule and the coordination.
+167. **A room is raced by its orders together (2026-12-10 ~17:50 CST, linux-home-2).** Asked whether a room whose orders
+     together bring 250,000+ should be raced by every account too, or only a single 250,000+ order; owner: "Room total
+     too". central_server._hot: a room's open orders together expected to make HOT_PROFIT (250,000) or more, or one of
+     them alone, go to every live account that can take them (route_room; _hot_claims for a room another account has
+     claimed); under it together, by turns as before.
