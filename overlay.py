@@ -52,8 +52,8 @@ def _alive(pid):
 def close(log=print, force=False):
     """This game's overlay ended if it is running; the number of its processes ended (0: none, off, or looked at less
     than CHECK_S ago). Never raises: the overlay is not worth a failed login."""
-    if not CLOSE or (not force and time.time() - _LAST[0] < CHECK_S):
-        return 0
+    if not CLOSE or not os.environ.get("MM_DISPLAY") or (not force and time.time() - _LAST[0] < CHECK_S):
+        return 0   # (MM_DISPLAY: only a display's runner, set by its keeper; never a test or a tool run by hand)
     _LAST[0] = time.time()
     try:
         pids = _pids()

@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -23,7 +24,12 @@ ps = ("101 C:\\Nexon\\Library\\maplestorycw\\appdata\\MapleStory.exe -nxl x\n"
       "106 grep DwarfAxe.exe\n")
 saved = (subprocess.run, os.kill, arm.LINUX, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S)
 sent, logs, alive = [], [], set()
+saved_md = os.environ.get("MM_DISPLAY")
 try:
+    os.environ.pop("MM_DISPLAY", None)
+    subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
+    checks.append(("not a display's runner (no MM_DISPLAY): nothing", overlay.close(logs.append, force=True), 0))
+    os.environ["MM_DISPLAY"] = ":99"
     subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
     arm._own_prefix = lambda pid: pid in ("101", "102", "103", "104", "106")
     overlay._mb = lambda pid: 290
@@ -69,7 +75,17 @@ try:
     overlay._LAST[0] = 0.0
     checks.append(("an error: logged, not raised", (overlay.close(logs.append), "couldn't close it" in logs[-1]),
                    (0, True)))
+    arm.LINUX = True
+    subprocess.run = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)
+    alive.update({103})
+    sent.clear()
+    overlay._LAST[0] = time.time()
+    checks.append(("the game just started (force): looked at even within the minute",
+                   (overlay.close(logs.append, force=True), sorted({p for p, _ in sent})), (2, [103, 104])))
 finally:
+    os.environ.pop("MM_DISPLAY", None)
+    if saved_md is not None:
+        os.environ["MM_DISPLAY"] = saved_md
     subprocess.run, os.kill, arm.LINUX, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S = saved
 
 bad = 0

@@ -353,7 +353,7 @@ def ensure_in_game(hwnd, log=print):
                 # a round (account_recover's own 30-minute guard)
                 new = restart_client("the game isn't open", log)
                 if new is not None:
-                    return _login_try(new, log, may_restart=False) and _restarted()
+                    return _login_try(new, log, may_restart=False) and _restarted(log)
             if hwnd is not None and _login_try(hwnd, log, may_restart=first):
                 if fails:
                     log(f"  login: in the game after {fails} failed tries")
@@ -666,9 +666,11 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
                              f"not in the game after {LOAD_TIMEOUT_S} s at the login (last screen: {last})", log,
                              fresh=noshow, force=noshow)
         if new is not None:
-            return _login_try(new, log, may_restart=False) and _restarted()
+            return _login_try(new, log, may_restart=False) and _restarted(log)
     return False
 
 
-def _restarted():
+def _restarted(log=print):
+    import overlay
+    overlay.close(log, force=True)   # (the game just started: its overlay too; 2026-12-10, Brahma's start)
     raise GameRestarted("the game was started again (stuck at the login)")
