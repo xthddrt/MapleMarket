@@ -64,8 +64,19 @@ checks.append(("...a sale's slot: its copy's serial; another item there or past 
 store_policy.save_open_rows(robes, T0, slots=slots[:2])
 checks.append(("...a server list of other listings (another shop's): no slots kept",
                "slots" in json.load(open(store_policy.OPEN_ROWS)), False))
-store_policy.save_open_rows(robes, T0, slots=slots)
 import packet_shop  # noqa: E402
+store_policy.save_open_rows(robes, T0)
+_feed, _ss = packet_shop.FEED, packet_shop.store_slots
+packet_shop.FEED, packet_shop.store_slots = object(), lambda since: slots
+try:
+    why = store_policy.fill_slots()
+finally:
+    packet_shop.FEED, packet_shop.store_slots = _feed, _ss
+checks.append(("fill_slots: an opening without them gets them later", (why, json.load(open(store_policy.OPEN_ROWS)).get("slots")),
+               ("kept", [list(x) for x in slots])))
+checks.append(("...packets off: said", store_policy.fill_slots() if False else (store_policy.save_open_rows(robes, T0),
+               store_policy.fill_slots())[1], "packets off"))
+store_policy.save_open_rows(robes, T0, slots=slots)
 store_policy.STORE_SALES = os.path.join(tmp, "store_sales.jsonl")
 store_policy.BUYER_PROFILES = os.path.join(tmp, "buyer_profiles.jsonl")
 _ps = (packet_shop.store_sold, packet_shop.item_name)

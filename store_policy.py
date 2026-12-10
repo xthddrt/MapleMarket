@@ -259,11 +259,7 @@ def save_open_rows(rows, opened_ts=None, slots=None):
     same listings: each sale's copy (record_packet_sales; owner, 2026-12-09, the Blue Sauna Robe paid 560,000 "sold" at
     112,999: the Buyers tab took the sale for the wrong copy)."""
     opened_ts = opened_ts or time.time()
-    same = lambda: sorted((r["item_id"], r["price"]) for r in rows) == sorted((s[0], s[1]) for s in slots)   # noqa: E731
-    try:
-        slots = [list(s) for s in slots] if slots and same() else None
-    except (KeyError, TypeError, IndexError):
-        slots = None
+    slots = same_slots(rows, slots)
     with open(OPEN_ROWS, "w", encoding="utf-8") as f:
         json.dump(dict({"opened_at": opened_ts, "rows": rows}, **({"slots": slots} if slots else {})), f)
     try:
@@ -273,6 +269,46 @@ def save_open_rows(rows, opened_ts=None, slots=None):
                 **({"slots": slots} if slots else {})), ensure_ascii=False) + "\n")
     except (OSError, TypeError, ValueError, AttributeError):
         pass
+
+
+def same_slots(rows, slots):
+    """The game server's slots as lists when they hold the rows' listings (item and price, any order), else None."""
+    try:
+        if slots and sorted((r["item_id"], r["price"]) for r in rows) == sorted((s[0], s[1]) for s in slots):
+            return [list(s) for s in slots]
+    except (KeyError, TypeError, IndexError):
+        pass
+    return None
+
+
+def fill_slots():
+    """The open store's slots (packet_shop.store_slots) put beside its opening rows when they aren't there yet (the
+    opening's try found none: Brahma's 2026-12-10 00:07 opening). -> "kept" (there already, or put now), "no rows",
+    "packets off", "no list of our store recorded", or "another list (not our store's listings)"."""
+    try:
+        d = json.load(open(OPEN_ROWS, encoding="utf-8"))
+    except (OSError, ValueError):
+        return "no rows"
+    if d.get("slots"):
+        return "kept"
+    import packet_shop
+    if packet_shop.FEED is None:
+        return "packets off"
+    try:
+        got = packet_shop.store_slots(float(d.get("opened_at") or time.time()) - 900)
+    except Exception:   # noqa: BLE001
+        got = None
+    if not got:
+        return "no list of our store recorded"
+    slots = same_slots(d.get("rows") or [], got)
+    if not slots:
+        return "another list (not our store's listings)"
+    d["slots"] = slots
+    tmp = OPEN_ROWS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(tmp, OPEN_ROWS)
+    return "kept"
 
 
 def slot_serial(slot, item_id):
@@ -316,6 +352,10 @@ def record_packet_sales(log=print):
         with open(STORE_SALES, encoding="utf-8") as f:
             old = [json.loads(line) for line in f if line.strip()]
     except (OSError, ValueError):
+        pass
+    try:   # (the copies' serials beside the opening rows, if the opening didn't get them)
+        fill_slots()
+    except OSError:
         pass
     logged = [r for r in old if r["session"] == old[-1]["session"]] if old else []
     key = lambda r: (r["buyer"], r["item_id"], r["units"], r["paid"])   # noqa: E731

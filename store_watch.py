@@ -121,6 +121,12 @@ def watch_until_buying(log=print):
             slots = None
         store_policy.save_open_rows([dict(r, sold=False) for r in first if not r.get("sold")] +
                                     [r for r in first if r.get("sold")], opened_ts, slots=slots)
+        try:
+            why = store_policy.fill_slots()
+        except OSError as e:
+            why = repr(e)
+        log(f"store watch: each copy's serial {'kept' if why == 'kept' else 'not kept: ' + why} (the Buyers tab's "
+            f"sale matching)")
         known = store_policy.open_rows(first)
     opened, opened_ts = known
     cash_ok = None   # (the last good reading: while the store is open its mesos only go up)
