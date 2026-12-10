@@ -51,6 +51,7 @@ KEEPER_TAG = "storagekeeper"    # his name tag's second line ("Scrooge" over "St
 TAG_BOX = (0, 0, 1366, 420)     # where his tag is looked for: the top of the screen (the ledge)
 ABOVE_TAG = 45                  # his body this far above the tag's middle (the owner's double-click: y 103, tag at 147)
 KEEPER_DOT = 54.5               # the minimap x under him (Counterfeits stood there, his tag straight above, 20:40)
+SETTLE_S = 1.0                  # under him: the camera's catch-up before his tag is read
 KEEPER_FLOOR = 1                # (room_mover.FLOORS index) ... on floor 1: his ledge is above it (the owner's trip, 20:31,
 #                                 and ours: all on floor 1). From the ground his tag isn't in view: the runner's first
 #                                 trip, 21:36, walked the ground to 54.5 (beside the exit) and gave up
@@ -388,13 +389,15 @@ def _keeper(hwnd):
     return next(((x, y) for w, x, y in _words(hwnd, TAG_BOX) if KEEPER_TAG in _letters(w)), None)
 
 
-def _steady_keeper(hwnd, timeout=3.0):
-    """His tag where it stays: two reads 0.3 s apart within a few pixels (the camera settles after a walk or a drop),
-    or None: not in view by the end."""
+def _steady_keeper(hwnd, timeout=8.0):
+    """His tag where it stays: two reads 0.3 s apart within a few pixels (the camera settles after a walk, a drop or the
+    floor's portal; owner, 2026-12-10: "go to first floor portal up and wait you will always see him"), or None: not in
+    view by the end. (3 s wasn't enough: 21:41 both came up the portal under him and gave up; an OCR read is ~0.8 s.)"""
+    time.sleep(SETTLE_S)
     end, last = time.time() + timeout, None
     while True:
         tag = _keeper(hwnd)
-        if tag is not None and last is not None and abs(tag[0] - last[0]) <= 4 and abs(tag[1] - last[1]) <= 4:
+        if tag is not None and last is not None and abs(tag[0] - last[0]) <= 6 and abs(tag[1] - last[1]) <= 6:
             return tag
         if time.time() >= end:
             return None
