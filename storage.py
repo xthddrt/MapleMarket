@@ -66,6 +66,7 @@ BOX = (560, 330, 830, 445)      # the boxes after a double-click ("How many ..."
 TIP = (6, -6, 360, 26)          # a tooltip's first line (the item's name), from the cursor: x0, y0, x1, y1
 MATCH = 0.8                     # a tooltip's name this alike (difflib, letters only) is the item
 OPEN_S, BOX_S, SERVER_S = 4.0, 3.0, 4.0
+TAKE_BOX_S = 5.0   # (a take's first box: Brahma's Wooden Top 2026-12-09 23:35 came after the 3 s, right after a put)
 LEDGER = os.path.join(sr.ROOT, "logs", "storage.json")
 STEPS_LOG = os.path.join(sr.ROOT, "logs", "storage.jsonl")
 REFUSED = os.path.join(sr.ROOT, "logs", "storage_refused.json")   # items the game won't store: {item_id: when}
@@ -507,26 +508,44 @@ def close_window(hwnd, log=print):
     if p is False or (p is None and not is_open(hwnd)):
         return True
     feeds = _feeds()
-    t0 = time.time_ns()
-    sr.click(hwnd, *EXIT, jitter_x=3, jitter_y=2)
-    end = time.time() + 2.5
-    while time.time() < end:
-        time.sleep(0.2)
-        if _request_since(t0, "close", _feeds()) or (not feeds or time.time() > end - 1.5) and not is_open(hwnd):
-            log("  storage closed")
-            _SESSION["feed"] = None
-            return True
+    for k in range(3):
+        if k:   # (a box over the window: EXIT does nothing under it; Esc cancels it, then EXIT again)
+            log("  storage: EXIT didn't close it: Esc (a box over it?), then EXIT again")
+            sr.press_key("esc")
+            time.sleep(0.4)
+        t0 = time.time_ns()
+        sr.click(hwnd, *EXIT, jitter_x=3, jitter_y=2)
+        end = time.time() + 2.5
+        while time.time() < end:
+            time.sleep(0.2)
+            if _request_since(t0, "close", _feeds()) or (not feeds or time.time() > end - 1.5) and not is_open(hwnd):
+                log("  storage closed")
+                _SESSION["feed"] = None
+                return True
+            if _packets_open() is False:   # (the Esc closed it)
+                log("  storage closed")
+                _SESSION["feed"] = None
+                return True
     log("  storage: EXIT didn't close it")
     return False
 
 
-def _through_boxes(hwnd, last, what):
+def _through_boxes(hwnd, last, what, first_s=BOX_S):
     """Enter on each box of a double-click until `last` ("fee" or "recover"): a stack's count box first (all of it).
-    "refused" (the game won't store it): its OK pressed, "refused" returned."""
-    for _ in range(3):
-        kind = _box(hwnd)
+    "refused" (the game won't store it): its OK pressed, "refused" returned. None known in time: Esc (a box that came
+    late, or one not known, cancelled: EXIT does nothing under it; Brahma 2026-12-09 23:35, Wooden Top: "it tried to
+    close storage but it didn't close the popup first"), and what the box's place read is said."""
+    for k in range(3):
+        kind = _box(hwnd, first_s if k == 0 else BOX_S)
         if kind is None:
-            raise Failed(f"no box after double-clicking {what}")
+            words = " ".join(w for w, _, _ in _words(hwnd, BOX))
+            try:   # (the screen as it was, for what the box was: logs/, never pushed)
+                sr.grab(hwnd).save(os.path.join(sr.ROOT, "logs", f"storage_nobox_{time.strftime('%Y%m%d_%H%M%S')}.png"))
+            except Exception:   # noqa: BLE001
+                pass
+            sr.press_key("esc")
+            time.sleep(0.3)
+            raise Failed(f"no box known after double-clicking {what} (its place read {words!r}; Esc pressed)")
         sr.react()   # (the box seen before its Enter: the owner's came ~0.2 s after it showed)
         sr.press_key("enter")
         if kind in (last, "refused"):
@@ -658,7 +677,7 @@ def take_at(hwnd, tab, i, log=print):
     packets = bool(feeds) and _SESSION["feed"] is not None
     t0 = time.time_ns()
     sr.click(hwnd, *at, double=True, jitter_x=3, jitter_y=3)
-    _through_boxes(hwnd, "recover", it["name"])
+    _through_boxes(hwnd, "recover", it["name"], first_s=TAKE_BOX_S)
     end = time.time() + SERVER_S
     while time.time() < end:
         hit = _message_since(t0, ("take",), _feeds()) if feeds else None
