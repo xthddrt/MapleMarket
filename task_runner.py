@@ -740,7 +740,9 @@ try:
                         if orders.pending():
                             continue
                     if (in_game and sr.find_anchor(sr.grab(hwnd)) is None
-                            and store.holds_nothing() and not traders.no_store()):
+                            and store.holds_nothing() and traders.role() != "buyer"):
+                        # (the buyer of two accounts holding nothing stays in the game for its orders, with a store of
+                        #  its own (dual sellers) or not; traders.no_store)
                         # (owner, 2026-11-25: "lets just turn off the brahma accounts scraper logic when no items. lets
                         #  log out of that account but have it ready to be logged in when a buy order comes", "at the
                         #  login on the client step while idling"; it scraped while it held nothing for a morning

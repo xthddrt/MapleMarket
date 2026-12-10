@@ -4,7 +4,9 @@ server's number), whether it can take an order now, its store's slots, how many 
 tab and whether its store is open (central_server.trader_beat). The server answers with this account's role:
 
 - "both": the only live account: buyer and seller at once, as the lone buyer always was;
-- "buyer": no store of ours; it waits in the Free Market's Entrance for orders (room_mover.to_wait_spot);
+- "buyer": no store of ours; it waits in the Free Market's Entrance for orders (room_mover.to_wait_spot). With dual
+  sellers (the server's "dual", central_server.DUAL_SELLERS; owner, 2026-12-10: "so a dual seller logic") it keeps a
+  store as the seller does, closed for each buy trip and set up again after; it is still the one the orders go to first;
 - "seller": our store between orders; it buys too (a room the buyer can't take, and every room with an order worth
   central_server.HOT_PROFIT or more).
 
@@ -161,8 +163,11 @@ def multi():
 
 def no_store():
     """True while this account is the buyer of two or more: no store of ours, and never logged out for holding nothing;
-    it waits in the Entrance (room_mover.to_wait_spot). The server's role, read as it's needed."""
-    return role() == "buyer"
+    it waits in the Entrance (room_mover.to_wait_spot). The server's role, read as it's needed. Not with dual sellers
+    (the server's "dual"): the buyer keeps a store too. Config "role": "buyer_only": never a store."""
+    if account() is not None and _cfg().get("role") == "buyer_only":
+        return True
+    return role() == "buyer" and not (state() or {}).get("dual")
 
 
 def may_list():

@@ -1692,3 +1692,12 @@ this file behind the live code); each cites the commit that carries the owner's 
        or over our list; every variant with the price-down fix): today's fair +105.8M revenue less spent (1,656 trades,
        185.7M spent, 186 lots unsold); credible-low fair +108.0M (1,343, 139.5M, 0 losses); with the 1M filter +108.7M
        (1,271, 136.7M, 119 lots unsold). The credible low as the fair outright: -441.7M (NX asks over their sales).
+156. **Dual sellers: the buyer keeps a store too (2026-12-10 ~08:45 CST, linux-home-2).** Owner: "lets set this up so
+     that both buyer sellers are selling. but one of the is priority buyer. so only they will close shop and go buy when
+     buy trigger comes except when its 250k or more", then "so a dual seller logic". central_server.DUAL_SELLERS (on):
+     the trader state says "dual", and the buyer (traders.no_store false) sets its store up between orders, closes it
+     for each buy trip and sets it up again after, as the seller does; holding nothing, it stays in the game (no logout).
+     The routing is as it was: a room goes to the buyer first; a seller only on a room with an order expected to make
+     HOT_PROFIT (250k) or more (a race), or one the buyer can't take (its mesos short, its tab full, it handed the order
+     back). The short-stock swap is off (both stores list what they hold); the full and mesos swaps stand. Config
+     "role": "buyer_only" still keeps no store. The Buyers tab says "priority buyer (and seller)".

@@ -1350,6 +1350,12 @@ def _account_machine(account):
 #   3. An account that can't take an order after all (it reports so: release; or its trip never reports:
 #      reopen_stale_claims) isn't offered it again (_tried); the order is open for the others.
 #   A room no one account can take whole: each order alone, by the same rules.
+#   DUAL SELLERS (owner, 2026-12-10: "lets set this up so that both buyer sellers are selling. but one of the is priority
+#   buyer. so only they will close shop and go buy when buy trigger comes except when its 250k or more", "so a dual
+#   seller logic"): the buyer keeps a store too (the state's "dual": traders.no_store), closed for each buy trip and set
+#   up again after it; the rules above stand (the buyer first; a seller on a HOT_PROFIT room, or one the buyer can't
+#   take). No short-stock swap then (_swap_if_short: both stores list what they hold); full and mesos swaps stand.
+DUAL_SELLERS = True
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -1576,9 +1582,10 @@ def _swap_if_short(db, live):
     """A seller whose stock can't fill its store, with room to buy (ROOM_AT), and a buyer whose stock would fill more
     rows of a store: the seller is the buyer from now, so the stock goes on sale (owner, 2026-12-06: "add a swap logic
     where illusionist didn't even have enough items to fill out their entire shop. that should also be a swap trigger").
-    Not within SHORT_GAP_S of the last swap. Its account, or None: no swap."""
+    Not within SHORT_GAP_S of the last swap, nor with DUAL_SELLERS (the buyer's store lists its stock too). Its account,
+    or None: no swap."""
     buyer = _buyer(live)
-    if buyer is None:
+    if buyer is None or DUAL_SELLERS:
         return None
     b = next(t for t in live if t["account"] == buyer)
     try:
@@ -1764,7 +1771,7 @@ def trader_state(db, account=None):
             #  traders.sell_only, sell_only_until)
             "sell_only": {"until": (shift["until"] if shift["on"] else shift["since"]).timestamp()}
             if shift and shift["stage"] in ("sell_only", "off") else None,
-            "full_at": FULL_AT, "room_at": ROOM_AT,
+            "full_at": FULL_AT, "room_at": ROOM_AT, "dual": DUAL_SELLERS,   # (the buyer keeps a store too)
             "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}
 
 
@@ -4632,7 +4639,7 @@ def buyers_api(url):
         st = trader_state(db)   # (each account's role now and the last swap: owner, 2026-12-05, "if they are designated
         for a in out["accounts"]:   # as buyer or seller. and the time of last swap and why")
             a["role"] = st["roles"].get(a["account"])
-        out["swap"] = st["swap"]
+        out["swap"], out["dual"] = st["swap"], st.get("dual")
         out["edge"] = None
         if os.path.exists(EDGE_DB_PATH):
             edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)

@@ -153,7 +153,9 @@ const sellable = h => h.items.filter(r => r.paid != null && r.fair != null);
 // An account's role by the server (buyer: no store; seller: its store, buys too), and the last swap: when and why (owner,
 // 2026-12-05: "if they are designated as buyer or seller. and the time of last swap and why")
 function role(a) {
-  const r = a.role === "both" ? "buyer and seller" : a.role || (a.sell_only ? "seller only" : "—");
+  // (dual sellers, central_server.DUAL_SELLERS: the buyer keeps a store too and goes first for the orders)
+  const r = a.role === "both" ? "buyer and seller" : a.role === "buyer" && data.dual ? "priority buyer (and seller)"
+    : a.role || (a.sell_only ? "seller only" : "—");
   const sw = data.swap, since = sw && sw.at && (a.role === "buyer" || a.role === "seller");
   return `<b>${esc(r)}</b>` + (since ? ` <span class="muted">· last swap ${when(sw.at)}: ${esc(sw.why || "no reason recorded")}</span>` : "");
 }

@@ -31,6 +31,7 @@ B, I = "Brahma", "Illusionists"
 MB, MI = "linux4", "linux-home-2-E"
 MACHINE = {B: MB, I: MI}
 cs.TOKEN = "t0ken"
+cs.DUAL_SELLERS = False   # (the one-buyer rules first; dual sellers where they are checked)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -308,6 +309,13 @@ checks.append(("its beat reaches the server with its fullest tab: it has the mos
                (ok, traders.role(), traders.multi(), traders.no_store(), traders.may_list(),
                 db.execute("SELECT fullest FROM traders WHERE account = ?", (I,)).fetchone()[0]),
                (True, "buyer", True, True, False, 3)))
+# dual sellers (owner, 2026-12-10: "so a dual seller logic"): the buyer keeps a store too
+cs.DUAL_SELLERS = True
+traders.beat(log=lambda *a: None)
+checks.append(("dual sellers: still the buyer, but a store of its own (may list)",
+               (traders.role(), traders.no_store(), traders.may_list()), ("buyer", False, True)))
+cs.DUAL_SELLERS = False
+traders.beat(log=lambda *a: None)
 traders.STATUS.update(tabs={"equip": 0, "use": 29, "etc": 0})
 traders.beat(log=lambda *a: None)
 checks.append(("full at 29: the server makes Brahma the buyer; this one is a seller and may list",
@@ -322,7 +330,9 @@ checks.append(("nothing known from the server: buyer and seller", (traders.role(
 
 # buyer only (owner, 2026-12-10: "keep brahma as just a buyer only"): the buyer alone too, never a store
 cfg["role"] = "buyer_only"
+cs.DUAL_SELLERS = True   # (buyer_only keeps no store with dual sellers too)
 traders.beat(log=lambda *a: None)
+cs.DUAL_SELLERS = False
 alone = (traders.state() or {}).get("you")
 checks.append(("role buyer_only: the only live account (the server says both), still the buyer: no store, takes orders",
                (alone, traders.role(), traders.no_store(), traders.may_list(), traders.sell_only()),
@@ -428,6 +438,13 @@ checks.append(("the seller's stock not known (a runner before it): no swap", buy
 beat(I, 2_000_000, fullest=5, store_open=True, stock=12, slots=12)
 beat(B, 57_000_000, fullest=10, stock=30)
 checks.append(("a 12-slot store filled by 12: not short, no swap", buyer(), B))
+cs.DUAL_SELLERS = True   # (dual sellers: both stores list, so no short-stock swap)
+cs._make_buyer(db, B, "test"); db.commit()
+beat(B, 57_000_000, fullest=10, stock=30)
+beat(I, 2_000_000, fullest=5, store_open=True, stock=6)
+checks.append(("dual sellers: the seller short (6), the buyer's fills 18: no swap; the state says dual",
+               (buyer(), cs.trader_state(db)["dual"]), (B, True)))
+cs.DUAL_SELLERS = False
 # (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
 beat(I, 2_000_000, fullest=28)
 beat(B, 57_000_000, fullest=29)
