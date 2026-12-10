@@ -28,7 +28,9 @@ logs/storage.jsonl has every step.
 
     MM_DISPLAY=:8 linux/own_display.sh .venv/bin/python tests/storage_live.py put <item_id> | take <item_id> | show
 """
+import contextlib
 import difflib
+import functools
 import json
 import os
 import re
@@ -60,6 +62,41 @@ STEPS_LOG = os.path.join(sr.ROOT, "logs", "storage.jsonl")
 
 class Failed(Exception):
     pass
+
+
+_TAB = [None]   # our inventory's tab open in his window (None: not known, or the window closed)
+
+
+def switch_tab(tab):
+    """True when `tab` must be clicked: another one is open, or none known since the window opened. The tab stays open
+    for the next item (owner, 2026-12-10: "you don't have to constantly reclick the tab. you stay in that same tab until
+    you switch it")."""
+    if _TAB[0] == tab:
+        return False
+    _TAB[0] = tab
+    return True
+
+
+def _paced(f):
+    @functools.wraps(f)
+    def run(*a, **kw):
+        with pace():
+            return f(*a, **kw)
+    return run
+
+
+@contextlib.contextmanager
+def pace():
+    """Storage at the fastest people's pace, never faster (owner, 2026-12-10: "make sure when you use storage to use
+    humanized speed, you went lightning fast. so just a variance top 90 percentile fast not unhuman fast"): sr.RUSH, the
+    buy trip's top-10% timings (shop_reader.RUSH_*: the look at a new target or box, glides by distance, the rest before
+    a press, keys held, each random within its range), whatever pace the process had (a scraper's has none of these)."""
+    was = sr.RUSH
+    sr.RUSH = True
+    try:
+        yield
+    finally:
+        sr.RUSH = was
 
 
 def _letters(s):
@@ -160,12 +197,20 @@ def _box(hwnd, timeout=BOX_S):
 def _tooltip(hwnd, x, y):
     """The item's name in the tooltip of cell (x, y): the cursor rested there first."""
     left, top, _, _ = sr.client_rect(hwnd)
+    cx, cy = sr.gio.cursor_pos()
+    if abs(cx - left - x) < PITCH[0] and abs(cy - top - y) < PITCH[1]:
+        # (the cursor on that cell already, the list closed up under it after a take-out: the old item's tooltip stays
+        #  until the cursor moves, so off the cell and back; 2026-12-09 20:43:49, cell 17 still named the scroll just
+        #  taken out)
+        sr.move_mouse(left + x, top + y - PITCH[1])
+        time.sleep(0.15)
     sr.move_mouse(left + x, top + y)
     time.sleep(0.45)
     words = _words(hwnd, (x + TIP[0], y + TIP[1], x + TIP[2], y + TIP[3]))
     return words[0][0] if words else ""
 
 
+@_paced
 def open_window(hwnd, log=print):
     """His window open, from anywhere in the Free Market (out to the Entrance first; our own store must be closed
     before). Raises Failed."""
@@ -182,6 +227,7 @@ def open_window(hwnd, log=print):
     if tag is None:
         raise Failed("no Storage Keeper in view")
     t0 = time.time()
+    _TAB[0] = None
     sr.click(hwnd, tag[0], tag[1] - ABOVE_TAG, double=True, jitter_x=3, jitter_y=3)
     end = time.time() + OPEN_S
     while not is_open(hwnd):
@@ -191,7 +237,9 @@ def open_window(hwnd, log=print):
     log(f"  storage open ({time.time() - t0:.1f}s)")
 
 
+@_paced
 def close_window(hwnd, log=print):
+    _TAB[0] = None
     if not is_open(hwnd):
         return True
     sr.click(hwnd, *EXIT, jitter_x=3, jitter_y=2)
@@ -211,6 +259,7 @@ def _through_boxes(hwnd, last, what):
         kind = _box(hwnd)
         if kind is None:
             raise Failed(f"no box after double-clicking {what}")
+        sr.react()   # (the box seen before its Enter: the owner's came ~0.2 s after it showed)
         sr.press_key("enter")
         if kind == last:
             return
@@ -218,6 +267,7 @@ def _through_boxes(hwnd, last, what):
     raise Failed(f"the boxes for {what} didn't end")
 
 
+@_paced
 def put(hwnd, item_id, name=None, log=print):
     """One stack of item_id from our inventory into storage (its window open): its tab, its cell (checked by the
     tooltip's name), double-click, the boxes; done when the game server empties its slot and takes FEE mesos. Returns
@@ -235,8 +285,9 @@ def put(hwnd, item_id, name=None, log=print):
     at = cell(HELD_CELL0, held_index(inv[tab], pos))
     if at is None:
         raise Failed(f"{name} is past the {COLS * ROWS} cells in view of the {tab} tab (slot {pos})")
-    sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
-    time.sleep(0.3)
+    if switch_tab(tab):
+        sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
+        time.sleep(0.3)
     read = _tooltip(hwnd, *at)
     if not same_name(read, name):
         raise Failed(f"the {tab} tab's cell for slot {pos} shows {read!r}, not {name}")
@@ -257,6 +308,7 @@ def put(hwnd, item_id, name=None, log=print):
     raise Failed(f"the game server didn't confirm {name} stored (slot {pos} still held, or no -{FEE} mesos)")
 
 
+@_paced
 def take(hwnd, item_id, log=print):
     """The first stored stack of item_id back into our inventory (his window open): its cell (the order it went in,
     checked by the tooltip's name), double-click, the boxes; done when the game server puts it in a slot. Returns the

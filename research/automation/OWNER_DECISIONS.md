@@ -1514,3 +1514,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    each step done only when the game server's own messages say so (the slot emptied and 100 mesos less; the item back
    in a slot). What's stored is kept in logs/storage.json (the storage's own messages aren't recorded). Replicated live
    on :8 20:41: 2 stored, 2 taken out. Not called by the runner yet: when to store what is the owner's to say.
+   Then: "make sure when you use storage to use humanized speed, you went lightning fast. so just a variance top 90
+   percentile fast not unhuman fast": every step at sr.RUSH (the buy trip's top-10% timings), a look at each box
+   before its Enter; "you don't have to constantly reclick the tab. you stay in that same tab until you switch it":
+   the tab clicked only when another is wanted (storage.switch_tab). Live 20:44: 3 in, 3 out, one tab click.

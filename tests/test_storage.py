@@ -60,6 +60,21 @@ checks.append(("the ledger kept in order; an item's first stored cell", (len(sto
                storage.stored_index(storage.stored(), 1000 + 17), storage.stored_index(storage.stored(), 1000 + 15)),
                (17, 13, None)))
 
+# the pace (owner, 2026-12-10: "use humanized speed ... top 90 percentile fast not unhuman fast"): every step in RUSH
+sr = storage.sr
+seen = []
+with storage.pace():
+    seen.append((sr.RUSH, sr.rush()))
+checks.append(("pace(): the fastest people's timings inside, the process's own after", (seen, sr.RUSH), ([(True, True)], False)))
+checks.append(("every step taken at that pace", [hasattr(f, "__wrapped__") for f in
+                                                 (storage.open_window, storage.close_window, storage.put, storage.take)],
+               [True] * 4))
+
+storage._TAB[0] = None
+checks.append(("the tab clicked only when another is wanted (it stays open between items)",
+               [storage.switch_tab(t) for t in ("use", "use", "use", "etc", "etc", "use")],
+               [True, False, False, True, False, True]))
+
 fails = 0
 for what, got, want in checks:
     ok = got == want
