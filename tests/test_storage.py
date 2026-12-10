@@ -359,6 +359,57 @@ checks.append(("the tab clicked only when another is wanted (it stays open betwe
                [storage.switch_tab(t) for t in ("use", "use", "use", "etc", "etc", "use")],
                [True, False, False, True, False, True]))
 
+# the stored list's place in view (Counterfeits, 2026-12-10 09:2x and 10:05: with 43-49 stored, every take after a put
+# was the wrong cell, 22 scrolls out for one Dark Shadow Pants): not known after the window opens and after every step,
+# so the list goes to the top first; a take that moved another item stops the takes
+_sr_saved = {k: getattr(sr, k) for k in ("client_rect", "move_mouse", "require_game_in_front", "click")}
+_gio_saved = (sr.gio.wheel_up, sr.gio.wheel_down)
+_wheel = []
+sr.client_rect, sr.move_mouse, sr.require_game_in_front = (lambda h: (0, 0, 800, 600)), (lambda *a: None), (lambda: None)
+sr.click = lambda *a, **kw: None
+sr.gio.wheel_up, sr.gio.wheel_down = (lambda n: _wheel.append(-n)), (lambda n: _wheel.append(n))
+storage._SCROLL[0] = None
+_rows = [storage._show_row(0, 2), storage._show_row(0, 8), storage._show_row(0, 7)]
+checks.append(("not known: to the top first (12 notches up), then down only as far as a row needs",
+               (_rows, list(_wheel), storage._SCROLL[0]), ([2, 5, 4], [-storage.HOME_NOTCHES, 3], 3)))
+_stg_saved = {k: getattr(storage, k) for k in ("contents", "_inventory", "_feeds", "_message_since", "_through_boxes",
+                                                "_save", "_step")}
+_D = lambda: {"tabs": {"equip": [{"item_id": 1060000 + k, "units": 1, "name": f"Pants {k}"} for k in range(3)],  # noqa: E731
+                       "use": [{"item_id": 2040800, "units": 4, "name": "Gloves Attack Scroll: Lesser"}]}, "slots": 50}
+storage.contents, storage._inventory, storage._feeds = _D, (lambda: {}), (lambda: [object()])
+storage._through_boxes, storage._save, storage._step = (lambda *a, **kw: None), (lambda d: None), (lambda *a, **kw: None)
+
+
+class _Feed:
+    storage = {}
+
+
+storage._SESSION["feed"] = _Feed()
+_answer = {}
+storage._message_since = lambda t0, kinds, feeds: (_Feed(), None, _answer)
+_answer.update(tabs={"use": [{"item_id": 2040800, "qty": 3}]}, slots=50)   # (a scroll came out, not Pants 1)
+storage._SCROLL[0] = 2
+_lg3 = []
+try:
+    storage.take_at(0, "equip", 1, log=_lg3.append)
+    _took = "returned"
+except storage.Failed as e:
+    _took = str(e)
+checks.append(("a take that moved another item: logged, the place in view not known, and no more taken out",
+               (_took, storage._SCROLL[0], any("ANOTHER ITEM" in m for m in _lg3)),
+               ("another item than Pants 1 came out (the stored list's cell was off): none more taken out", None, True)))
+_answer.update(tabs={"equip": [{"item_id": 1060000, "qty": 1}, {"item_id": 1060002, "qty": 1}]})   # (Pants 1 out)
+_wheel.clear()
+checks.append(("the right one: its units, the list gone to the top before the click",
+               (storage.take_at(0, "equip", 1, log=_lg3.append), _wheel[:1], storage._SCROLL[0]),
+               (1, [-storage.HOME_NOTCHES], None)))
+for k, v in _sr_saved.items():
+    setattr(sr, k, v)
+sr.gio.wheel_up, sr.gio.wheel_down = _gio_saved
+for k, v in _stg_saved.items():
+    setattr(storage, k, v)
+storage._SESSION["feed"] = None
+
 fails = 0
 for what, got, want in checks:
     ok = got == want

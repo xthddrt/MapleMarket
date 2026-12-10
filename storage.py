@@ -77,7 +77,11 @@ class Failed(Exception):
 
 
 _TAB = [None]       # our inventory's tab open in his window (None: not known, or the window closed)
-_SCROLL = [0]       # rows the stored list is scrolled down (0 as his window opens)
+_SCROLL = [None]    # rows the stored list is scrolled down; None: not known (his window just opened, or a step since:
+#                     _show_row goes to the top first). Counterfeits, 2026-12-10 09:2x and 10:05: with 43-49 stored (more
+#                     rows than fit in view) every take after a put was the wrong cell, scrolls taken out in a row for
+#                     the Dark Shadow Pants asked for (22 in two trips); with 30 or fewer stored (no scrolling) none was
+HOME_NOTCHES = 12   # wheel notches up that reach the stored list's top from anywhere (50 slots: 10 rows)
 _SESSION = {"feed": None}   # the packet feed that told us his window opened (its storage lists are current)
 _EVENTS = []        # steps not sent to the server yet (report)
 
@@ -435,16 +439,21 @@ def _tooltip(hwnd, x, y):
 
 def _show_row(hwnd, row):
     """The stored list scrolled (the wheel, a row a notch, the cursor over the list) so its row is in view; the row's
-    place in view."""
-    want = scroll_for(row, _SCROLL[0])
-    if want != _SCROLL[0]:
+    place in view. Its place not known (_SCROLL None: the window just opened, or a step since): to the top first."""
+    want = scroll_for(row, _SCROLL[0] or 0)
+    if _SCROLL[0] is None or want != _SCROLL[0]:
         left, top, _, _ = sr.client_rect(hwnd)
         sr.move_mouse(left + STORED_CELL0[0] + 2 * PITCH[0] + 6, top + STORED_CELL0[1] + 2 * PITCH[1] + 12)
         time.sleep(0.12)
         sr.require_game_in_front()
-        (sr.gio.wheel_down if want > _SCROLL[0] else sr.gio.wheel_up)(abs(want - _SCROLL[0]))
-        _SCROLL[0] = want
-        time.sleep(0.3)
+        if _SCROLL[0] is None:   # (past the top does nothing: the top from anywhere)
+            sr.gio.wheel_up(HOME_NOTCHES)
+            _SCROLL[0] = 0
+            time.sleep(0.3)
+        if want != _SCROLL[0]:
+            (sr.gio.wheel_down if want > _SCROLL[0] else sr.gio.wheel_up)(abs(want - _SCROLL[0]))
+            _SCROLL[0] = want
+            time.sleep(0.3)
     return row - _SCROLL[0]
 
 
@@ -481,7 +490,7 @@ def open_window(hwnd, log=print, stop=None):
         raise Failed("no Storage Keeper in view")
     feeds = _feeds()
     t0 = time.time_ns()
-    _TAB[0], _SCROLL[0], _SESSION["feed"] = None, 0, None
+    _TAB[0], _SCROLL[0], _SESSION["feed"] = None, None, None
     sr.click(hwnd, tag[0], tag[1] - ABOVE_TAG, double=True, jitter_x=3, jitter_y=3)
     end, looked = time.time() + OPEN_S, time.time() + (1.5 if feeds else 0.0)
     while True:
@@ -609,6 +618,7 @@ def put_slot(hwnd, tab, pos, log=print):
             d, how = _by_steps(d0, log if packets else None), "our slot emptied, 100 mesos less"
         _step("put", item_id=item_id, name=name, units=units, tab=tab, slot=pos, fee=FEE, mesos=_mesos())
         log(f"  stored {units} x {name} ({tab} slot {pos}; {how}): {used(d)} of {d.get('slots') or '?'} slots used")
+        _SCROLL[0] = None   # (the stored list may have moved to show what came in)
         return units
     raise Failed(f"the game server didn't confirm {name} stored")
 
@@ -708,6 +718,9 @@ def take_at(hwnd, tab, i, log=print):
         units = it["units"] if now <= had else now - had
         _step("take", item_id=it["item_id"], name=it["name"], units=units, tab=tab, index=i)
         log(f"  took out {units} x {it['name']} ({how}): {used(d2)} of {d2.get('slots') or '?'} slots used")
+        _SCROLL[0] = None   # (the stored list one stack shorter: its place in view may have moved)
+        if hit and not ok:   # (a cell off: no more taken out this trip, so one miss can't empty a tab of ours)
+            raise Failed(f"another item than {it['name']} came out (the stored list's cell was off): none more taken out")
         return units
     raise Failed(f"the game server didn't put {it['name']} back in our inventory")
 
