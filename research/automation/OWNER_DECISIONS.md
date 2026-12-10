@@ -1735,3 +1735,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      exception, the owner: "Yes, drop the exception". equip_feed.BASE_ANY_FAIR is empty: Pansy Earrings' and Blue Sauna
      Robe's base copies need MIN_FAIR (100,000) like every copy (was: any fair, 2026-12-05). PC-side only: the scrapers
      judge each copy with equip_feed.decide (buyer.on_page) from their next start; no server deploy.
+161. **An offer needs 15,000 profit, every kind and NPC lots too (2026-12-10 ~12:15 CST, work-1)**: owner: "also im going
+     to increase minimum profit needed from 10k to 15k for all buy order across everything". buy_rule.MIN_PROFIT 10,000 ->
+     15,000 (the units we'd buy, at our list after the fee: scrolls, Etc, NX, star sets, equipment) and buyer.NPC_MIN_PROFIT
+     10,000 -> 15,000 (a lot bought for the NPC: at 25% under its NPC price it now takes 60,000 there, at half price
+     30,000). 95's 10,000 (2026-12-07) is replaced; 81's 15,000 (2026-12-03) is back. PC-side only: the scrapers judge
+     each offer with it from their next start; no server deploy.

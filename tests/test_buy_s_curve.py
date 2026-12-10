@@ -58,29 +58,30 @@ check("... under the old count at fair (0.97 x fair - price)", BR.list_profit(47
 
 # An offer is a buy only when the units bought bring MIN_PROFIT or more at our list, every kind (owner, 2026-12-03: "ok
 # add the 15k scroll minimum", then "no i want it for all items"; OWNER_DECISIONS 81; 10,000 since 2026-12-07, "lets
-# implement rule C ... 10k min-profit", decision 95): by list_profit, so it follows LIST_AT
+# implement rule C ... 10k min-profit", decision 95; 15,000 since 2026-12-10, decision 161): by list_profit, so it follows LIST_AT
 M = BR.MIN_PROFIT
+check("MIN_PROFIT: 15,000 since 2026-12-10 (owner: \"from 10k to 15k for all buy order across everything\")", M, 15_000)
 F, P = 100_000, 60_000   # (a scroll at fair 100,000 bought at 60,000: one unit brings ~37k, a buy)
 one = BR.list_profit(F, P)
-check("lot minimum: one unit bringing 10,000+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
+check("lot minimum: one unit bringing MIN_PROFIT+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
       (True, 3))
 F2 = 10_000
-p_hi = int(F2 * BR.LIST_AT * 0.97 - M / 2) + 50   # (2 units bring a little under 10,000; 3 bring more)
-check("... a stackable at fair 10,000: 2 units bringing under 10,000 not a buy, 3 units of the same price are",
+p_hi = int(F2 * BR.LIST_AT * 0.97 - M / 2) + 50   # (2 units bring a little under MIN_PROFIT; 3 bring more)
+check("... a stackable at fair 10,000: 2 units bringing under MIN_PROFIT not a buy, 3 units of the same price are",
       (BR.is_buy(MF, True, F2, p_hi, 4e6), BR.list_profit(F2, p_hi, 2) < M <= BR.list_profit(F2, p_hi, 3),
        BR.units_trigger(MF, True, 2, F2, p_hi, 4e6), BR.units_trigger(MF, True, 3, F2, p_hi, 4e6)), (True, True, 0, 3))
 check("... lot_pays: no units known counts as one",
       BR.lot_pays(True, F2, p_hi, 0) == BR.lot_pays(True, F2, p_hi, 1), True)
-_pm = int(BR.list_profit(F, 0) - M)   # (one unit bought at this price brings 10,000 or a little more)
-check("... at 10,000: a buy; a mesos under: not", (BR.lot_pays(True, F, _pm, 1), BR.lot_pays(True, F, _pm + 1, 1)),
+_pm = int(BR.list_profit(F, 0) - M)   # (one unit bought at this price brings MIN_PROFIT or a little more)
+check("... at MIN_PROFIT: a buy; a mesos under: not", (BR.lot_pays(True, F, _pm, 1), BR.lot_pays(True, F, _pm + 1, 1)),
       (True, False))
 check("... every kind (owner: \"so including nx, equip, etc, use everything\"): an NX piece under the S-curve's bid but "
-      "bringing under 10,000: not a buy; one bringing more: 1",
+      "bringing under MIN_PROFIT: not a buy; one bringing more (at 23,000): 1",
       (BR.is_buy(MF, False, 40_000, 29_000, 4e6), BR.list_profit(40_000, 29_000) < M,
-       BR.units_trigger(MF, False, 1, 40_000, 29_000, 4e6), BR.units_trigger(MF, False, 1, 40_000, 28_000, 4e6)), (True, True, 0, 1))
+       BR.units_trigger(MF, False, 1, 40_000, 29_000, 4e6), BR.units_trigger(MF, False, 1, 40_000, 23_000, 4e6)), (True, True, 0, 1))
 import trade_items  # noqa: E402
 _etc = 2100010   # (Black Sack: Mano, an Etc-curve item: trade_items.is_etc)
-check("... an Etc item of the owner's the same: its lot under 10,000 not a buy, 3 units of it are",
+check("... an Etc item of the owner's the same: its lot under MIN_PROFIT not a buy, 3 units of it are",
       (BR.lot_pays(True, F2, p_hi, 2, _etc), BR.lot_pays(True, F2, p_hi, 3, _etc)), (False, True))
 check("... a piece's lot is its one unit, whatever the offer's quantity",
       (BR.lot_pays(False, 40_000, 29_000, 5), BR.lot_pays(False, 40_000, 29_000, 1)), (False, False))

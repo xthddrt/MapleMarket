@@ -122,14 +122,16 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # effectively 15k profit min. so including nx, equip, etc, use everything"; OWNER_DECISIONS 81): an offer is a buy only
 # when the units we'd buy bring this much or more at our list (list_profit: the store's price, the fee taken): a stat
 # scroll's or an Etc item's whole offer, an NX piece, a star set, an equipment copy (its table's sell price as the fair),
-# on top of each kind's least fair above (an NPC lot has its own: buyer.NPC_MIN_PROFIT, 10,000 too). 10,000 since 2026-12-07
+# on top of each kind's least fair above (an NPC lot has its own: buyer.NPC_MIN_PROFIT, 15,000 too). 15,000 since 2026-12-10
+# (owner: "im going to increase minimum profit needed from 10k to 15k for all buy order across everything"; OWNER_DECISIONS
+# 161). 10,000 from 2026-12-07
 # (owner: "lets implement rule C. list at fair rounded to 3 digit then 9s and 10k min-profit"; OWNER_DECISIONS 95): in a
 # replay of 23 days (research/scurve_refit/2026-12-07) it added ~190 trips (+18%) for +2.5M over 15,000 at the list
 # price at fair, no more losers. 15,000 from 2026-12-03: the buy orders of 2026-11-27 to 12-04, both accounts (954
 # orders, 806 trips, 116 a day): 253 orders were under 15,000 (scrolls 215, Etc 19, NX 12, equipment 4, NPC 3); without
 # them 29 fewer trips a day (25%) for 281k a day, 3.0% of all the expected profit. Scroll lots under it also sold slowest
 # (1-2k realized per slot-hour against 12-86k for 20k+ lots).
-MIN_PROFIT = 10_000
+MIN_PROFIT = 15_000
 
 
 def lot_pays(stackable, fair, price, units=1, item_id=None):

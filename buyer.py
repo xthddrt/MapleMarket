@@ -21,7 +21,7 @@ THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger,
 under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's Etc items,
 trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC), a stackable only at a fair of
 buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and an
-offer of any kind only when the units bought bring buy_rule.MIN_PROFIT (10,000) or more at our list (owner, 2026-12-03;
+offer of any kind only when the units bought bring buy_rule.MIN_PROFIT (15,000) or more at our list (owner, 2026-12-03;
 equipment too, its table's sell price as the fair). An NX piece: 1; a stat scroll: the whole offer. The same answer
 on every PC. Equipment: equip_feed.decide, the Equipment tab's rule on a copy's identical sales (owner, 2026-11-21).
 
@@ -93,8 +93,10 @@ _held = {}                # item_id -> units that would have been bought this ru
 # trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
 # an item we don't trade (not NX, a stat scroll or stars, not an equipment copy the Equipment tab prices) is a buy when
 # it is at least 25% under its NPC price (NPC_CEILING) and its units bring at least NPC_MIN_PROFIT more at the NPC than
-# they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 40,000 at the NPC, at half price
-# 20,000, and a lot worth 10,000 or less there is never a buy. 10,000 since 2026-12-07, with buy_rule.MIN_PROFIT (owner:
+# they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 60,000 at the NPC, at half price
+# 30,000, and a lot worth 15,000 or less there is never a buy. 15,000 since 2026-12-10, with buy_rule.MIN_PROFIT (owner:
+# "increase minimum profit needed from 10k to 15k for all buy order across everything"; OWNER_DECISIONS 161). 10,000 from
+# 2026-12-07, with buy_rule.MIN_PROFIT (owner:
 # "lets set NPC trip to 10k as well"; OWNER_DECISIONS 95). 15,000 from 2026-12-03 ("add it for npc trips too. need 15k
 # min"; OWNER_DECISIONS 81: of the 18 such orders of 2026-11-27 to 12-04, 3 brought under 15,000, 34k together). 10,000
 # from 2026-11-26: "for npc buy triggers lets
@@ -103,7 +105,7 @@ _held = {}                # item_id -> units that would have been bought this ru
 # lot's NPC value (floor 0, half-way 3,342, steepness 4.15), fitted so an order brought about 2,000: 10.6 orders a day
 # bringing 54k over 2026-11-15..25. Of the 3 real orders of 2026-11-26 (3,400 to 6,000 each) none reaches 10,000.
 NPC_CEILING = 0.75        # the most it pays: 25% under the NPC price
-NPC_MIN_PROFIT = 10_000   # the least a lot must bring at the NPC over its cost
+NPC_MIN_PROFIT = 15_000   # the least a lot must bring at the NPC over its cost
 _npc = {}                 # item_id -> the game's NPC price each (game_items.npc_price; 0: none)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
