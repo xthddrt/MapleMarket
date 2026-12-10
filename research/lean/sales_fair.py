@@ -515,9 +515,16 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     for k, g in groups.items():
         if "|" in k and len(g["s"]) >= EF.IDENT_MIN:
             item, ck = k.split("|", 1)
-            a, w = asks.get(k, ((), ()))
-            eq.setdefault(item, {})[ck] = {**table_sales(g), "a": list(a), "w": list(w),
-                                           "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k))}
+            a, w, c = asks.get(k, ((), (), ()))
+            e = eq.setdefault(item, {})[ck] = {**table_sales(g), "a": list(a), "w": list(w),
+                                               "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k))}
+            # the credible low (fair_formula.credible_low; owner, 2026-12-10): the other sellers' copies of the last
+            # CL_EQUIP_H hours not seen sold, each seller's cheapest, over our buy limit on the formula's fair (the group
+            # as priced before "cl"); equip_feed.price takes the lower of it and the formula's fair
+            p = EF.price(e, None, None, now_ms=now) if c else None
+            cl = p and F.credible_low([x for x in c if x <= p["s_med"] * EF.ASK_MAX], p["bid"])
+            if cl:
+                e["cl"] = round(cl)
     del asks
     t_asks = time.time() - t1
     _write_json(os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
@@ -581,21 +588,24 @@ def _newest_scan(db, upto=1 << 62):
 
 
 def asks_of(st):
-    """{group key: (a, w)} for equip_feed.price, each [[price, seller, serial]] cheapest first, as of the newest scan the
-    ask table has: w the group's copies read in the last STOOD_D days (not seen sold; our own stores' left out: no offer
-    to us), each seller's cheapest, 3 sellers (the buyer leaves out the offering seller's and the offered copy's, so 3
-    cover it); a its copies read in the last LIVE_H hours (our own too: a real offer buyers pick from).
+    """{group key: (a, w, c)} for equip_feed.price, a and w [[price, seller, serial]] cheapest first, as of the newest scan
+    the ask table has: w the group's copies read in the last STOOD_D days (not seen sold; our own stores' left out: no
+    offer to us), each seller's cheapest, 3 sellers (the buyer leaves out the offering seller's and the offered copy's, so
+    3 cover it); a its copies read in the last LIVE_H hours (our own too: a real offer buyers pick from); c the prices of
+    the copies read in the last fair_formula.CL_EQUIP_H hours, each other seller's cheapest (the credible low's).
     shortcut: a copy counts as listed now if read in the last LIVE_H hours, not if in its shop's latest reading
     (equip.py's); a copy taken down shows as a sale and leaves anyway."""
     now, out = meta(st, "ask_now", 0), {}
     for item, serial, seller, ck, t, price in st.execute(
             "SELECT item, serial, seller, ck, t, price FROM ask WHERE t >= ? ORDER BY price", (now - EF.STOOD_D * DAY,)):
-        a, w = out.setdefault(f"{item}|{ck}", ([], {}))
+        a, w, c = out.setdefault(f"{item}|{ck}", ([], {}, {}))
         if seller not in trade_items.OUR_SELLERS:
             w.setdefault(seller, [round(price), seller, serial])
+            if t >= now - F.CL_EQUIP_H * 3_600_000:
+                c.setdefault(seller, round(price))
         if t >= now - LIVE_H * 3_600_000:
             a.append([round(price), seller, serial])
-    return {k: (a, list(w.values())[:3]) for k, (a, w) in out.items()}
+    return {k: (a, list(w.values())[:3], list(c.values())) for k, (a, w, c) in out.items()}
 
 
 def tabs(db, st, out, log=print):
@@ -648,7 +658,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
     def row(t, m, ch, rm, seller, item, price, serial, ck, sold):
         nonlocal unpriced
         g = groups.get(f"{item}|{ck}")
-        a, w = asks.get(f"{item}|{ck}", ((), ()))
+        a, w, _ = asks.get(f"{item}|{ck}", ((), (), ()))   # (the tab on the formula's fair: no credible low)
         p = EF.price({**(table_sales(g, t) if g else {"s": []}), "a": a, "w": w, **(qf or {}).get(f"{item}|{ck}", {})},
                      seller, serial, now_ms=t)
         if p is None:

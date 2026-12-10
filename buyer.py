@@ -235,6 +235,9 @@ def order_units(order):
     if not buy_rule.min_fair_ok(stackable, row.get("fair"), order.get("item_id")):   # (said plainly: a PC on older code sent it)
         return 0, f"a stackable with fair {row['fair'] or 0:,.0f}, under {buy_rule.STACK_MIN_FAIR:,}: not worth a trip"
     fair = buy_rule.trigger_fair(row)   # (a new item's is cut: buy_rule.NEW_CUTS)
+    if not fair and row.get("fair"):   # (buy_rule.traded_enough: not NX, sales N x fair at most 1M)
+        return 0, (f"sales N {row.get('s_n') or 0:.2f} x fair {row['fair']:,.0f} at most {buy_rule.TRADED_MIN:,}: "
+                   f"too little traded")
     lot = int(order.get("units") or order["bundle_size"])
     if not buy_rule.lot_pays(stackable, fair, each, lot, order.get("item_id")):   # (said plainly: a PC on older code sent it)
         return 0, (f"an offer bringing {buy_rule.list_profit(fair, each, lot if stackable else 1):,.0f} at our list "

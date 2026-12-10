@@ -40,6 +40,31 @@ PREMIUM = {"stackable": 1.050, "scroll": 1.040, "NX": 1.100, "equipment": 1.100}
 PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote of it counts at, each
 
 
+# THE CREDIBLE LOW (owner, 2026-12-10: "set that as our fair just going forward for all items so buy triggers also get
+# filtered from it ... its just fair and the usual adjustments to fair"; then "fair = lower of today's and the credible
+# low"): every item's fair is the lower of this formula's and the credible low, the cheapest offer another seller makes
+# that is not a bargain and not alone:
+#   the other sellers' offers read in the window (items CL_ITEM_MIN minutes, an equipment copy CL_EQUIP_H hours) and not
+#   seen sold, each seller's cheapest, above our buy limit on this formula's fair (an offer we'd buy ourselves is a
+#   bargain, not a price), the cheapest of them with another within CL_BAND over it.
+# Backtest (all_7d.db, buys 12-05..12-09, each with the price-down counting only offers over our limit): today's fair
+# +105.8M revenue less spent, 1,656 trades, 185.7M spent, 186 lots unsold; the lower of the two +108.0M, 1,343 trades,
+# 139.5M spent, 0 losses, 166 lots unsold. The credible low as the fair outright lost (NX asks sit over their sales).
+# Applied by the server's feed (central_server.feed_cl: items, every 5 minutes, low_offers.Store.credible) and the
+# equipment table's "cl" (research/lean/sales_fair: equip_feed.price takes the lower).
+CL_BAND, CL_ITEM_MIN, CL_EQUIP_H = 0.10, 60, 24
+
+
+def credible_low(prices, above):
+    """The credible low of these offers (each seller's cheapest, any order) over above (our buy limit): the cheapest one
+    over above with another within CL_BAND over it; None without such a pair."""
+    asks = sorted(p for p in prices if p is not None and p > (above or 0))
+    for i, a in enumerate(asks[:-1]):
+        if asks[i + 1] <= a * (1 + CL_BAND):
+            return a
+    return None
+
+
 def kind(item_id, category, is_cash):
     """The premium's kind (an item the game's table doesn't have: NX, as the Fair tab's)."""
     if is_cash is None or is_cash:
@@ -120,6 +145,12 @@ def self_check():
     assert abs(f - 5.5) < 1e-12
     assert kind(2040000, "Use", 0) == "scroll" and kind(4000000, "Etc", 0) == "stackable" and kind(1002000, "Equip", 0) == "equipment"
     assert kind(5000000, "Cash", 1) == "NX" and kind(1, None, None) == "NX" and kind(1002000, "Equip", 1) == "NX"
+    # the credible low: Dark Cleave 12-10 (1,799,999 alone, 2,005,000 with 2,149,999 within 10%); Blue Sauna Robe (the
+    # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)
+    assert credible_low([2_200_000, 1_799_999, 2_005_000, 2_149_999], 1_592_127) == 2_005_000
+    assert credible_low([5_000, 8_500, 9_000, 70_000, 75_000], 54_191) == 70_000
+    assert credible_low([60_000, 69_400], 21_649) is None and credible_low([], 0) is None and credible_low([5], None) is None
+    assert credible_low([100, 110], 0) == 100 and credible_low([100, 111], 0) is None
     print("fair_formula self-check ok")
 
 

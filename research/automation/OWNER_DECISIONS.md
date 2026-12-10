@@ -1672,3 +1672,23 @@ this file behind the live code); each cites the commit that carries the owner's 
      Mac and Windows retired for good ("yes mac and windows retired for good"): their live scripts cut, with
      order_now_live.py ("no i don't anymore"). Offline 190 -> 160 files, all passing; live scripts 61 -> 10.
      Plan: research/test_trim/PLAN.md.
+155. **The fair: the lower of the formula's and the credible low; the 3 h price-down over our bid only; the 1M filter
+     (2026-12-10 ~09:30 CST, linux-home-2).** Owner, after the Dark Cleave bought at 1.3M (fair 2.5M, 24 identical asks
+     from 2,005,000): "i want equipments to be liquidated fast. but not fitted against the lower of a bargain buy";
+     then "set that as our fair just going forward for all items so buy triggers also get filtered from it ... its just
+     fair and the usual adjustments to fair"; on the backtest: "ok so fair = lower of today's and the credible low and
+     we fix the 6 hour discount cut" (it is 3 h since d6cd347); "for all items we don't trade it if sales N * fair <=
+     1mil"; "build all 3 but add that the filter is for all non-nx items. nx items doesnt have a 1M filter".
+     - Credible low (fair_formula.credible_low): the other sellers' offers read in the window (items 60 min, equipment
+       copies 24 h) and not seen sold, each seller's cheapest, over our buy limit on the formula's fair, the cheapest
+       with another within 10% over it. Items: the server's memory (low_offers.Store.credible); central_server.feed_cl
+       rewrites the feed every 5 min (fair_formula / cl kept; an NX piece not under its coupon floor) and /api/feed,
+       the claims' prices and the Buyers tab serve it. Equipment: the refresh's table carries each group's "cl"
+       (sales_fair.asks_of's 24 h copies); equip_feed.price takes the lower, every rule after it on that fair.
+     - store.equip_fair after UNSOLD_H (3 h): min(fair, cheapest live ask over our bid, cheapest unsold over our bid).
+     - buy_rule.traded_enough: no buy when sales N (4-day half-life, as of now) x fair <= 1,000,000, every item but NX
+       (kind NX piece of group NX; stars are filtered); equipment by its copy's N (equip_feed.decide).
+     - Backtest (all_7d.db 12-02..12-10, buys 12-05..12-09 07:12, a lot sells when another seller's identical sale is at
+       or over our list; every variant with the price-down fix): today's fair +105.8M revenue less spent (1,656 trades,
+       185.7M spent, 186 lots unsold); credible-low fair +108.0M (1,343, 139.5M, 0 losses); with the 1M filter +108.7M
+       (1,271, 136.7M, 119 lots unsold). The credible low as the fair outright: -441.7M (NX asks over their sales).

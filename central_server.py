@@ -62,6 +62,7 @@ import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
+import buy_rule        # noqa: E402  (feed_cl: our buy limit, over which an offer counts for the credible low)
 import market_rows     # noqa: E402  (/api/rows: any window's scans, listings and sales, streamed)
 
 DB_PATH = os.environ["MARKET_DB"]
@@ -1100,6 +1101,66 @@ def post_lows(body):
     now = int(time.time() * 1000)
     return {"at": now, "scans_30": LOWS.scans_30(now),
             "lows": {str(k): LOWS.lows(str(k), now, seller_id=body.get("exclude")) for k in keys}}
+
+
+# ---------- the fair: the lower of the formula's and the credible low (owner, 2026-12-10) ----------
+# The refresh writes the formula's feed (FEED_RAW, every 30 min); every FEED_CL_S this rewrites it with each item's fair
+# at the lower of the formula's and its credible low of the hour (LOWS.credible over our buy limit on the formula's fair:
+# fair_formula.credible_low), keeping "fair_formula" and "cl" beside it; an NX piece never under its floor ("fair_floor",
+# the palette coupon's / 5). /api/feed, the claims' prices (with_prices) and the Buyers tab read it (_feed_path): the
+# buyers buy and the stores list on that fair. Missing or older than FEED_CL_MAX_S (the loop stopped): the formula's.
+FEED_RAW = os.path.join(ROOT, "feed_web", "items.json")
+FEED_CL = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "feed_cl.json")
+FEED_CL_S, FEED_CL_MAX_S = 300, 900
+
+
+def feed_cl(feed, now_ms, credible=None):
+    """The feed with each item's fair the lower of the formula's and its credible low as of now_ms (credible: key, at,
+    over -> the credible low; LOWS.credible). An equipment row (its copies go by the equipment table) as it is."""
+    credible = credible or LOWS.credible
+    rows, lower = [], 0
+    for r in feed.get("items") or ():
+        r = dict(r)
+        f = r.get("fair")
+        if f and r.get("item_id") is not None and r.get("kind") != "equip piece":
+            iid = int(r["item_id"])
+            cl = credible(str(iid), now_ms, buy_rule.s_share(r.get("kind") == "stackable", f, iid) * f)
+            r["fair_formula"], r["cl"] = f, cl
+            if cl is not None and cl < f:
+                r["fair"] = max(cl, r.get("fair_floor") or 0)
+                lower += r["fair"] < f
+        rows.append(r)
+    meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
+                fair_rule="the lower of the formula's fair (fair_formula) and the credible low of the hour (owner, 2026-12-10)")
+    return {"meta": meta, "items": rows}
+
+
+def _feed_path():
+    """The feed the buyers and stores go by: feed_cl's while it is fresh, else the formula's."""
+    try:
+        if time.time() - os.path.getmtime(FEED_CL) < FEED_CL_MAX_S:
+            return FEED_CL
+    except OSError:
+        pass
+    return FEED_RAW
+
+
+def feed_cl_loop():
+    """FEED_CL again every FEED_CL_S, and within 30 s of a new formula feed."""
+    while True:
+        try:
+            raw_m = os.path.getmtime(FEED_RAW)
+            cl_m = os.path.getmtime(FEED_CL) if os.path.exists(FEED_CL) else 0
+            if cl_m < raw_m or time.time() - cl_m >= FEED_CL_S:
+                with open(FEED_RAW, encoding="utf-8") as fh:
+                    d = feed_cl(json.load(fh), int(time.time() * 1000))
+                tmp = FEED_CL + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(d, fh, separators=(",", ":"))
+                os.replace(tmp, FEED_CL)
+        except Exception as e:   # noqa: BLE001  (the formula's feed is served meanwhile)
+            print(f"credible-low feed not written: {type(e).__name__}: {e}", flush=True)
+        time.sleep(30)
 
 
 def _judge_order(row):
@@ -3195,7 +3256,7 @@ def _feed_fair():
 def _feed_load():
     """The published feed, read again only when its file changes: {"fair": {item_id: fair}, "rows": {item_id: row},
     "snapshot_ms"}; empty without one."""
-    p = os.path.join(ROOT, "feed_web", "items.json")
+    p = _feed_path()
     try:
         m = os.path.getmtime(p)
     except OSError:
@@ -3666,11 +3727,11 @@ def _add_plan(info, sw):
     if rs is None or gs is None or "plan" in info:
         return
     try:
-        with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:
+        with open(_feed_path(), encoding="utf-8") as fh:
             feed_items = json.load(fh)["items"]
         mode = SWAP_MODES.get(info.get("mode"))
         if info.get("mode") in CHAIN_MODES:   # (the three-runner chain: liquidation value needs the feed's factors;
-            with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:   # step 1 the shop's stock)
+            with open(_feed_path(), encoding="utf-8") as fh:   # step 1 the shop's stock)
                 meta = json.load(fh).get("meta")
             extra = ({"shop_stock": _latest_stock(info.get("third", info.get("shop")))} if info.get("mode") == "give18"
                      else {})   # (the third account's stock: the shop's; the start chain's other giver, step 1 only)
@@ -4397,7 +4458,7 @@ class Handler(review_server.Handler):
             return self.send({"inventories": [{"machine": m, "taken_at": t, "reason": r, "mesos": me, "items": json.loads(it),
                                                "received_at": rc} for m, t, r, me, it, rc in rows]})
         if url.path == "/api/feed":   # for the PCs: the pricing feed (research/lean/feed.py, every 30 min)
-            return self.send_pulled_file(os.path.join(ROOT, "feed_web", "items.json"), "no feed yet")
+            return self.send_pulled_file(_feed_path(), "no feed yet")
         if url.path == "/api/equip-feed":   # for the PCs: the equipment price table (equip_feed.py; owner, 2026-11-21)
             return self.send_pulled_file(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"), "no equipment feed yet")
         if url.path == "/api/snapshot":   # for the PCs: a consistent copy of the whole central database
@@ -4625,6 +4686,7 @@ def main():
     ops()   # (buy_orders, channel_claims: ops.db, copied from here the first time unless a request opened it first)
     lows_start()   # (before READY: no upload is taken while it reads, so no scan is counted twice)
     threading.Thread(target=lows_loop, daemon=True).start()
+    threading.Thread(target=feed_cl_loop, daemon=True).start()   # (after lows_start: the hour's offers are in)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()

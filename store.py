@@ -723,7 +723,7 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     lists now (equip_feed's "sell"; owner, 2026-11-26: a Steel Slain listed at 1,199,999 beside an identical one at
     949,999). Listed UNSOLD_H hours or more (listed_h: hours in our store since its latest buy, listed_hours): the
     lowest of its fair, the cheapest identical copy listed now and the cheapest one listed in the last 3 days that
-    didn't sell (owner, 2026-11-27: "if it hasn't sold in 24 hours, we will set the sell price to be the lower of fair
+    didn't sell, both over our bid (a bargain left out) (owner, 2026-11-27: "if it hasn't sold in 24 hours, we will set the sell price to be the lower of fair
     and the current cheapest offer live or prev seen since we bought the item"). ours: the serials of every equipment
     copy we hold: none of them is a sale, an offer or an unsold copy to price another by (owner, 2026-11-27, two identical
     Rowers listed 342,999 and 255,999: the table still had the one bought at 06:28 as its seller's live 50,000 ask, and
@@ -733,7 +733,10 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
         return p["sell"] if p else None
     # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
     # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
-    return min(x for x in (p["fair"], p["c1"], p["stood"]) if x is not None)
+    # Only copies over our bid (owner, 2026-12-10: "fix the 3h price down that didn't remove bargain items"): one we'd buy
+    # ourselves is a bargain, not a price (a Blue Sauna Robe of fair 125k went to 8,499; a Black Yellow-Lined Shoes of
+    # 145k to 8,879 on 12-09); fair is the lower of the formula's and the credible low (equip_feed.price)
+    return min(x for x in (p["fair"], p.get("c1b"), p.get("stoodb")) if x is not None)
 
 
 def _equip_price(item_id, copy, ours=()):

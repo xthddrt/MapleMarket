@@ -73,7 +73,8 @@ for iid in (PANSY, ROBE):
     base = EF.key_of({k: v for k, v in zip(cols, r[1:]) if v}, r[0])
     checks.append((f"BASE_ANY_FAIR[{game[iid][0]}]: the game's own stats and slots", EF.BASE_ANY_FAIR[iid], base))
 D = 86_400_000
-sales = {"s": [[56_000, "a", "01", 1 * D], [56_000, "b", "02", 2 * D], [56_000, "c", "03", 3 * D]], "a": []}
+sales = {"s": [[56_000, "a", "01", 1 * D], [56_000, "b", "02", 2 * D], [56_000, "c", "03", 3 * D]], "a": [],
+         "ns": 30.0, "nt": 3 * D}   # (a busy copy, as these are: sales N x fair over the 1M filter, buy_rule.TRADED_MIN)
 base_stats = {"Critical Damage": {"value": 3}, "Magic Def.": {"value": 35}, "MaxMP": {"value": 5}, "Remaining Enhancements": {"value": 5}}
 other_stats = dict(base_stats, **{"Magic Def.": {"value": 36}})
 table = {"items": {str(PANSY): {EF.copy_key(base_stats): sales, EF.copy_key(other_stats): sales},

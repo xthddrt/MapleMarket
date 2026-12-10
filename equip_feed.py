@@ -176,7 +176,12 @@ def price(group, seller, serial, now_ms=None, ours=()):
     fair = F.fair(s_med, ns, math.log10(q) if q else None, nq, F.PREMIUM["equipment"])
     asks = [math.log10(p) for p, s, c in group["a"] if other(s, c)]
     asks = [a for a in asks if a <= s_med + math.log10(ASK_MAX)]
-    fair = 10 ** fair
+    fair = fair_formula = 10 ** fair
+    # the credible low (fair_formula.credible_low; owner, 2026-12-10: "fair = lower of today's and the credible low"):
+    # the table's "cl", worked out by the server on the formula's fair; every rule below on the lower of the two
+    cl = group.get("cl")
+    if cl and cl < fair:
+        fair = float(cl)
     c1 = round(10 ** min(asks)) if asks else None
     stood = [p for p, s, c in group.get("w", ()) if other(s, c)]
     stood = min(stood) if stood else None
@@ -191,7 +196,13 @@ def price(group, seller, serial, now_ms=None, ours=()):
     bid = share(base) * base
     match = [10 ** a for a in asks if 10 ** a > bid]   # (an ask we would buy ourselves: a bargain, no offer)
     sell = min(fair, min(match)) if match and n < CONS_N else fair
-    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood,
+    # the price-down's two (store.equip_fair after UNSOLD_H) over our bid only (owner, 2026-12-10: "fix the 3h price down
+    # that didn't remove bargain items"): a copy we'd buy ourselves is no price to sell at
+    c1b = round(min(match)) if match else None
+    stoodb = [p for p in (group.get("w") or ()) if other(p[1], p[2]) and p[0] > bid]
+    stoodb = min(p[0] for p in stoodb) if stoodb else None
+    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "c1b": c1b, "stoodb": stoodb,
+            "fair_formula": fair_formula, "cl": cl,
             "value": v, "N": ns, "chance": chance, "base": base, "fair_used": base, "bid": bid,
             "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0}
 
@@ -224,6 +235,8 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
         return False, f"fewer than {IDENT_MIN} identical sales by other sellers", None
     if p["sell"] < MIN_FAIR and BASE_ANY_FAIR.get(int(item_id)) != key:   # (the owner's base copies: at any fair)
         return False, f"our list fair {p['sell']:,.0f} under {MIN_FAIR:,}", p
+    if not _BR.traded_enough(p["N"], p["fair"]):   # (owner, 2026-12-10: every item but NX)
+        return False, f"sales N {p['N']:.2f} x fair {p['fair']:,.0f} at most {_BR.TRADED_MIN:,}", p
     if price_each > p["bid"]:
         return False, (f"over the bid {p['bid']:,.0f} (our list fair {p['sell']:,.0f}, chance {p['chance']:.2f} on {p['N']:.1f} "
                        f"recent sales, base {p['base']:,.0f})"), p
@@ -231,6 +244,8 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
 
 
 def self_check():
+    traded_min = _BR.TRADED_MIN
+    _BR.TRADED_MIN = 0   # (the cases below are about the bid; the 1M filter's own at the end)
     assert copy_key({"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}, "Type": "Bow"}) == \
         key_of({"WATK": 7}, 0)
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0
@@ -297,12 +312,12 @@ def self_check():
           "a": [[90_000, "r", "09"]], "w": [[80_000, "q", "08"]]}
     p0 = price(ts, "x", None, now_ms=10 * D_)
     assert round(p0["fair"]) == 100_000 and p0["c1"] == 90_000 and round(p0["sell"]) == 90_000 and p0["stood"] == 80_000
-    # the 60k floor on our list fair: 66,000 sales are over it; 56,000 ones not
-    low = {"s": [[66_000, "a", "01", 1 * D_], [66_000, "b", "02", 2 * D_], [66_000, "c", "03", 3 * D_]], "a": []}
+    # the 100k floor on our list fair (MIN_FAIR since 2026-12-09): 110,000 sales are over it; 96,000 ones not
+    low = {"s": [[110_000, "a", "01", 1 * D_], [110_000, "b", "02", 2 * D_], [110_000, "c", "03", 3 * D_]], "a": []}
     assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]
-    lower = {"s": [[56_000, "a", "01", 1 * D_], [56_000, "b", "02", 2 * D_], [56_000, "c", "03", 3 * D_]], "a": []}
+    lower = {"s": [[96_000, "a", "01", 1 * D_], [96_000, "b", "02", 2 * D_], [96_000, "c", "03", 3 * D_]], "a": []}
     ok, why, _ = decide({"items": {"1": {key: lower}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)
-    assert not ok and "under 60,000" in why
+    assert not ok and "under 100,000" in why
     # the cap: never a bid over 0.80 x fair used, however high the S runs (owner, 2026-11-27); so never over 0.80 x the
     # fair (the bid on the fair since 2026-12-09; on our list fair from 2026-11-28 evening)
     assert share(1e9) == CURVE["cap"] and share(40_000) < CURVE["cap"]
@@ -340,6 +355,25 @@ def self_check():
     assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9   # (the chance on the fair's N: 200, not the rows' 20)
     assert abs(p["chance"] - 200 / 202) < 1e-12
     assert round(price(busy, "x", None, now_ms=8 * 86_400_000)["s_med"]) == 800_000   # (8 quiet days: the same median)
+    # the credible low (owner, 2026-12-10): the table's "cl" under the formula's fair is the fair, and every rule on it;
+    # over it, nothing changes
+    cg = {"s": [[2_500_000, k, f"{i:02d}", 0] for i, k in enumerate("abcde")], "a": [[1_000_000, "z", "90"], [2_005_000, "y", "91"]],
+          "w": [[1_000_000, "z", "90"], [2_005_000, "y", "91"]], "ns": 5.0, "nt": 0}
+    base = price(cg, "x", None, now_ms=0)
+    p = price(dict(cg, cl=2_005_000), "x", None, now_ms=0)
+    assert round(base["fair"]) == 2_500_000 and p["fair"] == 2_005_000 and p["fair_formula"] == base["fair"] and p["cl"] == 2_005_000
+    assert p["bid"] < base["bid"] and abs(p["bid"] - share(p["base"]) * p["base"]) < 1e-6 and round(p["sell"]) == 2_005_000
+    assert price(dict(cg, cl=3_000_000), "x", None, now_ms=0)["fair"] == base["fair"]
+    # the price-down's two over our bid only: the 1,000,000 copy is under the bid, a bargain (no c1b / stoodb from it)
+    assert p["c1"] == 1_000_000 and p["stood"] == 1_000_000 and p["c1b"] == 2_005_000 and p["stoodb"] == 2_005_000
+    assert price(dict(cg, a=[[1_000_000, "z", "90"]], w=[[1_000_000, "z", "90"]]), "x", None, now_ms=0)["c1b"] is None
+    # the 1M filter (owner, 2026-12-10): sales N x fair at most TRADED_MIN, never bought; over it, as before
+    _BR.TRADED_MIN = traded_min
+    k5 = key_of({"WATK": 7}, 0)
+    thin = {"s": [[300_000, k, f"{i:02d}", 0] for i, k in enumerate("abc")], "a": [], "ns": 3.0, "nt": 0}   # (N 3 x 300k)
+    ok, why, q = decide({"items": {"1": {k5: thin}}}, 1, st_, 1_000, "x", None, now_ms=0)
+    assert not ok and why.startswith("sales N 3.00 x fair 300,000") and q is not None
+    assert decide({"items": {"1": {k5: dict(thin, ns=4.0)}}}, 1, st_, 1_000, "x", None, now_ms=0)[0]   # (N 4 x 300k: 1.2M)
     print("equip_feed self-check ok")
 
 

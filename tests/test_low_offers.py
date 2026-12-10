@@ -120,6 +120,27 @@ def crash(line):
 checks.append(("the crash night's Steely orders, as read: at 12.5% only the 14.5M and then the 14.0M are bought, as the replay had it",
                crash(0.875), [14499999, 13999999]))
 
+# the credible low (owner, 2026-12-10: the fair is the lower of the formula's and it): each other seller's cheapest offer
+# of the hour, not read sold since, over our buy limit, the cheapest with another within 10% over it
+s = L.Store()
+s.add_scan(T - 50 * MIN, 1, "A", [li(5, 5_000)])                       # (a bargain: under our limit)
+s.add_scan(T - 40 * MIN, 2, "B", [li(5, 70_000), li(5, 99_000)])        # (B's cheapest only)
+s.add_scan(T - 30 * MIN, 3, "C", [li(5, 75_000)])
+s.add_scan(T - 20 * MIN, 4, "D", [li(5, 60_000)])                       # (alone: 70,000 is over 10% above it)
+checks.append(("credible low: the bargain and the lone 60,000 left out; 70,000 with 75,000 within 10%",
+               s.credible("5", T, 54_191), 70_000.0))
+checks.append(("... none over the limit in pairs: none", s.credible("5", T, 72_000), None))
+checks.append(("... an item nobody offers: none", s.credible("6", T, 0), None))
+s.add_scan(T - 10 * MIN, 2, "B", [li(5, 70_000, sold=1)])               # (B's 70,000 read sold)
+checks.append(("... B's 70,000 read sold since: it no longer counts (75,000 then stands alone)", s.credible("5", T, 54_191), None))
+s.add_scan(T - 5 * MIN, 2, "B", [li(5, 70_000)])                        # (listed again after: it counts again)
+checks.append(("... listed again after the sale: it counts again", s.credible("5", T, 54_191), 70_000.0))
+checks.append(("... the hour only: at T + 21 min A's and B's first reads are out; B's read after its sale stands with C's "
+               "75,000", s.credible("5", T + 21 * MIN, 54_191), 70_000.0))
+s.take(T - 4 * MIN, 2, "B", "5", 70_000.0)
+checks.append(("... an offer our order took is no offer (B's 70,000 at T-5 min: left with C 75,000 alone)",
+               s.credible("5", T, 54_191), None))
+
 # ageing out
 s = L.Store()
 s.add_scan(T, 1, "A", [li(5, 100)])

@@ -55,10 +55,15 @@ def nx_floor(items):
 
 def nx_fair(r, floor):
     """r's fair; an NX piece's at least floor (stars, bullets and the coupon itself as they are)."""
-    f, iid = float(r["fair"]), int(r["key"])
-    if floor and r["kind"] == "NX" and iid // 10000 not in RECHARGE and iid != PALETTE_COUPON:
-        return max(f, floor)
-    return f
+    f = float(r["fair"])
+    return max(f, floor) if floor_of(r, floor) else f
+
+
+def floor_of(r, floor):
+    """The floor r's fair stands on (an NX piece's: the palette coupon's / 5), or None. The server's feed keeps an NX
+    piece's fair over it when the credible low is lower (central_server.feed_cl)."""
+    iid = int(r["key"])
+    return floor if floor and r["kind"] == "NX" and iid // 10000 not in RECHARGE and iid != PALETTE_COUPON else None
 
 
 def build(db, st, fair_out):
@@ -85,6 +90,7 @@ def build(db, st, fair_out):
             "stock_cap": None, "slot_units": (slot.get(iid) or None) if kind == "stackable" else 1,
             "avg_units_12h": fair.rnd(r["units_24h"] / 2, 4), "net_24h": None, "roi_24h": None, "sales_24h": r["sales_24h"],
             "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None,
+            "s_n": r.get("s_n"), "fair_floor": floor_of(r, floor),   # (buy_rule.traded_enough; central_server.feed_cl)
             "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"])})   # (buy_rule.trigger_fair)
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",

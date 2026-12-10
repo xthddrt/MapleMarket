@@ -285,6 +285,7 @@ _saved = buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, b
 sent = []
 buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
+_traded_min, buy_rule.TRADED_MIN = buy_rule.TRADED_MIN, 0   # (these cases are the bid's: the 1M filter's own below)
 try:
     got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 5, bid ~51,700)
     # a new item (first sold 3 h ago by the feed's row): the bid (51,673) cut 27% (buy_rule.NEW_CUTS) to ~38,000
@@ -293,7 +294,14 @@ try:
     got_new = (decide([cutlus(40_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
     sent_new = [o["price"] for o in sent[_sent:]]
     del sent[_sent:]
+    # the 1M filter (owner, 2026-12-10: sales N x fair at most 1M, not traded; NX exempt): this copy, N 3 x ~200k
+    buy_rule.TRADED_MIN = _traded_min
+    _sent = len(sent)
+    got_thin = decide([cutlus(30_000, 30)], feed=TF)
+    sent_thin = sent[_sent:]
+    del sent[_sent:]
 finally:
+    buy_rule.TRADED_MIN = _traded_min
     buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = _saved
 _fair = round(equip_feed.price(_group, "Tester", None)["fair"])
 checks.append(("equipment: a copy at 30,000 under the Equipment tab's bid: one unit, sent as a buy order with its copy's "
@@ -302,6 +310,17 @@ checks.append(("equipment: a copy at 30,000 under the Equipment tab's bid: one u
                (True, [(0, 1, None)], [(CUTLUS, 30_000, 1, _fair)])))
 checks.append(("... a new item's copy (first sold 3 h ago): at 40,000 over its cut bid, nothing; at 25,000 under it, sent",
                (got_new, sent_new), (([], [(0, 1, None)]), [25_000])))
+checks.append(("... the same 30,000 copy with its sales N (3) x fair (~200k) under 1M: nothing, no order",
+               (got_thin, sent_thin), ([], [])))
+# the 1M filter on a feed row: an Etc item with sales N 5 x fair 150,000 (750k): no fair to buy by; N 10: as before;
+# an NX piece (group NX) at N 1 x 150,000: as before (no filter for NX)
+_etc = {"kind": "stackable", "group": "Etc", "fair": 150_000, "s_n": 5.0}
+checks.append(("1M filter: trigger_fair 0 for a non-NX item at N x fair <= 1M; the fair for N 10 and for an NX piece",
+               (buy_rule.trigger_fair(_etc), buy_rule.trigger_fair(dict(_etc, s_n=10.0)),
+                buy_rule.trigger_fair({"kind": "NX piece", "group": "NX", "fair": 150_000, "s_n": 1.0}),
+                buy_rule.trigger_fair({"kind": "NX piece", "group": "Throwing Stars", "fair": 150_000, "s_n": 1.0}),
+                buy_rule.trigger_fair(dict(_etc, s_n=None))),
+               (0.0, 150_000, 150_000, 0.0, 150_000)))
 checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 

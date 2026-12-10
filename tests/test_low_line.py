@@ -15,6 +15,7 @@ TMP = tempfile.mkdtemp(prefix="mm_lowline_")
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 os.environ.pop("REVIEW_PASSWORD", None)
+import buy_rule  # noqa: E402
 import buyers  # noqa: E402
 import central_server as cs  # noqa: E402
 import low_offers  # noqa: E402
@@ -191,6 +192,35 @@ checks.append(("no equipment list (game_items unread): the upload is taken, noth
                (cs.LOWS.size(), row(blind)), (size, ("open", None, None))))
 cs._equip_ids = real
 cs.LOW_EQUIP.update(held)
+
+# the fair the buyers and stores go by (owner, 2026-12-10): the feed with each item's fair the lower of the formula's and
+# its credible low (feed_cl), an NX piece never under its floor, equipment rows as they are; served while fresh
+CL = {"10": 70_000.0, "11": 200_000.0, "12": 30_000.0, "13": None}
+fd = {"meta": {"snapshot_ms": 1}, "items": [
+    {"item_id": 10, "kind": "stackable", "fair": 100_000.0},
+    {"item_id": 11, "kind": "stackable", "fair": 100_000.0},                       # (credible low over fair: fair)
+    {"item_id": 12, "kind": "NX piece", "fair": 100_000.0, "fair_floor": 50_000.0},  # (never under the floor)
+    {"item_id": 13, "kind": "NX piece", "fair": 100_000.0},
+    {"item_id": 14, "kind": "equip piece", "fair": 100_000.0}]}
+asked = []
+out = cs.feed_cl(fd, 123, credible=lambda k, at, over: asked.append((k, at, round(over))) or CL.get(k))
+checks.append(("feed_cl: fair the lower of the formula's and the credible low; NX not under its floor; equipment as is",
+               [(r["item_id"], r["fair"], r.get("fair_formula"), r.get("cl")) for r in out["items"]],
+               [(10, 70_000.0, 100_000.0, 70_000.0), (11, 100_000.0, 100_000.0, 200_000.0), (12, 50_000.0, 100_000.0, 30_000.0),
+                (13, 100_000.0, 100_000.0, None), (14, 100_000.0, None, None)]))
+checks.append(("... asked over our buy limit on the formula's fair (the S-curve), at the time given",
+               asked[0], ("10", 123, round(buy_rule.s_share(True, 100_000.0, 10) * 100_000.0))))
+checks.append(("... the feed's meta says so", (out["meta"]["cl_at_ms"], out["meta"]["cl_lower"], out["meta"]["snapshot_ms"]), (123, 2, 1)))
+os.makedirs(os.path.dirname(cs.FEED_RAW), exist_ok=True)
+with open(cs.FEED_RAW, "w") as fh:
+    json.dump(fd, fh)
+checks.append(("no credible-low feed yet: the formula's served", cs._feed_path(), cs.FEED_RAW))
+with open(cs.FEED_CL, "w") as fh:
+    json.dump(out, fh)
+checks.append(("a fresh one: it is served (and the Buyers tab's fairs read it)", (cs._feed_path(), cs._feed_fair()[10]),
+               (cs.FEED_CL, 70_000.0)))
+os.utime(cs.FEED_CL, (time.time() - cs.FEED_CL_MAX_S - 1,) * 2)
+checks.append(("an old one (its loop stopped): the formula's", cs._feed_path(), cs.FEED_RAW))
 
 # the deploy copies a list of files: every module of ours the server's code imports must be on it
 import ast  # noqa: E402

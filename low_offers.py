@@ -6,6 +6,8 @@ remove the 10min, lets just keep 30min and 60min").
   the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most LINE x the
                   lowest other offer of the last 30 minutes (over_line); none known: bought as now
   the list price  list_rule.py on the selling PCs, through POST /api/lows
+  the fair        an item's credible low of the hour (Store.credible; fair_formula.credible_low): the server's feed
+                  lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
 
 An offer: an unsold listing (sold 0, a price) of another seller's shop, EVERY read of it (a later read is fresh proof
 it still stands; so the count beside a price is offers read: one listing read by two passes counts twice), counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it
@@ -90,6 +92,7 @@ class Store:
         self.lock = threading.Lock()
         self.by = {}        # key -> deque of (read ms, seller, price each, expiring), in arrival order
         self.taken = {}     # (key, price each) -> [(taken ms, seller)]: offers our buy orders took
+        self.sold = {}      # (key, price each) -> [(read ms, seller)]: a seller's listing at that price read sold (credible)
         self.scans = deque()   # the read time of every scan held
         self.perm = set()   # items seen listed without an expiry
         self.ours = {s.lower() for s in trade_items.OUR_SELLERS}
@@ -110,11 +113,14 @@ class Store:
                 exp = li.get("expires_at") is not None
                 if li.get("listed_quantity") is not None and not exp:
                     self.perm.add(item)
-                if who[1] in self.ours or li.get("sold"):
+                if who[1] in self.ours:
                     continue
                 pe = price_each(item, li.get("price"), li.get("bundle_size"))
                 key = key_of(item, li.get("stats"), item in equip) if pe is not None else None
                 if key is None:
+                    continue
+                if li.get("sold"):   # (the seller's offer at that price is gone: no credible low from its earlier reads)
+                    self.sold.setdefault((key, pe), []).append((t, who))
                     continue
                 q = self.by.get(key)
                 if q is None:
@@ -159,6 +165,27 @@ class Store:
             best = self._lows(key, at, ex)
         return {name: (b if b[1] else None) for (name, _), b in zip(WINDOWS, best)}
 
+    def credible(self, key, at, above, window_min=None):
+        """The credible low of this key as of at (fair_formula.credible_low): each other seller's cheapest offer read in
+        the last window_min minutes (fair_formula.CL_ITEM_MIN; at most KEEP_MS), not read sold since, not taken by one
+        of our orders, an expiring copy of a lasting item left out, over above (our buy limit); None: no such pair."""
+        w = min(window_min or F.CL_ITEM_MIN, KEEP_MS // MIN) * MIN
+        best = {}
+        with self.lock:
+            q = self.by.get(key)
+            if not q:
+                return None
+            perm = int(key.split("|", 1)[0]) in self.perm
+            for t, who, pe, exp in q:
+                if t <= at - w or t > at or (exp and perm) or self._taken(key, pe, who, t):
+                    continue
+                if any(ts >= t and _same(ws, who) for ts, ws in self.sold.get((key, pe), ())):
+                    continue
+                k = who[0] if who[0] is not None else who[1]
+                if k not in best or pe < best[k]:
+                    best[k] = pe
+        return F.credible_low(best.values(), above)
+
     def scans_30(self, at):
         """How many shop reads of the last 30 minutes the store holds: the coverage behind a number."""
         with self.lock:
@@ -184,12 +211,13 @@ class Store:
                 self.by[key] = q
             else:
                 del self.by[key]
-        for k in list(self.taken):
-            v = [e for e in self.taken[k] if e[0] > old]
-            if v:
-                self.taken[k] = v
-            else:
-                del self.taken[k]
+        for d in (self.taken, self.sold):
+            for k in list(d):
+                v = [e for e in d[k] if e[0] > old]
+                if v:
+                    d[k] = v
+                else:
+                    del d[k]
         self.scans = deque(t for t in self.scans if t > old)
 
     def size(self):

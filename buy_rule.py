@@ -217,10 +217,31 @@ def cut_group(row):
     return group if kind == "stackable" and group in ("Scroll", "Use", "Etc") else None
 
 
+# Traded enough to buy (owner, 2026-12-10: "for all items we don't trade it if sales N * fair <= 1mil", "the filter is
+# for all non-nx items. nx items doesnt have a 1M filter"): the item's sales N (4-day half-life, as of now) x its fair
+# over TRADED_MIN; equipment by its copy's (equip_feed.decide). Backtest (all_7d.db, 12-05..12-09, on the credible-low fair
+# with the price-down over our limit): 72 of 1,343 buys cut (42 equipment, 26 NX, 4 scrolls; 2.75M spent, +0.97M on
+# what sold, 1.70M unsold), +0.7M revenue less spent, 47 fewer lots unsold.
+TRADED_MIN = 1_000_000
+
+
+def traded_enough(n, fair):
+    """True when sales N x fair is over TRADED_MIN (an N or fair not known: True, bought as before)."""
+    return n is None or not fair or n * fair > TRADED_MIN
+
+
+def is_nx(row):
+    """An NX piece of group NX (cut_group's NX: stars and bullets are not)."""
+    return cut_group(row) == "NX"
+
+
 def trigger_fair(row, now_ms=None):
     """The fair the trigger decides a feed row by: the row's, cut for a new item (the feed's first_seen_ms, the item's
-    first sale; none: an item we have known all along, or a feed made before 2026-11-25). Equipment's: buyer.on_page."""
+    first sale; none: an item we have known all along, or a feed made before 2026-11-25); 0 for an item other than NX
+    whose sales N x fair is TRADED_MIN or less (traded_enough: never a buy). Equipment's: buyer.on_page."""
     import time
+    if row.get("fair") and not is_nx(row) and not traded_enough(row.get("s_n"), row["fair"]):
+        return 0.0
     g = cut_group(row)
     if g is None or not row.get("fair"):
         return row.get("fair")

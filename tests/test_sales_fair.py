@@ -186,6 +186,25 @@ SF.run(db4, st4, o4, log=lambda m: None)
 p = EF.price(group(), "x", None, now_ms=now)
 checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["c1"] == 300_000, True))
 
+# the credible low of a copy (owner, 2026-12-10: the fair the lower of the formula's and it): the other sellers' copies
+# of the last 24 h over the bid, the cheapest with another within 10% over it; ours left out, a bargain left out
+dbc = make_db(os.path.join(TMP, "cl.db"))
+for i in range(5):
+    sale(dbc, i, 1002000, 500_000, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
+for i, (price, seller) in enumerate(((20_000, "bargain"), (440_000, "b1"), (430_000, OURS), (520_000, "b3"))):
+    listing(dbc, 10 + i, 1002000, price, seller, STATS, f"{0xc0 + i:016x}")
+stc, oc6 = SF.open_state(os.path.join(TMP, "cl")), os.path.join(TMP, "ocl")
+grp6 = lambda: json.load(open(os.path.join(oc6, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]   # noqa: E731
+SF.run(dbc, stc, oc6, log=lambda m: None)
+checks.append(("a copy's credible low: none while no two other copies over the bid are within 10% (ours not one)",
+               grp6().get("cl"), None))
+listing(dbc, 20, 1002000, 470_000, "b2", STATS, f"{0xd0:016x}")
+SF.run(dbc, stc, oc6, log=lambda m: None)
+g6 = grp6()
+p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
+checks.append(("...440,000 with 470,000 within 10%: the credible low; the buyer's fair the lower of the formula's and it",
+               (g6.get("cl"), round(p6["fair"]), p6["fair_formula"] == f6["fair"]), (440_000, round(min(f6["fair"], 440_000)), True)))
+
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
 # left out) pull the fair to Q / premium by w = Ns / (Ns + 0.1 Nq)
 db5 = make_db(os.path.join(TMP, "g.db"))
