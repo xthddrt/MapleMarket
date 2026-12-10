@@ -333,9 +333,11 @@ checks.append(("the low line's skips in their own table at the very bottom, Low 
                 'all.filter(r => r.verdict !== "over_line"), "tradesHead"' in page,
                 'all.filter(r => r.verdict === "over_line"), "lowHead", "lowRows"' in page), (True, True, True, True)))
 src = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
-checks.append(("buyer_report sends the spans, their units beside them (a server before the units reads four numbers a span)",
+checks.append(("buyer_report sends the spans, their units and slots beside them (a server before them reads four numbers "
+                "a span)",
                ("sp, body[\"listed_since\"] = listed_spans(a.root, units=True)" in src,
-                "body[\"listed\"], body[\"listed_units\"] = [s[:4] for s in sp], [s[4] for s in sp]" in src), (True, True)))
+                "body[\"listed\"], body[\"listed_units\"], body[\"listed_rows\"] = [s[:4] for s in sp], [s[4] for s in sp], "
+                "[s[5] for s in sp]" in src), (True, True)))
 checks.append(("page: an underlined Paid each and Listed give each buy on hover",
                ("function lotsTitle(r)" in page, page.count("<td${lotsTitle(r)}>") == 2), (True, True)))
 

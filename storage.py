@@ -336,8 +336,9 @@ def _step(kind, **kw):
 
 def record_items():
     """What's stored, as a stock record's items (store.record_inventory): "where": "storage"."""
+    import trade_items   # (a star or bullet set: one item, whatever its charge; the stock record's own rule)
     return [{"where": "storage", "tab": it["tab"], "name": it.get("name"), "item_id": it["item_id"],
-             "units": it.get("units") or 1} for it in stored()]
+             "units": 1 if it["item_id"] // 10000 in trade_items.RECHARGE else it.get("units") or 1} for it in stored()]
 
 
 def report(log=print):

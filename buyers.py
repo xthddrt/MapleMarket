@@ -122,6 +122,16 @@ def post_storage(db, body):
     return {"ok": True, "events": n}
 
 
+def _units(item_id, units):
+    """A stack's units as the holdings count them: a star or bullet set is one item, whatever its charge (the stock
+    record's own rule, store.record_inventory; trade_items.RECHARGE). Storage's rows came with the charge: Illusionists'
+    three Tobi Throwing Star sets, 3,000 units at 3.41m each, 10,234m held (2026-12-09 21:52)."""
+    import trade_items
+    if item_id is not None and int(item_id) // 10000 in trade_items.RECHARGE:
+        return 1
+    return int(units or 1)
+
+
 def storage_of(ops, account):
     """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from}, or
     None: never told."""
@@ -136,13 +146,13 @@ def storage_of(ops, account):
     for it in items:
         tabs[it.get("tab") or "?"] = tabs.get(it.get("tab") or "?", 0) + 1
         if it.get("item_id") is not None:
-            units[int(it["item_id"])] = units.get(int(it["item_id"]), 0) + int(it.get("units") or 1)
+            units[int(it["item_id"])] = units.get(int(it["item_id"]), 0) + _units(it["item_id"], it.get("units"))
     return {"at": r[0], "slots": r[1], "from": r[2], "used": len(items), "tabs": tabs, "units": units}
 
 def report(db, body):
     """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
-    listed_since, listed_units} (listed: the holdings' listed hours, buyer_report.listed_spans; listed_units: each
-    span's units in the store as it opened)."""
+    listed_since, listed_units, listed_rows} (listed: the holdings' listed hours, buyer_report.listed_spans;
+    listed_units: each span's units in the store as it opened; listed_rows: the store's slots it fills)."""
     machine, account = str(body.get("machine") or ""), str(body.get("account") or "")
     if not machine or not account:
         raise ValueError("a report needs its machine and account")
@@ -156,7 +166,7 @@ def report(db, body):
                     json.dumps(v["others"][:10]) if v.get("others") else None, v.get("sold_after_s"), now))
         n += 1
     keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales", "listed", "listed_since",
-                                     "listed_units")}
+                                     "listed_units", "listed_rows")}
     db.execute("INSERT OR REPLACE INTO buyer_reports (account, machine, at, body) VALUES (?, ?, ?, ?)",
                (account, machine, now, json.dumps(keep, separators=(",", ":"))))
     db.commit()
@@ -373,8 +383,9 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
             continue
         r = items.setdefault(it["item_id"], {"item_id": it["item_id"], "name": it.get("name"), "units": 0,
                                              "where": where, "stacks": []})
-        r["stacks"].append([where, int(it.get("units") or 1)])
-        r["units"] += int(it.get("units") or 1)
+        n = _units(it["item_id"], it.get("units"))
+        r["stacks"].append([where, n])
+        r["units"] += n
         if r["where"] in ("store", "storage") and where not in ("store", "storage"):
             r["where"] = where   # (the tab it goes back to)
     for s in (rep or {}).get("sales") or []:
@@ -486,11 +497,15 @@ def store_listed(rep, rep_at):
     if (rep or {}).get("listed_since") is None or not rep_at:
         return None
     t = utc(rep_at)
-    up = [s for s in rep.get("listed") or [] if s[3] is not None and s[3] >= t - 120]
+    spans = rep.get("listed") or []
+    rows = rep.get("listed_rows") if len(rep.get("listed_rows") or []) == len(spans) else [1] * len(spans)
+    up = [(s, n) for s, n in zip(spans, rows) if s[3] is not None and s[3] >= t - 120]
     # (the latest opening's rows only: a store closed and opened again within those 2 min had the earlier opening's
     #  rows end then too, and both were counted: Illusionists 2026-12-06 23:28 and 23:30 UTC, "22/12 listed")
-    last = max((s[2] for s in up), default=None)
-    return sum(1 for s in up if s[2] == last)
+    last = max((s[2] for s, _ in up), default=None)
+    # (each span's slots: two copies of an item are one span, two slots; 2026-12-09 Illusionists 18 listed, "16/18";
+    #  a report from before listed_rows: a span a slot, as before)
+    return sum(int(n or 0) for s, n in up if s[2] == last)
 
 
 def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
@@ -829,6 +844,10 @@ def selfcheck():
     assert store_listed({"listed_since": 1, "listed": [[1, "a", t - 900, t - 100], [2, "b", t - 900, t - 100],
                                                        [1, "a", t - 5, t], [2, "b", t - 5, t]]}, "2026-12-02T18:40:58Z") == 2
     assert store_listed({"listed": []}, "2026-12-02T18:40:58Z") is None
+    # (two copies of item 1 in two slots, one span: 2 + 1; a report from before listed_rows: a span a slot)
+    two = [[1, "a", t - 99, t], [2, "b", t - 99, t]]
+    assert store_listed({"listed_since": 1, "listed": two, "listed_rows": [2, 1]}, "2026-12-02T18:40:58Z") == 3
+    assert store_listed({"listed_since": 1, "listed": two}, "2026-12-02T18:40:58Z") == 2
     # transfers: A bought 3 of item 1 (2 at 100, then 1 at 150) and 1 of item 2 at 40, sold 1 of item 1, then handed
     # B 2 of item 1, 1 of item 2 and 1 of item 3 (no buy on record); B sells 2 of item 1 later
     tr = [{"at": "2026-12-01T05:00:00Z", "from": "A", "to": "B",

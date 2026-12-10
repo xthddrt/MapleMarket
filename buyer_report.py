@@ -416,9 +416,10 @@ def listed_spans(root=ROOT, since=None, now=None, units=False):
                 continue
             key = r.get("item_id") if r.get("item_id") is not None else r.get("item_name")
             it = items.setdefault(key, {"item_id": r.get("item_id"), "name": r.get("item_name"), "units": 0, "to": end,
-                                        "opened": 0})
+                                        "opened": 0, "rows": 0})
             it["units"] += n
             it["opened"] += n
+            it["rows"] += 1
             names.setdefault(r.get("item_name"), it)
         for t, iid, name, n in sales[bisect.bisect_left(sale_at, t0):bisect.bisect_left(sale_at, end)]:
             it = items.get(iid) or names.get(name)
@@ -429,7 +430,11 @@ def listed_spans(root=ROOT, since=None, now=None, units=False):
         for it in items.values():
             a, b = max(t0, since), min(it["to"], now)
             if b > a:
-                spans.append([it["item_id"], it["name"], round(a), round(b)] + ([it["opened"]] if units else []))
+                # (units: the units as it opened, and the store's slots it still fills: two copies of an equipment
+                #  piece are two slots, one span; owner, 2026-12-09: "why does listed shop show 16/18 when we listed
+                #  all 18/18" (two Mebas, two Arc Staffs); a stack's units sold one by one keep its slot)
+                spans.append([it["item_id"], it["name"], round(a), round(b)]
+                             + ([it["opened"], min(it["rows"], max(it["units"], 0))] if units else []))
     return spans, float(times[0])
 
 
@@ -477,7 +482,7 @@ def main():
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
     sp, body["listed_since"] = listed_spans(a.root, units=True)
     # (the units beside the spans, not in them: a server before them reads each span as four numbers and drops the key)
-    body["listed"], body["listed_units"] = [s[:4] for s in sp], [s[4] for s in sp]
+    body["listed"], body["listed_units"], body["listed_rows"] = [s[:4] for s in sp], [s[4] for s in sp], [s[5] for s in sp]
     for f in glob.glob(os.path.join(a.root, "logs", "inputs-*.txt")):   # (a day a file: 3 days kept)
         if os.path.getmtime(f) < time.time() - 3 * 86400:
             os.remove(f)
