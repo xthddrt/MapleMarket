@@ -303,8 +303,8 @@ def active_spans(since, folder=os.path.join(ROOT, "logs")):
     return spans_from_seconds(sorted(secs))
 
 
-BUY_KEYS = ("at", "item_id", "name", "units", "price_each", "fair", "order_id")
-SALE_KEYS = ("at", "item_id", "name", "units", "paid", "net")
+BUY_KEYS = ("at", "item_id", "name", "units", "price_each", "fair", "order_id", "serial")
+SALE_KEYS = ("at", "item_id", "name", "units", "paid", "net", "serial")   # (serial: the copy that sold; buyers.lots_of)
 LOG_DAYS = 14   # buys and store sales sent: the last this many days (the tab's flips and held items)
 
 
@@ -323,6 +323,23 @@ def log_rows(path, keys, keep=lambda r: True):
                     out.append({k: r.get(k) for k in keys})
     except OSError:
         pass
+    return out
+
+
+def with_serials(sales, root=ROOT):
+    """The sales, each with the serial of the copy that sold: its own (logged since 2026-12-10), else the one
+    tools/backfill_sale_serials.py found for it (logs/store_sale_serials.json); "row" (the key's) left out."""
+    try:
+        got = json.load(open(os.path.join(root, "logs", "store_sale_serials.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        got = {}
+    out = []
+    for r in sales:
+        r = dict(r)
+        k = f"{r.get('at')}|{r.pop('row', None)}|{r.get('item_id')}"
+        if not r.get("serial") and k in got:
+            r["serial"] = got[k]
+        out.append(r)
     return out
 
 
@@ -478,7 +495,7 @@ def main():
     since = time.time() - SPAN_H * 3600
     body = {"machine": machine, "account": account, "verdicts": verdicts, "since": since,
             "buys": log_rows(os.path.join(a.root, "logs", "buys.jsonl"), BUY_KEYS, lambda r: r.get("outcome") == "bought"),
-            "sales": log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS),
+            "sales": with_serials(log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS + ("row",)), a.root),
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
     sp, body["listed_since"] = listed_spans(a.root, units=True)
     # (the units beside the spans, not in them: a server before them reads each span as four numbers and drops the key)

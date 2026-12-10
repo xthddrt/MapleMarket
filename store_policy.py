@@ -252,19 +252,37 @@ OPEN_ROWS = os.path.join(ROOT, "logs", "store_open_rows.json")   # the store's r
 STORE_LISTED = os.path.join(ROOT, "logs", "store_listed.jsonl")
 
 
-def save_open_rows(rows, opened_ts=None):
+def save_open_rows(rows, opened_ts=None, slots=None):
     """The store's rows as it opens: what its sales are counted against (units sold = opened with - left); a line in
-    STORE_LISTED too (never in the way of the opening)."""
+    STORE_LISTED too (never in the way of the opening). slots: the game server's own list of them (packet_shop.
+    store_slots: [item_id, price, the copy's serial], its order the sales' slots), kept beside them when it holds the
+    same listings: each sale's copy (record_packet_sales; owner, 2026-12-09, the Blue Sauna Robe paid 560,000 "sold" at
+    112,999: the Buyers tab took the sale for the wrong copy)."""
     opened_ts = opened_ts or time.time()
+    same = lambda: sorted((r["item_id"], r["price"]) for r in rows) == sorted((s[0], s[1]) for s in slots)   # noqa: E731
+    try:
+        slots = [list(s) for s in slots] if slots and same() else None
+    except (KeyError, TypeError, IndexError):
+        slots = None
     with open(OPEN_ROWS, "w", encoding="utf-8") as f:
-        json.dump({"opened_at": opened_ts, "rows": rows}, f)
+        json.dump(dict({"opened_at": opened_ts, "rows": rows}, **({"slots": slots} if slots else {})), f)
     try:
         with open(STORE_LISTED, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"opened_at": round(opened_ts, 3), "rows": [
+            f.write(json.dumps(dict({"opened_at": round(opened_ts, 3), "rows": [
                 {k: r.get(k) for k in ("item_id", "item_name", "price", "quantity", "sold")} for r in rows]},
-                ensure_ascii=False) + "\n")
+                **({"slots": slots} if slots else {})), ensure_ascii=False) + "\n")
     except (OSError, TypeError, ValueError, AttributeError):
         pass
+
+
+def slot_serial(slot, item_id):
+    """The serial of the copy in our store's slot (the game server's order), from the opening's slots; None: not
+    known (no slots kept, or that slot holds another item)."""
+    try:
+        s = json.load(open(OPEN_ROWS, encoding="utf-8")).get("slots") or []
+        return s[slot][2] if slot is not None and 0 <= slot < len(s) and s[slot][0] == item_id else None
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        return None
 
 
 def open_rows(current):
@@ -284,7 +302,8 @@ BUYER_PROFILES = os.path.join(ROOT, "logs", "buyer_profiles.jsonl")   # who boug
 def record_packet_sales(log=print):
     """Our own store's sales as the game server lists them (packet_shop.store_sold: its SOLD ITEMS list, sent whole at
     every sale; owner, 2026-11-25: "see what in packets that looked like and incorporate it into our logs of sales"):
-    the rows not yet in STORE_SALES added, {at, session, row, buyer, item_id, name, units, each, paid, fee, net}. The
+    the rows not yet in STORE_SALES added, {at, session, row, buyer, slot, item_id, name, units, each, paid, fee, net,
+    serial (the copy's, slot_serial; None: not known)}. The
     list holds every sale since the store was set up: one that doesn't begin with the last session's logged rows is a
     new store's (session: when its first sale was logged). Nothing read on the screen. Returns the rows added."""
     import packet_shop
@@ -302,7 +321,8 @@ def record_packet_sales(log=print):
     key = lambda r: (r["buyer"], r["item_id"], r["units"], r["paid"])   # noqa: E731
     same = bool(logged) and len(got[1]) >= len(logged) and all(key(a) == key(b) for a, b in zip(logged, got[1]))
     new = [dict(r, at=at, session=logged[0]["session"] if same else at, row=i, name=packet_shop.item_name(r["item_id"]),
-                each=r["paid"] // max(1, r["units"]), net=r["paid"] - r["fee"])
+                each=r["paid"] // max(1, r["units"]), net=r["paid"] - r["fee"],
+                serial=slot_serial(r.get("slot"), r["item_id"]))   # (the copy that sold: the Buyers tab's match)
            for i, r in enumerate(got[1]) if not same or i >= len(logged)]
     if new:
         os.makedirs(os.path.dirname(STORE_SALES), exist_ok=True)

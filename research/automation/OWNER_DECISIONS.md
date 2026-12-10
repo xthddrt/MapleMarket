@@ -1602,3 +1602,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    something earlier". The 15 that crawled 12-09 13:10 CST to midnight (old set 1 with home-1-D, mini-6.1, mini-8.1 in
    place of home-1-C, mini-6, mini-8) are set 2 (8 AM to 8 PM); the other 15 are set 1 (8 PM to 8 AM, on now), since
    the owner swaps every PC to them now. HOME-1: B C E / D F G.
+147. **Each equipment sale matched to its own copy by serial (2026-12-09 23:55 CST)**: owner, on the Buyers tab's
+   Realized profit row Counterfeits' Blue Sauna Robe paid 560,000, sold at 112,999 (-450,390): "investigate this loss.
+   what happened", "was this a records issue or a fair price issue or a item selection when listing issue", then "yes
+   build it". A records issue: by the server's reads of our store, the 560k copy (serial 94f8925f…) sold 12-09 00:20 at
+   1,369,999 (+768,900) and the 112,999 sale was the copy bought 12-09 18:40 at 9,000 (+100,610); a copy bought 12-01
+   at 24,999 was read in our store once (77,699, 12-01 23:57) and never again, no sale logged, and lots_of (each sale
+   to the oldest unit of its item) pushed every later sale one copy back. Now: the store's opening keeps the game
+   server's own list of its slots with each copy's serial (packet_shop.store_slots, store_policy.save_open_rows); a sale
+   (the SOLD list gives its slot) is logged with its copy's serial (slot_serial); buyer_report sends buys' and sales'
+   serials; buyers.lots_of gives a sale with a serial to that copy (the store's time on it), the others to the oldest
+   unit no serial sale takes. Past sales: tools/backfill_sale_serials.py (our store's listings at the sale's price in
+   that opening, from GET /api/rows) into logs/store_sale_serials.json. A copy gone without a sale stays held.

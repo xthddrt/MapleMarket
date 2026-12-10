@@ -46,6 +46,50 @@ try:
 except OSError as e:
     checks.append(("...a log it can't write: the opening goes on", repr(e), True))
 
+# each copy's serial (owner, 2026-12-09, the Blue Sauna Robe: the Buyers tab took a sale for the wrong copy): the game
+# server's list of our store kept beside the rows when it holds the same listings; a sale's slot gives its copy's serial
+store_policy.STORE_LISTED = os.path.join(tmp, "store_listed2.jsonl")
+robes = [{"item_id": 1050010, "item_name": "Blue Sauna Robe", "price": 115999, "quantity": 1, "sold": False},
+         {"item_id": 2040001, "item_name": "Scroll", "price": 20000, "quantity": 3, "sold": False},
+         {"item_id": 1050010, "item_name": "Blue Sauna Robe", "price": 115999, "quantity": 1, "sold": False}]
+slots = [(1050010, 115999, "f1afe0dde7dddd1d"), (2040001, 20000, None), (1050010, 115999, "33b5e17a1eae4721")]
+store_policy.save_open_rows(robes, T0, slots=slots)
+line = [json.loads(x) for x in open(store_policy.STORE_LISTED)][-1]
+checks.append(("save_open_rows: the server's slots kept (the open rows and the listed line)",
+               (json.load(open(store_policy.OPEN_ROWS))["slots"], line["slots"]), ([list(x) for x in slots],) * 2))
+checks.append(("...a sale's slot: its copy's serial; another item there or past the end: none",
+               [store_policy.slot_serial(2, 1050010), store_policy.slot_serial(0, 1050010), store_policy.slot_serial(1, 1050010),
+                store_policy.slot_serial(5, 1050010), store_policy.slot_serial(None, 1050010)],
+               ["33b5e17a1eae4721", "f1afe0dde7dddd1d", None, None, None]))
+store_policy.save_open_rows(robes, T0, slots=slots[:2])
+checks.append(("...a server list of other listings (another shop's): no slots kept",
+               "slots" in json.load(open(store_policy.OPEN_ROWS)), False))
+store_policy.save_open_rows(robes, T0, slots=slots)
+import packet_shop  # noqa: E402
+store_policy.STORE_SALES = os.path.join(tmp, "store_sales.jsonl")
+store_policy.BUYER_PROFILES = os.path.join(tmp, "buyer_profiles.jsonl")
+_ps = (packet_shop.store_sold, packet_shop.item_name)
+packet_shop.store_sold = lambda: (int(T0 * 1e9), [{"buyer": "Darah", "slot": 2, "item_id": 1050010, "units": 1, "paid": 115999,
+                                                   "fee": 3479}])
+packet_shop.item_name = lambda i: "Blue Sauna Robe"
+_prof = store_policy.profile
+store_policy.profile = lambda r: {}
+try:
+    added = store_policy.record_packet_sales(log=lambda *_: None)
+finally:
+    packet_shop.store_sold, packet_shop.item_name = _ps
+    store_policy.profile = _prof
+checks.append(("record_packet_sales: the sale in slot 2 is the copy there", [r.get("serial") for r in added], ["33b5e17a1eae4721"]))
+sales_path = os.path.join(tmp, "r8", "logs")
+os.makedirs(sales_path)
+json.dump({f"{loc(T0)}|0|1050010": "80918e25ca58f20b"}, open(os.path.join(sales_path, "store_sale_serials.json"), "w"))
+checks.append(("buyer_report.with_serials: the backfill's serial for a sale without one, its own kept, row left out",
+               buyer_report.with_serials([{"at": loc(T0), "row": 0, "item_id": 1050010, "serial": None},
+                                          {"at": loc(T0), "row": 1, "item_id": 1050010, "serial": "aaaa"}],
+                                         os.path.join(tmp, "r8")),
+               [{"at": loc(T0), "item_id": 1050010, "serial": "80918e25ca58f20b"},
+                {"at": loc(T0), "item_id": 1050010, "serial": "aaaa"}]))
+
 # buyer_report.listed_spans: opening 1 (A x2, B x1) closed at +2 h, A sold out at +1 h; opening 2 at +3 h (B, C) ended by
 # the logout at +4 h; opening 3 at +5 h (C) open now (+6 h), the same one in store_open_rows.json
 root = tempfile.mkdtemp()
@@ -340,6 +384,37 @@ checks.append(("buyer_report sends the spans, their units and slots beside them 
                 "[s[5] for s in sp]" in src), (True, True)))
 checks.append(("page: an underlined Paid each and Listed give each buy on hover",
                ("function lotsTitle(r)" in page, page.count("<td${lotsTitle(r)}>") == 2), (True, True)))
+
+# lots_of by the copy's serial (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999): a
+# 12-01 copy gone with no sale logged pushed every later sale one copy back; a sale with its copy's serial is that copy's
+R, day = 1050010, 86400
+robe = lambda at, each, ser: {"at": iso(at), "item_id": R, "name": "Blue Sauna Robe", "units": 1, "price_each": each,
+                              "fair": None, "serial": ser}
+rbuys = [robe(T0, 24999, "cae4e17a1eae4721"), robe(T0 + 4 * day, 488888, "42c8d506426da013"),
+         robe(T0 + 5 * day, 400000, "b14b44a71674da00"), robe(T0 + 7 * day, 560000, "94f8925f33f9c512"),
+         robe(T0 + 8 * day, 9000, "80918e25ca58f20b"), robe(T0 + 8 * day + H, 18000, "f1afe0dde7dddd1d")]
+rsale = lambda at, net, ser: {"at": iso(at), "item_id": R, "name": "Blue Sauna Robe", "units": 1, "paid": net, "net": net,
+                              "serial": ser}
+rsales = [rsale(T0 + 4 * day + 600, 1125200, "42c8d506426da013"), rsale(T0 + 5 * day + 600, 939930, "b14b44a71674da00"),
+          rsale(T0 + 7 * day + 600, 1328900, "94f8925f33f9c512"), rsale(T0 + 8 * day + 2 * H, 109610, "80918e25ca58f20b")]
+fl, held = buyers.lots_of(rbuys, rsales)
+checks.append(("the robes: each sale its own copy's (the 560k sold at 1,369,999, the 112,999 sale the 9,000 copy's)",
+               [(f["paid"], f["profit"]) for f in fl], [(488888, 636312), (400000, 539930), (560000, 768900), (9000, 100610)]))
+checks.append(("...the copy gone without a sale and the one not sold held", [x[2] for x in held[R]], [24999, 18000]))
+fl, held = buyers.lots_of(rbuys, [dict(x, serial=None) for x in rsales])
+checks.append(("...without serials: the oldest unit as before (the 112,999 sale on the 560k copy)",
+               [f["paid"] for f in fl], [24999, 488888, 400000, 560000]))
+fl, _ = buyers.lots_of(rbuys, [dict(rsales[0], serial=None)] + rsales[1:])
+checks.append(("...a sale without one takes the oldest unit no serial sale takes", [f["paid"] for f in fl],
+               [24999, 400000, 560000, 9000]))
+fl, _ = buyers.lots_of(rbuys, [dict(rsales[3], serial="000000" + "80918e25ca")])
+checks.append(("...a serial read in its old form ('000000' and its first 10) is the same copy", [f["paid"] for f in fl], [9000]))
+fl, _ = buyers.lots_of(rbuys[4:], [rsales[3]], opens={R: [(T0 + 8 * day + 1.5 * H, T0 + 8 * day + 3 * H, 1)]})
+checks.append(("...the store's time follows the copy that sold (the opening's one unit put on the oldest held)",
+               [(f["paid"], f["listed_s"]) for f in fl], [(9000, 1800.0)]))
+src_rep = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
+checks.append(("buyer_report sends each buy's and sale's serial", ('"serial")' in src_rep.split("BUY_KEYS = ")[1].split("\n")[0],
+               '"serial")' in src_rep.split("SALE_KEYS = ")[1].split("\n")[0]), (True, True)))
 
 bad = 0
 for name, got, want in checks:

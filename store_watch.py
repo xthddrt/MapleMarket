@@ -114,8 +114,13 @@ def watch_until_buying(log=print):
     known = store_policy.open_rows(first)
     if known is None:   # (watching a store whose opening rows weren't saved: its sales count from now)
         opened_ts = opened_since()
+        try:   # (the game server's own list, each copy's serial: which copy each sale was; packets off: none)
+            import packet_shop
+            slots = packet_shop.store_slots((opened_ts or time.time()) - 900)
+        except Exception:   # noqa: BLE001
+            slots = None
         store_policy.save_open_rows([dict(r, sold=False) for r in first if not r.get("sold")] +
-                                    [r for r in first if r.get("sold")], opened_ts)
+                                    [r for r in first if r.get("sold")], opened_ts, slots=slots)
         known = store_policy.open_rows(first)
     opened, opened_ts = known
     cash_ok = None   # (the last good reading: while the store is open its mesos only go up)

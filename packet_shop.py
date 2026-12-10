@@ -1254,6 +1254,22 @@ def store_list(since):
         return None
 
 
+def store_slots(since):
+    """Our own store's slots as the game server last listed them at or after `since`, in its order (a sale's slot in
+    the SOLD ITEMS list is its place here): [(item_id, price each, the copy's serial or None)], or None (no such
+    message recorded, or it doesn't read)."""
+    f = FEED
+    if f is None:
+        return None
+    f.poll()
+    if f.item_list is None or f.item_list[0] < since * 1e9:
+        return None
+    try:
+        return [(it["item_id"], it["price"], it.get("serial")) for it in parse_items(f.item_list[1])]
+    except (Unknown, struct.error, IndexError):
+        return None
+
+
 def order_slot(since, order, newest=False):
     """A buy order's offer in the shop opened since (time.time() before the click on its sign), by the server's list:
     (slot index, items left there): the order's slot while it holds the offer with items left, else another slot that

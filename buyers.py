@@ -219,11 +219,23 @@ def opens_of(rep):
     return out
 
 
+def _skey(serial):
+    """A copy's serial as every reading of it has it (equip_feed.serial_key: its first 10 hex digits)."""
+    if not serial:
+        return None
+    return serial[6:] if serial.startswith("000000") else serial[:10]
+
+
 def lots_of(buys, sales, outs=(), opens=None):
     """Every unit bought followed to its sale: each store sale unit matched to the oldest unsold unit bought of its item
     (one in the store before one in the tabs). -> (flips [{item_id, name, bought_at, sold_at, units, paid, sold_each, net,
     profit, held_h, listed_s}], held lots {item_id: [[bought_at, units, paid each, fair, listed s, in the store since or
-    None], ...]}, oldest first).
+    None, the copy's serial or None], ...]}, oldest first).
+    A sale with the copy's serial (equipment: the game server's own word on which copy sold; store_policy) is that
+    copy's (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999: a 12-01 copy gone with
+    no sale logged had pushed every later sale one copy back; that sale was a 9,000 copy's, the 560k copy sold at
+    1,369,999): its lot by the serial, the store's time on it (the copy in the store was the one that sold). A sale
+    without one, or with one no buy has: the oldest unit as before, of those no serial sale takes.
     outs: units handed to another of our accounts (TRANSFERS): they leave the oldest lots as a sale would (the tabs'
     first), no flip.
     opens (opens_of): the item's store openings. A unit's listed seconds are its own (owner, 2026-12-09: "listing time
@@ -238,6 +250,8 @@ def lots_of(buys, sales, outs=(), opens=None):
             ev += [(a, 2, "open", (iid, n)), (b, 0, "shut", (iid, None))]
     ev.sort(key=lambda e: e[:2])   # (at one time: an opening's end, a buy, an opening, a sale)
     lots, flips = {}, []
+    bought = {(b["item_id"], _skey(b.get("serial"))) for b in buys if _skey(b.get("serial"))}
+    claimed = {(s["item_id"], _skey(s.get("serial"))) for s in sales if (s["item_id"], _skey(s.get("serial"))) in bought}
 
     def shut(q, t):
         for x in q:
@@ -253,7 +267,8 @@ def lots_of(buys, sales, outs=(), opens=None):
     for t, _, what, r in ev:
         if what == "buy":
             lots.setdefault(r["item_id"], []).append(
-                [t, int(r.get("units") or 1), float(r.get("price_each") or 0), r.get("fair"), 0.0, None])
+                [t, int(r.get("units") or 1), float(r.get("price_each") or 0), r.get("fair"), 0.0, None,
+                 _skey(r.get("serial"))])
             continue
         if what in ("open", "shut"):
             q = lots.get(r[0]) or []
@@ -262,7 +277,7 @@ def lots_of(buys, sales, outs=(), opens=None):
             while what == "open" and i < len(q) and (left is None or left > 0):
                 x = q[i]
                 if left is not None and x[1] > left:   # (more held than listed: the rest of this buy's stays in the tabs)
-                    q.insert(i + 1, [x[0], x[1] - left, x[2], x[3], x[4], None])
+                    q.insert(i + 1, [x[0], x[1] - left, x[2], x[3], x[4], None, x[6]])
                     x[1] = left
                 x[5] = t
                 left = None if left is None else left - x[1]
@@ -272,8 +287,16 @@ def lots_of(buys, sales, outs=(), opens=None):
         net_each = float(r.get("net") or r.get("paid") or 0) / max(units, 1)
         sold_each = float(r["paid"]) / max(units, 1) if r.get("paid") else None   # (the store's price, before the fee)
         q = lots.get(iid) or []
+        sk = _skey(r.get("serial"))
+        mine = next((k for k, x in enumerate(q) if sk and x[6] == sk), None)
+        if mine is not None and sale and q[mine][5] is None:   # (the store's time on the copy that sold)
+            j = next((k for k, x in enumerate(q) if x[5] is not None and x[6] != sk), None)
+            if j is not None:
+                q[mine][4:6], q[j][4:6] = q[j][4:6], q[mine][4:6]
         while units and q:
-            i = next((k for k, x in enumerate(q) if (x[5] is not None) == sale), 0)
+            free = [k for k, x in enumerate(q) if (iid, x[6]) not in claimed] or list(range(len(q)))
+            i = mine if mine is not None else next((k for k in free if (q[k][5] is not None) == sale), free[0])
+            mine = None
             x = q[i]
             take = min(units, x[1])
             if sale:
