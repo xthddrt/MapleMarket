@@ -94,8 +94,8 @@ a test pins its Feed (`feed.numbers = packet_numbers.for_build(0x6AFD0604)`), as
 - new-to-fm's island numbers (mobs, drops, swings, pick-ups, AP, Shanks) in the same set: `new-to-fm/README.md`, "After
   a game update" (a new-to-fm run records what's needed by itself, `new-to-fm/place_numbers.py` places them), and
   `tests/test_island_numbers.py`.
-- Run every `tests/test_*.py` with `tests/run_offline.sh` (**never** `*_live.py` while a runner is up: one killed the live
-  game on 2026-11-23).
+- Run the tests for what changed: the ones above and those that import the changed modules, one by one, not the whole
+  suite (CLAUDE.md, owner 2026-12-10). **Never** `*_live.py` while a runner is up: one killed the live game on 2026-11-23.
 
 ## 5. Restart, and see the packet path come back
 
