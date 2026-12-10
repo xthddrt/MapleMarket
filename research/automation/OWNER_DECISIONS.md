@@ -1505,3 +1505,12 @@ this file behind the live code); each cites the commit that carries the owner's 
    (traders.role): the account is the buyer even as the only live account (the server says "both"): no store of ours, it
    waits in the Entrance for orders, what it buys stays in its inventory. Set on Brahma (:11); Counterfeits' (:8) keeper
    and runner stopped at 20:20 CST, its game left open for the owner. Runner-side only.
+139. **Storage (2026-12-10)**: the owner stored 22 stacks with the Storage Keeper on Counterfeits (:8, 20:31-20:32 CST,
+   recorded: clicks, screenshots, packets) and took 5 out: "it takes 100mesos to put in. so in the future you can do
+   this. to have inventory management ... see if you got all of that can replicate it and then we can push and merge
+   it", "there should be packet data for this too so find it and utilize it". storage.py: Scrooge's window opened from
+   the Entrance (his name tag found on screen, double-clicked), a stack put in or taken out by its cell (our tab's items
+   in slot order; what's stored in the order it went in), each cell's tooltip name checked first, the boxes' Enter;
+   each step done only when the game server's own messages say so (the slot emptied and 100 mesos less; the item back
+   in a slot). What's stored is kept in logs/storage.json (the storage's own messages aren't recorded). Replicated live
+   on :8 20:41: 2 stored, 2 taken out. Not called by the runner yet: when to store what is the owner's to say.
