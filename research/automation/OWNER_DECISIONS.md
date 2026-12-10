@@ -1614,3 +1614,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    serials; buyers.lots_of gives a sale with a serial to that copy (the store's time on it), the others to the oldest
    unit no serial sale takes. Past sales: tools/backfill_sale_serials.py (our store's listings at the sale's price in
    that opening, from GET /api/rows) into logs/store_sale_serials.json. A copy gone without a sale stays held.
+148. **mini-8.2 in place of mini-8 (2026-12-10 00:15 CST)**: everythingbread168 (mini-8 :5, machine mini-8-5) was blocked
+   by Nexon 2026-12-09 13:09 and its display deleted; owner: "i made it a new account so it shoould be mini-8.2 and the
+   everythingbread is now defunct". mini-8-7 (:7) shows as mini-8.2 and takes mini-8-5's place in set 1; mini-8-5 is
+   off the PCs tab (PCS_RETIRED).

@@ -1374,9 +1374,9 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-10", "mini-6", "mini-7-6", "mini-8-5", "mini-9-6",
+    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-10", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9"},   # set 1: mini-1.1, mini-2.1,
-    #   mini-3.2, mini-4.3, mini-5.3, mini-6, mini-7.1, mini-8, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B, home-1-C,
+    #   mini-3.2, mini-4.3, mini-5.3, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B, home-1-C,
     #   home-1-E (the ones resting 12-09 noon to midnight)
     {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-11", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
      "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G"})   # set 2: mini-1, mini-2, mini-3.1, mini-4.2,
@@ -2703,6 +2703,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-8-5": "mini-8",   # (mini-8 :5, the old mini-8.1: mini-8's first scraper set, resting while :6 has the VPN sign-in;
     #                         owner, 2026-12-05: "there should be two sets of scrapers for each mini pc ... don't be deleting
     #                         names from the pc tab")
+    "mini-8-7": "mini-8.2",   # (mini-8 :7, built from nothing 2026-12-09 for a new account after :5's everythingbread168 was
+    #                           blocked by Nexon; owner, 2026-12-10: "it shoould be mini-8.2 and the everythingbread is now
+    #                           defunct"; set 1, in mini-8-5's place)
     "mini-6-2": "mini-6.1",   # (mini-6 :7, a scraper built from nothing 2026-12-05 on :5's Mysterium sign-in, one of the
     #                           two at a time; owner, via Mini-6: "save this as mini-6.1")
     "mini-10-6": "mini-10.1",   # (mini-10 :6, built from nothing 2026-12-05 on :5's Mysterium sign-in, :5 stopped; owner,
@@ -2736,7 +2739,9 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-5-8",   # (mini-5, its chunkyliu168 account; owner, 2026-12-05: "remove the mini-5 ... row")
                "linux4", "mini-3-5",   # (home-1.1-buyer, mini-3; owner, 2026-12-07: "i want to remove home-1 buyer, and
                #                         mini-3 as they are no longer used")
-               "linux-home-2", "linux-home-2-B"}   # (home-2-A and home-2-B, now home-1-F and G; owner, 2026-12-07, asked
+               "linux-home-2", "linux-home-2-B",
+               "mini-8-5"}   # (mini-8, everythingbread168: blocked by Nexon 2026-12-09 13:09, :5 deleted; owner, 2026-12-10:
+#   "the everythingbread is now defunct", mini-8-7 as mini-8.2 in its place)   # (home-2-A and home-2-B, now home-1-F and G; owner, 2026-12-07, asked
 #   whether to remove these two rows too: "Yes, remove both")
 #   (A PC's resting scraper set stays on the tab: each mini PC runs two sets, each home two sets of two, each work PC two;
 #    owner, 2026-12-05: "include all of those don't be deleting names from the pc tab". mini-8-5 was retired here at 16:26
