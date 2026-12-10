@@ -314,10 +314,21 @@ _fs = {**_feed, **{_bought[k]: {"item_id": _bought[k], "fair": 5_000} for k in r
 checks.append(("a 30-slot tab nearly full goes first (owner, 2026-12-04): 25 cheap scrolls in Use (5k; 24+ of its 30 slots), "
                "20 NX in Deco (20k): 18 scrolls listed, no NX",
                (sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), len(store.plan(_two, _fs, [])[0])), (["use"], 18)))
-checks.append(("... and the plan says why", any("the use tab holds 25 items" in n for n in store.plan(_two, _fs, [])[1]), True))
+checks.append(("... and the plan says why", any("the use tab is the fullest of the live accounts (25 items)" in n
+                                                for n in store.plan(_two, _fs, [])[1]), True))
 _23 = {"deco": _nx(20), "use": _two["use"][:23]}
-checks.append(("... 23 in Use (under 24): by liquidation value again, 18 NX listed, no scroll",
-               sorted({e["tab"] for e in store.plan(_23, _fs, [])[0]}), ["deco"]))
+checks.append(("... 23 in Use: still the fullest limited tab, so first (owner, 2026-12-09: \"always list the tab that is "
+               "most full\"; under 24 by liquidation value till then)",
+               sorted({e["tab"] for e in store.plan(_23, _fs, [])[0]}), ["use"]))
+import traders as _trs  # noqa: E402
+_st = (_trs.state, _trs.account)
+_trs.account = lambda: "Me"
+_trs.state = lambda: {"live": ["Me", "Other"], "traders": [{"account": "Other", "tabs": '{"equip": 29, "use": 3, "etc": 0}'},
+                                                           {"account": "Gone", "tabs": '{"etc": 30}'}]}
+checks.append(("the other live account's Equip at 29: Equip first here too (its 3 pieces), a dead account's tabs not counted",
+               (store.top_tab(_two), sorted(e["name"] for e in store.plan({**_two, **_gear}, {**_fs, **_feed}, [])[0])[:3]),
+               (("equip", 29), ["Gear 0", "Gear 1", "Gear 2"])))
+_trs.state, _trs.account = _st
 _nx40 = {"deco": [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(40)],
          "use": _two["use"][:5]}
 _f40 = {**_fs, **{5000000 + k: {"item_id": 5000000 + k, "fair": 3_000} for k in range(40)}}
@@ -378,10 +389,11 @@ store._end_nx_first = lambda held, at: _ended.append((held, at))   # (never this
 store.SLOTS, store.KIND_TIERS = 18, False
 store._local_cfg = lambda: {"nx_first_while_deco": 15}
 _nxf = {"deco": _nx(20), "use": _two["use"]}   # (20 NX at 20k-20.019k; 25 scrolls at 5k fill Use nearly full)
-_c, _n = store.plan(_nxf, _fs, [])
-checks.append(("nx first: Deco holds 20 (15+): 18 NX listed, the cheapest 18 by fair, no scroll, and the plan says why",
+_c, _n = store.plan({"deco": _nx(20), "use": _two["use"][:5]}, _fs, [])
+checks.append(("nx first: Deco holds 20 (15+): the fullest tab first (5 scrolls in Use; owner, 2026-12-09), then 13 NX, "
+               "the cheapest by fair, and the plan says why",
                (sorted(e["name"] for e in _c), any("the NX get the slots first" in n for n in _n)),
-               (sorted(f"NX {k}" for k in range(18)), True)))
+               (sorted([f"NX {k}" for k in range(13)] + [f"Scroll {k}" for k in range(5)]), True)))
 _c, _ = store.plan({"deco": _nx(14), "use": _two["use"]}, _fs, [])
 checks.append(("nx first: Deco holds 14 (under 15): back to the usual order, 18 scrolls (Use nearly full), no NX; "
                "and the one-off ended for good (owner: \"just a one off logic for illusionist account\")",
@@ -389,8 +401,8 @@ checks.append(("nx first: Deco holds 14 (under 15): back to the usual order, 18 
 _ended.clear()
 _c, _ = store.plan({"use": _two["use"]}, _fs, [])
 checks.append(("nx first: the Deco tab not read: the usual order, the one-off kept", list(_ended), []))
-_c, _ = store.plan({"deco": _nx(15), "use": _two["use"]}, _fs, [])
-checks.append(("nx first: Deco holds exactly 15: NX first (15 NX, then 3 scrolls)",
+_c, _ = store.plan({"deco": _nx(15), "use": _two["use"][:3]}, _fs, [])
+checks.append(("nx first: Deco holds exactly 15: NX first after the fullest tab (3 scrolls, then 15 NX)",
                sorted(e["tab"] for e in _c).count("deco"), 15))
 store._local_cfg = lambda: {}
 _c, _ = store.plan(_nxf, _fs, [])

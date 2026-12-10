@@ -1476,3 +1476,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    store.UNSOLD_H 6 -> 3: a copy listed 3 h or more unsold lists at the lowest of its fair, the cheapest identical copy
    listed now and the cheapest identical one listed in the last 3 days that didn't sell (decision of 2026-12-07 otherwise
    unchanged). The selling PCs use it from their next start.
+134. **Swap at 29, and every store lists the fullest tab first (2026-12-09/10)**: Brahma, the buyer, had 29 of 30 Use
+   slots and no swap (Illusionists' fullest tab held 22, over ROOM_AT 20). Owner: "swap at 29 no matter what if other
+   account has less than 29", and "whoever is seller should always list the tab that is most full between two accounts
+   first. so both brahma and illusionist should be listing use only until its not most full tab". Server: MUST_AT 29
+   (the buyer at 29 in a tab swaps with a seller under 29, ROOM_AT or not); trader_state sends each trader's tabs.
+   Stores: top_tab, the limited tab holding the most items on any live account (this one's inventory, the others' last
+   beats), goes ahead of everything, the NX-first one-off too; replaces NEARLY_FULL (own tab at 24+).

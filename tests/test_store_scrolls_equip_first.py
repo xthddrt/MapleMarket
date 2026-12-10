@@ -56,8 +56,8 @@ checks.append(("on, 5 slots, the Spore under the NX: the Etc item still before t
 feed[ETC] = {"item_id": ETC, "fair": fair[ETC]}
 store.SLOTS = 3
 chosen, _ = store.plan(inventory, feed, buys)
-checks.append(("on, 3 slots: among the scrolls and equipment, the most mesos back (the hat, the stars, Scroll A)",
-               sorted(e["name"] for e in chosen), sorted(["Red Hat", "Subi Throwing-Stars", "Scroll A"])))
+checks.append(("on, 3 slots: the fullest tab first (Use, 3 items; owner, 2026-12-09), so the scrolls and the stars, not the hat",
+               sorted(e["name"] for e in chosen), sorted(["Scroll B", "Subi Throwing-Stars", "Scroll A"])))
 checks.append(("scroll_or_gear: a stat scroll, a piece, a star set yes; an Etc item, an NX piece no",
                [store.scroll_or_gear({"kind": k, "item_id": i}) for k, i in
                 (("scroll", SCROLL), ("equip", HAT), ("NX", STAR), ("scroll", ETC), ("NX", NX_BIG))],

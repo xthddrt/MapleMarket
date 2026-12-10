@@ -85,6 +85,11 @@ def buyer():
     return cs.trader_state(db)["buyer"]
 
 
+def _json_tabs(row):
+    import json
+    return json.loads(row["tabs"])
+
+
 # --- nobody beating, then one account: as the lone buyer always was
 o = order(100_000)
 checks.append(("no beats: the order goes to the first claim, whoever", claim(B), [o]))
@@ -339,6 +344,16 @@ checks.append(("the seller's stock not known (a runner before it): no swap", buy
 beat(I, 2_000_000, fullest=5, store_open=True, stock=12, slots=12)
 beat(B, 57_000_000, fullest=10, stock=30)
 checks.append(("a 12-slot store filled by 12: not short, no swap", buyer(), B))
+# (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
+beat(I, 2_000_000, fullest=29)
+beat(B, 57_000_000, fullest=29)
+checks.append(("the buyer at 29, the seller at 29 too: no swap", buyer(), B))
+beat(I, 2_000_000, fullest=28)
+beat(B, 57_000_000, fullest=29)
+checks.append(("the buyer at 29, the seller at 28 (over ROOM_AT): the seller is the buyer now",
+               (buyer(), cs.trader_state(db)["swap"]["why"]), (I, "Brahma was full (29 slots in a tab); Illusionists had room (28)")))
+checks.append(("each trader's tabs go to the runners (store.top_tab)",
+               _json_tabs(next(r for r in cs.trader_state(db)["traders"] if r["account"] == I)), {"equip": 0, "use": 28, "etc": 0}))
 cs.SHORT_GAP_S = gap
 # the runner's side: the store rows its stock would fill (traders._stock)
 import buyer as _buyer_mod, json as _json, store as _store, store_policy as _sp, traders as _tr  # noqa: E401,E402

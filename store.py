@@ -932,12 +932,30 @@ SLOTS = 18          # listings a store gets (owner, 2026-11-28: "go back to 18";
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
 LIMITED_TABS = ("equip", "use", "setup", "etc")   # the tabs with a real limit, 30 slots each (Cash 150, Deco 300: NX never
                                                   # fills them; Brahma's character data, 2026-12-03)
-NEARLY_FULL = 24   # a limited tab holding this many items or more gets the store's slots first, its dearest first; then
-                   # the rest by liquidation value as before (owner, 2026-12-04: "build the nearly-full threshold one",
-                   # after "nx doesn't actually even count in most slots. its just use equip etc. because those have a real
-                   # limit"; the fullest tab first of 2026-12-03 had filled Counterfeits' 12 slots with 7k-12k scrolls
-                   # while its Use tab still had room). shortcut: a tab extended past 30 slots still counts at 24 items;
-                   # read each tab's own limit (the character data's 6 slot limits) if one ever is
+# The fullest limited tab of the live trading accounts gets the store's slots first, whatever the kind; then the rest as
+# before (top_tab; owner, 2026-12-09: "whoever is seller should always list the tab that is most full between two
+# accounts first. so both brahma and illusionist should be listing use only until its not most full tab", Brahma's Use
+# at 29 of 30; was this store's own tab at 24+ items, NEARLY_FULL, 2026-12-04)
+
+
+def top_tab(inventory):
+    """(tab, items) of the limited tab holding the most items on any live trading account: this one's from `inventory`,
+    the others' from their last beats (traders.state; none known: this one's alone), a tie by the most over all; None:
+    none holds anything there."""
+    counts = {t: [len(inventory.get(t) or [])] for t in LIMITED_TABS}
+    try:
+        import traders
+        st = traders.state() or {}
+        me, live = traders.account(), set(st.get("live") or [])
+        for r in st.get("traders") or []:
+            if r.get("account") in live and r.get("account") != me and r.get("tabs"):
+                for t, k in json.loads(r["tabs"]).items():
+                    if t in counts:
+                        counts[t].append(int(k))
+    except Exception:   # noqa: BLE001  (an older server: no tabs; this account's own)
+        pass
+    t = max(counts, key=lambda t: (max(counts[t]), sum(counts[t])))
+    return (t, max(counts[t])) if max(counts[t]) else None
 LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price), whatever the kind (OWNER_DECISIONS 28;
                          # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
 KIND_TIERS = False   # the store's slots by kind first (True: the NX and stat scrolls, then in the slots they leave the
@@ -1179,7 +1197,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
-    full = {t: len(inventory.get(t) or []) for t in LIMITED_TABS if len(inventory.get(t) or []) >= NEARLY_FULL}
+    top = top_tab(inventory)
     nx_first = nx_first_now(inventory)   # (Illusionists' one-off: its NX ahead of everything while its Deco tab is full)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
@@ -1358,7 +1376,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
         #  Owner, 2026-12-04: "by liquidation value", after the fullest tab first of 2026-12-03 ("prioritize the slot tab
         #  that is most full when you list") left Counterfeits' Work Gloves, Shinkita and Emerald Earrings, about 1M of
         #  profit, out of its 12 slots for Use scrolls bringing 7k-12k each)
-        #  A 30-slot tab nearly full (NEARLY_FULL) goes first, its dearest first (owner, 2026-12-04).
+        #  The fullest tab of the live accounts goes ahead of everything, the NX-first one-off too (top_tab; 2026-12-09).
         #  With config.local.json's "store_scrolls_equip_first" (owner, 2026-12-05, both buyer/sellers in shop sell
         #  only mode: "make them sell scrolls and equipments only if that can fill out the shop"): the stat scrolls and
         #  the equipment (stars and bullets with it, is_gear) take the slots first, the rest only the slots they leave.
@@ -1371,16 +1389,15 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
         nx_tier = -1 if nx_first else 2
         tier = lambda e: 0 if scroll_or_gear(e) else nx_tier if e["kind"] == "NX" else 1   # (stars are kind NX: tier 0)
         gear, rest = [], sorted((e for e in cands if not e["npc"]),
-                                key=lambda e: (first and tier(e), e["tab"] not in full,
+                                key=lambda e: (bool(top) and e["tab"] != top[0], first and tier(e),
                                                e["fair"] if first and tier(e) == nx_tier else -e["proceeds"], -e["profit"]))
         if nx_first:
             notes.append(f"the Deco tab holds {nx_first} items ({NX_FIRST_KEY} {_local_cfg().get(NX_FIRST_KEY)}): "
                          f"the NX get the slots first, the cheapest first")
         # (the NX the cheapest by fair first (owner, 2026-12-06: "for nx ... we always list cheapest first not most
         #  expensive ... you are choosing the cheapest items in terms of fair"); the store still shows the dearest first)
-        for t, k in full.items():
-            if any(e["tab"] == t for e in rest):
-                notes.append(f"the {t} tab holds {k} items ({NEARLY_FULL}+ of its 30 slots): its items get the slots first")
+        if top and any(e["tab"] == top[0] for e in rest):
+            notes.append(f"the {top[0]} tab is the fullest of the live accounts ({top[1]} items): its items get the slots first")
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]

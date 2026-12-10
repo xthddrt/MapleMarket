@@ -1318,6 +1318,8 @@ def _live_traders(db):
 FULL_AT = 25       # the buyer with this many slots used in any one tab (of TAB_SLOTS) is full: a seller takes over
 ROOM_AT = 20       # ... one with this many or fewer in its fullest tab (its store's rows counted: they come back when it
 #                    closes), so the two don't swap back and forth at the line
+MUST_AT = 29       # the buyer with this many in a tab swaps with a seller under it, ROOM_AT or not (owner, 2026-12-09: "swap
+#                    at 29 no matter what if other account has less than 29"; Brahma at 29 in Use, Illusionists 22)
 TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with one full takes no order for that tab
 #                    (owner, 2026-12-05: "only if its the orders for that tab. they should still be able to take orders
 #                    for other tabs")
@@ -1476,8 +1478,8 @@ def _make_buyer(db, account, why):
 
 
 def _swap_if_full(db, live):
-    """The buyer full (FULL_AT in a tab), or none made yet: the seller with the most room (ROOM_AT or fewer; none made
-    yet: any) is the buyer from now. Its account, or None: no swap."""
+    """The buyer full (FULL_AT in a tab), or none made yet: the seller with the most room (ROOM_AT or fewer; the buyer
+    at MUST_AT: any under it; none made yet: any) is the buyer from now. Its account, or None: no swap."""
     if len(live) < 2:
         return None
     buyer = _buyer(live)
@@ -1488,7 +1490,8 @@ def _swap_if_full(db, live):
         used = _used(next(t for t in live if t["account"] == buyer))
         if used < FULL_AT:
             return None
-        sellers = [t for t in live if t["account"] != buyer and _used(t) <= ROOM_AT]
+        sellers = [t for t in live if t["account"] != buyer
+                   and (_used(t) <= ROOM_AT or used >= MUST_AT and _used(t) < MUST_AT)]
         if not sellers:
             return None
         to = _roomiest(sellers)
@@ -1679,7 +1682,7 @@ def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "note", "setup", "fullest", "chosen_why")
+            "note", "setup", "fullest", "chosen_why", "tabs")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
