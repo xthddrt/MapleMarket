@@ -24,17 +24,20 @@ SET = packet_numbers.for_build(0x6B18B39C)
 SERVER = ("set_field", "shop_owner", "shop_header", "shop_list", "shop_closed")
 
 OLD = packet_numbers.for_build(0x6B04BC71)
+# (new-to-fm's island numbers, in the set since 12-10: their shifts are tests/test_island_numbers.py's)
+ISLAND = {"mob_enter", "mob_control", "mob_leave", "mob_move", "mob_hp", "drop_enter", "drop_leave", "quest", "npc_talk",
+          "attack", "mob_control_move", "pick_up", "ap_up", "sp_up", "use_item"}
 checks = [
     ("the numbers in the bodies", [hex(op(B[k])) for k in SERVER], ["0x1a3", "0x227", "0x56d", "0x56e", "0x56d"]),
     ("packet_numbers: the 2026-12-09 build's set has them all", {op(B[k]) for k in SERVER} <= set(SET["server"].values()),
      True),
     ("... moved from 11-24's: rooms and signs -2, the shop's messages -10, the client's visit and buy -5",
-     ({k: SET["server"][k] - OLD["server"][k] for k in SET["server"] if k in OLD["server"]},
-      {k: SET["client"][k] - OLD["client"][k] for k in SET["client"] if k in OLD["client"]}),
+     ({k: SET["server"][k] - OLD["server"][k] for k in SET["server"] if k in OLD["server"] and k not in ISLAND},
+      {k: SET["client"][k] - OLD["client"][k] for k in SET["client"] if k in OLD["client"] and k not in ISLAND}),
      ({k: -10 if k.startswith("shop_") and k != "shop_in_field" or k == "mini_room_member" else
        -2 if k in ("set_field", "user_enter_field", "user_leave_field", "change_channel_refused", "shop_in_field") else 0
-       for k in SET["server"] if k in OLD["server"]},
-      {k: -5 if k in ("mini_room_action", "shop_buy") else 0 for k in SET["client"] if k in OLD["client"]})),
+       for k in SET["server"] if k in OLD["server"] and k not in ISLAND},
+      {k: -5 if k in ("mini_room_action", "shop_buy") else 0 for k in SET["client"] if k in OLD["client"] and k not in ISLAND})),
     ("... recordings from 2026-12-09 13:10 CST without a build record take it",
      (packet_numbers.for_time(1796843399 * 10**9)["name"], packet_numbers.for_time(1796843554 * 10**9)["name"]),
      ("2026-11-24", "2026-12-09")),

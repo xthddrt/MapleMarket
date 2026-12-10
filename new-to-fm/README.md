@@ -95,6 +95,42 @@ Every stop presses nothing more, and the game stays where it was. From the log l
   stops and says so: restart the client, then `--from` that stage.
 - **A lossy VPN tunnel** (every Mysterium exit loses some packets, 2026-11-29) makes a dialog's server answer late.
   Setup's checks wait for each screen, so a late answer only slows a step down.
+- **`stopped at STAGE for a look (exit N): the game is left as it is, the screen in logs/new_to_fm-STAGE-HHMMSS.png`.**
+  The stage stopped on something it doesn't know (owner, 2026-12-10: "not just shutdown everything when you run into an
+  unknown. you can just stop pass it to the claude, let them figure it out and save a restart"). Nothing is restarted:
+  read the stage's last lines and the screenshot, put it right (a box to close, a number to place, below), and go on
+  `--from STAGE`. If the game itself is gone (`Unable to connect to the game server`), restart the launcher and get back
+  in first: `login.restart_client(why, log, fresh=True, new_exit=False, force=True)` then `login.ensure_in_game`, with
+  the display's `DISPLAY`, `MM_NESTED=1`, `MM_SANDBOX` and `MM_CHROME_DIR`. Only an fm that gets nowhere for 5 min or
+  whose server goes silent is still restarted by itself (up to 3 times), and a moved VPN exit, above.
+
+## After a game update
+
+The island's messages (mobs, drops, swings, pick-ups, AP, Shanks's dialog) are read by name from the game build's set in
+`packet_numbers.py` (`island_numbers.py`: which names, `REQUIRED` and `OPTIONAL`). A new build moves their numbers; the
+bodies keep their layouts. new_to_fm.py handles the rest:
+
+1. **The run records everything.** While the game's build lacks any island number that can be placed
+   (`island_numbers.missing`, of those with a shape in `data/island_shapes.json`), new_to_fm turns the proxy's
+   `captures/packets/RECORD_ALL` on before each stage (every message of a new connection recorded; off at the run's end).
+   Restart the client after it appears if the game was already connected (the proxy checks at each connection).
+2. **fm stops at once and probes.** Lacking a required number, the fm stage prints `STOPPED: the game's build ... has no
+   island numbers for ...` and, with RECORD_ALL on, first plays a 90 s probe on Snail Hunting Ground I (swings, steps,
+   Z): the recording then holds mobs, drops, swings and pick-ups. It exits with 4 and the run stops (no restart).
+3. **Place them:** `.venv/bin/python new-to-fm/place_numbers.py captures/packets/proxy-<that run>.jsonl`. Each name's
+   body lengths are matched near its last number: `placed`, `unsure` (both shown) or `not seen`. It prints the lines for
+   the new set. Check them against the shifts of `PATCH_UPDATE.md` step 2 (a run of numbers moves together; a lone odd
+   shift wants a look at its bodies).
+4. **Put them in** the build's set in `packet_numbers.py` (the same entry the shop's numbers are in) and run
+   `tests/test_island_numbers.py`; then `new_to_fm.py --from fm`.
+5. **The optional ones come later.** Shanks's dialog (`npc_talk`) and the level-up's `ap_up` only come where the run gets
+   to them: without them the fm stage plays on (Shanks's box clicked on the screen, AP left for the server's word),
+   RECORD_ALL catches them, and step 3 on that recording places them. `quest`, `sp_up`, `use_item` have no shape yet
+   (no run met them since 11-24): the run does without them and doesn't record for them.
+6. **Teach the shapes** from a finished run: `place_numbers.py --learn RECORDING` (lengths and counts only).
+
+12-09's island numbers were placed this way on 12-10 (mini-8 :7): the server's 0x3c4..0x46f -8, Shanks 0x55b -> 0x551,
+the client's mob moves and pick-ups -9, AP -4, the swing +0.
 
 ## How human the keys were
 

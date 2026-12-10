@@ -4,8 +4,10 @@ read packet and screen and iterate as you improve this part of the code"; new-to
 segment 2e and new-to-fm/docs/logic{1,2,3}-*.md).
 
 The game's state from its messages, live: the display's sandbox records them, decoded, to this checkout's
-captures/packets/proxy-<time>.jsonl as they come (packet_proxy.py; the island's numbers are in packet_numbers.py's
-2026-11-24 set); State follows the newest.
+captures/packets/proxy-<time>.jsonl as they come (packet_proxy.py); State follows the newest. Their numbers are the
+build's, by name (island_numbers.py: packet_numbers.py's set of the build each connection's "build" line names; never
+literals here, since a game update moves them: 12-10, "map None" on the 12-09 build); a build without them stops the
+stage at once, saying which (NO_NUMBERS) and, when RECORD_ALL is on, playing the probe for place_numbers.py first.
 Fighting and looting (logic 2), AP/SP and healing (logic 3), the quests (logic 1) on top.
 
     DISPLAY=:9 MM_NESTED=1 python new-to-fm/maple_island.py fight [--until-level N] [--minutes M]
@@ -23,14 +25,17 @@ import time
 KIT = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(KIT)
 sys.path.insert(0, ROOT)
+import island_numbers as isn
 import mob_packets as mp
 import packet_shop as ps
 import stat_packets as sp
 import terrain
 import re
 
-WANTED = re.compile(rb'"opcode": "0x(db|2fc|3d7|55b|e1|1a5|7e|3c4|3d0|3cf|3ee|46c|46f|2dc|13b|13d|110|329)"')   # (the rest:
-# not decoded; their mob moves of others alone are thousands a minute)
+PROBE_S = 90       # (probe: a few snails killed, their drops picked up; 12-10's by hand: ~1 min, 6 kills)
+NO_NUMBERS = 4   # (the exit when the game's build has no island numbers: new_to_fm.py stops, no client restart for it)
+# (our own client messages kept for sent(): the ones the stage asks about; mob control and moves would flood it)
+OWN_ACTIONS = ("attack", "ap_up", "sp_up", "use_item", "pick_up")
 
 REACH_PX = 85          # attack a mob on our height this close (the owner's first hits: median 65, 90% within 85)
 SAME_HEIGHT_PX = 20    # "on our height" (88 of 94 of the owner's first hits at dy 0)
@@ -99,7 +104,8 @@ STOP_PX = 100          # walking to a mob stops this far from it: walking and a 
                        # started at 65 the attack began at 29-43 px (16:37)
 REACH_AHEAD = 80       # ... and keep holding while one is this near (85: misses at 95-129 after a knockback, 18:33) (hits land 20-95 px ahead,
                        # median 66; at 83 one missed, 16:07)
-ATTACK_LEAD_S = 0.12   # the swing starts this much of the gap's closing early: from the look that decides it to the
+ATTACK_LEAD_S = 0.12   # (the start: measured from the first swing on, Player.lead, 2026-12-10; mini-8 0.16-0.18)
+                       # the swing starts this much of the gap's closing early: from the look that decides it to the
                        # swing's own message (~0.05 s) and the slide of a walk let go (SLIDE_PX at full speed)
 HURT_PAUSE_S = 0.5     # no swing this long after we're hit (the knockback moves us mid-swing: a miss, 16:06)
 SWING_END_S = 0.7      # the next attack press no sooner than this after a swing's own message: a queued press can't be
@@ -127,6 +133,21 @@ STEP_MIN_S = 0.09             # a short step's hold at least (pick-ups: was 0.04
 TAP_MIN_S = 0.05              # any key's tap at least
 STOP_LEAD_S = 0.2             # a snail coming at us: the walk stops this long before STOP_PX (reaction and the last look)
 RESUME_PX = 160               # standing: walk to our snail again only beyond this (or it doesn't come: PATIENCE_S)
+# The swing's start, by the machine's own pace (owner, 2026-12-10, mini-8 :7: "the character still runs into the snail a
+# little too much ... adjust the logic a touch to make it not run into the mob as often"). mini-8 :7's first fm run after the
+# 12-09 patch took 79 hits for 48 kills, and the first hits landed (the attack message's own dx) at 48 px median, 21 of 48
+# under 40, where ~65 was meant. The swing's message came 0.16 s (median) after the look that decided it, against
+# ATTACK_LEAD_S's 0.12, the gap closing meanwhile: walking in (152 px/s) decided at 62 and swung at 37; standing with the
+# snail coming (43 px/s, mostly unsaid by the packets) decided at 61 and swung at 44. And with looks ~0.15 s apart, a walk
+# in closes ~23 px between two: past the 80 px cap at one look (83), too near at the next (48). So: the lead is measured
+# (each decision to its swing's message), the gap's closing is the screen's as well as our walk's and the packets' (a snail
+# coming the packets don't tell of), and the swing starts a look early when waiting for the next would start it too near.
+LEAD_S_RANGE = (0.08, 0.35)   # the measured lead kept within this (s)
+LOOK_DT0 = 0.1                # the looks' pace before it's measured (s)
+LATE_PX = 50                  # where the swing would start at the next look, nearer than this: started now, if in reach
+STILL_REACH_PX = 75           # standing, one not coming this near in front: swung at, not walked in to (a walk in from
+                              # 66-80 swings at ~40; started at 80-85 the first swing fell short, 16:34)
+CLOSING_MAX = WALK_PX_S + 80  # (the screen's closing at most: a jump in its reading is no speed)
 PATIENCE_S = (0.5, 1.2)       # standing near a snail that doesn't come: walk in to it after this
 C_REPEAT_S = (0.11, 0.2)      # attack: C pressed again after this (a press during a swing queues the next; was 0.1)
 C_HOLD_S = (0.04, 0.09)
@@ -156,6 +177,36 @@ def approach_go(d, mob_vx, walking_toward, stood_s, patience):
     if walking_toward:
         return not (coming and abs(d) - (WALK_PX_S + abs(mob_vx)) * STOP_LEAD_S <= STOP_PX)
     return abs(d) > RESUME_PX or (not coming and abs(d) > START_PX and stood_s > patience)
+
+
+def swing_now(dist, closing, lead, look_dt, standing):
+    """Whether to start the swing at the nearest mob in front, dist px off on the screen, the gap closing at `closing`
+    px/s (our walk and its own), `lead` s from this look to the swing's own message (measured), the next look `look_dt`
+    away. Where the swing will start, dist - closing * lead: within START_PX; or within reach (REACH_AHEAD) and where the
+    next look's would start nearer than LATE_PX; or, standing, one not coming within STILL_REACH_PX."""
+    at = dist - closing * lead
+    if at <= START_PX:
+        return True
+    if at <= REACH_AHEAD and at - closing * look_dt < LATE_PX:
+        return True
+    return standing and closing < 10 and dist <= STILL_REACH_PX
+
+
+def screen_closing(hist, span=0.45):
+    """How fast (px/s) the gap to one mob closes by the screen's last looks, hist: [(time, its dx or None)] a look, the
+    newest last. Over the newest run of looks within `span` s with no jump (another mob taken for it: over 60 px) and the
+    same side; 0 for none, or under 0.2 s of them."""
+    if not hist or hist[-1][1] is None:
+        return 0.0
+    t1, d1 = hist[-1]
+    t0, d0 = t1, d1
+    for t, d in reversed(hist[:-1]):
+        if d is None or t1 - t > span or (d > 0) != (d1 > 0) or abs(abs(d) - abs(d0)) > 60:
+            break
+        t0, d0 = t, d
+    if t1 - t0 < 0.2:
+        return 0.0
+    return min(float(CLOSING_MAX), max(0.0, (abs(d0) - abs(d1)) / (t1 - t0)))
 
 
 def last_fragment(b, count_at, first_at):
@@ -191,14 +242,35 @@ class State:
         self.hit_x = {}                 # {mob: x} where our last hit on it found it
         self.swing = None               # (time, facing left) of our last swing (C 0xe1)
         self.hit = None                 # (time, our x, y, the mob's x, y) of our last hit
-        self.npc_text = []              # (time, op, body) of NPC dialog pages (S 0x55b)
+        self.npc_text = []              # (time, op, body) of NPC dialog pages (S npc_talk)
+        self.build, self.ops, self.wanted = None, {}, None
+        self.use_build(isn.build_of_game())   # (until the recording's own "build" line says)
+
+    def use_build(self, build):
+        """The numbers of the build the game connected on (each connection's "build" line): {(side 's'/'c', number):
+        name} for the names island_numbers knows, and the quick filter of the lines worth decoding (the rest aren't;
+        others' mob moves alone are thousands a minute)."""
+        self.build = build
+        self.ops = {(side[0], op): name for (side, name), op in isn.for_build(build).items()}
+        hexes = sorted({f"{op:x}" for _, op in self.ops}) or ["-"]
+        self.wanted = re.compile(rb'"opcode": "0x(' + "|".join(hexes).encode() + rb')"')
+
+    def missing(self):
+        """The required numbers this build lacks (island_numbers.missing)."""
+        return isn.missing(self.build)
 
     def poll(self):
         data = self.rest + self.f.read()
         lines = data.split(b"\n")
         self.rest = lines.pop()
         for line in lines:
-            if line.startswith(b'{"kind": "message"') and WANTED.search(line[:200]):
+            if line.startswith(b'{"kind": "build"'):
+                try:
+                    b = json.loads(line).get("build")
+                    self.use_build(int(b, 16) if b else None)
+                except (ValueError, TypeError):
+                    pass
+            elif line.startswith(b'{"kind": "message"') and self.wanted.search(line[:200]):
                 try:
                     self.apply(json.loads(line))
                 except (ValueError, struct.error, KeyError, IndexError):
@@ -207,30 +279,33 @@ class State:
 
     def apply(self, r):
         op, c, t = int(r["opcode"], 16), r["direction"][0] == "c", r["time_ns"] / 1e9
+        name = self.ops.get((r["direction"][0], op))   # (by the build's numbers: island_numbers)
+        if name is None:
+            return
         b = bytes.fromhex(r.get("body_hex", ""))
         self.last_t = t
         if c:
-            if op not in (0x2FC, 0xDB, 0x70, 0xC5, 0x9C, 0x428):   # (our actions; mob control and moves would flood it)
-                self.mine.append((t, op, b))
+            if name in OWN_ACTIONS:
+                self.mine.append((t, name, b))
                 del self.mine[:-300]
-            if op == 0xE1 and len(b) > 18:
+            if name == "attack" and len(b) > 18:
                 self.swing = (t, b[18] == 1)   # (the swing's own facing: 1 = left)
                 ax, ay, _, hits = mp.attack(b)
                 if hits:
                     self.hit = (t, ax, ay, hits[0][2], hits[0][3])   # (our and the mob's exact places at the hit)
                     self.hit_x[hits[0][0]] = hits[0][2]
-            if op == 0xDB:
+            if name == "move":
                 x, y, fh = ps.own_move(b)
                 f = last_fragment(b, 24, 26)
                 self.pos = (x, y, fh, t)
                 self.vx, self.left = (f[2], f[5]) if f else (0, self.left)
-            elif op == 0x2FC:
+            elif name == "mob_control_move":
                 mob, x, y = mp.mob_move(b)
                 f = last_fragment(b, 61, 63)
                 if mob in self.mobs:
                     self.mobs[mob].update(x=x, y=y, t=t, vx=f[2] if f else 0, fh=f[4] if f else self.mobs[mob]["fh"])
             return
-        if op == 0x1A5:
+        if name == "set_field":
             if len(b) == 103:
                 self.new_map(ps.map_id(b), t)
             elif len(b) > 1000:   # (the login's: the character's data; the map 72 bytes after the name)
@@ -246,7 +321,7 @@ class State:
                               "mp": struct.unpack_from("<I", b, n + 49)[0], "max_mp": struct.unpack_from("<I", b, n + 53)[0],
                               "ap": struct.unpack_from("<H", b, n + 57)[0]}
                 self.top_hp, self.levelups = max(self.stats["hp"], self.stats["max_hp"]), []
-        elif op == 0x7E:
+        elif name == "own_stat_changed":
             try:
                 s = sp.stat_changed(b)
             except (ValueError, struct.error):
@@ -257,35 +332,35 @@ class State:
                 self.hurt.append((t, self.stats["hp"] - s["hp"]))
             self.stats.update({k: v for k, v in s.items() if k != "unlock"})
             self.top_hp = max(self.top_hp, self.stats.get("hp", 0), self.stats.get("max_hp", 0))
-        elif op in (0x3C4, 0x3D0):
+        elif name in ("mob_enter", "mob_control"):
             e = mp.mob_enter(b)
             if e and e[0]:   # (id 0: a misread, 15:58)
                 mob, kind, x, y = e
                 self.mobs[mob] = {"kind": kind, "x": x, "y": y, "t": t, "hp": 100, "vx": 0,
                                   "fh": struct.unpack_from("<H", b, 211)[0]}
-        elif op == 0x3D7:   # (a mob another player moves)
+        elif name == "mob_move":   # (a mob another player moves)
             mob, x, y, vx, fh = mp.mob_move_other(b)
             if mob in self.mobs:
                 self.mobs[mob].update(x=x, y=y, t=t, vx=vx, fh=fh if fh else self.mobs[mob]["fh"])
-        elif op == 0x3CF:
+        elif name == "mob_leave":
             mob, how = mp.mob_leave(b)
             gone = self.mobs.pop(mob, None)
             if how == 1:
                 self.kills.append((t, mob))
                 self.dead.append((t, self.hit_x.get(mob, self.mob_x(gone) if gone else None)))   # (its body stays a
                 # moment; where our last hit found it is exact, its packet place up to ~60 px off: 4 swings at bodies, 18:29)
-        elif op == 0x3EE:
+        elif name == "mob_hp":
             mob, hp = mp.mob_hp(b)
             if mob in self.mobs:
                 self.mobs[mob]["hp"] = hp
-        elif op == 0x46C:
+        elif name == "drop_enter":
             d, mesos, what, owner, x, y, src = mp.drop_enter(b)
             self.drops[d] = {"mesos": mesos, "what": what, "owner": owner, "x": x, "y": y, "t": t}
-        elif op == 0x46F:
+        elif name == "drop_leave":
             self.drops.pop(mp.drop_leave(b)[0], None)
-        elif op == 0x2DC:
+        elif name == "quest":
             self.quests.append((t, b))
-        elif op == 0x55B:   # (an NPC's dialog page: Shanks)
+        elif name == "npc_talk":   # (an NPC's dialog page: Shanks)
             self.npc_text.append((t, op, b))
 
     def new_map(self, m, t):
@@ -613,8 +688,9 @@ class Player:
         left, top, _, _ = self.sr.client_rect(hwnd)
         self.sr.click(hwnd, p[0] - left, p[1] - top)
 
-    def sent(self, op, since):
-        return [b for t, o, b in self.st.mine if o == op and t >= since]
+    def sent(self, name, since):
+        """Our own messages of this name (OWN_ACTIONS) since a time."""
+        return [b for t, n, b in self.st.mine if n == name and t >= since]
 
     # ---- logic 3 ----
     def stat_window(self):
@@ -686,14 +762,14 @@ class Player:
             box = False
             for _ in range(8):
                 self.wait(0.25)
-                if self.sent(0x13B, t_click):
+                if self.sent("ap_up", t_click):
                     break
                 if self.ap_box():
                     box = True
                     break
             if box:
                 self.tap("enter")   # (the box's OK: its number is all the AP already)
-            elif not self.sent(0x13B, t_click):
+            elif not self.sent("ap_up", t_click):
                 self.log(f"level {level}: the AP box didn't show after the HP button: no Enter")
                 continue
             end = time.time() + 5   # (the server's answer through the tunnel)
@@ -701,7 +777,7 @@ class Player:
                 self.wait(0.1)
         if opened and self.stat_window():
             self.tap("s")
-        ap = self.sent(0x13B, t0)
+        ap = self.sent("ap_up", t0)
         spent = [x for b in ap for x in sp.ap_spend(b)]
         left = st.stats.get("ap")
         self.log(f"level {level}: AP {spent if ap else 'NOT SENT'}; the server says AP {left} left" +
@@ -709,12 +785,34 @@ class Player:
         return not left
 
     def heal(self):
-        t0 = time.time() - 0.2
+        t0, hp0 = time.time() - 0.2, self.st.stats.get("hp", 0)
         self.tap("1")
         self.wait(0.6)
-        used = self.sent(0x110, t0)
+        self.st.poll()
+        # (our item message, or the server's HP up: the second stands for the first on a build whose use_item isn't
+        #  placed, island_numbers.OPTIONAL)
+        used = self.sent("use_item", t0) or self.st.stats.get("hp", 0) > hp0
         self.log(f"heal at {self.st.stats.get('hp')}/{self.st.top_hp}: {'Egg' if used else 'nothing used'}")
         return bool(used)
+
+    def probe(self, seconds=PROBE_S):
+        """A game build without island numbers (island_numbers.missing), with the proxy's RECORD_ALL on: a short spell of
+        the messages place_numbers.py needs, made where the character stands (Snail Hunting Ground I after the route):
+        swings with C (S mob_hp, mob_leave, drop_enter; C attack), steps both ways (C move, mob_control_move), Z (C
+        pick_up, S drop_leave). No packets read: blind, as their numbers aren't known; swings at nothing are fine."""
+        self.log(f"probe: {seconds:.0f} s of swings, steps and pick-ups for place_numbers.py")
+        end, way = time.time() + seconds, "right"
+        while time.time() < end:
+            for _ in range(6):
+                self.tap("c", human(0.12))
+                self.wait(human(0.45))
+            self.tap("z", human(0.1))
+            self.hold(way, True)
+            self.wait(human(0.8))
+            self.hold(way, False)
+            self.tap("z", human(0.1))
+            way = "left" if way == "right" else "right"
+        self.release_all()
 
     # ---- logic 2: a control loop, 20 times a second ----
     # (owner, 2026-11-27: "the attacking protocol should be somewhat more real time than one reaction every 0.5
@@ -943,6 +1041,8 @@ class Player:
         self.attacking, self.tap_t, creep_t, last_near = False, 0.0, 0.0, None
         self.miss_at, self.bad_spots, status_t = {}, {}, 0.0
         self.target, self.target_t, unseen_t = None, 0.0, None
+        self.look_dt, self.look_at, self.lead, self.decided_at = LOOK_DT0, 0.0, ATTACK_LEAD_S, None
+        ahead_hist, tgt_hist, tgt_of_hist = [], [], None   # (the screen's nearest in front, our target: (time, dx) a look)
         self.debug = open(os.path.join(ROOT, "logs", f"island-look-{time.strftime('%H%M%S')}.jsonl"), "w")
         try:
             while time.time() < end:
@@ -1009,6 +1109,17 @@ class Player:
                     if eyes.learn_tag(st):
                         self.log("our name tag's picture: cut from the screen")
                 me_sx, seen = eyes.look(eyes.camera_sx(st, x))
+                if self.decided_at is not None and st.swing is not None and st.swing[0] > self.decided_at:
+                    lag = st.swing[0] - self.decided_at   # (the look that decided it to the swing's own message)
+                    if lag < 0.6:
+                        self.lead = min(max(0.75 * self.lead + 0.25 * lag, LEAD_S_RANGE[0]), LEAD_S_RANGE[1])
+                    self.decided_at = None
+                elif self.decided_at is not None and now - self.decided_at > 1.0:
+                    self.decided_at = None   # (no swing came of it)
+                t_look = time.time()
+                if t_look - self.look_at < 2.0:   # (a gap between looks for something else, a loot or a turn: not their pace)
+                    self.look_dt = 0.8 * self.look_dt + 0.2 * (t_look - self.look_at)
+                self.look_at = t_look
                 if eyes.off >= TAG_RELEARN:   # (the tag keeps turning up away from us: a wrong picture, cut again)
                     self.log(f"our name tag's picture: found {eyes.off} looks in a row away from us: cutting it again")
                     eyes.tag, eyes.off, tag_t = None, 0, 0.0
@@ -1021,7 +1132,8 @@ class Player:
                 if now - status_t > 10:
                     status_t = now
                     self.log(f"status: {self.doing}, at {st.pos[:3]}, platform {mine}, screen {seen and [int(d) for d in seen[:4]]}, "
-                             f"plan {[(h, round(bb[1])) for h, aa, bb, dd in plan[:3]]}")
+                             f"plan {[(h, round(bb[1])) for h, aa, bb, dd in plan[:3]]}, looks every {self.look_dt:.2f} s, "
+                             f"swing lead {self.lead:.2f} s")
                 del trail[:-25]
                 pk_level = level
                 if seen is not None:   # (a dropped shell looks like a snail: not within 18 px of a drop; and only where
@@ -1080,18 +1192,23 @@ class Player:
                                 self.log(f"ignoring the spot at x {spot * 15} for 20 s")
                 # (the screen can't see us: the packets' mobs, not none; blind, it never swung and took 35 HP, 2026-11-28)
                 vis = seen if seen is not None else [d for d, _ in pk_level]
+                front = min((d for d in (vis or []) if d * facing >= 0), key=abs, default=None)
+                ahead_hist.append((now, front))
+                del ahead_hist[:-8]
                 if self.attacking:   # (start close, keep on further)
-                    reach = REACH_AHEAD
+                    ahead = [d for d in (vis or []) if 0 <= d * facing <= REACH_AHEAD]
+                elif front is None:
+                    ahead = []
                 else:
-                    # The start by how fast the gap closes: our walk its way, and the target's own when it comes. At a
-                    # fixed START_PX the swing began at 49 px (median of 61 first hits; 10% under 26) walking in at full
-                    # speed, and the snail touched us before the hit landed: 81 of 91 hits taken while attacking (mini-5
-                    # :8, 2026-12-04). The owner's first hits: median 65, 10% under 36, walking in for 84 of 94.
+                    # The start by where the swing will be: the gap's closing (our walk its way, the target's own when it
+                    # comes, or the screen's, whichever is more) over the measured lead, and a look early when the next
+                    # would be too late (swing_now; the constants' note above STILL_REACH_PX)
                     tm_ = st.mobs.get(self.target)
                     come = abs(tm_.get("vx", 0)) if tm_ and tm_.get("vx", 0) * (st.mob_x(tm_) - x) < 0 else 0
                     closing = (WALK_PX_S if self.walk_dir() == facing else 0) + come
-                    reach = min(REACH_AHEAD, START_PX + closing * ATTACK_LEAD_S)
-                ahead = [d for d in (vis or []) if 0 <= d * facing <= reach]
+                    closing = max(closing, screen_closing(ahead_hist))
+                    ahead = [front] if swing_now(abs(front), closing, self.lead, self.look_dt,
+                                                 self.walk_dir() == 0) else []
                 behind = [d for d in (vis or []) if 0 < -d * facing <= START_PX]
                 if self.attacking:
                     if ahead:
@@ -1109,6 +1226,7 @@ class Player:
                     self.only("left", "right")   # (the arrow goes up as a person's does, walking into the swing: the
                     self.steer(0, urgent=True)    #  swing stops us at once; the owner walked in to 84 of 94 first hits)
                     self.attacking = True
+                    self.decided_at = now
                     self.attack_tap(now)
                     self.doing = "attack"
                     continue
@@ -1203,7 +1321,16 @@ class Player:
                     #  at 100 px (140 walking) flipped at its edge: 19 ways a minute, mini-4 :8 2026-12-03)
                     toward = 1 if d > 0 else -1
                     self.only("left", "right")
-                    go = approach_go(d, tm.get("vx", 0), self.walk_dir() == toward, self.stood_s(), self.patience)
+                    walking = self.walk_dir() == toward
+                    if tgt_of_hist != self.target:
+                        tgt_hist, tgt_of_hist = [], self.target
+                    tgt_hist.append((now, d if near_seen else None))
+                    del tgt_hist[:-8]
+                    vx = tm.get("vx", 0)
+                    seen_come = screen_closing(tgt_hist)
+                    if not walking and vx * toward >= 0 and seen_come >= 15:
+                        vx = -seen_come * toward   # (standing, the screen sees it come though its packets don't: let it)
+                    go = approach_go(d, vx, walking, self.stood_s(), self.patience)
                     self.doing = "approach" if go else "await"
                     self.steer(toward if go else 0)
                     continue
@@ -1610,7 +1737,7 @@ class Player:
             if why == "tries":
                 st.drops.pop(drop)   # (not tried again)
             self.log(f"left drop {drop} at ({v['x']}, {v['y']}) ({why}): we went {path} -> {st.pos[:2]}, "
-                     f"pick-ups sent {len(self.sent(0x329, time.time() - 8))}")
+                     f"pick-ups sent {len(self.sent("pick_up", time.time() - 8))}")
         else:
             self.log(f"picked up {'mesos' if v['mesos'] else 'item'} {v['what']}")
 
@@ -1820,18 +1947,28 @@ class Player:
         hwnd = self.sr.find_game_window()
         left, top, _, _ = self.sr.client_rect(hwnd)
         self.sr.click(hwnd, 1280 - left, 301 - top, double=True)
+        # (a build whose npc_talk isn't placed, island_numbers.OPTIONAL: his pages can't be read, so his box on the screen
+        #  (npc_button) and the map change stand for them; the proxy's RECORD_ALL catches the pages for place_numbers.py)
+        blind = "npc_talk" not in st.ops.values()
         for _ in range(40):
             self.wait(0.05)
             if texts():
                 break
-        if not texts():
+        if blind:
+            self.log("Shanks: npc_talk isn't placed for this build: his box on the screen and the map change instead")
+            self.wait(1.0)
+            p = self.npc_button("yes")
+            self.click(p or (867, 496))
+            self.wait(1.0)
+        elif not texts():
             self.log("Shanks: no dialog after the double-click")
             return None
-        self.wait(0.5)
-        # Yes, where the box stands (npc_button); the packets tell whether it took: Shanks's next page (S 0x55b) or the
+        else:
+            self.wait(0.5)
+        # Yes, where the box stands (npc_button); the packets tell whether it took: Shanks's next page (S npc_talk) or the
         # ship (set_field). Up to 3 tries; the owner's (867, 496) only when no box is found.
         pages = len(texts())
-        for _ in range(3):
+        for _ in range(0 if blind else 3):
             p = self.npc_button("yes")
             self.click(p or (867, 496))
             for _ in range(40):
@@ -2058,6 +2195,15 @@ def main():
     st = State().poll()
     print(f"map {st.map}, me {st.me} {st.name}, at {st.pos and st.pos[:3]}, stats {st.stats}, top HP {st.top_hp}, "
           f"{len(st.mobs)} mobs, {len(st.drops)} drops", flush=True)
+    lack = st.missing()
+    if lack and a.what != "state":
+        build = f"{st.build:#x}" if st.build is not None else "unknown"
+        print(f"STOPPED: the game's build {build} has no island numbers for {', '.join(lack)} in packet_numbers.py "
+              "(a game update): new-to-fm/README.md, \"After a game update\"", flush=True)
+        if os.path.exists(os.path.join(ROOT, "captures", "packets", "RECORD_ALL")):
+            Player(st).probe()
+            print(f"probe recorded in {st.path}: python new-to-fm/place_numbers.py {st.path}", flush=True)
+        sys.exit(NO_NUMBERS)
     if a.what == "to-fm":
         result = Player(st).to_fm()
         print("RESULT:", result, flush=True)

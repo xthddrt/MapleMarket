@@ -1,7 +1,9 @@
 """new_to_fm on a VPN exit that moves (owner, 2026-11-29: "make new to fm restart on vpn drift too"): in fm the stage is
 stopped, the client restarted on a new exit and fm started again (up to DRIFT_RESTARTS); in create, setup and route
 it stops with how to go on; a stage that stopped by itself is checked for a drift with a look of its own. The stages
-are short scripts here, the drift and the restart stand-ins: no game, no VPN."""
+are short scripts here, the drift and the restart stand-ins: no game, no VPN. A stage that stops by itself with no
+drift stops the run for a look, no restart (owner, 2026-12-10: "you can just stop pass it to the claude, let them figure it
+out and save a restart"); one stalled (or a silent server) is restarted, STUCK_RESTARTS times."""
 import os
 import sys
 import time
@@ -35,8 +37,10 @@ def scenario(stage, cmds, drifts, restart_ok=True):
 
     runs = iter(cmds)
     nf.drift, nf.restart, nf.display_env, nf.let_go = drift, restart, lambda: None, lambda: None
+    nf.snapshot = lambda stage: ""   # (no screenshot of this desktop)
     real_run = nf.run_stage
-    nf.run_stage = lambda cmd, watch=False: real_run(next(runs))   # (watch: the stall watch, not wanted here)
+    # (watch: the stall watch, not wanted here; "STALL" stands for a stage the watch found getting nowhere)
+    nf.run_stage = lambda cmd, watch=False: (lambda c: nf.STALLED if c == "STALL" else real_run(c))(next(runs))
     sys.argv = ["new_to_fm.py", "CobbleCinder", "--from", stage]
     del log[:]
     t0 = time.time()
@@ -65,14 +69,18 @@ checks.append(("route, the exit moves: stopped, no restart, says to restart the 
 out, calls, _ = scenario("fm", [FAIL, OK], [None, D])
 checks.append(("fm fails by itself and the look finds a moved exit: restarted, fm again, finished",
                (out, calls["restarts"], True in calls["drift_looks"]), ("finished", 1, True)))
-# a stage that fails with no drift: fm (resumable) is restarted as stuck, STUCK_RESTARTS times, then stopped
-out, calls, _ = scenario("fm", [FAIL] * (nf.STUCK_RESTARTS + 1), [])
-checks.append((f"fm fails, no drift: {nf.STUCK_RESTARTS} stuck restarts, then stopped",
-               (out, calls["restarts"]), ("stopped at fm; again from there: --from fm", nf.STUCK_RESTARTS)))
-# ... route (not resumable) fails with no drift: stopped at once, no restart
+# a stage that fails by itself with no drift: stopped for a look, the game left as it is, no restart
+out, calls, _ = scenario("fm", [FAIL, OK], [])
+checks.append(("fm fails by itself, no drift: stopped for a look, no restart, says --from fm",
+               (out.startswith("stopped at fm for a look (exit 1): the game is left as it is"), "--from fm" in out,
+                calls["restarts"]), (True, True, 0)))
 out, calls, _ = scenario("route", [FAIL], [])
-checks.append(("route fails, no drift: stopped, no restart", (out, calls["restarts"]),
-               ("stopped at route; again from there: --from route", 0)))
+checks.append(("route fails, no drift: the same", (out.startswith("stopped at route for a look"), calls["restarts"]),
+               (True, 0)))
+# fm getting nowhere (the stall watch): restarted as stuck, STUCK_RESTARTS times, then stopped
+out, calls, _ = scenario("fm", ["STALL"] * (nf.STUCK_RESTARTS + 1), [])
+checks.append((f"fm stalls, no drift: {nf.STUCK_RESTARTS} stuck restarts, then stopped",
+               (out, calls["restarts"]), ("stopped at fm; again from there: --from fm", nf.STUCK_RESTARTS)))
 # the exit keeps moving: at most DRIFT_RESTARTS restarts
 out, calls, _ = scenario("fm", [SLOW] * 5, [D] * 20)
 checks.append((f"the exit moves every time: {nf.DRIFT_RESTARTS} restarts, then stopped",

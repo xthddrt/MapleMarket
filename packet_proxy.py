@@ -41,6 +41,13 @@ import packet_numbers
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(ROOT, "captures", "packets")
+# Every message recorded, not only the build's known ones, on a connection made while this file is there (owner,
+# 2026-12-10: new-to-fm after the 12-09 patch, "make it robust so future patches it can still functional or be easily made
+# functional"): what tools/remap_packets.py needs to place numbers no recording before had (the island's mobs, drops,
+# attacks: an FM recording has none). new-to-fm/new_to_fm.py makes it when its build has no island numbers and takes it
+# away after; by hand: touch it, start the game (a connection already open stays as it was). Heavy (others' mob moves alone
+# are thousands a minute): never left on.
+RECORD_ALL = os.path.join(OUT_DIR, "RECORD_ALL")
 MARK = 0x4D4D            # the proxy's own connections: not redirected back here (linux/packet_redirect.sh)
 SO_ORIGINAL_DST = 80
 UNREAD_AFTER = 400       # a channel connection's first set field comes within ~160 messages (2026-11-17/18)
@@ -239,7 +246,8 @@ class Numbers:
         self.nums, self.seen, self.told = nums, 0, False
         s = nums["server"] if nums else {}
         self.keep = set(s.values()) - {s["opcode_table"]} if nums else set()
-        self.table_msg, self.set_field = s.get("opcode_table"), s.get("set_field")
+        self.table_msg, self.set_field = s.get("opcode_table", 0x32), s.get("set_field")   # (0x32 in every build so far:
+        # the client's table read even for a build with no numbers, when RECORD_ALL records it)
         self.client_keep = set(nums["client"].values()) if nums else set()
         self.base = nums["client_table_base"] if nums else 0xC7
 
@@ -322,9 +330,12 @@ async def serve(port, until_gone, log):
                 log(f"packet_proxy: the game's build {hex(build)} isn't in packet_numbers.py: its messages aren't "
                     "recorded (a game update: tools/remap_packets.py, then a set in packet_numbers.py)")
         numbers = Numbers(nums)
+        every = os.path.exists(RECORD_ALL)   # (every message of this connection: RECORD_ALL above)
+        if every:
+            log(f"packet_proxy: connection {conn}: {RECORD_ALL} is there: every message recorded")
         side, told = ServerSide(), False
         client = ClientSide(side, numbers.base)
-        client.dead = not client_side or nums is None
+        client.dead = not client_side or (nums is None and not every)
 
         async def pipe(src, dst, server):
             nonlocal told
@@ -335,7 +346,7 @@ async def serve(port, until_gone, log):
                     if server:
                         try:
                             for op, body in side.feed(data):
-                                if op in numbers.keep:
+                                if op in numbers.keep or (every and op != numbers.table_msg):
                                     rec.write(conn, op, body)
                                 elif op == numbers.table_msg and not client.dead:
                                     client.table = opcode_table(body, client.base) or client.table
@@ -353,7 +364,7 @@ async def serve(port, until_gone, log):
                     else:
                         try:
                             for op, body in client.feed(data):
-                                if op in numbers.client_keep:
+                                if op in numbers.client_keep or (every and op is not None):
                                     rec.write(conn, op, body, "client_to_server")
                         except Exception as e:
                             client.dead = True
