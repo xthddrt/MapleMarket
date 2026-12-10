@@ -3,7 +3,8 @@ tradable items. make sure its integrated properly. and for the two equipments, i
 that has fair of 60k or higher"; research/untraded_items): Black Crystal Ore, Piece of Ice, Arwen's Glass Shoe, Black
 Sack: Mano and Black Sack: Stumpy on the owner's Etc list (since 2026-12-06 every Etc and Use item but the not-traded
 list's: trade_items.is_etc, listed like a scroll), Black Crystal Ore bought under a stackable's 10,000 minimum (buy_rule.min_fair_ok); Pansy Earrings' and Blue Sauna
-Robe's base copies bought under the equipment's minimum (equip_feed.BASE_ANY_FAIR), their other copies not; the
+Robe's base copies bought under the equipment's minimum until 2026-12-10 (owner: "yes drop the exception": now every
+copy of them needs equip_feed.MIN_FAIR, as any equipment); the
 server's full-tab check putting the Black Sacks in the Use tab. Reads this PC's market.db (the game's item table). No
 game, no network.
 
@@ -24,7 +25,7 @@ import trade_items as TI  # noqa: E402
 
 checks = []
 ORE, ICE, SHOE, MANO, STUMPY = 4020008, 4003004, 4001000, 2100010, 2100011
-IRON_ORE, PANSY, ROBE = 4010001, 1032012, 1050010
+IRON_ORE, PANSY = 4010001, 1032012
 DB = os.path.join(ROOT, "market.db")
 if not os.path.exists(DB) or not os.path.getsize(DB):   # (a fresh worktree: this PC's main checkout's)
     DB = os.path.join(os.path.expanduser("~"), "MapleMarket", "market.db")
@@ -65,13 +66,8 @@ try:
 finally:
     buyer.feed, buyer.rule_params = _saved
 
-# ---- the two equipments: the base copy at any list fair, the others only at equip_feed.MIN_FAIR+ (100,000 since 12-09)
-cols = {"CD": "critical_damage", "MDEF": "magic_def", "MP": "max_mp", "HP": "max_hp", "WDEF": "weapon_def", "STR": "str",
-        "DEX": "dex", "INT": "int", "LUK": "luk"}
-for iid in (PANSY, ROBE):
-    r = db.execute(f"SELECT upgrade_slots, {', '.join(cols.values())} FROM game_items WHERE item_id = ?", (iid,)).fetchone()
-    base = EF.key_of({k: v for k, v in zip(cols, r[1:]) if v}, r[0])
-    checks.append((f"BASE_ANY_FAIR[{game[iid][0]}]: the game's own stats and slots", EF.BASE_ANY_FAIR[iid], base))
+# ---- the two equipments: every copy only at equip_feed.MIN_FAIR+ (100,000 since 12-09), the base copy too since 12-10
+checks.append(("BASE_ANY_FAIR: empty (no copy bought under the minimum)", EF.BASE_ANY_FAIR, {}))
 D = 86_400_000
 sales = {"s": [[56_000, "a", "01", 1 * D], [56_000, "b", "02", 2 * D], [56_000, "c", "03", 3 * D]], "a": [],
          "ns": 30.0, "nt": 3 * D}   # (a busy copy, as these are: sales N x fair over the 1M filter, buy_rule.TRADED_MIN)
@@ -85,13 +81,12 @@ try:
     ok_b, why_b, p = EF.decide(table, PANSY, base_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_o, why_o, _ = EF.decide(table, PANSY, other_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_x, why_x, _ = EF.decide(table, 1032000, base_stats, 10_000, "x", None, now_ms=3.5 * D)
-    checks.append(("Pansy Earrings' base copy, list fair under the minimum: bought at 10,000", (ok_b, p["sell"] < EF.MIN_FAIR), (True, True)))
+    checks.append(("Pansy Earrings' base copy, list fair under the minimum: 'under' the minimum, not bought at 10,000",
+                   (ok_b, why_b.endswith(f"under {EF.MIN_FAIR:,}"), p["sell"] < EF.MIN_FAIR), (False, True, True)))
     checks.append(("... a copy with 36 MDEF (not the base): 'under' the minimum as before",
                    (ok_o, why_o.endswith(f"under {EF.MIN_FAIR:,}")), (False, True)))
     checks.append(("... another item's copy with the same stats: 'under' the minimum as before",
                    (ok_x, why_x.endswith(f"under {EF.MIN_FAIR:,}")), (False, True)))
-    ok_hi, _, _ = EF.decide(table, PANSY, base_stats, p["bid"] + 1, "x", None, now_ms=3.5 * D)
-    checks.append(("... the base copy over its S-curve bid: not bought", ok_hi, False))
 finally:
     EF.excluded = _ex
 

@@ -207,15 +207,12 @@ def price(group, seller, serial, now_ms=None, ours=()):
             "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0}
 
 
-# The base copy of these items (the game's own stats, every upgrade slot left) is bought at any list fair, under MIN_FAIR
-# too; their other copies only at MIN_FAIR or more, as any equipment (owner, 2026-12-05: "for the two equipments, it is
-# the base versions and any versions that has fair of 60k or higher"; research/untraded_items: busy items, 2,297 and 2,710
-# sales a week, whose base copies list at ~55k and ~62k). Their game data: Pansy Earrings 3 CD, 35 MDEF, 5 MP, 5 slots;
-# Blue Sauna Robe 1 STR / DEX / INT / LUK, 10 HP, 10 MP, 75 WDEF, 10 slots (tests/test_added_items_2026_12_05.py checks it).
-BASE_ANY_FAIR = {
-    1032012: key_of({"CD": 3, "MDEF": 35, "MP": 5}, 5),                                              # Pansy Earrings
-    1050010: key_of({"DEX": 1, "HP": 10, "INT": 1, "LUK": 1, "MP": 10, "STR": 1, "WDEF": 75}, 10),   # Blue Sauna Robe
-}
+# The base copies bought at any list fair, under MIN_FAIR too ({item id: copy key}): none since 2026-12-10 (owner: "yes
+# drop the exception", after a base Pansy Earrings bought at 18,500 sold at 18,799 by the 3 h price-down, its credible-low
+# fair 44,444, its bid 18,699). From 2026-12-05 ("for the two equipments, it is the base versions and any versions that has
+# fair of 60k or higher") they were Pansy Earrings' (3 CD, 35 MDEF, 5 MP, 5 slots) and Blue Sauna Robe's (1 STR / DEX /
+# INT / LUK, 10 HP, 10 MP, 75 WDEF, 10 slots); every copy of them now needs MIN_FAIR, as any equipment.
+BASE_ANY_FAIR = {}
 
 
 def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):

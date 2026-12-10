@@ -1727,3 +1727,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      account keeps its store, and each room goes to the one whose last trip is oldest (157) of those that can take it;
      HOT_PROFIT rooms are raced by all. 158 (one buyer and two sellers) was live on the server from 10:56 to this
      deploy. Server-side only.
+160. **No equipment copy under 100,000, the two base copies too (2026-12-10 ~12:00 CST, work-1)**: Counterfeits sold a
+     base Pansy Earrings bought at 18,500 (order 3568, 01:21 CST: fair 61,768, bid 26,027) for 18,799, by the 3 h
+     price-down (the cheapest identical copy listed over our bid). On the live table its fair is 44,444 (the credible
+     low; the formula's 60,909) and its bid 18,699, with other sellers' copies at 18,799 and 18,888: a buy at the bid
+     sells for a few hundred over it. Asked "but we don't buy any equipments under 100k now right", told of the 12-05
+     exception, the owner: "Yes, drop the exception". equip_feed.BASE_ANY_FAIR is empty: Pansy Earrings' and Blue Sauna
+     Robe's base copies need MIN_FAIR (100,000) like every copy (was: any fair, 2026-12-05). PC-side only: the scrapers
+     judge each copy with equip_feed.decide (buyer.on_page) from their next start; no server deploy.
