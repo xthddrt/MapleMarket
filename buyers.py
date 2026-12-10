@@ -26,6 +26,11 @@ SCHEMA = """
     CREATE TABLE IF NOT EXISTS order_verdicts (order_id INTEGER PRIMARY KEY, machine TEXT, verdict TEXT, detail TEXT,
         entered_at TEXT, bought_at TEXT, others TEXT, sold_after_s REAL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS buyer_reports (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS storage_state (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, slots INTEGER,
+        src TEXT, items TEXT NOT NULL);   -- what each account has in storage, as it last said (storage.py; 2026-12-10)
+    CREATE TABLE IF NOT EXISTS storage_events (id INTEGER PRIMARY KEY, account TEXT, machine TEXT, at TEXT NOT NULL,
+        step TEXT NOT NULL, item_id INTEGER, name TEXT, units INTEGER, tab TEXT, fee INTEGER, received_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS storage_events_at ON storage_events(account, at);
 """
 EDGE_SCHEMA = """
     CREATE TABLE IF NOT EXISTS offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT,
@@ -91,6 +96,48 @@ def from_result(o):
 
 
 # ---------- intake ----------
+
+def post_storage(db, body):
+    """POST /api/storage (storage.report): {account, machine, at, slots, from, items: [{tab, item_id, name, units}],
+    events: [{at, step: "put" | "take", item_id, name, units, tab, fee}]} -> {"ok", "events"}. The latest state per
+    account; every step kept."""
+    account, machine = str(body.get("account") or ""), str(body.get("machine") or "")
+    items = body.get("items")
+    if not account or not isinstance(items, list) or not body.get("at"):
+        raise ValueError("a storage report needs its account, at and items")
+    db.execute("INSERT INTO storage_state (account, machine, at, slots, src, items) VALUES (?, ?, ?, ?, ?, ?) "
+               "ON CONFLICT(account) DO UPDATE SET machine = excluded.machine, at = excluded.at, slots = excluded.slots, "
+               "src = excluded.src, items = excluded.items",
+               (account, machine, body["at"], body.get("slots"), body.get("from"), json.dumps(items)))
+    n = 0
+    for e in body.get("events") or []:
+        if e.get("step") not in ("put", "take"):
+            continue
+        db.execute("INSERT INTO storage_events (account, machine, at, step, item_id, name, units, tab, fee, received_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+                   (account, machine, e.get("at") or body["at"], e["step"], e.get("item_id"), e.get("name"),
+                    e.get("units"), e.get("tab"), e.get("fee")))
+        n += 1
+    db.commit()
+    return {"ok": True, "events": n}
+
+
+def storage_of(ops, account):
+    """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from}, or
+    None: never told."""
+    try:
+        r = ops.execute("SELECT at, slots, src, items FROM storage_state WHERE account = ?", (account,)).fetchone()
+    except Exception:   # noqa: BLE001  (an ops.db from before storage)
+        return None
+    if not r:
+        return None
+    items = json.loads(r[3] or "[]")
+    tabs, units = {}, {}
+    for it in items:
+        tabs[it.get("tab") or "?"] = tabs.get(it.get("tab") or "?", 0) + 1
+        if it.get("item_id") is not None:
+            units[int(it["item_id"])] = units.get(int(it["item_id"]), 0) + int(it.get("units") or 1)
+    return {"at": r[0], "slots": r[1], "from": r[2], "used": len(items), "tabs": tabs, "units": units}
 
 def report(db, body):
     """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
@@ -328,8 +375,8 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
                                              "where": where, "stacks": []})
         r["stacks"].append([where, int(it.get("units") or 1)])
         r["units"] += int(it.get("units") or 1)
-        if r["where"] == "store" and where != "store":
-            r["where"] = where
+        if r["where"] in ("store", "storage") and where not in ("store", "storage"):
+            r["where"] = where   # (the tab it goes back to)
     for s in (rep or {}).get("sales") or []:
         if (utc(s["at"]) or 0) > taken and s["item_id"] in items:
             r, n = items[s["item_id"]], int(s.get("units") or 1)
@@ -370,7 +417,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
         for where, _ in stacks:
             if where == "store":
                 store += 1
-            else:
+            elif where != "storage":   # (storage's slots aren't the tabs': storage_of has them)
                 tabs[where] = tabs.get(where, 0) + 1
         if r["units"] <= 0:
             continue
@@ -489,7 +536,9 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
                            (t["machine"], ON_ORDER_S)).fetchone()
         up = now - beat <= LIVE_S
         status = ("down" if not up else f"on a buy order: {trip[0]}" if trip else
-                  "logged out" if not t["in_game"] else "in its store" if t["store_open"] else "waiting in the FM")
+                  "logged out" if not t["in_game"] else
+                  "doing storage" if str(t.get("note") or "") == "doing storage" else   # (storage_policy.DOING)
+                  "in its store" if t["store_open"] else "waiting in the FM")
         # (shop sell only mode, traders.sell_only; owner, 2026-12-02: "yes show on buyers tab if a shop is on sell only
         #  mode": beating, but not taking orders, so the server routes it none and doesn't count it live; another
         #  reason not to take them, e.g. the login limit near: "not taking buy orders")
@@ -500,6 +549,10 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair)
+        stor = storage_of(ops, t["account"])
+        if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
+            for r in hold["items"]:
+                r["stored"] = min(r["units"], stor["units"].get(r["item_id"], 0))
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
         #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
         since = rep.get("listed_since")
@@ -514,7 +567,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
                              online_h=round(_clip(rep.get("online"), lo, now) / 3600, 2),
                              online_24h=round(_clip(rep.get("online"), now - 86400, now) / 3600, 2),
                              active_h=round(_clip(rep.get("active"), lo, now) / 3600, 2),
-                             holdings=hold, taken=len(mine), store_listed=store_listed(rep, rep_at),
+                             holdings=hold, storage=stor, taken=len(mine), store_listed=store_listed(rep, rep_at),
                              bought=sum(o["verdict"] in ("bought", "bought_part") for o in mine),
                              missed=sum(o["verdict"] in MISSED for o in mine),
                              realized=sum(x["profit"] for x in f), flips=len(f)))

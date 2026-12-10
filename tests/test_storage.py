@@ -1,7 +1,11 @@
-"""storage.py offline (owner, 2026-12-10: "i put items into the storage and took it out ... so in the future you can do
-this"): the cells, the boxes' words, and the owner's own trip on :8 (2026-12-09 20:31-20:32) replayed: the cells the
-owner double-clicked give the items the game server moved. No game. Prints each check and ends with "FAILURES: n"."""
+"""storage.py and storage_policy.py offline (owner, 2026-12-10: "i put items into the storage and took it out ... so in
+the future you can do this"; the rules for when): the cells, the boxes' words, the owner's own trip on :8 (2026-12-09
+20:31-20:32) replayed, the Storage Keeper's recorded messages (tests/fixtures/storage_20261209.json: Counterfeits' trips,
+client-server's recording) parsed and followed, the rules, and the server's side (buyers.post_storage, the holdings'
+storage). No game. Prints each check and ends with "FAILURES: n"."""
+import json
 import os
+import sqlite3
 import sys
 import tempfile
 
@@ -55,10 +59,123 @@ for c in (15, 17, 12, 12, 8):
 checks.append(("the cells the owner took out are the items the game server gave back", took,
                ["Earring LUK Scroll: Greater", "Earring INT Scroll: Greater", "Two-handed Sword Attack Scroll: Greater",
                 "Pet Equip Speed Scroll: Greater", "Wand Magic Attack Scroll: Greater"]))
-storage._save(items)
-checks.append(("the ledger kept in order; an item's first stored cell", (len(storage.stored()),
-               storage.stored_index(storage.stored(), 1000 + 17), storage.stored_index(storage.stored(), 1000 + 15)),
-               (17, 13, None)))
+storage._save({"items": [dict(it, at="2026-12-09T20:31:53") for it in items]})   # (the first ledger's form)
+d = storage.contents()
+checks.append(("a ledger of the first form read as tabs, in order", (d["from"], len(d["tabs"]["use"]),
+               d["tabs"]["use"][13]["item_id"], storage.used(d)), ("steps", 17, 1000 + 17, 17)))
+
+# his "All" list: Equip's first, then Use's, Set-up's, Etc's (21:03, 21:06); scrolled a row a notch, 6 rows in view
+tabs = {"equip": [1] * 8, "use": [2] * 17, "etc": [4] * 6}
+checks.append(("All-list places: equip 0, use's first after the 8 equips, etc's last at 30",
+               (storage.all_index(tabs, "equip", 0), storage.all_index(tabs, "use", 0), storage.all_index(tabs, "etc", 5)),
+               (0, 8, 30)))
+checks.append(("the scroll that shows a row: none for rows 0-5, row 6 one notch, back up for row 0",
+               (storage.scroll_for(5, 0), storage.scroll_for(6, 0), storage.scroll_for(7, 1), storage.scroll_for(0, 2)),
+               (0, 1, 2, 0)))
+checks.append(("the refusal box", storage.box_kind("You cannot store this item. OK"), "refused"))
+
+# the game server's messages (S storage 0x568, C storage_request 0xf7), as recorded
+import packet_numbers  # noqa: E402
+import packet_shop as ps  # noqa: E402
+F = {k: bytes.fromhex(v) for k, v in json.load(open(os.path.join(ROOT, "tests", "fixtures", "storage_20261209.json"))).items()
+     if k != "_"}
+SET = packet_numbers.for_build(0x6B18B39C)
+checks.append(("the 2026-12-09 numbers: S storage 0x568, C storage_request 0xf7",
+               (SET["server"]["storage"], SET["client"]["storage_request"]), (0x568, 0xF7)))
+m = ps.parse_storage(F["open_empty"])
+checks.append(("his window opening, storage empty: Scrooge 800009, 50 slots", (m["mode"], m["npc"], m["slots"],
+               sum(len(v) for v in m["tabs"].values())), ("open", 800009, 50, 0)))
+m = ps.parse_storage(F["open_31"])
+checks.append(("... with 31 stored: equip 8 (their records), use 17, etc 6, in the window's order",
+               ({t: len(v) for t, v in m["tabs"].items() if v}, m["tabs"]["equip"][0]["item_id"],
+                m["tabs"]["use"][0]["item_id"], m["tabs"]["use"][0]["qty"], m["tabs"]["etc"][0]["item_id"],
+                m["tabs"]["etc"][0]["qty"]),
+               ({"equip": 8, "use": 17, "etc": 6}, 1092002, 2040000, 2, 4020008, 9)))
+got = [(k, ps.parse_storage(F[k])["mode"], {t: len(v) for t, v in ps.parse_storage(F[k])["tabs"].items()})
+       for k in ("put_use", "put_equip", "put_etc", "take_use", "take_equip", "take_etc")]
+checks.append(("each answer: its tab's new list only", got,
+               [("put_use", "put", {"use": 1}), ("put_equip", "put", {"equip": 1}), ("put_etc", "put", {"etc": 1}),
+                ("take_use", "take", {"use": 21}), ("take_equip", "take", {"equip": 0}), ("take_etc", "take", {"etc": 0})]))
+checks.append(("ours to him: put slot 1 (2040000 x2), take use 12 x2, put equip slot 9, close",
+               [ps.parse_storage_request(F[k]) for k in ("request_put", "request_take", "request_put_equip", "request_close")],
+               [{"mode": "put", "slot": 1, "item_id": 2040000, "units": 2},
+                {"mode": "take", "tab": "use", "index": 12, "units": 2},
+                {"mode": "put", "slot": 9, "item_id": 1092002, "units": 1}, {"mode": "close"}]))
+try:
+    ps.parse_storage(F["open_31"][:-3])
+    cut = None
+except ps.Unknown:
+    cut = "Unknown"
+checks.append(("a list cut short: Unknown (never a wrong list)", cut, "Unknown"))
+
+# the feed follows them: the opening's lists, then an answer replaces its tab's
+feed = ps.Feed(tempfile.mkdtemp(prefix="mm_feed_"))
+t0 = 1796871600 * 10**9   # (2026-12-09 21:00 CST: the 12-09 numbers)
+line = lambda t, d, b: {"kind": "message", "direction": d, "conn": 1, "time_ns": t,   # noqa: E731
+                        "opcode": f"0x{int.from_bytes(b[:2], 'little'):x}", "body_hex": b.hex()}
+feed._take(line(t0, "server_to_client", F["open_17"]))
+feed._take(line(t0 + 1, "server_to_client", F["put_etc"]))
+feed._take(dict(line(t0 + 2, "client_to_server", F["request_close"]), opcode="0xf7"))
+checks.append(("the feed: 17 use from the opening, the etc tab from the answer, our close",
+               ({t: len(v) for t, v in feed.storage["tabs"].items() if v}, feed.storage["slots"],
+                [m["mode"] for _, m in feed.storage_msgs], [r["mode"] for _, r in feed.storage_requests]),
+               ({"use": 17, "etc": 1}, 50, ["open", "put"], ["close"])))
+storage._SESSION["feed"] = feed
+d = storage.contents()
+checks.append(("what's stored from the game's word, into the ledger", (d["from"], storage.used(d), d["slots"],
+               storage.stored()[-1]["item_id"], storage._ledger()["from"]), ("packets", 18, 50, 4130003, "packets")))
+checks.append(("a stock record's storage rows", storage.record_items()[0],
+               {"where": "storage", "tab": "use", "name": storage._name(2040000), "item_id": 2040000, "units": 2}))
+storage._SESSION["feed"] = None
+
+# the rules (storage_policy)
+import storage_policy as sp  # noqa: E402
+fairs = {i: 1000 * i for i in range(1, 100)}
+fair = lambda i, rec=None: fairs.get(i)   # noqa: E731
+inv = lambda n, tab="use", base=1: {tab: {k + 1: [base + k, 1] for k in range(n)}}   # noqa: E731
+ids = lambda steps: [x[2] for x in steps]   # noqa: E731
+checks.append(("alone, Use 28 (over 25): 13 stored, the dearest first, down to 15",
+               ids(sp.to_store(inv(28), [], fair)), list(range(28, 15, -1))))
+checks.append(("alone, Use 25: nothing", sp.to_store(inv(25), [], fair), []))
+checks.append(("two live accounts: 30 + 21 = 51: down to 15; 30 + 20 = 50: nothing",
+               (len(sp.to_store(inv(30), [{"use": 21}], fair)), sp.to_store(inv(30), [{"use": 20}], fair)), (15, [])))
+checks.append(("being stored down already: on to 15 though no longer over", len(sp.to_store(inv(25), [], fair, started={"use"})),
+               10))
+checks.append(("an item the game won't store skipped; a fair not known last",
+               (28 in ids(sp.to_store(inv(28), [], fair, skip={28})), ids(sp.to_store(inv(28), [], fair, skip={28}))[0],
+                500 in ids(sp.to_store({"use": {1: [500, 1], **{k: [k, 1] for k in range(2, 28)}}}, [], fair)),
+                ids(sp.to_take(inv(10), {"use": [{"item_id": 500}, {"item_id": 7}]}, fair))),
+               (False, 27, False, [7, 500])))
+checks.append(("storage nearly full: only the dearest that fit", ids(sp.to_store(inv(28), [], fair, free=3)), [28, 27, 26]))
+checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip": {k: [1000000 + k, 1, {"x": k}] for k in range(1, 28)}},
+               [], lambda i, rec=None: rec and rec["x"])[0][2], 1000027))
+st = {"use": [{"item_id": i, "units": 1} for i in (40, 12, 30, 11, 50, 13, 20, 14, 15, 16, 17)],
+      "etc": [{"item_id": 60, "units": 3}]}
+checks.append(("17 held, things stored: take out the cheapest first, each tab back to 25",
+               ids(sp.to_take(inv(17), st, fair)), [11, 12, 13, 14, 15, 16, 17, 20, 60]))
+checks.append(("18 held: nothing taken out (enough to list)", sp.to_take(inv(18), st, fair), []))
+checks.append(("taking out already: on to 25", len(sp.to_take(inv(20), st, fair, started=True)), 6))
+
+# the server: what each account has stored, and its holdings' rows
+import buyers  # noqa: E402
+db = sqlite3.connect(":memory:")
+db.executescript(buyers.SCHEMA)
+ans = buyers.post_storage(db, {"account": "Counterfeits", "machine": "home-2-8", "at": "2026-12-09T21:06:40-06:00",
+                               "slots": 50, "from": "packets",
+                               "items": [{"tab": "use", "item_id": 2040000, "units": 2},
+                                         {"tab": "equip", "item_id": 1092002, "units": 1},
+                                         {"tab": "use", "item_id": 2040000, "units": 1}],
+                               "events": [{"at": "2026-12-09T21:06:10-06:00", "step": "put", "item_id": 1092002,
+                                           "units": 1, "tab": "equip", "fee": 100}, {"step": "refused"}]})
+st = buyers.storage_of(db, "Counterfeits")
+checks.append(("the server: the latest storage and its steps", (ans, st["used"], st["slots"], st["tabs"], st["units"]),
+               ({"ok": True, "events": 1}, 3, 50, {"use": 2, "equip": 1}, {2040000: 3, 1092002: 1})))
+h = buyers.holdings({"taken_at": "2026-12-09T20:00:00Z", "items": json.dumps(
+    [{"where": "use", "item_id": 2040001, "units": 2}, {"where": "storage", "tab": "use", "item_id": 2040000, "units": 3}])},
+    {}, lambda i: 10, 1796871600)
+checks.append(("holdings: what's stored is held, its tab its own, not in the tabs' slots",
+               (sorted((r["item_id"], r["units"], r["where"]) for r in h["items"]), h["tabs"]),
+               ([(2040000, 3, "storage"), (2040001, 2, "use")], {"use": 1})))
 
 # the pace (owner, 2026-12-10: "use humanized speed ... top 90 percentile fast not unhuman fast"): every step in RUSH
 sr = storage.sr
@@ -67,7 +184,7 @@ with storage.pace():
     seen.append((sr.RUSH, sr.rush()))
 checks.append(("pace(): the fastest people's timings inside, the process's own after", (seen, sr.RUSH), ([(True, True)], False)))
 checks.append(("every step taken at that pace", [hasattr(f, "__wrapped__") for f in
-                                                 (storage.open_window, storage.close_window, storage.put, storage.take)],
+                                                 (storage.open_window, storage.close_window, storage.put_slot, storage.take_at)],
                [True] * 4))
 
 storage._TAB[0] = None

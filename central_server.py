@@ -4032,7 +4032,7 @@ READY = threading.Event()   # cleared by main() until it has opened the big data
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
          "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
-         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows")
+         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
 #  /api/feed while the big database opened: 2026-12-05 07:31 and the night of 12-05/06)
@@ -4073,7 +4073,7 @@ class Handler(review_server.Handler):
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report",
-                        "/api/lows"):
+                        "/api/lows", "/api/storage"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -4141,6 +4141,9 @@ class Handler(review_server.Handler):
             elif path == "/api/buyers/report":
                 with ops_lock:
                     self.send(buyers.report(ops(), json.loads(data)))
+            elif path == "/api/storage":   # (storage.report: what an account has in storage, its steps; the Buyers tab)
+                with ops_lock:
+                    self.send(buyers.post_storage(ops(), json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:

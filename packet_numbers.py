@@ -42,9 +42,14 @@ SETS = [
                 "change_channel_refused": 0x1B2,   # (not seen: its run 0x1a5..0x239 is -2)
                 "shop_header": 0x56D, "shop_item_list": 0x56E, "opcode_table": 0x32,
                 "inventory_operation": 0x72, "own_stat_changed": 0x7E,
-                "shop_in_field": 0x237, "mini_room_member": 0x56C},
+                "shop_in_field": 0x237, "mini_room_member": 0x56C,
+                # (the Storage Keeper's window, packet_shop.parse_storage: opened with everything stored, and after
+                #  each item put in or taken out that tab's list again; Counterfeits :8 2026-12-09 20:31-21:06, 12 opens
+                #  and 61 answers, client-server's full recording, tests/test_storage.py)
+                "storage": 0x568},
                 # (new-to-fm's mob, drop, quest and NPC messages: none in an FM recording, not placed; 11-24's set has them)
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x17C,
+                "storage_request": 0xF7,   # (ours to the Storage Keeper: 5 put a slot in, 4 take out, 8 close; the same 52)
                 "shop_buy": 0x17D,   # (its run 0x161..0x1a5 is -5; seen as our store's puts, action 2: Brahma's 16
                                      #  listings at 13:21, each tab, place, bundles and price as listed,
                                      #  tests/test_store_put_20261209.py; a buy, action 3, not seen yet)

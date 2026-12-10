@@ -1,5 +1,6 @@
 """Storage: the Storage Keeper keeps items for us (owner, 2026-12-10: "i put items into the storage and took it out. it
-takes 100mesos to put in. so in the future you can do this. to have inventory management").
+takes 100mesos to put in. so in the future you can do this. to have inventory management"). When to use it:
+storage_policy.py.
 
 The owner's own trip on Counterfeits (:8, 2026-12-09 20:31:13-20:32:08 CST; tools/record_display.py's clicks and
 screenshots, and :8's packet recording):
@@ -9,31 +10,36 @@ screenshots, and :8's packet recording):
   - its right half is our inventory (tabs Equip, Use, Set-up, Etc.; no Cash or Deco), a tab's items drawn in their
     slots' order with no gaps (the owner double-clicked the first cell 22 times: slots 1, 2, 3, 4, 5, 6, 8, 9, ... 29
     went in, in that order); one double-clicked: a stack asks "How many will you store?" (all of it filled in: Enter),
-    then "It costs 100 mesos to store the item(s). Are you sure ...?" (Enter). The game server: an inventory message
-    emptying that slot, and our mesos 100 less (49,586,358 -> 49,584,158 for the 22);
-  - its left half is what's stored ("All"), in the order it went in; one double-clicked: a stack asks how many, then
-    "Are you sure you want to recover the item(s) from storage?" (Enter); free. The game server: an inventory message
-    with the item in a new slot. The owner's 5 (cells 15, 17, 12, 12, 8 as the list closed up) were each the item that
-    order says: Earring LUK Scroll: Greater, Earring INT Scroll: Greater, Two-handed Sword Attack Scroll: Greater, Pet
-    Equip Speed Scroll: Greater x2, Wand Magic Attack Scroll: Greater;
+    then "It costs 100 mesos to store the item(s). Are you sure ...?" (Enter);
+  - its left half is what's stored ("All"): Equip's first, then Use's, Set-up's and Etc's, each tab's in the order
+    they went in (21:03, 21:06); one double-clicked: a stack asks how many, then "Are you sure you want to recover the
+    item(s) from storage?" (Enter); free. 5 x 6 cells in view, the wheel moves the list a row a notch (21:06, 31
+    stored: 50 slots on Counterfeits); his window opens at the top;
+  - an item that can't be stored (an untradeable chair: The Green Relaxer) says "You cannot store this item." (OK);
   - EXIT (top of the left half) closes it.
 
-The places are measured on those screenshots, in the game window (its client area at (4, 30) on the display): cells
-32 px square, 36 across and 34 down, 5 wide and 6 rows in view (more need the list scrolled: not done here). Before
-each double-click the cell's tooltip names the item (OCR), so a wrong cell is never stored or taken.
+Packets first (owner, 2026-12-10: "use packet data whenever possible. only fall back on ocr if there is no packet
+data"): the game server's own messages (packet_shop.parse_storage: his window opened with every tab's list, and each
+item put in or taken out answered with that tab's new list) say what's stored and how many slots there are, that the
+window opened, and that each step went through; ours to him (parse_storage_request) that it closed. They come from
+MapleMarket's recording once its proxy has the 2026-12-09 numbers, else from client-server's full recording of the
+display (packet_shop.display_feed). Our inventory: the game server's too (packet_shop's feed). The screen is read only
+where the game sends nothing: Scrooge's name tag (where to double-click), the boxes after a double-click (the client's
+own), and, with no packet data, whether the window is open and each cell's tooltip name before a double-click.
 
-The packet recording keeps no storage message of its own (packet_numbers: none named), so what's stored is kept here,
-logs/storage.json, in the order it went in, from each step the game server confirmed (inventory message, mesos);
-logs/storage.jsonl has every step.
+What's stored is kept in logs/storage.json (the last the game server said, or the steps since when it said nothing);
+every step goes to logs/storage.jsonl and the server (POST /api/storage: the Buyers tab).
 
-    MM_DISPLAY=:8 linux/own_display.sh .venv/bin/python tests/storage_live.py put <item_id> | take <item_id> | show
+    MM_DISPLAY=:8 linux/own_display.sh .venv/bin/python tests/storage_live.py show | put <id> | take <id> | policy
 """
+import collections
 import contextlib
 import difflib
 import functools
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -51,20 +57,24 @@ TABS = {"equip": (711, 310), "use": (756, 309), "setup": (799, 310), "etc": (844
 STORED_CELL0 = (498, 346)       # what's stored ("All"): the first cell's middle
 HELD_CELL0 = (706, 346)         # our inventory's open tab: the first cell's middle
 PITCH = (36, 34)
-COLS, ROWS = 5, 6
+COLS, ROWS = 5, 6               # cells in view (our tabs hold 30: never scrolled; what's stored is, a row a notch)
 BOX = (560, 330, 830, 445)      # the boxes after a double-click ("How many ...", the fee's, "recover ...")
 TIP = (6, -6, 360, 26)          # a tooltip's first line (the item's name), from the cursor: x0, y0, x1, y1
 MATCH = 0.8                     # a tooltip's name this alike (difflib, letters only) is the item
 OPEN_S, BOX_S, SERVER_S = 4.0, 3.0, 4.0
 LEDGER = os.path.join(sr.ROOT, "logs", "storage.json")
 STEPS_LOG = os.path.join(sr.ROOT, "logs", "storage.jsonl")
+REFUSED = os.path.join(sr.ROOT, "logs", "storage_refused.json")   # items the game won't store: {item_id: when}
 
 
 class Failed(Exception):
     pass
 
 
-_TAB = [None]   # our inventory's tab open in his window (None: not known, or the window closed)
+_TAB = [None]       # our inventory's tab open in his window (None: not known, or the window closed)
+_SCROLL = [0]       # rows the stored list is scrolled down (0 as his window opens)
+_SESSION = {"feed": None}   # the packet feed that told us his window opened (its storage lists are current)
+_EVENTS = []        # steps not sent to the server yet (report)
 
 
 def switch_tab(tab):
@@ -116,13 +126,26 @@ def held_index(tab_slots, pos):
 
 
 def held_units(inv, tab, item_id):
-    """Units of item_id in our inventory's tab (inv: packet_shop.inventory_now()'s; None counts 0)."""
+    """Units of item_id in our inventory's tab (inv: packet_shop's; None counts 0)."""
     return sum(v[1] for v in ((inv or {}).get(tab) or {}).values() if v[0] == item_id)
 
 
+def all_index(tabs, tab, i):
+    """The place in his "All" list of the i-th stored stack of tab: Equip's first, then Use's, Set-up's, Etc's."""
+    return sum(len(tabs.get(t) or []) for t in TABS if list(TABS).index(t) < list(TABS).index(tab)) + i
+
+
+def scroll_for(row, off):
+    """The stored list's scroll (rows down) that shows row, from off: unchanged when it's in view."""
+    return row if row < off else row - ROWS + 1 if row >= off + ROWS else off
+
+
 def box_kind(text):
-    """Which box the words are: "count" (how many), "fee" (store, 100 mesos), "recover" (take out), or None."""
+    """Which box the words are: "count" (how many), "fee" (store, 100 mesos), "recover" (take out), "refused" (the
+    game won't: "You cannot store this item."), or None."""
     t = _letters(text)
+    if "cannot" in t or "isfull" in t or "notenough" in t:
+        return "refused"
     if "howmany" in t:
         return "count"
     if "costs" in t or "storetheitem" in t:
@@ -136,36 +159,207 @@ def same_name(read, want):
     return difflib.SequenceMatcher(None, _letters(read), _letters(want)).ratio() >= MATCH
 
 
-# --- what's stored (in the order it went in: the order of the window's list)
-
-def stored():
-    """[{"item_id", "name", "units", "tab", "at"}] in storage, oldest first."""
+def _name(item_id):
+    import packet_shop
     try:
-        return json.load(open(LEDGER, encoding="utf-8")).get("items") or []
+        return packet_shop.item_name(item_id) or str(item_id)
+    except Exception:   # noqa: BLE001
+        return str(item_id)
+
+
+# --- the game server's messages
+
+def _feeds():
+    """The packet feeds to read, polled: MapleMarket's recording, and client-server's full one of this display."""
+    import packet_shop
+    out = []
+    if packet_shop.FEED is None:
+        packet_shop.start(lambda *_: None)
+    for f in (packet_shop.FEED, packet_shop.display_feed()):
+        if f is None or f in out:
+            continue
+        try:
+            if f.fresh():
+                f.poll()
+                out.append(f)
+        except OSError:
+            continue
+    return out
+
+
+def _message_since(t0, modes, feeds=None):
+    """(feed, time_ns, message) of the first storage message of one of modes after t0 in the feeds, else None."""
+    for f in feeds if feeds is not None else _feeds():
+        for t, m in f.storage_msgs:
+            if t > t0 and m["mode"] in modes:
+                return f, t, m
+    return None
+
+
+def _request_since(t0, mode, feeds):
+    for f in feeds:
+        for t, r in f.storage_requests:
+            if t > t0 and r.get("mode") == mode:
+                return f, t, r
+    return None
+
+
+def _packets_open():
+    """True / False: his window open or not by the packets (the last opening, against our last close and the last map
+    load); None: they don't say (no opening recorded)."""
+    for f in _feeds():
+        opens = [t for t, m in f.storage_msgs if m["mode"] == "open"]
+        if not opens:
+            continue
+        closes = [t for t, r in f.storage_requests if r.get("mode") == "close"]
+        if (f.room_at or 0) > opens[-1] or (closes and closes[-1] > opens[-1]):
+            return False
+        if f.client_seen:
+            _SESSION["feed"] = f
+            return True
+    return None
+
+
+def _inventory():
+    """Our inventory by the game server (packet_shop's feed: the character's data and every change since), or None."""
+    import packet_shop
+    inv = packet_shop.inventory_now()
+    if inv is None and packet_shop.FEED is not None and packet_shop.FEED.fresh():
+        inv = packet_shop.FEED.inventory   # (current while the proxy records: its changes come as they happen)
+    return inv
+
+
+def _mesos():
+    import packet_shop
+    m = packet_shop.mesos_now()
+    return m[1] if m else None
+
+
+# --- what's stored
+
+def _stack(it):
+    """One stored stack as kept: id, units, name (and an equipment copy's record, for its fair)."""
+    out = {"item_id": it["item_id"], "units": it.get("qty") or 1, "name": _name(it["item_id"])}
+    if it.get("kind") == 1:
+        out["record"] = {k: v for k, v in it.items() if k not in ("bundles", "per", "price")}
+    return out
+
+
+def _ledger():
+    try:
+        d = json.load(open(LEDGER, encoding="utf-8"))
     except (OSError, ValueError):
-        return []
+        return {"tabs": {}, "slots": None, "from": None, "at": None}
+    if "tabs" not in d:   # (the first ledger's form: one list in the order put in; each tab's own order kept)
+        tabs = {}
+        for it in d.get("items") or []:
+            tabs.setdefault(it.get("tab") or "use", []).append(
+                {k: it[k] for k in ("item_id", "units", "name") if k in it})
+        d = {"tabs": tabs, "slots": None, "from": "steps", "at": d.get("at")}
+    return d
 
 
-def _save(items):
+def _save(d):
     os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
     tmp = LEDGER + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"items": items, "at": datetime.now().isoformat(timespec="seconds")}, f, indent=1)
+        json.dump(d, f, indent=1)
     os.replace(tmp, LEDGER)
 
 
+def _remember(storage):
+    """What the game server said is stored (a feed's storage), into the ledger."""
+    d = {"tabs": {t: [_stack(it) for it in storage["tabs"].get(t) or []] for t in TABS}, "slots": storage["slots"],
+         "from": "packets", "at": datetime.now().isoformat(timespec="seconds")}
+    _save(d)
+    return d
+
+
+def contents():
+    """{"tabs": {tab: [{"item_id", "units", "name"(, "record")}] in his window's order}, "slots": the storage's size (None:
+    not told), "from": "packets" (as the game server last said) | "steps" (by our own steps since), "at"}: his feed's
+    while his window is open with one (_live), else the ledger."""
+    f = _SESSION.get("feed")
+    if f is not None and f.storage is not None:
+        return _remember(f.storage)
+    d = _ledger()
+    d["from"] = d.get("from") or "steps"
+    return d
+
+
+def _live():
+    """What's stored is the game server's word now (his window opened with a packet feed following it)."""
+    f = _SESSION.get("feed")
+    return f is not None and f.storage is not None
+
+
+def stored():
+    """Every stored stack, in his "All" list's order: [{"item_id", "units", "name", "tab"}]."""
+    tabs = contents()["tabs"]
+    return [dict(it, tab=t) for t in TABS for it in tabs.get(t) or []]
+
+
+def used(d=None):
+    d = d or contents()
+    return sum(len(d["tabs"].get(t) or []) for t in TABS)
+
+
+def refused():
+    try:
+        return {int(k) for k in json.load(open(REFUSED, encoding="utf-8"))}
+    except (OSError, ValueError):
+        return set()
+
+
+def _refuse(item_id):
+    try:
+        d = json.load(open(REFUSED, encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    d[str(item_id)] = datetime.now().isoformat(timespec="seconds")
+    with open(REFUSED, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+
+
 def _step(kind, **kw):
+    rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "step": kind, **kw}
     os.makedirs(os.path.dirname(STEPS_LOG), exist_ok=True)
     with open(STEPS_LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "step": kind, **kw}) + "\n")
+        f.write(json.dumps(rec) + "\n")
+    if kind in ("put", "take"):
+        _EVENTS.append(rec)
 
 
-def stored_index(items, item_id):
-    """The cell of the first stored stack of item_id, or None: not stored."""
-    return next((i for i, it in enumerate(items) if it["item_id"] == item_id), None)
+def record_items():
+    """What's stored, as a stock record's items (store.record_inventory): "where": "storage"."""
+    return [{"where": "storage", "tab": it["tab"], "name": it.get("name"), "item_id": it["item_id"],
+             "units": it.get("units") or 1} for it in stored()]
 
 
-# --- the screen
+def report(log=print):
+    """What's stored and the steps since the last report, to the server (POST /api/storage: the Buyers tab), in the
+    background. Never raises."""
+    try:
+        import sync_client
+        import traders
+        cfg = sync_client.load_config()
+        d = contents()
+        events, _EVENTS[:] = list(_EVENTS), []
+        body = {"account": traders.account() or cfg.get("machine"), "machine": cfg.get("machine"),
+                "at": datetime.now().astimezone().isoformat(timespec="seconds"), "slots": d.get("slots"),
+                "from": d.get("from"), "items": record_items(), "events": events}
+
+        def send():
+            try:
+                sync_client.post(cfg, "/api/storage", body, timeout=30)
+            except Exception as e:   # noqa: BLE001  (an older server: logs/storage.jsonl has them)
+                log(f"  (storage not sent to the server: {type(e).__name__}: {e})")
+        threading.Thread(target=send, daemon=True).start()
+    except Exception as e:   # noqa: BLE001
+        log(f"  (storage not reported: {type(e).__name__}: {e})")
+
+
+# --- the screen (only where the game sends nothing)
 
 def _words(hwnd, box):
     x0, y0, x1, y1 = box
@@ -175,8 +369,15 @@ def _words(hwnd, box):
 
 
 def is_open(hwnd):
+    """His window open, by the screen (EXIT / TAKE OUT / ORGANIZE ITEM)."""
     t = _letters(" ".join(w for w, _, _ in _words(hwnd, WINDOW_BOX)))
     return "takeout" in t or "organize" in t
+
+
+def window_open(hwnd):
+    """His window open: by the packets, else the screen."""
+    p = _packets_open()
+    return is_open(hwnd) if p is None else p
 
 
 def _keeper(hwnd):
@@ -185,7 +386,7 @@ def _keeper(hwnd):
 
 
 def _box(hwnd, timeout=BOX_S):
-    """The box up now ("count", "fee", "recover"), waited for up to timeout; None: none came."""
+    """The box up now ("count", "fee", "recover", "refused"), waited for up to timeout; None: none came."""
     end = time.time() + timeout
     while True:
         kind = box_kind(" ".join(w for w, _, _ in _words(hwnd, BOX)))
@@ -210,12 +411,27 @@ def _tooltip(hwnd, x, y):
     return words[0][0] if words else ""
 
 
+def _show_row(hwnd, row):
+    """The stored list scrolled (the wheel, a row a notch, the cursor over the list) so its row is in view; the row's
+    place in view."""
+    want = scroll_for(row, _SCROLL[0])
+    if want != _SCROLL[0]:
+        left, top, _, _ = sr.client_rect(hwnd)
+        sr.move_mouse(left + STORED_CELL0[0] + 2 * PITCH[0] + 6, top + STORED_CELL0[1] + 2 * PITCH[1] + 12)
+        time.sleep(0.12)
+        sr.require_game_in_front()
+        (sr.gio.wheel_down if want > _SCROLL[0] else sr.gio.wheel_up)(abs(want - _SCROLL[0]))
+        _SCROLL[0] = want
+        time.sleep(0.3)
+    return row - _SCROLL[0]
+
+
 @_paced
 def open_window(hwnd, log=print):
     """His window open, from anywhere in the Free Market (out to the Entrance first; our own store must be closed
     before). Raises Failed."""
     import packet_shop
-    if is_open(hwnd):
+    if window_open(hwnd):
         return
     if packet_shop.map_now() != packet_shop.FM_MAP and not rm.to_entrance(hwnd, log):
         raise Failed("not in the Free Market Entrance")
@@ -226,115 +442,212 @@ def open_window(hwnd, log=print):
         tag = _keeper(hwnd)
     if tag is None:
         raise Failed("no Storage Keeper in view")
-    t0 = time.time()
-    _TAB[0] = None
+    feeds = _feeds()
+    t0 = time.time_ns()
+    _TAB[0], _SCROLL[0], _SESSION["feed"] = None, 0, None
     sr.click(hwnd, tag[0], tag[1] - ABOVE_TAG, double=True, jitter_x=3, jitter_y=3)
-    end = time.time() + OPEN_S
-    while not is_open(hwnd):
+    end, looked = time.time() + OPEN_S, time.time() + (1.5 if feeds else 0.0)
+    while True:
+        hit = _message_since(t0, ("open",), _feeds())
+        if hit:
+            _SESSION["feed"] = hit[0]
+            d = _remember(hit[0].storage)
+            log(f"  storage open ({(time.time_ns() - t0) / 1e9:.1f}s): {used(d)} of {d['slots']} slots stored "
+                f"(the game's message)")
+            return
+        if time.time() >= looked and is_open(hwnd):   # (no message: the screen; what's stored from the ledger)
+            log(f"  storage open ({(time.time_ns() - t0) / 1e9:.1f}s; no storage message recorded: the ledger's "
+                f"{used()} stored)")
+            return
         if time.time() >= end:
             raise Failed("his window didn't open")
-        time.sleep(0.2)
-    log(f"  storage open ({time.time() - t0:.1f}s)")
+        time.sleep(0.15)
 
 
 @_paced
 def close_window(hwnd, log=print):
     _TAB[0] = None
-    if not is_open(hwnd):
+    p = _packets_open()
+    if p is False or (p is None and not is_open(hwnd)):
         return True
+    feeds = _feeds()
+    t0 = time.time_ns()
     sr.click(hwnd, *EXIT, jitter_x=3, jitter_y=2)
-    end = time.time() + 2.0
+    end = time.time() + 2.5
     while time.time() < end:
-        time.sleep(0.25)
-        if not is_open(hwnd):
+        time.sleep(0.2)
+        if _request_since(t0, "close", _feeds()) or (not feeds or time.time() > end - 1.5) and not is_open(hwnd):
             log("  storage closed")
+            _SESSION["feed"] = None
             return True
     log("  storage: EXIT didn't close it")
     return False
 
 
 def _through_boxes(hwnd, last, what):
-    """Enter on each box of a double-click until `last` ("fee" or "recover"): a stack's count box first (all of it)."""
+    """Enter on each box of a double-click until `last` ("fee" or "recover"): a stack's count box first (all of it).
+    "refused" (the game won't store it): its OK pressed, "refused" returned."""
     for _ in range(3):
         kind = _box(hwnd)
         if kind is None:
             raise Failed(f"no box after double-clicking {what}")
         sr.react()   # (the box seen before its Enter: the owner's came ~0.2 s after it showed)
         sr.press_key("enter")
-        if kind == last:
-            return
+        if kind in (last, "refused"):
+            return kind
         time.sleep(0.3)
     raise Failed(f"the boxes for {what} didn't end")
 
 
 @_paced
-def put(hwnd, item_id, name=None, log=print):
-    """One stack of item_id from our inventory into storage (its window open): its tab, its cell (checked by the
-    tooltip's name), double-click, the boxes; done when the game server empties its slot and takes FEE mesos. Returns
-    the units stored. Raises Failed."""
-    import packet_shop
-    inv = packet_shop.inventory_now()
+def put_slot(hwnd, tab, pos, log=print):
+    """Our inventory's stack at tab's slot pos into storage (his window open): the tab (clicked only to switch), its
+    cell, double-click, the boxes; done when the game server answers with the tab's new list (else: empties the slot
+    and takes FEE mesos). Returns the units stored, 0 when the game won't store it (remembered: REFUSED). Raises
+    Failed."""
+    inv = _inventory()
     if inv is None:
         raise Failed("our inventory isn't known (no fresh packet recording)")
-    found = [(tab, pos, v) for tab in TABS for pos, v in sorted((inv.get(tab) or {}).items()) if v[0] == item_id]
-    if not found:
-        raise Failed(f"item {item_id} isn't in our inventory's {', '.join(TABS)} tabs")
-    tab, pos, v = found[0]
-    name = name or packet_shop.item_name(item_id) or str(item_id)
-    units = v[1]
+    v = (inv.get(tab) or {}).get(pos)
+    if v is None:
+        raise Failed(f"nothing in our {tab} tab's slot {pos}")
+    item_id, units = v[0], v[1]
+    name = _name(item_id)
     at = cell(HELD_CELL0, held_index(inv[tab], pos))
     if at is None:
-        raise Failed(f"{name} is past the {COLS * ROWS} cells in view of the {tab} tab (slot {pos})")
+        raise Failed(f"{name} is past the {COLS * ROWS} cells of the {tab} tab (slot {pos})")
     if switch_tab(tab):
         sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
         time.sleep(0.3)
-    read = _tooltip(hwnd, *at)
-    if not same_name(read, name):
-        raise Failed(f"the {tab} tab's cell for slot {pos} shows {read!r}, not {name}")
-    before = packet_shop.mesos_now()
+    before, feeds, d0 = _mesos(), _feeds(), contents()
+    packets = bool(feeds) and _SESSION["feed"] is not None
+    t0 = time.time_ns()
     sr.click(hwnd, *at, double=True, jitter_x=3, jitter_y=3)
-    _through_boxes(hwnd, "fee", name)
+    if _through_boxes(hwnd, "fee", name) == "refused":
+        _refuse(item_id)
+        _step("refused", item_id=item_id, name=name, tab=tab, slot=pos)
+        log(f"  {name}: the game won't store it (\"You cannot store this item.\"): not tried again")
+        return 0
     end = time.time() + SERVER_S
     while time.time() < end:
-        inv2, now = packet_shop.inventory_now() or {}, packet_shop.mesos_now()
-        if pos not in (inv2.get(tab) or {}) and now and before and now[1] == before[1] - FEE:
-            items = stored() + [{"item_id": item_id, "name": name, "units": units, "tab": tab,
-                                 "at": datetime.now().isoformat(timespec="seconds")}]
-            _save(items)
-            _step("put", item_id=item_id, name=name, units=units, tab=tab, slot=pos, mesos=now[1])
-            log(f"  stored {units} x {name} ({tab} slot {pos}): -{FEE} mesos, {now[1]:,} left")
-            return units
-        time.sleep(0.1)
-    raise Failed(f"the game server didn't confirm {name} stored (slot {pos} still held, or no -{FEE} mesos)")
+        hit = _message_since(t0, ("put",), _feeds()) if feeds else None
+        if hit:   # (the game's answer: that tab's list as it stands now)
+            ok = _check(d0, hit, tab, item_id, True, log)
+            d, how = _answered(d0, hit), "the game's answer" if ok else "the game's answer: ANOTHER ITEM"
+        else:
+            inv2, now = _inventory() or {}, _mesos()
+            gone = (inv2.get(tab) or {}).get(pos, [None])[0] != item_id
+            # (our inventory's message comes ~0.1 s before his answer: with packets, his answer waited for)
+            if not (gone and now is not None and before is not None and now == before - FEE
+                    and (not packets or time.time() >= end - 1.0)):
+                time.sleep(0.1)
+                continue
+            d0["tabs"].setdefault(tab, []).append({"item_id": item_id, "units": units, "name": name})
+            d, how = _by_steps(d0, log if packets else None), "our slot emptied, 100 mesos less"
+        _step("put", item_id=item_id, name=name, units=units, tab=tab, slot=pos, fee=FEE, mesos=_mesos())
+        log(f"  stored {units} x {name} ({tab} slot {pos}; {how}): {used(d)} of {d.get('slots') or '?'} slots used")
+        return units
+    raise Failed(f"the game server didn't confirm {name} stored")
+
+
+def moved(before, after):
+    """The item ids one list gained or lost (before, after: a tab's stored stacks): (gained, lost) as sorted lists."""
+    a = collections.Counter(it["item_id"] for it in before)
+    b = collections.Counter(it["item_id"] for it in after)
+    return sorted((b - a).elements()), sorted((a - b).elements())
+
+
+def _check(d0, hit, tab, item_id, gained, log):
+    """Log it when his answer moved another item than ours (a cell off: the next steps go by his lists anyway)."""
+    after = [{"item_id": it["item_id"]} for it in hit[2]["tabs"].get(tab) or []]
+    g, lost = moved(d0["tabs"].get(tab) or [], after)
+    got = g if gained else lost
+    if got != [item_id]:
+        log(f"  (the game's answer moved {[_name(i) for i in got]}, not {_name(item_id)})")
+        return False
+    return True
+
+
+def _answered(d0, hit):
+    """What's stored after his answer: d0 (before the step) with the answer's tab lists; his feed followed from now."""
+    f, _, m = hit
+    _SESSION["feed"] = f
+    d = {"tabs": dict(d0["tabs"]), "slots": m.get("slots") or d0.get("slots"),
+         "from": "packets" if f.storage is not None else d0.get("from"), "at": datetime.now().isoformat(timespec="seconds")}
+    d["tabs"].update({t: [_stack(it) for it in v] for t, v in m["tabs"].items()})
+    _save(d)
+    return d
+
+
+def _by_steps(d, log=None):
+    """What's stored by our own step (no answer from the game): the ledger from now on, not a feed."""
+    if log:
+        log("  (no answer from the game for that step: what's stored is kept by our steps from here)")
+    _SESSION["feed"] = None
+    d.update(**{"from": "steps", "at": datetime.now().isoformat(timespec="seconds")})
+    _save(d)
+    return d
+
+
+def put(hwnd, item_id, log=print):
+    """The first stack of item_id in our tabs into storage (put_slot)."""
+    inv = _inventory()
+    if inv is None:
+        raise Failed("our inventory isn't known (no fresh packet recording)")
+    found = [(tab, pos) for tab in TABS for pos, v in sorted((inv.get(tab) or {}).items()) if v[0] == item_id]
+    if not found:
+        raise Failed(f"item {item_id} isn't in our inventory's {', '.join(TABS)} tabs")
+    return put_slot(hwnd, *found[0], log=log)
 
 
 @_paced
-def take(hwnd, item_id, log=print):
-    """The first stored stack of item_id back into our inventory (his window open): its cell (the order it went in,
-    checked by the tooltip's name), double-click, the boxes; done when the game server puts it in a slot. Returns the
-    units. Raises Failed."""
-    import packet_shop
-    items = stored()
-    i = stored_index(items, item_id)
-    if i is None:
-        raise Failed(f"item {item_id} isn't in storage (logs/storage.json)")
+def take_at(hwnd, tab, i, log=print):
+    """The i-th stored stack of tab (his window's order) back into our inventory (his window open): scrolled to, its
+    cell (its name checked on the tooltip only when what's stored isn't the game server's word), double-click, the
+    boxes; done when the game server answers with the tab's new list (else: the units come into our inventory).
+    Returns the units. Raises Failed."""
+    d = contents()
+    items = d["tabs"].get(tab) or []
+    if not 0 <= i < len(items):
+        raise Failed(f"no stored {tab} stack {i} ({len(items)} stored)")
     it = items[i]
-    at = cell(STORED_CELL0, i)
-    if at is None:
-        raise Failed(f"{it['name']} is past the {COLS * ROWS} stored cells in view (cell {i})")
-    read = _tooltip(hwnd, *at)
-    if not same_name(read, it["name"]):
-        raise Failed(f"stored cell {i} shows {read!r}, not {it['name']} (logs/storage.json out of step?)")
-    had = held_units(packet_shop.inventory_now(), it["tab"], item_id)
+    k = all_index(d["tabs"], tab, i)
+    row = _show_row(hwnd, k // COLS)
+    at = cell(STORED_CELL0, row * COLS + k % COLS)
+    if not _live():   # (no packets now: the ledger could be out of step, the tooltip says)
+        read = _tooltip(hwnd, *at)
+        if not same_name(read, it["name"]):
+            raise Failed(f"stored cell {k} shows {read!r}, not {it['name']} (logs/storage.json out of step?)")
+    had, feeds = held_units(_inventory(), tab, it["item_id"]), _feeds()
+    packets = bool(feeds) and _SESSION["feed"] is not None
+    t0 = time.time_ns()
     sr.click(hwnd, *at, double=True, jitter_x=3, jitter_y=3)
     _through_boxes(hwnd, "recover", it["name"])
     end = time.time() + SERVER_S
     while time.time() < end:
-        now = held_units(packet_shop.inventory_now(), it["tab"], item_id)
-        if now > had:   # (into a new slot, or onto a stack of it we hold)
-            _save(items[:i] + items[i + 1:])
-            _step("take", item_id=item_id, name=it["name"], units=now - had, tab=it["tab"])
-            log(f"  took out {now - had} x {it['name']} (now {now} held)")
-            return now - had
-        time.sleep(0.1)
+        hit = _message_since(t0, ("take",), _feeds()) if feeds else None
+        now = held_units(_inventory(), tab, it["item_id"])
+        if hit:
+            ok = _check(d, hit, tab, it["item_id"], False, log)
+            d2, how = _answered(d, hit), "the game's answer" if ok else "the game's answer: ANOTHER ITEM"
+        elif now > had and (not packets or time.time() >= end - 1.0):
+            del d["tabs"][tab][i]
+            d2, how = _by_steps(d, log if packets else None), "into our inventory"
+        else:
+            time.sleep(0.1)
+            continue
+        units = it["units"] if now <= had else now - had
+        _step("take", item_id=it["item_id"], name=it["name"], units=units, tab=tab, index=i)
+        log(f"  took out {units} x {it['name']} ({how}): {used(d2)} of {d2.get('slots') or '?'} slots used")
+        return units
     raise Failed(f"the game server didn't put {it['name']} back in our inventory")
+
+
+def take(hwnd, item_id, log=print):
+    """The first stored stack of item_id back out (take_at)."""
+    d = contents()
+    for tab in TABS:
+        for i, it in enumerate(d["tabs"].get(tab) or []):
+            if it["item_id"] == item_id:
+                return take_at(hwnd, tab, i, log=log)
+    raise Failed(f"item {item_id} isn't stored (logs/storage.json)")

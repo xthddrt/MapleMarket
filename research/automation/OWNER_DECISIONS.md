@@ -1518,3 +1518,36 @@ this file behind the live code); each cites the commit that carries the owner's 
    percentile fast not unhuman fast": every step at sr.RUSH (the buy trip's top-10% timings), a look at each box
    before its Enter; "you don't have to constantly reclick the tab. you stay in that same tab until you switch it":
    the tab clicked only when another is wanted (storage.switch_tab). Live 20:44: 3 in, 3 out, one tab click.
+140. **Storage rules, run by the traders (2026-12-10)**: owner: "for any tabs we have if the two accounts that are
+   active have >= 50 items added together, they both have to store until they have 15 items in that tab. they should
+   choose the most expensive items to store first. and the only time you take it out is if you are going to list a shop
+   and you don't have enough items then you take out until you have 25 of that tab again the cheapest first ... if you
+   have just 1 account and they are both buyer and seller, you always store if you have >25 slots to 15 slots ... you
+   withdraw up to 25 full in all slots if you don't have atleast 18 to list the store", "use packet data whenever
+   possible. only fall back on ocr if there is no packet data". His answers to the questions: counted in slots; two live
+   accounts store at 51+ together in a tab ("to keep it consistent with the one account over 25"); one live account
+   alone (Illusionists as buyer only too) at 26+; everything held is for sale; priced by unit fair (equipment: each
+   copy by its stats); whichever account is about to list its store with under 18 items takes out; "make sure you can
+   always be interrupted by a buy order"; storage scrolls past 30 cells; Equip, Use, Set-up, Etc only (not Cash/Deco);
+   the server keeps it, the Buyers tab shows it; "just the buyer tab each accounts one liner ... have one that says
+   doing storage".
+   - Packets: the Storage Keeper's messages found in client-server's full recording (build 0x6B18B39C): S storage 0x568
+     (mode 0x18 his window opening: every tab's stored list and the storage's size; 0x0D/0x09 the answer to a put/take:
+     that tab's new list), C storage_request 0xF7 (5 put: slot, item, units; 4 take: tab, index, units; 8 close).
+     packet_shop.parse_storage / parse_storage_request, the Feed follows them; MapleMarket's proxy records them from its
+     next restart, client-server's recording (packet_shop.DisplayFeed) meanwhile. From packets: what's stored, the
+     window open and closed, each step done (his answer), our inventory and mesos. OCR only where there is no packet:
+     Scrooge's name tag to click, the count/fee/recover boxes and "You cannot store this item." (the item then
+     skipped), and, without packets, the tooltip check and the window's words.
+   - storage_policy.py: to_store (per tab over the line: the dearest first down to 15, as many as the storage's free
+     slots), to_take (under 18 in the four tabs: the cheapest stored first, each tab back to 25), tick (the window
+     opened once, re-planned from the game's lists after every step, stopped at once for a buy order, the window
+     closed, the account's line "doing storage" meanwhile). task_runner: in the orders-only trader's turn before its
+     store (the buyer's wait, the seller's setup), never with an order waiting. "All" lists each tab in turn: an item
+     past the 30 cells in view is scrolled to (the wheel, one row a notch).
+   - Server: buyers.py storage_state / storage_events, POST /api/storage (each account's storage after a trip, and
+     its puts and takes); the Buyers tab: a Storage line per account, Holdings' Where column (inventory / storage),
+     stored stacks held but not in the tabs' slots; the stock record carries storage's rows.
+   Live on :8 21:18-21:24: 14 in and out with each step confirmed by the game's answer, one past row 6; the store rule
+   on a test line stored the two dearest (Steel Slain, Black Napoleon), the take rule took the two cheapest scrolls;
+   everything put back as the owner left it (his 17 scrolls stored).

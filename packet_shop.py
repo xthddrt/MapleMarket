@@ -566,6 +566,62 @@ def copy_stats(it):
         return None
 
 
+
+# ---------- the Storage Keeper's window (storage.py; owner, 2026-12-10: "use packet data whenever possible. only fall
+# back on ocr if there is no packet data"). Read on Counterfeits' trips (:8, 2026-12-09 20:31-21:06, client-server's
+# full recording): 12 openings and 61 answers, every list to its last byte, equipment and stacks alike.
+STORAGE_TABS = ("equip", "use", "setup", "etc", "cash", "deco")   # its lists' order (an item's kind: 1 the first)
+STORAGE_MODES = {0x18: "open", 0x0D: "put", 0x09: "take"}
+STORAGE_OPEN_LISTS_AT = 120   # the opening's six lists (u8 count, then the items, as an inventory's)
+STORAGE_ANSWER_FLAGS_AT = 6   # an answer's tab flags, a byte each from Equip: the tab whose list follows
+STORAGE_ANSWER_LIST_AT = 104
+
+
+def parse_storage(b):
+    """The Storage Keeper's message: {"mode": "open" (his window opened: every tab's list), "put" / "take" (an item put
+    in or taken out: that tab's new list), or the mode's number (a refusal, not seen yet), "slots": the storage's size,
+    "npc": his id (open), "tabs": {tab: [item (_item's), ...] in the window's order}}. Raises Unknown."""
+    if len(b) < 4 or struct.unpack_from("<H", b, 0)[0] not in packet_numbers.numbers("storage"):
+        raise Unknown("not a storage message")
+    mode = STORAGE_MODES.get(b[2], b[2])
+    if mode == "open":
+        out = {"mode": mode, "npc": struct.unpack_from("<I", b, 3)[0], "slots": b[11], "tabs": {}}
+        off, tabs = STORAGE_OPEN_LISTS_AT, STORAGE_TABS
+    elif mode in ("put", "take"):
+        out = {"mode": mode, "slots": b[3], "tabs": {}}
+        off = STORAGE_ANSWER_LIST_AT
+        tabs = [t for i, t in enumerate(STORAGE_TABS) if b[STORAGE_ANSWER_FLAGS_AT + i]]
+    else:
+        return {"mode": mode, "slots": None, "tabs": {}}
+    try:
+        for tab in tabs:
+            n, off = b[off], off + 1
+            out["tabs"][tab] = []
+            for _ in range(n):
+                it, off = _item(b, off, strict=False)
+                out["tabs"][tab].append(it)
+    except (struct.error, IndexError) as e:
+        raise Unknown(f"storage list cut short: {e}") from None
+    if off != len(b):
+        raise Unknown(f"{len(b) - off} bytes left after the storage's lists")
+    return out
+
+
+def parse_storage_request(b):
+    """Ours to the Storage Keeper (C storage_request): {"mode": "put", "slot", "item_id", "units"} (an inventory slot
+    put in), {"mode": "take", "tab", "index" (in that tab's stored list), "units"}, {"mode": "close"}, or {"mode": n}."""
+    mode = b[2] if len(b) > 2 else None
+    if mode == 5 and len(b) >= 11:
+        slot, item_id, units = struct.unpack_from("<HIH", b, 3)
+        return {"mode": "put", "slot": slot, "item_id": item_id, "units": units}
+    if mode == 4 and len(b) >= 7:
+        tab, index, units = struct.unpack_from("<BBH", b, 3)
+        return {"mode": "take", "tab": STORAGE_TABS[tab - 1] if 1 <= tab <= len(STORAGE_TABS) else tab, "index": index,
+                "units": units}
+    if mode == 8:
+        return {"mode": "close"}
+    return {"mode": mode}
+
 def apply_inventory_ops(inv, b):
     """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
     count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash, 6 Deco), u16 position, then: type 0 (a
@@ -713,6 +769,10 @@ class Feed:
         self.people = {}           # name -> what the game said about that player (person: buyer profiles)
         self.refusals = []         # the server's refusal of a visit (the mini-room result, action 2, result not 0; no
                                    # item list follows): (time_ns, code); FULL is "the room is full"
+        self.storage = None        # the Storage Keeper's lists as he last told them: {"slots", "tabs": {tab: [item]},
+                                   # "opened_at", "at"} (time_ns; an answer replaces its tab's list); None: not told
+        self.storage_msgs = []     # his messages (parse_storage): (time_ns, message), oldest first
+        self.storage_requests = [] # ours to him (parse_storage_request): (time_ns, request), oldest first
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -826,6 +886,10 @@ class Feed:
                     self.takeouts.append((t, struct.unpack_from("<H", b, 6)[0]))
                     del self.takeouts[:-50]
                 return
+            if cname == "storage_request":
+                self.storage_requests.append((t, parse_storage_request(bytes.fromhex(r["body_hex"]))))
+                del self.storage_requests[:-100]
+                return
             if cname == "move":
                 b = bytes.fromhex(r["body_hex"])
                 if len(b) >= 26 and (self.room_at is None or t > self.room_at):
@@ -840,6 +904,19 @@ class Feed:
             return
         body, op, conn = bytes.fromhex(r["body_hex"]), server_names.get(int(r["opcode"], 16)), (path, r.get("conn"))
         layout = (self.numbers or packet_numbers.for_time(t))["layout"]
+        if op == "storage":
+            try:
+                m = parse_storage(body)
+            except Unknown:
+                return
+            self.storage_msgs.append((t, m))
+            del self.storage_msgs[:-100]
+            if m["mode"] == "open":
+                self.storage = {"slots": m["slots"], "tabs": m["tabs"], "opened_at": t, "at": t}
+            elif m["tabs"] and self.storage is not None and t >= self.storage["at"]:
+                self.storage["tabs"].update(m["tabs"])
+                self.storage.update(slots=m["slots"], at=t)
+            return
         if op == "set_field":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
@@ -1044,6 +1121,43 @@ def start(log=print):
     FEED = feed
     return FEED
 
+
+
+CS_CAPTURES = os.path.join(os.path.expanduser(os.environ.get("MM_CS_DIR") or "~/client-server"), "captures")
+
+
+class DisplayFeed(Feed):
+    """client-server's full recording of this display (linux/packet_redirect.sh: every message both ways, in the same
+    line format): the messages MapleMarket's own recording doesn't keep, e.g. the Storage Keeper's while its proxy runs
+    from before their numbers were named (a proxy keeps the numbers it started with)."""
+
+    def __init__(self, display):
+        super().__init__(CS_CAPTURES)
+        self.display = display
+
+    def active(self):
+        now, out = time.time(), []
+        for f in glob.glob(os.path.join(self.folder, f"sandbox-{self.display}-*.jsonl")):
+            try:
+                mtime = os.path.getmtime(f)
+            except OSError:
+                continue
+            if now - mtime < ACTIVE_S:
+                out.append((mtime, f))
+        return [f for _, f in sorted(out)]
+
+
+_display_feed = {}
+
+
+def display_feed():
+    """This display's client-server recording (DisplayFeed), or None: none written to lately (no client-server here,
+    MM_NO_CS_CAPTURE, or not on a nested display)."""
+    d = (os.environ.get("MM_DISPLAY") or os.environ.get("DISPLAY") or "").lstrip(":").split(".")[0]
+    if not d.isdigit():
+        return None
+    f = _display_feed.get(d) or _display_feed.setdefault(d, DisplayFeed(d))
+    return f if f.newest() else None
 
 def mesos_now():
     """(time_ns, our mesos) as the game server last told them (the character's data at a login or channel change, and

@@ -866,6 +866,11 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
             i["units"] = 1
     items += [{"where": "store", "name": r["item_name"], "item_id": r.get("item_id") or item_id_of_row(r["item_name"], r["price"], feed),
                "units": r["quantity"] or 1, "price": r["price"]} for r in listed]
+    try:   # (what's in storage is still ours to sell: storage.py, the Buyers tab's holdings keep it)
+        import storage
+        items += storage.record_items()
+    except Exception:   # noqa: BLE001
+        pass
     cfg = sync_client.load_config()
     rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
            "reason": reason, "mesos": None, "items": items}

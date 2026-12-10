@@ -727,6 +727,18 @@ try:
                     #  the way back to the store; owner, 2026-11-29: "there is a wait before doing anything else ...
                     #  shorten it". Not known from them: the screen's check as before)
                     in_game = room_mover.server_location() is not None or login.ensure_in_game(hwnd, print)
+                    if in_game and traders.account() and not orders.pending():
+                        # (storage, storage_policy: the buyer while it waits with no order, the seller before its store
+                        #  is set up, cut short by any buy order; owner, 2026-12-10: "just make sure you can always be
+                        #  interrupted by a buy order")
+                        import storage_policy
+                        try:
+                            if storage_policy.tick(hwnd, print, listing=traders.may_list(), stop=orders.pending):
+                                trader_tick()
+                        except Exception as e:   # noqa: BLE001  (never stops the runner)
+                            print(f"=== storage: {type(e).__name__}: {e}", flush=True)
+                        if orders.pending():
+                            continue
                     if (in_game and sr.find_anchor(sr.grab(hwnd)) is None
                             and store.holds_nothing() and not traders.no_store()):
                         # (owner, 2026-11-25: "lets just turn off the brahma accounts scraper logic when no items. lets

@@ -29,12 +29,12 @@ checks = [
     ("packet_numbers: the 2026-12-09 build's set has them all", {op(B[k]) for k in SERVER} <= set(SET["server"].values()),
      True),
     ("... moved from 11-24's: rooms and signs -2, the shop's messages -10, the client's visit and buy -5",
-     ({k: SET["server"][k] - OLD["server"][k] for k in SET["server"]},
-      {k: SET["client"][k] - OLD["client"][k] for k in SET["client"]}),
+     ({k: SET["server"][k] - OLD["server"][k] for k in SET["server"] if k in OLD["server"]},
+      {k: SET["client"][k] - OLD["client"][k] for k in SET["client"] if k in OLD["client"]}),
      ({k: -10 if k.startswith("shop_") and k != "shop_in_field" or k == "mini_room_member" else
        -2 if k in ("set_field", "user_enter_field", "user_leave_field", "change_channel_refused", "shop_in_field") else 0
-       for k in SET["server"]},
-      {k: -5 if k in ("mini_room_action", "shop_buy") else 0 for k in SET["client"]})),
+       for k in SET["server"] if k in OLD["server"]},
+      {k: -5 if k in ("mini_room_action", "shop_buy") else 0 for k in SET["client"] if k in OLD["client"]})),
     ("... recordings from 2026-12-09 13:10 CST without a build record take it",
      (packet_numbers.for_time(1796843399 * 10**9)["name"], packet_numbers.for_time(1796843554 * 10**9)["name"]),
      ("2026-11-24", "2026-12-09")),

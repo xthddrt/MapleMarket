@@ -140,6 +140,14 @@ function slotLine(h) {
   };
   return TABS.map(part).filter(Boolean).join(" · ") + (h.store_slots ? ` · <span class="muted">store ${h.store_slots}</span>` : "");
 }
+// (the Storage Keeper's slots, as the account last said: storage.py, owner 2026-12-10; "from the game's message" or its steps)
+function storageLine(st) {
+  if (!st) return `<span class="muted">nothing stored yet</span>`;
+  const parts = TABS.filter(t => st.tabs[t[0]]).map(t => `${t[1]} ${st.tabs[t[0]]}`);
+  const full = st.slots && st.used >= st.slots;
+  return `<b${full ? ' style="color:var(--warn)"' : ""}>${st.used}/${st.slots ?? "?"}</b> slots` + (parts.length ? ` · ${parts.join(" · ")}` : "")
+    + ` <span class="muted">(${when(st.at)}${st.from === "packets" ? "" : ", by its steps"})</span>`;
+}
 // what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth
 const sellable = h => h.items.filter(r => r.paid != null && r.fair != null);
 // An account's role by the server (buyer: no store; seller: its store, buys too), and the last swap: when and why (owner,
@@ -170,6 +178,7 @@ function render() {
       <span>Role</span><span>${role(a)}</span>
       <span>Wealth</span><span><b>${mil(a.mesos)}</b> mesos · <b>${h ? mil(sellable(h).reduce((t, r) => t + (r.worth || 0), 0)) : "—"}</b> holdings</span>
       <span>Slots full</span><span>${h ? slotLine(h) : "—"}</span>
+      <span>Storage</span><span>${storageLine(a.storage)}</span>
       <span>Store</span><span>${!a.up ? `<span class="muted">— (the account is down)</span>` : !a.store_open ? `<span class="muted">closed</span>` : a.store_listed == null ? `open <span class="muted">(its listings not reported yet)</span>`
         : `<b${a.slots && a.store_listed >= a.slots ? ' style="color:var(--warn)"' : ""}>${a.store_listed}/${a.slots ?? "?"}</b> listed <span class="muted">(at its report)</span>`}</span>
       <span>Its report</span><span class="muted">${a.report_at ? `${ago(a.report_at)} ago` : "none yet"}</span></div></div>`;
@@ -202,10 +211,10 @@ function render() {
     const items = sellable(h), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
-      items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th class="l" title="where its units are now: its tab, or the Storage Keeper's (as the account last said)">Where</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
+      items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
         <td${lotsTitle(r)}>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
-      `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
+      `<tr><td class="l"><b>Total</b></td><td></td><td class="l muted">${sum("stored") ? `${fmt(sum("stored"))} units stored` : ""}</td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
   }).join("");
   const f = data.flips;
@@ -219,6 +228,12 @@ function render() {
     Holdings: only what we bought to sell; Listed = hours in our store.`;
 }
 
+// (where a holdings row's units are: storage, its tab, or both; owner 2026-12-10: "show on buyer tab within holdings what
+//  is in storage")
+function whereCell(r) {
+  if (!r.stored) return "inventory";
+  return r.stored >= r.units ? `<b>storage</b>` : `<b>storage ${fmt(r.stored)}</b> · inventory ${fmt(r.units - r.stored)}`;
+}
 // (a holdings row of several buys: each buy's units, price, time and hours in our store on hover; the row shows their
 //  average over the units held. Owner, 2026-12-09: "listing time and price paid should reflect the number of units and
 //  per unit what it was")
