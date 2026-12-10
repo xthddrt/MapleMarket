@@ -51,6 +51,9 @@ KEEPER_TAG = "storagekeeper"    # his name tag's second line ("Scrooge" over "St
 TAG_BOX = (0, 0, 1366, 420)     # where his tag is looked for: the top of the screen (the ledge)
 ABOVE_TAG = 45                  # his body this far above the tag's middle (the owner's double-click: y 103, tag at 147)
 KEEPER_DOT = 54.5               # the minimap x under him (Counterfeits stood there, his tag straight above, 20:40)
+KEEPER_FLOOR = 1                # (room_mover.FLOORS index) ... on floor 1: his ledge is above it (the owner's trip, 20:31,
+#                                 and ours: all on floor 1). From the ground his tag isn't in view: the runner's first
+#                                 trip, 21:36, walked the ground to 54.5 (beside the exit) and gave up
 WINDOW_BOX = (560, 205, 900, 275)   # EXIT, TAKE OUT, ORGANIZE ITEM (left), STORE (right): his window is open
 EXIT = (641, 222)
 TABS = {"equip": (711, 310), "use": (756, 309), "setup": (799, 310), "etc": (844, 310)}   # our inventory's tabs
@@ -385,6 +388,20 @@ def _keeper(hwnd):
     return next(((x, y) for w, x, y in _words(hwnd, TAG_BOX) if KEEPER_TAG in _letters(w)), None)
 
 
+def _steady_keeper(hwnd, timeout=3.0):
+    """His tag where it stays: two reads 0.3 s apart within a few pixels (the camera settles after a walk or a drop),
+    or None: not in view by the end."""
+    end, last = time.time() + timeout, None
+    while True:
+        tag = _keeper(hwnd)
+        if tag is not None and last is not None and abs(tag[0] - last[0]) <= 4 and abs(tag[1] - last[1]) <= 4:
+            return tag
+        if time.time() >= end:
+            return None
+        last = tag
+        time.sleep(0.3)
+
+
 def _box(hwnd, timeout=BOX_S):
     """The box up now ("count", "fee", "recover", "refused"), waited for up to timeout; None: none came."""
     end = time.time() + timeout
@@ -427,19 +444,34 @@ def _show_row(hwnd, row):
 
 
 @_paced
-def open_window(hwnd, log=print):
-    """His window open, from anywhere in the Free Market (out to the Entrance first; our own store must be closed
-    before). Raises Failed."""
+def open_window(hwnd, log=print, stop=None):
+    """His window open, from anywhere in the Free Market (out to the Entrance first, up or down to floor 1, along it
+    under him; our own store must be closed before). stop(): a buy order waits: the walk given up at once. Raises
+    Failed."""
     import packet_shop
     if window_open(hwnd):
         return
     if packet_shop.map_now() != packet_shop.FM_MAP and not rm.to_entrance(hwnd, log):
         raise Failed("not in the Free Market Entrance")
-    tag = _keeper(hwnd)
-    if tag is None:
-        log("  the Storage Keeper isn't in view: walking under him")
-        rm.walk_to_dot(hwnd, KEEPER_DOT, log)
-        tag = _keeper(hwnd)
+    old = rm.WALK_INTERRUPT
+    rm.WALK_INTERRUPT = stop or old
+    try:   # (always under him first: a tag read from elsewhere, the camera still moving after a drop, was clicked
+        #     beside him at 21:38, "his window didn't open")
+        pos = rm.find_dot(hwnd)
+        if pos is not None and pos[1] != rm.FLOORS[KEEPER_FLOOR]:
+            log(f"  the Storage Keeper is above floor {KEEPER_FLOOR}: there first")
+            if not rm.change_floor(hwnd, rm.FLOORS[KEEPER_FLOOR], log):
+                raise Failed(f"didn't get to floor {KEEPER_FLOOR}")
+            pos = rm.find_dot(hwnd)
+        if pos is None or abs(pos[0] - KEEPER_DOT) > 1.0:
+            log("  to the Storage Keeper: walking under him")
+            if not rm.walk_to_dot(hwnd, KEEPER_DOT, log):
+                raise Failed("the walk under him failed")
+    except rm.WalkInterrupted:
+        raise Failed("a buy order came: the walk to him given up") from None
+    finally:
+        rm.WALK_INTERRUPT = old
+    tag = _steady_keeper(hwnd)
     if tag is None:
         raise Failed("no Storage Keeper in view")
     feeds = _feeds()

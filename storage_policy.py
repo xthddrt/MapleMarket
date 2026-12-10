@@ -34,6 +34,8 @@ LIST_MIN = 18      # under this many in the four tabs, before listing: take out
 UP_TO = 25
 TABS = ("equip", "use", "setup", "etc")
 DOING = "doing storage"   # the heartbeat's note meanwhile (the Buyers tab's status line)
+RETRY_S = 600             # a trip that failed (no window, no walk; not a buy order's cut) isn't tried again for this long
+_RETRY_AT = [0.0]
 
 
 def tab_counts(inv):
@@ -165,6 +167,8 @@ def tick(hwnd, log=print, listing=False, stop=None):
     """Store or take out now if the rules say so (listing: our store is about to be set up). stop(): a buy order waits:
     the window closed and back at once. Returns (kind, steps done) or None (nothing to do)."""
     import storage
+    if time.time() < _RETRY_AT[0]:
+        return None
     kind, steps = plan(listing)
     if not kind:
         return None
@@ -181,7 +185,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
     done, started = 0, set()
     fair = fair_of()
     try:
-        storage.open_window(hwnd, log)
+        storage.open_window(hwnd, log, stop=stop)
         while True:
             if stop and stop():
                 log("  a buy order waits: storage left for now")
@@ -208,7 +212,10 @@ def tick(hwnd, log=print, listing=False, stop=None):
                 storage.take_at(hwnd, tab, i, log)
                 done += 1
     except storage.Failed as e:
-        log(f"  storage: {e}")
+        cut = bool(stop and stop())
+        if not cut:
+            _RETRY_AT[0] = time.time() + RETRY_S
+        log(f"  storage: {e}" + ("" if cut else f" (tried again in {RETRY_S // 60} min)"))
     except Exception as e:   # noqa: BLE001  (storage never stops the runner)
         log(f"  storage: {type(e).__name__}: {e}")
     finally:
