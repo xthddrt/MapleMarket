@@ -294,8 +294,9 @@ try:
     got_new = (decide([cutlus(40_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
     sent_new = [o["price"] for o in sent[_sent:]]
     del sent[_sent:]
-    # the 1M filter (owner, 2026-12-10: sales N x fair at most 1M, not traded; NX exempt): this copy, N 3 x ~200k
-    buy_rule.TRADED_MIN = _traded_min
+    # the 1M filter (owner, 2026-12-10: sales N x fair at most 1M, not traded; NX exempt; off since that day, the
+    # filter itself kept): when on, this copy, N 3 x ~200k
+    buy_rule.TRADED_MIN = 1_000_000
     _sent = len(sent)
     got_thin = decide([cutlus(30_000, 30)], feed=TF)
     sent_thin = sent[_sent:]
@@ -315,12 +316,16 @@ checks.append(("... the same 30,000 copy with its sales N (3) x fair (~200k) und
 # the 1M filter on a feed row: an Etc item with sales N 5 x fair 150,000 (750k): no fair to buy by; N 10: as before;
 # an NX piece (group NX) at N 1 x 150,000: as before (no filter for NX)
 _etc = {"kind": "stackable", "group": "Etc", "fair": 150_000, "s_n": 5.0}
+buy_rule.TRADED_MIN = 1_000_000   # (the filter when on)
 checks.append(("1M filter: trigger_fair 0 for a non-NX item at N x fair <= 1M; the fair for N 10 and for an NX piece",
                (buy_rule.trigger_fair(_etc), buy_rule.trigger_fair(dict(_etc, s_n=10.0)),
                 buy_rule.trigger_fair({"kind": "NX piece", "group": "NX", "fair": 150_000, "s_n": 1.0}),
                 buy_rule.trigger_fair({"kind": "NX piece", "group": "Throwing Stars", "fair": 150_000, "s_n": 1.0}),
                 buy_rule.trigger_fair(dict(_etc, s_n=None))),
                (0.0, 150_000, 150_000, 0.0, 150_000)))
+buy_rule.TRADED_MIN = _traded_min
+checks.append(("1M filter off (owner, 2026-12-10: \"lets remove the 1 mil N * Fair filter. for all items\"): the thin Etc row keeps its fair",
+               (buy_rule.TRADED_MIN, buy_rule.trigger_fair(_etc)), (0, 150_000)))
 checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 

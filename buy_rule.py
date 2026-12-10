@@ -222,12 +222,15 @@ def cut_group(row):
 # over TRADED_MIN; equipment by its copy's (equip_feed.decide). Backtest (all_7d.db, 12-05..12-09, on the credible-low fair
 # with the price-down over our limit): 72 of 1,343 buys cut (42 equipment, 26 NX, 4 scrolls; 2.75M spent, +0.97M on
 # what sold, 1.70M unsold), +0.7M revenue less spent, 47 fewer lots unsold.
-TRADED_MIN = 1_000_000
+# OFF since 2026-12-10 ~11:40 CST (owner: "lets remove the 1 mil N * Fair filter. for all items"): in its first day
+# it would have cut 31 equipment buys, 5 already sold for +662k (Emerald Earrings 70k -> 398,999), none under what we
+# paid. A better fair-and-N filter is being worked out. TRADED_MIN 0: off; a number turns it back on.
+TRADED_MIN = 0
 
 
 def traded_enough(n, fair):
-    """True when sales N x fair is over TRADED_MIN (an N or fair not known: True, bought as before)."""
-    return n is None or not fair or n * fair > TRADED_MIN
+    """True when sales N x fair is over TRADED_MIN (the filter off, TRADED_MIN 0, or an N or fair not known: True)."""
+    return not TRADED_MIN or n is None or not fair or n * fair > TRADED_MIN
 
 
 def is_nx(row):

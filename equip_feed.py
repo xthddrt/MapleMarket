@@ -367,13 +367,17 @@ def self_check():
     # the price-down's two over our bid only: the 1,000,000 copy is under the bid, a bargain (no c1b / stoodb from it)
     assert p["c1"] == 1_000_000 and p["stood"] == 1_000_000 and p["c1b"] == 2_005_000 and p["stoodb"] == 2_005_000
     assert price(dict(cg, a=[[1_000_000, "z", "90"]], w=[[1_000_000, "z", "90"]]), "x", None, now_ms=0)["c1b"] is None
-    # the 1M filter (owner, 2026-12-10): sales N x fair at most TRADED_MIN, never bought; over it, as before
-    _BR.TRADED_MIN = traded_min
+    # the 1M filter (owner, 2026-12-10; off since that day, TRADED_MIN 0): when on, sales N x fair at most TRADED_MIN,
+    # never bought; over it, as before
+    _BR.TRADED_MIN = 1_000_000
     k5 = key_of({"WATK": 7}, 0)
     thin = {"s": [[300_000, k, f"{i:02d}", 0] for i, k in enumerate("abc")], "a": [], "ns": 3.0, "nt": 0}   # (N 3 x 300k)
     ok, why, q = decide({"items": {"1": {k5: thin}}}, 1, st_, 1_000, "x", None, now_ms=0)
     assert not ok and why.startswith("sales N 3.00 x fair 300,000") and q is not None
     assert decide({"items": {"1": {k5: dict(thin, ns=4.0)}}}, 1, st_, 1_000, "x", None, now_ms=0)[0]   # (N 4 x 300k: 1.2M)
+    _BR.TRADED_MIN = 0   # (off, as live: the thin copy is a buy again)
+    assert decide({"items": {"1": {k5: thin}}}, 1, st_, 1_000, "x", None, now_ms=0)[0]
+    _BR.TRADED_MIN = traded_min
     print("equip_feed self-check ok")
 
 
