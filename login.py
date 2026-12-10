@@ -357,6 +357,8 @@ def ensure_in_game(hwnd, log=print):
             if hwnd is not None and _login_try(hwnd, log, may_restart=first):
                 if fails:
                     log(f"  login: in the game after {fails} failed tries")
+                import overlay
+                overlay.close(log)   # (Nexon's overlay, ~0.57 GB, unused: owner, 2026-12-10; at most once a minute)
                 return True
         except GameRestarted:
             raise
