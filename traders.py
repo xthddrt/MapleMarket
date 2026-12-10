@@ -103,6 +103,11 @@ def beat(log=print):
     _state["warned"] = None
     old = role()
     _state.update(state=st, at=time.time())
+    try:   # (the storage rule's line for two accounts, looked at on every beat: storage_policy.seen)
+        import storage_policy
+        storage_policy.seen(st, STATUS.get("tabs"), a)
+    except Exception:   # noqa: BLE001  (never the beat's end)
+        pass
     new = role()
     if new != old:
         log(f"=== {a} is now {'buyer and seller' if new == 'both' else 'the ' + new}"

@@ -146,6 +146,23 @@ checks.append(("an item the game won't store skipped; a fair not known last",
                 500 in ids(sp.to_store({"use": {1: [500, 1], **{k: [k, 1] for k in range(2, 28)}}}, [], fair)),
                 ids(sp.to_take(inv(10), {"use": [{"item_id": 500}, {"item_id": 7}]}, fair))),
                (False, 27, False, [7, 500])))
+# both store once the two are seen over the line, though the other stored first (21:43: Illusionists 28 -> 15 first)
+sp.SEEN_FILE = os.path.join(tempfile.mkdtemp(prefix="mm_seen_"), "storage_seen.json")
+st2 = {"live": ["A", "B"], "traders": [{"account": "A", "tabs": {"use": 28}}, {"account": "B", "tabs": {"use": 23}}]}
+sp._SEEN.clear()
+sp._SEEN["_loaded"] = True
+sp.seen(st2, {"use": 23}, "B")
+seen_use = sp.triggered(inv(23))
+checks.append(("B sees 23 + 28 = 51 in a beat; A stores first (A: 15): B still stores down to 15, then forgets",
+               (seen_use, len(sp.to_store(inv(23), [{"use": 15}], fair, started=seen_use)), sp.triggered(inv(15)),
+                sp.to_store(inv(23), [{"use": 15}], fair, started=sp.triggered(inv(23)))), ({"use"}, 8, set(), [])))
+sp._SEEN.clear()
+sp._SEEN["_loaded"] = True
+sp.seen(st2, {"use": 22}, "B")
+checks.append(("22 + 28 = 50: not over, nothing remembered", sp.triggered(inv(22)), set()))
+sp.seen(st2, {"use": 23}, "B")
+sp._SEEN.clear()
+checks.append(("... remembered across a restart (logs/storage_seen.json)", sp.triggered(inv(23)), {"use"}))
 checks.append(("storage nearly full: only the dearest that fit", ids(sp.to_store(inv(28), [], fair, free=3)), [28, 27, 26]))
 checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip": {k: [1000000 + k, 1, {"x": k}] for k in range(1, 28)}},
                [], lambda i, rec=None: rec and rec["x"])[0][2], 1000027))

@@ -42,21 +42,86 @@ def tab_counts(inv):
     return {t: len((inv or {}).get(t) or {}) for t in TABS}
 
 
+def _others_of(st, me):
+    """The tab counts of the live accounts other than me in the server's answer st."""
+    import json
+    live, out = set(st.get("live") or []), []
+    for r in st.get("traders") or []:
+        if r.get("account") in live and r.get("account") != me and r.get("tabs"):
+            tabs = r["tabs"] if isinstance(r["tabs"], dict) else json.loads(r["tabs"])
+            out.append({t: int(tabs.get(t) or 0) for t in TABS})
+    return out
+
+
 def live_others():
     """The tab counts of the other live buyer/seller accounts (their heartbeats; traders.state), [] alone."""
     try:
-        import json
         import traders
-        st = traders.state() or {}
-        me, live = traders.account(), set(st.get("live") or [])
-        out = []
-        for r in st.get("traders") or []:
-            if r.get("account") in live and r.get("account") != me and r.get("tabs"):
-                tabs = r["tabs"] if isinstance(r["tabs"], dict) else json.loads(r["tabs"])
-                out.append({t: int(tabs.get(t) or 0) for t in TABS})
-        return out
+        return _others_of(traders.state() or {}, traders.account())
     except Exception:   # noqa: BLE001  (an older server, or out of reach: this account alone)
         return []
+
+
+TRIGGER_KEEP_S = 900   # a tab seen over BOTH_OVER together is stored down to DOWN_TO for this long after (seen)
+_SEEN = {}             # tab -> when the live accounts held it over BOTH_OVER together, by a beat's answer
+SEEN_FILE = os.path.join("logs", "storage_seen.json")   # ... kept across a restart of the runner (its folder's)
+
+
+def _load_seen():
+    if _SEEN.get("_loaded"):
+        return
+    _SEEN["_loaded"] = True
+    try:
+        import json
+        with open(SEEN_FILE, encoding="utf-8") as f:
+            _SEEN.update({t: float(v) for t, v in json.load(f).items() if t in TABS})
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
+def _save_seen():
+    try:
+        import json
+        tmp = SEEN_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({t: v for t, v in _SEEN.items() if t in TABS}, f)
+        os.replace(tmp, SEEN_FILE)
+    except OSError:
+        pass
+
+
+def seen(st, mine, me=None):
+    """Every beat's answer (traders.beat): a tab the live accounts hold over BOTH_OVER together, with mine (our beat's
+    slots used by tab), is remembered for TRIGGER_KEEP_S: both store it down to DOWN_TO, though the other stored first
+    and the two are no longer over (owner, 2026-12-10: "they both have to store until they have 15 items in that tab";
+    21:43 Illusionists stored first and Counterfeits' own look saw 38)."""
+    try:
+        import traders
+        me = me or traders.account()
+    except Exception:   # noqa: BLE001
+        pass
+    others = _others_of(st or {}, me)
+    if not others or not mine:
+        return
+    _load_seen()
+    over = [t for t in TABS if int(mine.get(t) or 0) + sum(o.get(t, 0) for o in others) > BOTH_OVER]
+    for t in over:
+        _SEEN[t] = time.time()
+    if over:
+        _save_seen()
+
+
+def triggered(inv=None):
+    """The tabs seen over the two accounts' line in the last TRIGGER_KEEP_S (seen); one we hold DOWN_TO or fewer of is
+    done (forgotten: a later buy doesn't store again until the line is crossed again)."""
+    _load_seen()
+    now, mine = time.time(), tab_counts(inv) if inv is not None else {}
+    gone = [t for t in TABS if t in _SEEN and (now - _SEEN[t] >= TRIGGER_KEEP_S or (t in mine and mine[t] <= DOWN_TO))]
+    for t in gone:
+        del _SEEN[t]
+    if gone:
+        _save_seen()
+    return {t for t in TABS if t in _SEEN}
 
 
 def fair_of(feed=None):
@@ -138,7 +203,7 @@ def plan(listing, inv=None, others=None, fair=None, d=None):
     fair = fair or fair_of()
     d = d or storage.contents()
     free = None if not d.get("slots") else d["slots"] - storage.used(d)
-    puts = to_store(inv, others, fair, storage.refused(), free)
+    puts = to_store(inv, others, fair, storage.refused(), free, started=triggered(inv) if others else set())
     if puts:
         return "store", puts
     if listing and storage.used(d):
@@ -177,6 +242,9 @@ def tick(hwnd, log=print, listing=False, stop=None):
     why = ("with " + ", ".join(f"{t} {mine[t]}+{sum(o.get(t, 0) for o in others)}" for t in TABS) + f" (over {BOTH_OVER})"
            if others else ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (over {ALONE_OVER})") if kind == "store" else \
         f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: each tab back to {UP_TO}"
+    trig = triggered() if kind == "store" and others else set()
+    if trig:
+        why += f"; {', '.join(sorted(trig))} seen over {BOTH_OVER} together in the last {TRIGGER_KEEP_S // 60} min"
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
         log("  a buy order waits: storage later")
