@@ -276,7 +276,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
         log("  a buy order waits: storage later")
         return None
     _note(True)
-    done, started, swapped, cut, down = 0, set(), 0, False, 0
+    done, started, swapped, cut, down, took = 0, set(), 0, False, 0, 0
     fair = fair_of()
     try:
         storage.open_window(hwnd, log, stop=stop)
@@ -328,6 +328,25 @@ def tick(hwnd, log=print, listing=False, stop=None):
             put = bool(storage.put_slot(hwnd, *more[0][:2], log))
             done += put if kind == "store" else 0
             down += put
+        # (a seller about to list that came to store: what it holds short of GEAR_MIN equipment and star sets taken out
+        # in the same trip, so its store opens with them (owner, 2026-12-10: "if you are going to list a shop and you can
+        # have 18 equipment items but some are in your storage, you are going to the storage then getting them right to
+        # list"); a trip of its own did only this before, the next time the store was set up)
+        for _ in range(GEAR_MIN + len(TABS) * UP_TO):
+            if cut or not listing or kind != "store":
+                break
+            if stop and stop():
+                log("  a buy order waits: storage left for now")
+                cut = True
+                break
+            d, inv = storage.contents(), storage._inventory()
+            if inv is None:
+                break
+            more = to_take(inv, d["tabs"], fair)
+            if not more:
+                break
+            storage.take_at(hwnd, *more[0][:2], log)
+            took += 1
         # (at storage: reorganized, what belongs there the most in for what belongs there the least, to_swap; after the
         # above, a buyer's tabs are at DOWN_TO or under, so what's taken out stays out)
         while not cut and swapped < SWAP_MAX:
@@ -358,7 +377,8 @@ def tick(hwnd, log=print, listing=False, stop=None):
             pass
     log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}"
         + (f", {down} stored to bring a tab down to {DOWN_TO} while there" if down and kind != "store" else "")
+        + (f", {took} taken out (equipment and star sets for our store, up to {GEAR_MIN})" if took else "")
         + (f", {swapped} swapped (the dearest stackables in, equipment and star sets out)" if swapped else "")
         + f"; {storage.used()} of {storage.contents().get('slots') or '?'} slots used")
     time.sleep(0.2)
-    return kind, done + swapped
+    return kind, done + swapped + took

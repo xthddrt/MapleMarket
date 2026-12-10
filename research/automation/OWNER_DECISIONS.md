@@ -1643,3 +1643,12 @@ this file behind the live code); each cites the commit that carries the owner's 
    about to list and not taking out, every tab over DOWN_TO stored down to it (dearest first, as to_store) before the
    swaps; a seller about to list keeps what it lists (no storing down, swaps as before). Also: the game's answer checked
    by units (storage.moved), so a put onto a stored stack of its own kind is no longer logged "ANOTHER ITEM" (two at 00:48).
+152. **Equipment out of storage before listing; the shop named by what it lists (2026-12-10 01:30 CST, linux-home-2)**:
+   owner: "if you are going to list a shop and you can have 18 equipment items but some are in your storage, you are going
+   to the storage then getting them right to list. Thats how i want it to be." It was so (storage_policy.to_take, GEAR_MIN
+   18: the seller's trip before its store's set-up takes the cheapest stored equipment and star sets out up to 18) except
+   when that trip came to store an overfull tab: then nothing was taken out until the next set-up. Now a seller's store
+   trip takes them out too. Star and bullet sets count toward the 18 (they are listed with equipment first). And: "if all
+   i sell is equipments then shop name is \"Equips\", same with scrolls \"Scrolls\", Nx as \"Nx\"" (store.store_name, by
+   the plan count_listable makes before the store is named); a mix keeps the account's name (Counterfeits "Low",
+   Illusionists "Cheap", else "Items"); star sets alone are not "Nx".

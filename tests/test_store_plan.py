@@ -286,7 +286,26 @@ for _listings in ([_L("equip", 1060063), _L("equip", 1040067), _L("scroll", 2040
                   [_L("NX", 5000000)], [_L("scroll", 2040501)], [_L("scroll", 2000000), _L("scroll", 4000036)], []):
     store.note_plan(_listings)
     _names.append(store.store_name())
-checks.append(("the store's name: Items, whatever it lists (owner, 2026-11-28)", _names, ["Items"] * 6))
+# (owner, 2026-12-10: "if all i sell is equipments then shop name is \"Equips\", same with scrolls \"Scrolls\", Nx as \"Nx\"";
+# a mix keeps the account's name, "Items" without one)
+checks.append(("the store's name: Equips, Scrolls, Nx when it lists only that; a mix or nothing: Items",
+               _names, ["Items", "Items", "Nx", "Scrolls", "Items", "Items"]))
+_names = []
+for _listings in ([_L("equip", 1060063), _L("equip", 1040067)], [_L("scroll", 2040501), _L("scroll", 2043002)],
+                  [_L("NX", 2070006), _L("NX", 2070005)], [_L("equip", 1060063), _L("NX", 2070006)],
+                  [_L("NX", 5000000), _L("NX", 2430045)]):
+    store.note_plan(_listings)
+    _names.append(store.store_name())
+checks.append(("... only equipment: Equips; only scrolls: Scrolls; star sets (plan's \"NX\") aren't NX: Items; NX: Nx",
+               _names, ["Equips", "Scrolls", "Items", "Items", "Nx"]))
+_cfg = store._local_cfg
+store._local_cfg = lambda: {"store_name": "Low"}
+store.note_plan([_L("equip", 1060063), _L("scroll", 2040501)])
+_mixed = store.store_name()
+store.note_plan([_L("scroll", 2040501)])
+checks.append(("... Counterfeits (\"Low\"): a mix Low, only scrolls Scrolls", (_mixed, store.store_name()), ("Low", "Scrolls")))
+store._local_cfg = _cfg
+store.PLANNED_KINDS[0] = None
 
 # 18 slots, the NX and scrolls first; equipment and stars (the most mesos back first) in the slots left, no cap (owner,
 # 2026-11-28: "go back to 18. but again prioritize nx and scrolls items so list all those if you can list them all. and

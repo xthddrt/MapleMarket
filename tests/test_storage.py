@@ -283,6 +283,21 @@ _got, _logs = _trip({"equip": {k + 1: [1000100 + k, 1] for k in range(26)},
 checks.append(("a seller about to list: no storing down while there (it keeps what it lists), the swaps as before",
                (_got[0], len(_inv["use"]), len(_inv["equip"])), ("store", 25, 18)))
 
+# a seller about to list that came to store takes out its missing equipment in the same trip (owner, 2026-12-10: "if you
+# are going to list a shop and you can have 18 equipment items but some are in your storage, you are going to the storage
+# then getting them right to list")
+_got, _logs = _trip({"equip": {k + 1: [1000100 + k, 1] for k in range(10)},                 # 10 pieces held
+                     "use": {k + 1: [2040100 + k, 1] for k in range(28)}},                   # Use 28: stored down
+                    {"equip": [{"item_id": 1000200 + k, "units": 1} for k in range(12)]}, listing=True)
+checks.append(("a seller about to list, Use 28, 10 pieces held, 12 stored: scrolls stored, the 8 cheapest pieces out, "
+               "18 held for its store",
+               (_got[0], len(_inv["use"]), len(_inv["equip"]), sorted(v[0] for v in _inv["equip"].values())[10:],
+                any("8 taken out (equipment and star sets for our store" in m for m in _logs)),
+               ("store", 15, 18, [1000200 + k for k in range(8)], True)))
+_got, _logs = _trip({"equip": {k + 1: [1000100 + k, 1] for k in range(10)}, "use": {k + 1: [2040100 + k, 1] for k in range(28)}},
+                    {"equip": [{"item_id": 1000200 + k, "units": 1} for k in range(12)]})
+checks.append(("... the buyer (not listing): nothing taken out", (len(_inv["equip"]), _got[0]), (10, "store")))
+
 # the game's answer checked by units: a put onto a stored stack of its own kind is no new stack, not "ANOTHER ITEM"
 _d0 = {"tabs": {"use": [{"item_id": 2040800, "units": 1}, {"item_id": 2040504, "units": 1}]}}
 _lg, _lg2 = [], []

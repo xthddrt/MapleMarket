@@ -971,22 +971,35 @@ KIND_TIERS = False   # the store's slots by kind first (True: the NX and stat sc
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
 STORE_NAME = "Items"   # our store's name (store_name)
-PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "other") of the last plan made in this runner: the name
+PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "star", "other") of the last plan made in this runner: the name
+KIND_NAMES = {"equip": "Equips", "scroll": "Scrolls", "NX": "Nx"}   # a store listing only that kind is called this
 
 
 def store_name():
-    """The name typed for our store: this account's config "store_name" (owner, 2026-12-01: "lets have different shop
-    name for each buyer seller account for counterfeits lets have it be \"Low\""), else "Items" whatever it lists (owner,
-    2026-11-28: "the shop name should just be: Items"; was 2026-11-25 "Eq Nx Scroll" for the kinds listed, 2026-10-16
-    "Scrolls", "NX", "NX and Scrolls", ...)."""
+    """The name typed for our store: a store listing only equipment "Equips", only scrolls "Scrolls", only NX "Nx"
+    (owner, 2026-12-10: "if all i sell is equipments then shop name is \"Equips\", same with scrolls \"Scrolls\", Nx as
+    \"Nx\""; by the plan count_listable made before the store was named, note_plan); else this account's config
+    "store_name" (owner, 2026-12-01: "lets have different shop name for each buyer seller account for counterfeits lets
+    have it be \"Low\""), else "Items" (owner, 2026-11-28: "the shop name should just be: Items"; was 2026-11-25 "Eq Nx
+    Scroll" for the kinds listed, 2026-10-16 "Scrolls", "NX", "NX and Scrolls", ...)."""
+    kinds = PLANNED_KINDS[0] or set()
+    if len(kinds) == 1 and next(iter(kinds)) in KIND_NAMES:
+        return KIND_NAMES[next(iter(kinds))]
     return str(_local_cfg().get("store_name") or STORE_NAME)
 
 
 def note_plan(listings):
-    """The plan's kinds kept for store_name: "equip", "NX", "scroll" (a scroll: STAT_SCROLL_IDS) or "other"."""
+    """The plan's kinds kept for store_name: "equip" (the Equip tab), "star" (star and bullet sets, which plan() calls
+    "NX"), "NX", "scroll" (a scroll: STAT_SCROLL_IDS) or "other"."""
     lo, hi = trade_items.STAT_SCROLL_IDS
-    PLANNED_KINDS[0] = {e["kind"] if e["kind"] in ("equip", "NX") else "scroll" if lo <= e["item_id"] <= hi else "other"
-                        for e in listings} or None
+
+    def kind(e):
+        if e["kind"] == "equip" or e.get("tab") == "equip":
+            return "equip"
+        if e["item_id"] // 10000 in trade_items.RECHARGE:
+            return "star"
+        return "NX" if e["kind"] == "NX" else "scroll" if lo <= e["item_id"] <= hi else "other"
+    PLANNED_KINDS[0] = {kind(e) for e in listings} or None
 
 
 MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
