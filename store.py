@@ -1202,7 +1202,6 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
-    top = top_tab(inventory)
     nx_first = nx_first_now(inventory)   # (Illusionists' one-off: its NX ahead of everything while its Deco tab is full)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
@@ -1343,7 +1342,10 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     # scrolls"; NX at 100k+: "Only if slots are left". So: NX under NX_BIG first, then the scrolls, then NX at NX_BIG+)
     group = lambda e: (1 if trade_items.STAT_SCROLL_IDS[0] <= e["item_id"] <= trade_items.STAT_SCROLL_IDS[1]
                        else 0 if e["fair"] < NX_BIG else 2)
-    if LIQUIDATION_TOP:   # (OWNER_DECISIONS 28: "That shop lists the top 18 items in terms of liquidation value")
+    nx_tier = -1 if nx_first else 3
+    if not KIND_TIERS:   # (the order the slots are given in, list_order; a copy of an item already taken: the cheapest kept)
+        out.sort(key=lambda e: list_order(e, nx_tier))
+    elif LIQUIDATION_TOP:   # (OWNER_DECISIONS 28: "That shop lists the top 18 items in terms of liquidation value")
         out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
     else:
         out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
@@ -1377,41 +1379,30 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     if KIND_TIERS:
         gear = [e for e in cands if not first_tier(e) and not e["npc"]]
         rest = [e for e in cands if first_tier(e) and not e["npc"]]
-    else:   # (one tier: every kind by the mesos it brings back if sold, the most first, whatever its tab; KIND_TIERS above.
-        #  Owner, 2026-12-04: "by liquidation value", after the fullest tab first of 2026-12-03 ("prioritize the slot tab
-        #  that is most full when you list") left Counterfeits' Work Gloves, Shinkita and Emerald Earrings, about 1M of
-        #  profit, out of its 12 slots for Use scrolls bringing 7k-12k each)
-        #  The fullest tab of the live accounts goes ahead of everything, the NX-first one-off too (top_tab; 2026-12-09).
-        #  With config.local.json's "store_scrolls_equip_first" (owner, 2026-12-05, both buyer/sellers in shop sell
-        #  only mode: "make them sell scrolls and equipments only if that can fill out the shop"): the stat scrolls and
-        #  the equipment (stars and bullets with it, is_gear) take the slots first, the rest only the slots they leave.
-        #  Then the Etc items and the rest, and the NX last (owner, 2026-12-06: "prioritize listing equip+stars+scrolls
-        #  first, then etc and only then nx"; "in general that is the item listing priority ... save that for general shop
-        #  listing logic": every store, not only those with the setting).
+    else:   # (list_order: equipment, stars and bullets; then the stat scrolls; then the Etc items and the rest; the NX last;
+        #  each the cheapest by fair first. Owner, 2026-12-09 22:20, storage on: "shop listing priority is always now: 1. all
+        #  the equipments (all 18 if you can) pull from storage to get to 18 if you need. AND any non-stackable use tab. so
+        #  like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first. so we store the most
+        #  expensive ones. but we still list it from most expensive to cheap"; "scrolls first then etc"; the fullest tab
+        #  first (top_tab, 2026-12-09) dropped: "no its now always equipment first". Before: one tier by the mesos back
+        #  if sold (2026-12-02 to 12-09), the stat scrolls with the equipment.)
         #  A one-off for Illusionists (nx_first_now; owner, 2026-12-08: "until the decorations tab inventory is lower
-        #  than 15, you will list all nx items first", "and you list nx by cheapest first"): while its Deco tab is that
-        #  full the NX go ahead of everything, still the cheapest by fair first; over for good once it's under.
-        nx_tier = -1 if nx_first else 2
-        tier = lambda e: 0 if scroll_or_gear(e) else nx_tier if e["kind"] == "NX" else 1   # (stars are kind NX: tier 0)
-        gear, rest = [], sorted((e for e in cands if not e["npc"]),
-                                key=lambda e: (bool(top) and e["tab"] != top[0], first and tier(e),
-                                               e["fair"] if first and tier(e) == nx_tier else -e["proceeds"], -e["profit"]))
+        #  than 15, you will list all nx items first"): while its Deco tab is that full the NX go ahead of everything;
+        #  over for good once it's under (its config key gone since).
+        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: list_order(e, nx_tier))
         if nx_first:
             notes.append(f"the Deco tab holds {nx_first} items ({NX_FIRST_KEY} {_local_cfg().get(NX_FIRST_KEY)}): "
                          f"the NX get the slots first, the cheapest first")
-        # (the NX the cheapest by fair first (owner, 2026-12-06: "for nx ... we always list cheapest first not most
-        #  expensive ... you are choosing the cheapest items in terms of fair"); the store still shows the dearest first)
-        if top and any(e["tab"] == top[0] for e in rest):
-            notes.append(f"the {top[0]} tab is the fullest of the live accounts ({top[1]} items): its items get the slots first")
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]
     left = slots - len(chosen)
     chosen += npc_[:left]
     for e in rest[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold"
-                     + (" (the NX first while the Deco tab is full)" if nx_first and e["kind"] != "NX"
-                        else "" if not first or scroll_or_gear(e) else " (stat scrolls and equipment first)"))
+        notes.append(f"{e['name']}: not in the {SLOTS} slots"
+                     + (" (the NX first while the Deco tab is full)" if nx_first and e["kind"] != "NX" else
+                        " (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)" if first else
+                        " with the most mesos back if sold"))
     for e in gear[room:]:
         notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
     for e in npc_[left:]:
@@ -1426,6 +1417,16 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     chosen.sort(key=lambda e: (0 if is_gear(e) else 1 if e["kind"] == "NX" else 2 if lo <= e["item_id"] <= hi else 3,
                                -e["price"], -e["proceeds"]))
     return chosen, notes
+
+
+def list_order(e, nx_tier=3):
+    """A listing's place for the store's slots (plan): equipment, stars and bullets (0), the stat scrolls (1), the Etc
+    items and the rest (2), the NX (nx_tier: 3, or -1 for Illusionists' NX-first one-off); within each the cheapest by
+    the unit's fair first (owner, 2026-12-09: "we try to list the cheapest items first. so we store the most expensive
+    ones"; storage_policy stores the dearest), then the most mesos back."""
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    kind = 0 if is_gear(e) else nx_tier if e["kind"] == "NX" else 1 if lo <= e["item_id"] <= hi else 2
+    return kind, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
 
 
 def is_gear(e):

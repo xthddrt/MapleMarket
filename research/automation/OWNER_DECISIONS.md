@@ -1563,3 +1563,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    first evening live: to floor 1 by its portal and his tag read once it holds still (storage.open_window); the Buyers
    tab's listed count by store slots (two copies of an item, one span: Illusionists 18 listed showed 16/18); a star or
    bullet set in storage one unit (Illusionists' Tobi sets made its holdings 11,017m).
+142. **The store's slots: equipment and stars first, the cheapest first; storage keeps the dearest (2026-12-09 22:20
+   CST)**: with storage on, owner: "shop listing priority is always now: 1. all the equipments (all 18 if you can) pull
+   from storage to get to 18 if you need. AND any non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX";
+   "we try to list the cheapest items first. so we store the most expensive ones. but we still list it from most
+   expensive to cheap"; asked: which 18 pieces, "the cheapest"; which equipment stored first, "the priciest first";
+   scrolls and Etc, "scrolls first then etc"; the fullest tab first (134), "no its now always equipment first".
+   store.list_order: equipment and star and bullet sets, then the stat scrolls, then the Etc items and the rest, then
+   the NX, each the cheapest by unit fair first (replaces 28's and 2026-12-02's one tier by mesos back, and 134's
+   fullest tab first; the NPC-only items still last; the store still shows its rows the dearest first). Storage
+   (storage_policy): a seller about to list keeps 18 equipment and star and bullet sets, the dearest stored; before
+   listing with under 18 of them, the cheapest stored come out up to 18, then 141's take-out (under 18 items: each tab
+   back to 25).

@@ -40,9 +40,9 @@ cfg["store_scrolls_equip_first"] = True
 chosen, notes = store.plan(inventory, feed, buys)
 checks.append(("on, 4 slots: the scrolls, the hat and the stars fill it; the Spore and the NX left out",
                sorted(e["name"] for e in chosen), sorted(["Scroll A", "Scroll B", "Red Hat", "Subi Throwing-Stars"])))
-checks.append(("... each left out says why", sorted(n for n in notes if "equipment first" in n),
-               ["Big NX: not in the 4 slots with the most mesos back if sold (stat scrolls and equipment first)",
-                "Mushmom Spore: not in the 4 slots with the most mesos back if sold (stat scrolls and equipment first)"]))
+checks.append(("... each left out says why", sorted(n for n in notes if "the cheapest first" in n),
+               ["Big NX: not in the 4 slots (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)",
+                "Mushmom Spore: not in the 4 slots (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)"]))
 store.SLOTS = 5
 chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("on, 5 slots: the 4 can't fill it, so the slot left goes to the most mesos back of the rest (the Spore)",
@@ -56,8 +56,9 @@ checks.append(("on, 5 slots, the Spore under the NX: the Etc item still before t
 feed[ETC] = {"item_id": ETC, "fair": fair[ETC]}
 store.SLOTS = 3
 chosen, _ = store.plan(inventory, feed, buys)
-checks.append(("on, 3 slots: the fullest tab first (Use, 3 items; owner, 2026-12-09), so the scrolls and the stars, not the hat",
-               sorted(e["name"] for e in chosen), sorted(["Scroll B", "Subi Throwing-Stars", "Scroll A"])))
+checks.append(("on, 3 slots: equipment and stars first, then the scrolls (owner, 2026-12-09 22:20: \"its now always "
+               "equipment first\"; the fullest tab first gone): the hat, the stars and the cheaper scroll",
+               sorted(e["name"] for e in chosen), sorted(["Red Hat", "Subi Throwing-Stars", "Scroll B"])))
 checks.append(("scroll_or_gear: a stat scroll, a piece, a star set yes; an Etc item, an NX piece no",
                [store.scroll_or_gear({"kind": k, "item_id": i}) for k, i in
                 (("scroll", SCROLL), ("equip", HAT), ("NX", STAR), ("scroll", ETC), ("NX", NX_BIG))],

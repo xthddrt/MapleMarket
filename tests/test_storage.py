@@ -152,6 +152,22 @@ checks.append(("a seller about to list keeps 18 in the four tabs: Use 28 alone s
                ids(sp.to_store(inv(28), fair, keep=18)), list(range(28, 18, -1))))
 two = {**inv(28), **inv(5, "equip", 60)}
 checks.append(("... with 5 equipment held too: the full 13 (33 - 13 = 20 left)", len(sp.to_store(two, fair, keep=18)), 13))
+# the store's first pick is equipment and stars (owner, 2026-12-09 22:20: "all the equipments (all 18 if you can) pull
+# from storage to get to 18 if you need"; "we try to list the cheapest items first. so we store the most expensive ones")
+eq = lambda n, base=1: {"equip": {k + 1: [1000000 + base + k, 1] for k in range(n)}}   # noqa: E731
+gfair = lambda i, rec=None: 1000 * (i % 1000)   # noqa: E731
+checks.append(("a seller about to list, Equip 28: the 10 dearest stored, the 18 cheapest kept for its store",
+               ids(sp.to_store(eq(28), gfair, keep=18, keep_gear=18)), [1000000 + k for k in range(28, 18, -1)]))
+checks.append(("... the buyer (not listing), Equip 28: down to 15 as before", len(sp.to_store(eq(28), gfair)), 13))
+stars = {"use": {k + 1: [2070900 + k, 1000] for k in range(4)}}   # (900k each: the dearest of the tab)
+both = {**eq(16), "use": {**stars["use"], **{k + 10: [2040000 + k, 1] for k in range(24)}}}
+checks.append(("... Use 28 with 4 star sets, 16 pieces of equipment: the 900k stars dearest, only 2 stored (20 gear, 18 kept), then scrolls",
+               sum(1 for x in sp.to_store(both, gfair, keep=18, keep_gear=18) if sp.is_gear(x[2])), 2))
+stg = {"equip": [{"item_id": 1000000 + k} for k in (50, 20, 90, 30)], "use": [{"item_id": 2070005}, {"item_id": 2040007}]}
+checks.append(("15 pieces held, 4 stored and a star set: the 3 cheapest of them out (to 18), nothing else (33 held)",
+               [(x[0], x[2], x[5]) for x in sp.to_take({**eq(15), "use": {k: [2040000 + k, 1] for k in range(18)}}, stg, gfair)],
+               [("use", 2070005, "gear"), ("equip", 1000020, "gear"), ("equip", 1000030, "gear")]))
+checks.append(("18 pieces held: no equipment out", sp.to_take({**eq(18), **inv(5)}, stg, gfair), []))
 checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip": {k: [1000000 + k, 1, {"x": k}] for k in range(1, 28)}},
                lambda i, rec=None: rec and rec["x"])[0][2], 1000027))
 st = {"use": [{"item_id": i, "units": 1} for i in (40, 12, 30, 11, 50, 13, 20, 14, 15, 16, 17)],

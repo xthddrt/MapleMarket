@@ -12,10 +12,16 @@
   while it waits in the Entrance with no order, the seller as it sets its store up (before it), never closing a store
   to do it, "just make sure you can always be interrupted by a buy order"; Equip, Use, Set-up and Etc only.
 
+  The store's slots (owner, 2026-12-09 22:20, store.list_order): "1. all the equipments (all 18 if you can) pull from
+  storage to get to 18 if you need. AND any non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we
+  try to list the cheapest items first. so we store the most expensive ones"; "1. the cheapest" (out of storage too).
+
 So, for each of those tabs of this character, counted in slots by the game server's data (packet_shop's inventory):
   - store when it holds over OVER (26 or more): down to DOWN_TO in that tab, the highest unit fair first (an equipment
-    copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store;
-  - take out only before listing our store, holding under LIST_MIN in the four tabs together with something stored:
+    copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
+    of its equipment and star and bullet sets (the dearest stored, so the cheapest stay to be listed);
+  - take out only before listing our store: holding under GEAR_MIN equipment and star and bullet sets, those stored,
+    the cheapest first, up to GEAR_MIN; then, holding under LIST_MIN in the four tabs together with something stored,
     each tab back up to UP_TO, the lowest unit fair first.
 Items the game won't store (storage.refused) are skipped; a fair not known goes last either way. Every step can be cut
 short by a buy order (stop()), the window closed first; the plan is made again from the game server's data after each
@@ -28,6 +34,7 @@ OVER = 25          # a tab over this (26 or more slots) is stored down
 DOWN_TO = 15
 LIST_MIN = 18      # under this many in the four tabs, before listing: take out (and storing leaves a seller this many)
 UP_TO = 25
+GEAR_MIN = 18      # equipment and star and bullet sets a seller about to list holds: the store's first pick (store.list_order)
 TABS = ("equip", "use", "setup", "etc")
 DOING = "doing storage"   # the heartbeat's note meanwhile (the Buyers tab's status line)
 RETRY_S = 600             # a trip that failed (no window, no walk; not a buy order's cut) isn't tried again for this long
@@ -36,6 +43,16 @@ _RETRY_AT = [0.0]
 
 def tab_counts(inv):
     return {t: len((inv or {}).get(t) or {}) for t in TABS}
+
+
+def is_gear(item_id):
+    """A piece of equipment or a star or bullet set (trade_items.RECHARGE): the store's first pick, each its own slot."""
+    import trade_items
+    return item_id is not None and (int(item_id) // 1_000_000 == 1 or int(item_id) // 10000 in trade_items.RECHARGE)
+
+
+def gear_count(inv):
+    return sum(1 for t in TABS for v in ((inv or {}).get(t) or {}).values() if is_gear(v[0]))
 
 
 def fair_of(feed=None):
@@ -72,18 +89,30 @@ def _cheapest(f):
     return (f is None, f or 0)
 
 
-def to_store(inv, fair, skip=(), free=None, started=(), keep=0):
+def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     """[(tab, slot, item_id, units, fair)] to put in, in order: every tab over OVER (or in `started`: being stored down
     already) down to DOWN_TO, its highest unit fair first; free: the storage's free slots (None: not known); keep: the
-    four tabs together keep this many (a seller about to list: LIST_MIN), the dearest stored first."""
+    four tabs together keep this many (a seller about to list: LIST_MIN), the dearest stored first; keep_gear: the
+    equipment and star and bullet sets kept (a seller about to list: GEAR_MIN), the dearest of them stored, a tab short
+    of DOWN_TO then."""
     mine, out = tab_counts(inv), []
+    gear_left = gear_count(inv)
     for tab in TABS:
         n = mine[tab]
         if not (n > OVER or tab in started) or n <= DOWN_TO:
             continue
         rows = [(pos, v) for pos, v in (inv.get(tab) or {}).items() if v[0] not in skip]
         rows.sort(key=lambda pv: _priciest(fair(pv[1][0], pv[1][2] if len(pv[1]) > 2 else None)) + (pv[0],))
-        out += [(tab, pos, v[0], v[1], fair(v[0], v[2] if len(v) > 2 else None)) for pos, v in rows[:n - DOWN_TO]]
+        took = 0
+        for pos, v in rows:
+            if took >= n - DOWN_TO:
+                break
+            if is_gear(v[0]):
+                if gear_left <= keep_gear:
+                    continue
+                gear_left -= 1
+            out.append((tab, pos, v[0], v[1], fair(v[0], v[2] if len(v) > 2 else None)))
+            took += 1
     room = len(out) if free is None else max(0, free)
     room = min(room, max(0, sum(mine.values()) - keep))
     if len(out) > room:
@@ -93,18 +122,28 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0):
 
 
 def to_take(inv, stored_tabs, fair, started=False):
-    """[(tab, index, item_id, units, fair)] to take out before listing, in order: when we hold under LIST_MIN in the
-    four tabs (or `started`: taking out already) and something is stored, each tab back up to UP_TO, its lowest unit
-    fair first (index: in that tab's stored list as it stands)."""
+    """[(tab, index, item_id, units, fair, why)] to take out before listing, in order (index: in that tab's stored list as
+    it stands; why: "gear" or "tabs", the rule): holding under GEAR_MIN equipment and star and bullet sets, the stored ones, the cheapest first, up to it
+    (owner, 2026-12-09: "all the equipments (all 18 if you can) pull from storage to get to 18 if you need"); then, when
+    we hold under LIST_MIN in the four tabs (or `started`: taking out to UP_TO already) and something is stored, each
+    tab back up to UP_TO, its lowest unit fair first."""
     mine = tab_counts(inv)
+    out, picked = [], set()
+    need = GEAR_MIN - gear_count(inv)
+    if need > 0:
+        rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or []) if is_gear(it["item_id"])]
+        rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (x[1],))
+        for tab, i, it in rows[:need]:
+            out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "gear"))
+            picked.add((tab, i))
+            mine[tab] += 1
     if not started and sum(mine.values()) >= LIST_MIN:
-        return []
-    out = []
+        return out
     for tab in TABS:
         room = UP_TO - mine[tab]
-        rows = list(enumerate(stored_tabs.get(tab) or []))
+        rows = [x for x in enumerate(stored_tabs.get(tab) or []) if (tab, x[0]) not in picked]
         rows.sort(key=lambda x: _cheapest(fair(x[1]["item_id"], x[1].get("record"))) + (x[0],))
-        out += [(tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")))
+        out += [(tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "tabs")
                 for i, it in rows[:max(0, room)]]
     return out
 
@@ -118,7 +157,8 @@ def plan(listing, inv=None, fair=None, d=None):
     fair = fair or fair_of()
     d = d or storage.contents()
     free = None if not d.get("slots") else d["slots"] - storage.used(d)
-    puts = to_store(inv, fair, storage.refused(), free, keep=LIST_MIN if listing else 0)
+    puts = to_store(inv, fair, storage.refused(), free, keep=LIST_MIN if listing else 0,
+                    keep_gear=GEAR_MIN if listing else 0)
     if puts:
         return "store", puts
     if listing and storage.used(d):
@@ -152,10 +192,16 @@ def tick(hwnd, log=print, listing=False, stop=None):
     kind, steps = plan(listing)
     if not kind:
         return None
-    mine = tab_counts(storage._inventory())
-    why = ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}"\
-        + (f", {LIST_MIN} kept for our store" if listing else "") + ")" if kind == "store" else \
-        f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: each tab back to {UP_TO}"
+    inv0 = storage._inventory()
+    mine, gear = tab_counts(inv0), gear_count(inv0)
+    fill = kind == "take" and any(st[5] == "tabs" for st in steps)   # (the four tabs' rule, each back to UP_TO)
+    why = ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}" \
+        + (f", {LIST_MIN} and {GEAR_MIN} equipment and stars kept for our store" if listing else "") + ")" \
+        if kind == "store" else \
+        "; ".join(([f"{gear} equipment and stars held (under {GEAR_MIN}): the cheapest stored out"]
+                   if any(st[5] == "gear" for st in steps) else [])
+                  + ([f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: each tab "
+                      f"back to {UP_TO}"] if fill else []))
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
         log("  a buy order waits: storage later")
@@ -176,7 +222,8 @@ def tick(hwnd, log=print, listing=False, stop=None):
             if kind == "store":
                 free = None if not d.get("slots") else d["slots"] - storage.used(d)
                 started |= {s[0] for s in steps}
-                steps = to_store(inv, fair, storage.refused(), free, started, keep=LIST_MIN if listing else 0)
+                steps = to_store(inv, fair, storage.refused(), free, started, keep=LIST_MIN if listing else 0,
+                                 keep_gear=GEAR_MIN if listing else 0)
                 if not steps:
                     if free == 0:
                         log(f"  storage full ({d['slots']} slots): no more stored")
@@ -184,7 +231,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
                 tab, pos = steps[0][:2]
                 done += bool(storage.put_slot(hwnd, tab, pos, log))
             else:
-                steps = to_take(inv, d["tabs"], fair, started=True)
+                steps = to_take(inv, d["tabs"], fair, started=fill)
                 if not steps:
                     break
                 tab, i = steps[0][:2]
