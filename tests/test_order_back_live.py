@@ -1,13 +1,13 @@
 """Orders our own trip didn't get to go back to every account, this one too, never closed unseen (owner, 2026-12-06:
 "orders are never just dropped randomly. they should always have someone that went for them before dropped ... after
 the restart the buyer should be going for it"; order 1650 was claimed 3 s before a restart and closed "not seen" at
-the next start). The runner side: orders.resend_unreported at a start, room_mover._serve_orders when its trip ends in an
-error or couldn't get there. Fakes, no game, no server. Ends with "FAILURES: n"."""
+the next start). The runner side: orders.resend_unreported at a start (also a result that never reached the server,
+order 257), room_mover._serve_orders when its trip ends in an error or couldn't get there. Fakes, no game, no server. Ends with "FAILURES: n"."""
 import json
 import os
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import buyer  # noqa: E402
@@ -50,6 +50,33 @@ sync_client.load_config = lambda: {}
 orders_mod.report([ORDER], {1650: "open again: x"}, retry=True)
 checks.append(("orders.report(retry=True) posts retry and release", (body["results"][0].get("retry"), body["results"][0].get("release")),
                (True, True)))
+
+# ---- an order whose result never reached the server (audit 2026-11-29: order 257, bought 2026-11-28 04:24:54, its runner
+# gone 30 s later, left "claimed" for good; was tests/test_order_resend.py): its result sent again at the start
+posted = []
+sync_client.post = lambda cfg, path, b, **kw: posted.append((path, b)) or {}
+orders_mod.ORDER_LOG, buyer.BUY_LOG = os.path.join(TMP, "orders3.jsonl"), os.path.join(TMP, "buys3.jsonl")
+iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
+o = lambda i, ago: {"id": i, "created_at": iso(now - timedelta(hours=ago)), "seller": "S", "item_id": 1050028,  # noqa: E731
+                    "slot": 3, "item_name": "Chained Princess Coat"}
+with open(orders_mod.ORDER_LOG, "w", encoding="utf-8") as f:
+    for line in ({"claimed": [o(257, 2), o(258, 2)]}, {"results": [{"id": 258, "result": "bought 1 at 9"}]},
+                 {"claimed": [o(259, 1)]}, {"results": [{"id": 259, "result": "x"}], "sent": False},
+                 {"claimed": [o(100, 24 * 30)]}):
+        f.write(json.dumps(line) + "\n")
+with open(buyer.BUY_LOG, "w", encoding="utf-8") as f:
+    f.write(json.dumps({"at": (now - timedelta(hours=2) + timedelta(minutes=1)).astimezone().isoformat(timespec="seconds"),
+                        "seller": "S", "item_id": 1050028, "slot": 3, "order_id": 257, "outcome": "bought", "units": 1,
+                        "price_each": 54000}) + "\n")
+done = orders_mod.resend_unreported(log=lambda m: None)
+checks.append(("claimed with no result (257) and one whose report failed (259) sent again; 258 (sent) and a month-old one not",
+               sorted(done), [257, 259]))
+checks.append(("257's result from the buy log: bought",
+               [b["results"][0]["result"] for p, b in posted if b["results"][0]["id"] == 257], ["bought 1 at 54000"]))
+checks.append(("... to the result endpoint", {p for p, b in posted}, {"/api/orders/result"}))
+posted.clear()
+checks.append(("the next start: nothing left to send", orders_mod.resend_unreported(log=lambda m: None), []))
+orders_mod.ORDER_LOG = os.path.join(TMP, "orders2.jsonl")
 
 # ---- room_mover._serve_orders: the trip ends in an error, or can't get there
 import room_mover  # noqa: E402

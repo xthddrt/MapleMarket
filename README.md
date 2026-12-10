@@ -513,7 +513,8 @@ The live buy decision (`buyer.on_page`, on the feed `/api/feed` built on desk1 e
    the total-price check for stacks; every attempt and skip with its reason in `logs/buys.jsonl`.
 The backtest (Scalp / Backtest tabs) applies 2-6 the same way (engine `equip_stats`, `min_roi_keys`, K); tests:
 `tests/test_buyer_rules.py` (17 checks, FAILURES: 0). Not yet run live: a forced test buy with mesos on the
-character (`tests/buy_in_scan_live.py`); then `"buy_live": true` in that PC's `config.local.json`.
+character (`tests/buy_in_scan_live.py`, removed 2026-12-10; the live buy check is now `tests/order_test_send.py`);
+then `"buy_live": true` in that PC's `config.local.json`.
 
 ### The money account and buy orders (owner, 2026-10-11 evening; desk2: `orders.py`)
 
@@ -610,9 +611,10 @@ finish it**. Owner's decisions, all 2026-10-11:
      (factor f_ours) when p / f_sale >= A / f_ours (a sale whose copy factor isn't known: compare as if typical, 1.0);
    - the typical score must use only sales known before the decision time (no look-ahead), like fair_v3.
    Then rerun `export_item_stats.py` / the tabs, and report the change in equipment NET to the owner.
-5. **One supervised test buy in the game** (owner present, mesos on the buying character): `tests/buy_in_scan_live.py`
-   (edit ITEM / PRICE for a shop in the current room). It checks live the row re-check before the double-click
-   (`buyer.row_matches`, desk2's e9c19ea: offline it matched 2,400 of 2,400 saved rows and refused every other offer).
+5. **One supervised test buy in the game** (owner present, mesos on the buying character): `tests/order_test_send.py`
+   (`tests/buy_in_scan_live.py` was removed 2026-12-10: scrapers no longer buy). The row re-check before the
+   double-click is `buyer.row_matches` (desk2's e9c19ea: offline it matched 2,400 of 2,400 saved rows and refused every
+   other offer).
 6. Then the owner chooses the channels per PC and sets `"buy_live": true` in that PC's `config.local.json` (never print
    that file: it holds the upload token). Watch `logs/buys.jsonl` on the first run.
 
@@ -657,8 +659,8 @@ As of 2026-10-11 (morning):
   "Thrifty"` (desk1) / `"AMWF"` (desk2), `"money_account": true`, `"buy_live": true`; who holds the stock to start:
   `.venv\Scripts\python money_swap.py set-shop AMWF`; status: `.venv\Scripts\python money_swap.py status`; an open
   swap failed by hand: `.venv\Scripts\python money_swap.py fail-swap "why"`. Its offline tests were removed with
-  the swap retired (2026-12-03; git history has tests/test_trade_vision.py and tests/test_money_swap.py); live:
-  tests/swap_trade_live.py (both PCs, logs/swap_test.json `{"role": "giver"|"receiver", "limit": n}`).
+  the swap retired (2026-12-03; git history has tests/test_trade_vision.py and tests/test_money_swap.py); its live
+  test tests/swap_trade_live.py was removed 2026-12-10 (git history).
 - **Store or buy: decided automatically** (owner, 2026-10-12; `store_policy.py`, `store_watch.py`): the money account is
   in the mode worth more profit per hour of its time. Store: k_S x sum over unsold listings of (units sold per hour x
   margin), the buy rule's sale speeds, k_S learned from each store session (`logs/store_sessions.jsonl`, with a prior).
@@ -681,8 +683,8 @@ As of 2026-10-11 (morning):
   on every shop page: no restart needed. Every attempt and skip, with its reason, goes to `logs/buys.jsonl`.
 - **Before the first real-buying run** (open as of 2026-10-11 08:10): (1) put mesos on the buying character (desk1's
   had ~6 after the tests); (2) one forced buy test in the game for the row re-check before the double-click
-  (`buyer.row_matches`, from desk2's commit e9c19ea; not yet run on a game PC): `tests/buy_in_scan_live.py` (it
-  forces a trigger on an item at a price in the current room: edit ITEM / PRICE for a shop there); (3) choose the
+  (`buyer.row_matches`, from desk2's commit e9c19ea; not yet run on a game PC): `tests/order_test_send.py`
+  (`tests/buy_in_scan_live.py` was removed 2026-12-10); (3) choose the
   channels and set `"buy_live": true`. Selling is not automated: bought items stay in the inventory.
   (4) equipment pricing by stats on desk1: [Handoff to desk1](#handoff-to-desk1-2026-10-11-from-desk2).
 - **Next: the 3-account trader** (`research/automation/DESIGN.md`, decisions in

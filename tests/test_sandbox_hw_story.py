@@ -216,8 +216,7 @@ checks.append(("new_lan: a home router's range, the router's .1, the host betwee
                 all(20 <= int(x["addr"].rsplit(".", 1)[1]) < 200 for x in lans), any(x["addr"].startswith("10.0.2.") for x in lans),
                 len({x["addr"] for x in lans}) > 50), (True, True, True, False, True)))
 ni = si.new_identity("lga1151a", set())
-checks.append(("a new identity has a LAN address and no screen size (every display 1440x900)", ("screen" in ni, sorted(ni["lan"])), (False, ["addr", "gw"])))
-checks.append(("no screen size left in sandbox_identity", [n for n in ("new_screen", "SCREEN_SIZES", "screen_of", "DEFAULT_SCREEN") if hasattr(si, n)], []))
+checks.append(("a new identity has a LAN address", sorted(ni["lan"]), ["addr", "gw"]))
 st2 = os.path.join(cfg, "maple-sandbox-11")
 pre2 = prefix("lanprefix")
 d2 = si.ensure(st2, "lan@example.com", pre2)
@@ -304,18 +303,7 @@ lan_ident = {"lan": {"addr": "192.168.1.37", "gw": "192.168.1.1"}}
 checks.append(("audit lan: its own address PASS; pasta's 10.0.2.15 FAIL; an old identity SKIP",
                [sa.check_lan(lan_ident, ["127.0.0.1", "192.168.1.37"])[0], sa.check_lan(lan_ident, ["127.0.0.1", "10.0.2.15"])[0],
                 sa.check_lan({}, ["10.0.2.15"])[0] if False else sa.check_lan({"hw": {}}, ["10.0.2.15"])[0]], [True, False, None]))
-checks.append(("audit: no screen check", hasattr(sa, "check_screen"), False))
 
-
-# -- every display's X server starts at 1440x900 again, and the sandbox no longer resizes it (owner, 2026-12-05: "revert ... wayland
-#    window sizing thing")
-od = open(os.path.join(ROOT, "linux", "own_display.sh")).read()
-nd2 = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
-arm = open(os.path.join(ROOT, "account_recover_mac.py")).read()
-checks.append(("own_display.sh, new_display.sh and account_recover_mac start the X server at 1440x900; nothing reads a screen size",
-               ("-geometry 1440x900" in od, "GEOM" in od, "-geometry 1440x900" in nd2, 'sandbox_identity.py" screen' in nd2,
-                '"-geometry", "1440x900"' in arm, "_display_geometry" in arm), (True, False, True, False, True, False)))
-checks.append(("sandbox.sh: no xrandr, no screen file read", ("xrandr" in src, '"$ID/screen"' in src), (False, False)))
 
 # -- the audit's checks
 REG = ('[System\\\\ControlSet001\\\\Control\\\\Class\\\\{4D36E968-E325-11CE-BFC1-08002BE10318}\\\\0000] 1\n'

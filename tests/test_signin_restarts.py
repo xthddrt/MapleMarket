@@ -34,7 +34,7 @@ STALL = ar.SigninStalled("Google's sign-in page still open after 40 s, no hand-b
 CHECK = "Google asks for more than the account choice: stopped, nothing typed"   # (sign_in_with_google's, a check)
 
 
-def fix(emails=0, own_display=True, exit_is_new=False, plays=(), ask=ar.EMAIL_ASKED):
+def fix(emails=0, exit_is_new=False, plays=(), ask=ar.EMAIL_ASKED):
     """run() with Google's email page shown on the first `emails` sign-ins (sign_in_with_google), and the PLAY waits
     (play) going as `plays` says, in turn: "email" (Google's email page seen), "stall" (Google's page never handing
     back), then the game. Returns {hwnd, restarts (new_exit of each), launchers opened, owner waits, lines}."""
@@ -70,7 +70,7 @@ def fix(emails=0, own_display=True, exit_is_new=False, plays=(), ask=ar.EMAIL_AS
     ar.open_launcher = launcher
     ar.close_signin_browser = ar.note_signed_in = lambda *a, **k: None
     ar.vpn_dead = lambda: False
-    ar._own_display = lambda: own_display
+    ar._own_display = lambda: True
     ar.restart_everything = restart
     ar.new_exit = lambda account, ip=None: "99.240.1.2" if exit_is_new else None
     ar.sign_in_with_google, ar.play = sign_in, play
@@ -229,10 +229,6 @@ try:
     checks.append(("the email page seen while PLAY is waited for: restarted the same way",
                    pick(r, "hwnd", "restarts", "owner"), ("game window", 2, 0)))
 
-    r = fix(emails=1, own_display=False)
-    checks.append(("not on a display of its own (nothing to restart): the owner's at once, as before",
-                   pick(r, "hwnd", "restarts", "owner"), ("game window", 0, 1)))
-
     r = fix()
     checks.append(("no email page, no stall: no restart, no owner, the launcher opened once",
                    pick(r, "hwnd", "restarts", "owner", "launchers"), ("game window", 0, 0, 1)))
@@ -257,9 +253,6 @@ try:
     checks.append(("stall, email page, stall: each answered by its own kind of restart (same exit, new exit, same)",
                    (r["hwnd"], r["restarts"]), ("game window", [False, True, False])))
 
-    r = fix(plays=["stall"], own_display=False)
-    checks.append(("not on a display of its own: a stall is the launcher's try again, as before (no restart)",
-                   pick(r, "hwnd", "restarts", "launchers"), ("game window", 0, 2)))
 finally:
     for k, v in saved.items():
         setattr(ar, k, v)

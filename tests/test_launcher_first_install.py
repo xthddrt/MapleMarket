@@ -80,7 +80,7 @@ def click(x, y):
 
 NAMES = ("_launcher_windows", "_front", "_grab", "_words", "_nudge_if_blank", "_click", "_shot", "_google_words", "time")
 saved = {n: getattr(ar, n) for n in NAMES}
-saved_find = ar.gio.find_window
+saved_find, saved_activate = ar.gio.find_window, ar.gio.activate
 saved_maint = None
 try:
     import maintenance
@@ -97,6 +97,7 @@ try:
     ar._google_words = lambda: None
     ar.time = clock
     ar.gio.find_window = lambda title: 99 if state["page"] == "started" else None
+    ar.gio.activate = lambda hwnd: None   # (the game's window raised: no X display here)
     logs = []
     got = ar.play(logs.append)
     checks.append(("play(): tab, Classic World, DOWNLOAD, Download, the download waited for, PLAY, the game",
@@ -194,7 +195,7 @@ try:
 finally:
     for n, v in saved.items():
         setattr(ar, n, v)
-    ar.gio.find_window = saved_find
+    ar.gio.find_window, ar.gio.activate = saved_find, saved_activate
     if saved_maint:
         maintenance.close = saved_maint[0]
 

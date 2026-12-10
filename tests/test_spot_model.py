@@ -6,7 +6,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import spot_model as S
-import store
 
 checks = []
 checks.append(("the learned spacing: 120 px under ~150 px apart in height, none beyond",
@@ -31,7 +30,6 @@ fs = S.free_spots(9, 207, [(1030, 211), (400, 211)])
 checks.append(("free places come one per stretch, most often taken first", [r for _, r, _ in fs] == sorted([r for _, r, _ in fs], reverse=True), True))
 checks.append(("a refusal inside a zone isn't a bad place for the search (allowed False drops it)",
                [b for b in (1161, 1152) if S.allowed(11, 207, b)], [1152]))
-checks.append(("store.py uses it", hasattr(store, "spot_model") and store.NARROW_PX, 16))
 
 bad = 0
 for name, got, want in checks:

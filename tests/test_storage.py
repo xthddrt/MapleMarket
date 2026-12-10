@@ -137,8 +137,6 @@ ids = lambda steps: [x[2] for x in steps]   # noqa: E731
 checks.append(("Use 28 (26 or more): 13 stored, the dearest first, down to 15",
                ids(sp.to_store(inv(28), fair)), list(range(28, 15, -1))))
 checks.append(("Use 26: 11 stored; Use 25: nothing", (len(sp.to_store(inv(26), fair)), sp.to_store(inv(25), fair)), (11, [])))
-checks.append(("one character only: no other account counts (owner, 2026-12-09 22:00: \"remove the two characters "
-               "coordination\")", "others" in sp.to_store.__code__.co_varnames, False))
 checks.append(("being stored down already: on to 15 though no longer over", len(sp.to_store(inv(25), fair, started={"use"})),
                10))
 checks.append(("an item the game won't store skipped; a fair not known last",
@@ -221,7 +219,6 @@ checks.append(("a trip of its own: 15 swapped; storage the 15 dearest scrolls, t
                (_got, sorted(it["item_id"] for it in _sto["use"]), sorted(v[0] for v in _inv["use"].values())),
                (("swap", 15), list(range(2040010, 2040025)),
                 [2040001 + k for k in range(8)] + [2070900 + k for k in range(7)])))
-checks.append(("... and the runner's log says so", any("15 swapped" in m for m in _logs), True))
 checks.append(("15 pieces held, 4 stored and a star set: the 3 cheapest of them out (to 18), nothing else (33 held)",
                [(x[0], x[2], x[5]) for x in sp.to_take({**eq(15), "use": {k: [2040000 + k, 1] for k in range(18)}}, stg, gfair)],
                [("use", 2070005, "gear"), ("equip", 1000020, "gear"), ("equip", 1000030, "gear")]))
@@ -280,7 +277,6 @@ checks.append(("Counterfeits 00:47 again: Equip 26 stored to 15, Use 25 stored t
                 sorted(v[0] for v in _inv["use"].values())),
                (("store", 26), 15, 15, list(range(2040110, 2040125)),
                 [2040001 + k for k in range(5)] + list(range(2040100, 2040110)))))
-checks.append(("... the log says it", any("=== storage: 21 stored, 5 swapped" in m for m in _logs), True))
 _inv["use"][99] = [2040200, 1]   # (the next buy: Use 16)
 _stg_saved = (_stg._inventory, _stg.contents)
 _stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots": 50, "tabs": _copy.deepcopy(_sto)}

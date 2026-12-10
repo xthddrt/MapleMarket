@@ -61,7 +61,7 @@ SETS = [
                 "storage_request": 0xF7,   # (ours to the Storage Keeper: 5 put a slot in, 4 take out, 8 close; the same 52)
                 "shop_buy": 0x17D,   # (its run 0x161..0x1a5 is -5; seen as our store's puts, action 2: Brahma's 16
                                      #  listings at 13:21, each tab, place, bundles and price as listed,
-                                     #  tests/test_store_put_20261209.py; a buy, action 3, not seen yet)
+                                     #  tests/test_opcodes_20261209.py; a buy, action 3, not seen yet)
                 "move": 0xDB,
                 # (new-to-fm/: the same recording; swings at snails: 130 and 232 bytes as before, +0; our mobs' moves
                 #  and pick-ups -9; the AP to HP at level 2 (00:29:52, 18 bytes, mask 0x800, 5 points) -4. sp_up and
@@ -69,7 +69,8 @@ SETS = [
                 "attack": 0xE1, "mob_control_move": 0x2F3, "pick_up": 0x320, "ap_up": 0x137},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},
-    {"name": "2026-11-24",  # tests/test_opcodes_20261124.py: remap_packets on 11-23 -> 11-24 (S 0x44e..0x62c all -1, the
+    {"name": "2026-11-24",  # tests/test_opcodes_20261124.py (removed 2026-12-10: a superseded build; git history):
+     # remap_packets on 11-23 -> 11-24 (S 0x44e..0x62c all -1, the
      "builds": (0x6B04BC71,),   # rest +0), the shop messages checked on 16 visits (ch1, 11:29) against the screen's read
      "from_ns": 1795505580 * 10**9,   # (2026-11-24 01:33 CST: the old build ran until 01:32:47 here, past midnight)
      "server": {"set_field": 0x1A5, "user_enter_field": 0x229, "user_leave_field": 0x22A,

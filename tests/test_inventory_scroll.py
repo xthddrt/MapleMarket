@@ -22,9 +22,6 @@ checks.append(("slot 31: one row down, the 2nd place on the page's last row", (s
 checks.append(("slot 32 next: no wheel (its row shown)", (show(32), list(wheels)), (27, [1])))
 checks.append(("slot 2 next: back up a row", (show(2), list(wheels), store.TAB_ROW[0]), (2, [1, -1], 0)))
 checks.append(("slot 47: 4 rows down", (show(47), list(wheels)), (27, [1, -1, 4])))
-checks.append(("a tab clicked opens at its top", (store.click_tab.__code__.co_names.count("TAB_ROW") > 0), True))
-checks.append(("no screen look after a scroll (owner: the packet data says where items are)",
-               "grab" in store.show_slot.__code__.co_names or hasattr(store, "page_is"), False))
 
 # park: anywhere on the bottom bar below the cursor (owner, 2026-12-03)
 moves = []
@@ -40,10 +37,6 @@ checks.append(("park: every point on the bar from the name to the EXP gauge",
 checks.append(("park: below the cursor, give or take 40 px (cursor at x 600)",
                all(560 <= x <= 640 for x, _ in moves[100:150]), True))
 checks.append(("park: not one spot", len(set(moves)) > 50, True))
-src = open(store.__file__, encoding="utf-8").read()
-checks.append(("the client's put message's tab and slot checked", "(TAB_NO[e[\"tab\"]], e[\"slot\"] + 1)" in src, True))
-checks.append(("a listing's tab change wheels the tab to its top (owner, 2026-12-06: \"Always scroll to top\")",
-               "wheel_rows(hwnd, inv, -TAB_TOP_NOTCHES)" in src, True))
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import stop_runner  # noqa: E402

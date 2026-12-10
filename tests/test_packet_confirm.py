@@ -2,7 +2,8 @@
 as possible ... ocr as a fallback"): the client's put-in-store message parsed (a real one from :8's recording) and read
 by put_since; the wait for the spawn's fall before a rush (room_mover.await_landing); a shop's close taken from the
 client's leave without the screen (room_crawler.wait_for_shop's left_after), the screen when the recording has no
-client side. Offline.
+client side; a buy trip's reaction to a shop opening starts at the server's item list, while the window draws (owner,
+2026-12-04: "buy from shops packet list": room_crawler.shop_answer), off a buy trip nothing changes. Offline.
 
     python tests/test_packet_confirm.py      ends with FAILURES: n
 """
@@ -99,6 +100,47 @@ checks.append(("waiting for a shop to open: the leave not looked at", len(grabs)
                rc.wait_for_shop(None, open_=True, timeout=0.05) is None and len(grabs) > 0, True))
 sr.grab, sr.find_anchor, sr.is_blank = saved
 ps.FEED = None
+
+# 4. A buy trip reacts as the server says the shop opened, then waits for the window (room_crawler.shop_answer)
+calls = []
+
+
+class Opened:
+    visits_seen = True
+
+    def fresh(self):
+        return True
+
+    def visit_since(self, since, wait_s):
+        return True
+
+    def opened_since(self, since, wait_s):
+        return True
+
+
+saved = (rc.wait_for_shop, sr.react, sr.RUSH, sr.FAST)
+try:
+    ps.FEED = Opened()
+    rc.wait_for_shop = lambda hwnd, open_=True, timeout=3.0, **k: calls.append("window") or (100, 100)
+    sr.react = lambda: calls.append("react")
+    sr.RUSH, sr.FAST = True, False
+    t0 = time.time()
+    rc.REACTED_AT[0] = 0.0
+    got = rc.shop_answer(None, t0)
+    checks.append(("buy trip, the server says opened: react first, then the window; the visit marked reacted",
+                   (got, list(calls), rc.REACTED_AT[0] >= t0), ((100, 100), ["react", "window"], True)))
+    calls.clear()
+    sr.RUSH = False
+    rc.REACTED_AT[0] = 0.0
+    got = rc.shop_answer(None, time.time())
+    checks.append(("not a buy trip: the window waited for, no reaction there", (got, list(calls), rc.REACTED_AT[0]),
+                   ((100, 100), ["window"], 0.0)))
+    checks.append(("buy_in_shop reacts only when shop_answer hasn't for this visit",
+                   "if REACTED_AT[0] < t0:   # (made already from the server's list" in open(rc.__file__, encoding="utf-8").read(),
+                   True))
+finally:
+    rc.wait_for_shop, sr.react, sr.RUSH, sr.FAST = saved
+    ps.FEED = None
 
 bad = 0
 for name, got, want in checks:

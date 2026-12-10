@@ -1,9 +1,9 @@
 """A game that shows none of its login screens in a whole login try is restarted at once, everything fresh, past the
 restart guard, on any try (linux-home-2 :5, 2026-12-04 17:14: the game's window white after PLAY; the guard had it
 "stopped for the owner" and the login loop's tries and wait would have kept it ~17 min; owner: "add logic to code to
-restart faster in these kinds of stalled situation"). At most login.NOSHOW_FORCED_MAX an hour, only on a display of its
-own; a game that showed a login screen and stuck there is as before. And account_recover_mac.run's look at a dead VPN
-exit now comes for a fresh restart too (the dead exit noted, so the sandbox doesn't resume it), not for a new exit.
+restart faster in these kinds of stalled situation"). At most login.NOSHOW_FORCED_MAX an hour; a game that showed a
+login screen and stuck there is as before. And account_recover_mac.run's look at a dead VPN exit now comes for a fresh
+restart too (the dead exit noted, so the sandbox doesn't resume it), not for a new exit.
 Offline: screens, the restart and the VPN faked.
 
     python tests/test_login_noshow.py      ends with FAILURES: n
@@ -24,8 +24,7 @@ import vpn_quality  # noqa: E402
 checks = []
 W = {"blank": [], "login": [("Log-In", 600, 300)], "game": [("Lv.", 300, 750)]}
 runs = []
-own = [True]
-fake = types.SimpleNamespace(__name__="account_recover_mac", _own_display=lambda: own[0], _alert=lambda m, log: None,
+fake = types.SimpleNamespace(__name__="account_recover_mac", _own_display=lambda: True, _alert=lambda m, log: None,
                              run=lambda log, why, pause_s=0, **kw: runs.append((why, kw)) and None)
 saved = (sr.grab, sr.click, sr.bring_to_front, sr.capture_path, login.cv2.imwrite, login.words, login.in_game,
          login._forget_place, login.time.sleep, login._at_login_server, login.LOAD_TIMEOUT_S, login.recover_module,
@@ -65,16 +64,6 @@ try:
     runs.clear()
     login._login_try(1, log=q, may_restart=False)
     checks.append(("... an hour on: again", len(runs), 1))
-
-    # not on a display of its own: as before (a later try doesn't restart; the first one restarts under the guard)
-    own[0] = False
-    login._noshow_forced.clear()
-    runs.clear()
-    login._login_try(1, log=q, may_restart=False)
-    login._login_try(1, log=q, may_restart=True)
-    checks.append(("no display of its own: no restart on a later try, the guarded one on the first",
-                   [(w.startswith("not in the game after"), kw) for w, kw in runs], [(True, {})]))
-    own[0] = True
 
     # a login screen seen, then stuck: as before (only may_restart's, under the guard)
     frame[0] = "login"

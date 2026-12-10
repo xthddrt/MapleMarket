@@ -13,7 +13,6 @@ checks = []
 T = 1_800_000_000.0   # (a fixed "now")
 near = lambda a, b: abs(a - b) < 61   # noqa: E731  (the minute steps)
 
-checks.append(("the live limit: 19 h in any 24 h (owner, 2026-12-07)", online.LIMIT_S, 19 * H))
 online.LIMIT_S = 16 * H   # (the rule itself, checked at the limit it was written for)
 checks.append(("nothing logged: 16 h may be spent", near(online.available(T, []), 16 * H), True))
 checks.append(("in the last 16 h straight: nothing left", online.available(T, [[T - 16 * H, T]]), 0.0))
@@ -52,10 +51,6 @@ checks.append(("a record left in: a wait from now counts as in, nothing left 8 h
 online.note(False, T)
 checks.append(("noted out at the start: in again 8 h later", online.available(T + 8 * H) >= online.NEED_S, True))
 checks.append(("...back_at says so", T + 8 * H <= online.back_at(online.NEED_S, T) <= T + 8 * H + 900, True))
-_src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "task_runner.py"), encoding="utf-8").read()
-_a = _src.index("except RuntimeError:   # (no game open yet")
-_b = _src.index("while not money_swap.dual() and online.available() < online.NEED_S:", _a)
-checks.append(("task_runner.py --orders-only notes the account out before its login-limit wait", "online.note(False)" in _src[_a:_b], True))
 
 bad = 0
 for name, got, want in checks:

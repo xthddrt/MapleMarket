@@ -63,22 +63,19 @@ try:
 finally:
     ps.position, rm.walk_to_map_x, rm._down_jump, rm._short_step = saved
 
-# Up off a portal: no "enter portal" from the client in NO_PORTAL_S, so not the whole 3 s wait for a fade
+# Up off a portal without our moves recorded: the screen's whole wait for a fade (with them, given up after NO_PORTAL_S:
+# tests/test_portal_restart.py)
 import time  # noqa: E402
 import numpy as np  # noqa: E402
 import shop_reader as sr  # noqa: E402
 saved = ps.position, ps.portal_since, sr.press_key, sr.grab
-ps.position, ps.portal_since = (lambda wait_s=0.0, since=0.0: (0, 34, 5)), (lambda since: None)
+ps.position, ps.portal_since = (lambda wait_s=0.0, since=0.0: None), (lambda since: None)
 sr.press_key, sr.grab = (lambda k: None), (lambda h: np.full((720, 1280, 3), 200, np.uint8))
 try:
     t = time.time()
-    got = rm.up_into_new_map(None)
-    checks.append(("Up off a portal: given up at once by the client's messages", (got, time.time() - t < 1.0), (False, True)))
-    ps.position = lambda wait_s=0.0, since=0.0: None
-    t = time.time()
     got = rm.up_into_new_map(None, wait=1.2)
-    checks.append(("...without our moves recorded: the screen's whole wait, as before", (got, time.time() - t >= 1.1),
-                   (False, True)))
+    checks.append(("Up off a portal without our moves recorded: the screen's whole wait, as before",
+                   (got, time.time() - t >= 1.1), (False, True)))
 finally:
     ps.position, ps.portal_since, sr.press_key, sr.grab = saved
 

@@ -24,25 +24,25 @@ try:
         raise OSError("server down")
     sc._alive, sc.sync_once = (lambda pid: False), down
     checks.append(("the last upload failing: it ends quietly (the rows wait in market.db)", sc.run(parent=123), None))
-    if sys.platform != "win32":   # stopped by SIGTERM with its scraper (systemctl stop on the scope; 2026-12-02)
-        import signal
-        handler = signal.getsignal(signal.SIGTERM)
-        try:
-            rounds.clear()
-            sc._alive, sc.sync_once = (lambda pid: True), (lambda cfg, acc: rounds.append("upload"))
-            sc.time.sleep = lambda s: os.kill(os.getpid(), signal.SIGTERM)
-            sc.run(parent=123)
-            checks.append(("SIGTERM between rounds: one last upload, then it ends", rounds, ["upload", "upload"]))
-            rounds.clear()
-            def cut(cfg, acc):   # (the signal in the middle of a round: that round is redone whole)
-                rounds.append("upload")
-                if len(rounds) == 1:
-                    os.kill(os.getpid(), signal.SIGTERM)
-            sc.sync_once = cut
-            sc.run(parent=123)
-            checks.append(("SIGTERM in a round: the last upload still made", rounds, ["upload", "upload"]))
-        finally:
-            signal.signal(signal.SIGTERM, handler)
+    # stopped by SIGTERM with its scraper (systemctl stop on the scope; 2026-12-02)
+    import signal
+    handler = signal.getsignal(signal.SIGTERM)
+    try:
+        rounds.clear()
+        sc._alive, sc.sync_once = (lambda pid: True), (lambda cfg, acc: rounds.append("upload"))
+        sc.time.sleep = lambda s: os.kill(os.getpid(), signal.SIGTERM)
+        sc.run(parent=123)
+        checks.append(("SIGTERM between rounds: one last upload, then it ends", rounds, ["upload", "upload"]))
+        rounds.clear()
+        def cut(cfg, acc):   # (the signal in the middle of a round: that round is redone whole)
+            rounds.append("upload")
+            if len(rounds) == 1:
+                os.kill(os.getpid(), signal.SIGTERM)
+        sc.sync_once = cut
+        sc.run(parent=123)
+        checks.append(("SIGTERM in a round: the last upload still made", rounds, ["upload", "upload"]))
+    finally:
+        signal.signal(signal.SIGTERM, handler)
 finally:
     sc.load_config, sc._lock, sc._alive, sc.sync_once, sc.say, sc.time.sleep = saved
 

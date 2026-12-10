@@ -1,7 +1,8 @@
 """room_mover.rush_through_portal at a room's portal (packets=True), owner 2026-11-30: "i only want 3 up presses ... be more
 accurate in how you press them": no Up in the first RUSH_UP_AFTER_S of a rush, at most RUSH_TAPS Ups, and a rush that
 begins on the portal (straight back into the room just left, a channel change there) stands and taps instead of walking
-off it. Floor portals (packets False) as before. Offline: a made-up game where Up takes the portal only as it goes down
+off it. Floor portals (packets False) as before. A rush stops as past the portal only on two readings in a row past
+it, and a miss says why. Offline: a made-up game where Up takes the portal only as it goes down
 on the portal's zone, and not in the first IGNORE_S after the arrival (live on :6: ~0.25-0.5 s).
 
     python tests/test_rush_taps.py      ends with FAILURES: n
@@ -20,8 +21,9 @@ IGNORE = [0.3]    # Up does nothing this long after the arrival
 checks = []
 
 
-def run(start, target, packets=True):
-    g = {"t": 0.0, "x": start, "dir": 0, "in": False, "ups": 0, "walked": False, "up_down": False}
+def run(start, target, packets=True, stray=()):
+    """stray: the looks (counted from 1) whose dot reads 5 px past the spot (another dot drawn over ours)."""
+    g = {"t": 0.0, "x": start, "dir": 0, "in": False, "ups": 0, "walked": False, "up_down": False, "looks": 0}
 
     def advance(s):
         g["t"] += max(s, 0.0)
@@ -44,7 +46,8 @@ def run(start, target, packets=True):
 
     def grab(hwnd):
         advance(0.03)   # (a look takes ~30 ms)
-        return None
+        g["looks"] += 1
+        return g["looks"]
 
     saved = (sr.grab, sr.key_down, sr.key_up, sr.press_key, rm.time)
     sr.grab, sr.key_down, sr.key_up = grab, key_down, key_up
@@ -53,7 +56,8 @@ def run(start, target, packets=True):
     logs = []
     try:
         got = rm.rush_through_portal(None, target, lambda f: g["in"], logs.append, floor=3,
-                                     dot_of=lambda f: (round(g["x"] * 2) / 2, 3), packets=packets)
+                                     dot_of=lambda f: (target + 5, 3) if f in stray else (round(g["x"] * 2) / 2, 3),
+                                     packets=packets)
     finally:
         sr.grab, sr.key_down, sr.key_up, sr.press_key, rm.time = saved
     return got, g, logs
@@ -80,6 +84,13 @@ checks.append(("walking, never taking: passed the spot after 3 Ups, keys let go"
 IGNORE[0] = 0.0
 got, g, logs = run(60.0, 71.5, packets=False)
 checks.append(("a floor portal: in, its taps as before", got, True))
+# (passed: two readings in a row; one alone can be another dot drawn over ours, a player at the portal: rooms 9 and 19
+#  missed 13 of 31 rushes on 2026-11-15 with no portal message sent; was tests/test_rush_pass.py)
+got, g, logs = run(60.0, 71.5, packets=False, stray=(20,))
+checks.append(("one stray reading past the spot (another dot): the rush goes on and gets in", (got, logs), (True, [])))
+got, g, logs = run(60.0, 71.5, packets=False, stray=(20, 21))
+checks.append(("two readings past it: stopped, and the miss says why",
+               (got, len(logs), "passed the spot" in logs[0] if logs else None), (False, 1, True)))
 
 bad = 0
 for name, got_, want in checks:

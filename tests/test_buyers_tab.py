@@ -3,13 +3,13 @@ mode", "at very top should be buy orders, then markets edge, markets miss reason
 and realized profits. and all of these should be togglable ... by default toggled off except for buy orders and
 holdings", "for holdings, i want another column not just oldest held but also a metric of listed hours"):
 store_policy.save_open_rows logging each opening, buyer_report.listed_spans from the logs, buyers.holdings' listed hours,
-buyers.view's status for an account in shop sell only mode, and the page's sections. Temp folders, no game, no server.
+buyers.view's status for an account in shop sell only mode; buyers.py's and buyer_report.py's own selfchecks, an
+order judged into the view, and buyer.miss_shot. Temp folders, no game, no server.
 
     python tests/test_buyers_tab.py      ends with FAILURES: n
 """
 import json
 import os
-import re
 import sqlite3
 import sys
 import tempfile
@@ -311,10 +311,6 @@ buyers.no_orders(old, [no(t2, True, "sold before we read it", item_id=16, lows=L
 un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, lambda i: "etc", now=nowt)["unordered"]}
 checks.append(("no orders: the low line's numbers at the first sending kept and shown; none before them",
                {i: un[i]["lows"] for i in (12, 16, 17)}, {12: None, 16: L1, 17: L2}))
-page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
-checks.append(("the page: a no-order the line refuses is 'over low line', and the edge leaves those rows out",
-               ('verdict: x.lows && x.lows.over && x.lows.on ? "over_line" : "no_order"' in page,
-                'r.verdict !== "relisted" && r.verdict !== "over_line"' in page), (True, True)))
 
 # items the buyer never buys (owner, 2026-12-09, AP Reset Scroll: "why are we even buy triggering it"): an NX item
 # untradable after a trade by the server's labels or by the scraper's reason, left out as they come and when shown
@@ -356,45 +352,11 @@ od = [{"id": 5, "seen_at": "2026-12-09T15:09:59-06:00", "created_at": "2026-12-0
 buyers.room_last_read(cs, od, cache, ident=lambda r: ("order", r["id"]), at=("seen_at", "created_at"))
 checks.append(("buy orders too: by when the scraper saw the shop (else when the order was made); cached by order",
                ([r["last_read_s"] for r in od], cache.get(("order", 5))), ([131, 133], 131)))
-checks.append(("the page shows it for every Trades row", "read: x.last_read_s}));" in open(
-    os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read(), True))
 
-# a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): on the page, and the view takes it
+# a 1 h window (owner, 2026-12-04: "add a 1h window for the buyers tab"): the view answers for it
 v1 = buyers.view(db, 1, lambda i: None, lambda i: None)
-checks.append(("a 1 h window: the page offers it first, and the view answers for it",
-               ('const WINDOWS = [[1, "1 h"], [3, "3 h"]' in open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read(),
-                isinstance(v1.get("orders"), list), len(v1["orders"]) <= len(v["orders"])), (True, True, True)))
-
-# the page: the sections in the owner's order, each a toggle, only buy orders and holdings open the first time
-page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
-secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
-checks.append(("page: sections in order, each a toggle",
-               [k for k, _ in secs], ["trades", "flips", "holds", "low"]))   # (owner, 2026-12-05: trades on top; 12-09: Low 30m at the very bottom)
-checks.append(("...open by default: trades only (owner, 2026-12-02: \"auto hide holdings tab\"); a choice kept only "
-               "when it differs; the window 3 h by default; no star on Listed",
-               ("const OPEN_FIRST = {trades: true};" in page and "d.open === first ? localStorage.removeItem(key)" in page
-                and "let hours = 1," in page and '<span class="star">*</span>' not in page,
-                "localStorage.setItem(key, d.open" in page,
-                page.count("<details class=\"sec\"") == 4, "<h2" in page), (True, True, True, False)))
-checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
-               (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
-               (True, True, True)))
-checks.append(("the Trades table's order times again: order -> in shop, order -> bought (owner, 2026-12-05; short names 12-09)",
-               ('["to_shop", "To shop", 0, "order → in shop"],' in page,
-                "to_shop: x.to_shop_s, to_bought: x.to_bought_s" in page,
-                "<td>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td>" in page), (True, True, True)))
-checks.append(("the low line's skips in their own table at the very bottom, Low 30m, out of Trades (owner, 2026-12-09)",
-               ('data-sec="low"><summary>Low 30m' in page, page.index('data-sec="low"') > page.index('data-sec="holds"'),
-                'all.filter(r => r.verdict !== "over_line"), "tradesHead"' in page,
-                'all.filter(r => r.verdict === "over_line"), "lowHead", "lowRows"' in page), (True, True, True, True)))
-src = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
-checks.append(("buyer_report sends the spans, their units and slots beside them (a server before them reads four numbers "
-                "a span)",
-               ("sp, body[\"listed_since\"] = listed_spans(a.root, units=True)" in src,
-                "body[\"listed\"], body[\"listed_units\"], body[\"listed_rows\"] = [s[:4] for s in sp], [s[4] for s in sp], "
-                "[s[5] for s in sp]" in src), (True, True)))
-checks.append(("page: an underlined Paid each and Listed give each buy on hover",
-               ("function lotsTitle(r)" in page, page.count("<td${lotsTitle(r)}>") == 2), (True, True)))
+checks.append(("a 1 h window: the view answers for it", (isinstance(v1.get("orders"), list), len(v1["orders"]) <= len(v["orders"])),
+               (True, True)))
 
 # lots_of by the copy's serial (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999): a
 # 12-01 copy gone with no sale logged pushed every later sale one copy back; a sale with its copy's serial is that copy's
@@ -423,9 +385,67 @@ checks.append(("...a serial read in its old form ('000000' and its first 10) is 
 fl, _ = buyers.lots_of(rbuys[4:], [rsales[3]], opens={R: [(T0 + 8 * day + 1.5 * H, T0 + 8 * day + 3 * H, 1)]})
 checks.append(("...the store's time follows the copy that sold (the opening's one unit put on the oldest held)",
                [(f["paid"], f["listed_s"]) for f in fl], [(9000, 1800.0)]))
-src_rep = open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read()
-checks.append(("buyer_report sends each buy's and sale's serial", ('"serial")' in src_rep.split("BUY_KEYS = ")[1].split("\n")[0],
-               '"serial")' in src_rep.split("SALE_KEYS = ")[1].split("\n")[0]), (True, True)))
+
+# buyers.py's and buyer_report.py's own checks (flips matched to the oldest unit bought, holdings, the result-text
+# verdicts; input seconds joined into stretches, no-trip verdicts)
+for name, fn in (("buyers.selfcheck", buyers.selfcheck), ("buyer_report.selfcheck", buyer_report.selfcheck)):
+    try:
+        fn()
+        checks.append((name, True, True))
+    except AssertionError as e:
+        checks.append((name, repr(e), True))
+
+# an order judged by a buyer's report: out of its todo, into the view with its verdict, account and loss
+jd = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "ops.db"))
+jd.executescript("""
+    CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT, channel INTEGER,
+        room INTEGER, seller TEXT, title TEXT, slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER,
+        bundle_size INTEGER, units INTEGER, buy_limit REAL, fair REAL, expected_profit REAL, status TEXT, claimed_by TEXT,
+        claimed_at TEXT, result TEXT, done_at TEXT, serial TEXT, lows TEXT);
+    CREATE TABLE traders (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER,
+        in_game INTEGER, slots INTEGER, store_open INTEGER, held INTEGER, note TEXT);
+    CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, items TEXT,
+        received_at TEXT);
+""")
+jd.executescript(buyers.SCHEMA)
+jd.execute("INSERT INTO traders VALUES ('Brahma', 'pc1', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 5000, 1, 1, 18, 1, 0, NULL)")
+jd.execute("INSERT INTO buy_orders (id, created_at, seen_at, channel, room, seller, item_id, item_name, price, bundle_size, "
+           "units, fair, expected_profit, status, claimed_by, claimed_at, result, done_at) VALUES (1, strftime('%Y-%m-%dT%H:"
+           "%M:%SZ', 'now', '-1 hours'), NULL, 3, 4, 'S', 7, 'Scroll', 100, 1, 1, 500, 380, 'done', 'pc1', NULL, "
+           "'not bought: sold before the click', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'))")
+checks.append(("todo: the order without a verdict", [o["id"] for o in buyers.todo(jd, "pc1", 24)["orders"]], [1]))
+buyers.report(jd, {"machine": "pc1", "account": "Brahma", "verdicts": [
+    {"id": 1, "verdict": "sold_inside", "detail": "sold 2.0 s after we came in", "others": ["x"], "sold_after_s": 2.0}],
+    "online": [[0, 4e9]], "active": [], "buys": [], "sales": []})
+checks.append(("todo: judged, so left out", buyers.todo(jd, "pc1", 24)["orders"], []))
+vj = buyers.view(jd, 12, lambda i: None, lambda i: "stat scroll")
+checks.append(("view: the verdict, the account and the loss by reason",
+               (vj["orders"][0]["verdict"], vj["orders"][0]["account"], vj["missed"], vj["accounts"][0]["online_h"],
+                vj["accounts"][0]["status"]),
+               ("sold_inside", "Brahma", {"sold_inside": [1, 380]}, 12.0, "in its store")))
+
+# a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02: "when we are getting new error or missing trades we are
+# taking screenshot for investigation"): the opening frame and the screen now, once an order, as failure shots
+import numpy as np  # noqa: E402
+import buyer  # noqa: E402
+import shop_reader as sr  # noqa: E402
+shots = tempfile.mkdtemp()
+grab, cpath = sr.grab, sr.capture_path
+sr.grab = lambda hwnd: np.zeros((4, 4, 3), np.uint8)
+sr.capture_path = lambda kind, what=None, **k: os.path.join(shots, f"{kind}_{what}.png")
+try:
+    buyer.miss_shot(1, 801, "not bought: sold before the click", (np.ones((4, 4, 3), np.uint8),))
+    buyer.miss_shot(1, 801, "again")
+    for _ in range(50):
+        if len(os.listdir(shots)) >= 2:
+            break
+        time.sleep(0.05)
+    time.sleep(0.2)
+    checks.append(("miss_shot: the opening frame and the screen now, once an order, named for the order",
+                   sorted(os.listdir(shots)), ["failed_order801_1_not bought: sold before the click.png",
+                                               "failed_order801_2_not bought: sold before the click.png"]))
+finally:
+    sr.grab, sr.capture_path = grab, cpath
 
 bad = 0
 for name, got, want in checks:

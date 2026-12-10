@@ -59,6 +59,22 @@ try:
         got = login._login_try(1, log=lambda m: None, may_restart=False)
         checks.append((f"at the login server {known}: the status bar looked for on {want}", (got, list(status_looks)),
                        (True, want)))
+    # -- the launcher over the game (2026-12-01 02:38 on :6: the game at its login server under the Nexon launcher, every
+    #    look read the launcher for 16 min): the game's window brought to the front, then logged in (was
+    #    tests/test_login_front.py)
+    W["launcher"] = [("NEXON", 790, 70), ("PLAY", 430, 350), ("Currently in-game", 620, 346)]
+    fronted, frames = [], iter(["login", "world", "channels", "character", "game"])
+    saved_front, saved_load = sr.bring_to_front, login.LOAD_TIMEOUT_S
+    sr.grab = lambda hwnd: next(frames) if fronted else "launcher"   # (the launcher's picture till the game is raised)
+    sr.bring_to_front = lambda hwnd: fronted.append(hwnd)
+    login._at_login_server = lambda: None
+    login.LOAD_TIMEOUT_S = 5   # (never raised: 5 s of launcher, not 120)
+    try:
+        got = login._login_try(7, log=lambda m: None, may_restart=False)
+    finally:
+        sr.bring_to_front, login.LOAD_TIMEOUT_S = saved_front, saved_load
+    checks.append(("the launcher over the game: the game brought to the front, then logged in", (got, fronted),
+                   (True, [7])))
     # -- the channel a login picks: LOGIN_CHANNEL, or TARGET_CHANNEL (owner, 2026-11-25, the buyer logging in for a buy
     #    order: "directly choose the channel you are suppose to instead of just channel 18. and if you can't get into
     #    that channel you just pick a random channel")

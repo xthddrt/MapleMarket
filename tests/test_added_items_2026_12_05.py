@@ -1,18 +1,15 @@
 """The five items and two equipment base copies the owner added on 2026-12-05 ("lets add these items into our list of
 tradable items. make sure its integrated properly. and for the two equipments, it is the base versions and any versions
 that has fair of 60k or higher"; research/untraded_items): Black Crystal Ore, Piece of Ice, Arwen's Glass Shoe, Black
-Sack: Mano and Black Sack: Stumpy on the owner's Etc list (since 2026-12-06 every Etc and Use item but the not-traded list's: trade_items.is_etc, the
-Etc S-curve, listed like a scroll),
-Black Crystal Ore bought under a stackable's 10,000 minimum (buy_rule.min_fair_ok); Pansy Earrings' and Blue Sauna
+Sack: Mano and Black Sack: Stumpy on the owner's Etc list (since 2026-12-06 every Etc and Use item but the not-traded
+list's: trade_items.is_etc, listed like a scroll), Black Crystal Ore bought under a stackable's 10,000 minimum (buy_rule.min_fair_ok); Pansy Earrings' and Blue Sauna
 Robe's base copies bought under the equipment's minimum (equip_feed.BASE_ANY_FAIR), their other copies not; the
 server's full-tab check putting the Black Sacks in the Use tab. Reads this PC's market.db (the game's item table). No
 game, no network.
 
     python tests/test_added_items_2026_12_05.py      ends with FAILURES: n
 """
-import json
 import os
-import re
 import sqlite3
 import sys
 import tempfile
@@ -35,15 +32,10 @@ db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
 
 # ---- on the list, as the game names them
 game = {i: (n, c) for i, n, c in db.execute("SELECT item_id, name, category FROM game_items")}
-checks.append(("the five, by the game's names and tabs (every Etc and Use item traded since 2026-12-06, less the not-traded list)",
-               {i: game[i] for i in (ORE, ICE, SHOE, MANO, STUMPY)},
-               {ORE: ("Black Crystal Ore", "Etc"), ICE: ("Piece of Ice", "Etc"), SHOE: ("Arwen's Glass Shoe", "Etc"),
-                MANO: ("Black Sack: Mano", "Use"), STUMPY: ("Black Sack: Stumpy", "Use")}))
 buy = TI.buy_ids(db)
 checks.append(("... on the buy list as 'etc' (Black Crystal Ore kept off the not-traded list: owner, 2026-12-06); Iron Ore on it, not",
                ([buy.get(i) for i in (ORE, ICE, SHOE, MANO, STUMPY)], IRON_ORE in buy, TI.not_traded(IRON_ORE), TI.not_traded(ORE)),
                (["etc"] * 5, False, True, False)))
-checks.append(("... on the Etc S-curve", [BR.s_curve(True, i) for i in (ORE, MANO)], [(0.1478, 1.2, 2_461, 8.0)] * 2))
 
 # ---- Black Crystal Ore under a stackable's 10,000 minimum: the profit an offer must bring (buy_rule.MIN_PROFIT) decides
 MF = dict(BR.SAVED)
@@ -111,15 +103,6 @@ try:
                    [cs._order_tab({"item_id": i}) for i in (MANO, ORE, 2040001, 1002357)], ["use", "etc", "use", None]))
 finally:
     cs._group_of = _g
-
-# ---- the Deviation tab: Black Crystal Ore at any fair, as the buyer (the export's meta.any_fair, the page's own default)
-page = open(os.path.join(ROOT, "review", "deviation.html"), encoding="utf-8").read()
-xd = open(os.path.join(ROOT, "research", "optimize", "export_deviation.py"), encoding="utf-8").read()
-m = re.search(r'let ANY_FAIR = new Set\((\[[^\]]*\])\);', page)
-checks.append(("the Deviation tab: ANY_FAIR's names (built in and from the export), no minimum fair for them",
-               (m and json.loads(m.group(1)), '"any_fair": sorted(trade_items.ANY_FAIR.values())' in xd,
-                "if (m.any_fair) ANY_FAIR = new Set(m.any_fair);" in page, "ANY_FAIR.has(r.item) ? 0 :" in page),
-               (sorted(TI.ANY_FAIR.values()), True, True, True)))
 
 bad = 0
 for name, got, want in checks:

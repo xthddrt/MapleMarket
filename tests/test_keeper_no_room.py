@@ -26,15 +26,20 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATE, READLINK = shutil.which("date"), shutil.which("readlink")
 STUBS = {
-    # the clock on; the runner's log written meanwhile: LINE (or a sign-in step), and a room done when ROOMS=1
-    "sleep": 'c=$(cat "$CLOCK"); awk -v a="$c" -v b="$1" \'BEGIN{s=a+b; printf "%d", (s==int(s)) ? s : int(s)+1}\' > "$CLOCK"\n'
-             'f=$(ls -t logs/crawl_*.log 2>/dev/null | head -1); [ -n "$f" ] && echo "${LINE:-  account fix: opening the Nexon launcher}" >> "$f"\n'
+    # the clock on (read and moved by bash itself, up to whole seconds: these run thousands of times); the runner's log
+    # written meanwhile: LINE (or a sign-in step), and a room done when ROOMS=1. Its newest log is the last by name (each
+    # named for the fake clock at its start)
+    "sleep": 'read c < "$CLOCK"; s=${1%.*}; [ "$s" = "$1" ] || s=$(( ${s:-0} + 1 )); echo $(( c + s )) > "$CLOCK"\n'
+             'f=; for g in logs/crawl_*.log; do [ -e "$g" ] && f=$g; done; [ -n "$f" ] && echo "${LINE:-  account fix: opening the Nexon launcher}" >> "$f"\n'
              '[ -n "$f" ] && [ "$ROOMS" = 1 ] && echo "Done: 1 of 2 shops logged, 1 read before (skipped), 0 didn\'t open, 0 full" >> "$f"; exit 0',
-    "date": 'for a in "$@"; do case "$a" in -d*) exec ' + DATE + ' "$@";; esac; done; exec ' + DATE + ' -d "@$(cat "$CLOCK")" "$@"',
-    "pgrep": 'case "$*" in *Xwayland*) echo 4242;; *task_runner*) [ -f "$STOPPED" ] || echo 777;; esac',
+    "date": 'for a in "$@"; do case "$a" in -d*) exec ' + DATE + ' "$@";; esac; done; read c < "$CLOCK"; '
+            '[ "$*" = +%s ] && { echo "$c"; exit 0; }; exec ' + DATE + ' -d "@$c" "$@"',
+    # the display up (gone once after the keeper's pkill -TERM, as a real one ends); the runner up till stop_runner
+    "pgrep": 'case "$*" in *Xwayland*) [ -f "$XGONE" ] && { rm -f "$XGONE"; exit 1; }; echo 4242;; '
+             '*task_runner*) [ -f "$STOPPED" ] || echo 777;; esac',
     "ps": 'case "$*" in *comm=*) echo python;; *) exit 0;; esac',
     "readlink": 'case "$1" in /proc/*/cwd) pwd;; *) exec ' + READLINK + ' "$@";; esac',
-    "pkill": 'exit 0',
+    "pkill": 'case "$*" in *-TERM*Xwayland*) touch "$XGONE";; esac; exit 0',
     "journalctl": 'exit 0',
     "sudo": 'echo "sudo $*" >> "$CALLS"; exit 0',
     # a start: the runner's crawl log, named for the clock a few seconds on; the minute of the start kept
@@ -66,11 +71,12 @@ def run(hours=1, rooms=0, line=None, dead=0, log_text="Started\nDone: 3 of 9 sho
         with open(os.path.join(d, "logs", "crawl_2025-11-30_235900.log"), "w") as f:   # (the runner's, up already)
             f.write(log_text)
         clock, starts, calls = (os.path.join(d, n) for n in ("clock", "starts", "calls"))
-        open(clock, "w").write("1764547200")   # (2025-12-01 00:00 UTC)
+        open(clock, "w").write("1764547200\n")   # (2025-12-01 00:00 UTC)
         open(starts, "w").close()
         open(calls, "w").close()
         env = dict(os.environ, PATH=os.path.join(d, "stubs") + ":" + os.environ["PATH"], CLOCK=clock, STARTS=starts,
-                   CALLS=calls, STOPPED=os.path.join(d, "stopped"), ROOMS=str(rooms), DEAD=str(dead), NOLOG=str(nolog),
+                   CALLS=calls, STOPPED=os.path.join(d, "stopped"), XGONE=os.path.join(d, "xgone"), ROOMS=str(rooms),
+                   DEAD=str(dead), NOLOG=str(nolog),
                    MM_DISPLAY=":6", TZ="UTC", HOME=d)
         if line is not None:
             env["LINE"] = line
@@ -92,8 +98,8 @@ checks.append(("... the runner stopped and the sandbox with it", ("stop_runner" 
 checks.append(("... its log says why", "no room read for 11 min, the runner busy at something else" in log, True))
 checks.append(("... no new exit for it (the exit wasn't seen dead)", "down 6 new" in calls, False))
 # rooms read every minute: never restarted
-starts, _, _ = run(hours=2, rooms=1)
-checks.append(("rooms read all along: no restart in 2 h", starts, []))
+starts, _, _ = run(rooms=1)
+checks.append(("rooms read all along: no restart in 1 h", starts, []))
 # waits on purpose: none restarted in 1 h
 for name, line in (("the game's maintenance", "=== login: not in the game after 5 login tries in a row (the game is down "
                                                "for maintenance): waiting 30 min, then trying again"),

@@ -24,8 +24,6 @@ checks = []
 tmp = tempfile.mkdtemp()
 src = open(os.path.join(ROOT, "linux", "vpn_netns.sh"), encoding="utf-8").read()
 fn = re.search(r"^myst_connect\(\) \{.*?^\}", src, re.S | re.M).group(0)
-checks.append(("vpn_netns.sh: 15 s between tries, 4 tries", (re.search(r"RATE_WAIT_S=(\d+); RATE_TRIES=(\d+)", src).groups()),
-               ("15", "4")))
 script = os.path.join(tmp, "t.sh")
 with open(script, "w") as f:
     f.write(f"""set -eu
@@ -51,7 +49,6 @@ open(os.path.join(d, "logs", "sandbox-6.novpn"), "w").close()
 checks.append(("login: no mark: not a no-VPN round; a mark in the round: one; one from before the round: not",
                (before, login._no_vpn_since(t - 1), login._no_vpn_since(time.time() + 60)), (False, True, False)))
 sr.ROOT = saved
-checks.append(("login: a no-VPN round waits 2 min", login.WAIT_NO_VPN_S, 120))
 checks.append(("sandbox.sh marks a start refused for want of its VPN",
                'touch "$MM/logs/sandbox-$N.novpn"' in open(os.path.join(ROOT, "linux", "sandbox.sh")).read(), True))
 

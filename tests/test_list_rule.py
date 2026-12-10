@@ -80,12 +80,7 @@ checks.append(("Steely sold again (OWNER_DECISIONS 114): no star on the hold lis
 got, notes = prices(lows, "on")
 checks.append(("the plan lists Steely, with no hold note",
                (STEELY in got, [n for n in notes if "Steely" in n]), (True, [])))
-_code = lambda *p: "\n".join(ln.split("#")[0] for ln in open(os.path.join(ROOT, *p), encoding="utf-8"))   # noqa: E731  (comments off)
-checks.append(("Steely's own list and the feed's low_ask are gone from the code: one rule for all",
-               (hasattr(trade_items, "LIST_AT_LOWEST"), "low_ask" in _code("store.py"), "low_ask" in _code("research", "lean", "feed.py")),
-               (False, False, False)))
 
-checks.append(("on (owner, 2026-12-09: \"lets just do this\")", list_rule.MODE, "on"))
 checks.append(("on, every lowest offer above fair: every price at fair, Steely too (no item has a rule of its own)",
                prices(lows, "on")[0], {STEELY: (14_999_999, 14_999_999), SCROLL: (499_999, 499_999), CHEAP: (49_999, 49_999)}))
 under = {str(STEELY): {"30": [14_000_000.0, 1]}, str(SCROLL): {"30": [450_000.0, 1]}, str(CHEAP): {"30": [50_000.0, 3]}}
@@ -111,10 +106,6 @@ list_rule.MODE = real
 e = next(x for x in chosen if x["item_id"] == SCROLL)
 checks.append(("on: mesos back and profit are counted on the price listed", (e["proceeds"], e["profit"]),
                (round(2 * 474_999 * 0.97), round(2 * (474_999 * 0.97 - 100_000)))))
-_code = lambda *p: "\n".join(ln.split("#")[0] for ln in open(os.path.join(ROOT, *p), encoding="utf-8"))   # noqa: E731  (comments off)
-checks.append(("no step above fair, ceiling or item of its own is left in the code",
-               (any(hasattr(list_rule, n) for n in ("CAP", "UNDER", "HALF", "STEP_FROM", "ON_ALREADY")), hasattr(store, "equip_limits"),
-                "2070005" in _code("list_rule.py"), "low_ask" in _code("store.py")), (False, False, False, False)))
 
 # ---- equipment: the copy's own price as fair, identical copies only
 _real_equip = (store.equip_fair, store._copy_key)   # (the real ones: checked on a real table below)

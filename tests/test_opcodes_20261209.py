@@ -5,6 +5,12 @@ and the client's leave. tools/remap_packets.py on 12-09 06:14 -> 12-09 13:08: S 
 C 0x161..0x194 -5 (the client's shop visit and leave 0x181 -> 0x17c), the rest MapleMarket reads +0. On that recording
 all 18 shops' lists read to their end (tools/check_shop_layout.py), and the 14 the screen saved read the same 69 slots
 (item, price, quantity, bundle, sold) from these messages (tools/check_packet_shops.py).
+And the client's store message on this build: our store's puts, as Brahma (:11) listed them at 13:21 CST in channel 6
+room 4 (client-server's recording names them 0x17d, the set's shop_buy: its run 0x161..0x1a5 moved -5 like
+mini_room_action's). Four of its sixteen, each as the store's plan listed it: Steely Throwing Knives x1 at 17,699,999
+(Use tab, place 4), Overall Armor LUK Scroll: Intermediate x2 at 831,999 (place 18), Earring LUK Scroll: Lesser x4 at
+38,199 (place 13), Black Sack: Mano x2 at 191,999 (place 20). The same message with action 3 is a buy in another's shop
+(packet_shop.bought_since): none recorded yet on this build.
 
     python tests/test_opcodes_20261209.py      ends with FAILURES: n
 """
@@ -68,6 +74,22 @@ checks += [
     ("Feed: the sign under its owner", feed.signs.get(owner, {}).get("title"), "ETC"),
     ("Feed: the visit (to object 13), the shop opened (header and list paired), the leave and the server's close",
      ([o for _, o in feed.visits], len(feed.opens), len(feed.leaves), len(feed.closes)), ([13], 1, 1, 1)),
+]
+
+# our store's puts (the same message as a buy, action 2)
+PUT = json.load(open(os.path.join(ROOT, "tests", "fixtures", "store_put_20261209.json")))
+puts = ps.Feed(os.path.join(ROOT, "captures", "packets"))
+puts.numbers = SET
+t0 = 1796844060000000000
+for i, body in enumerate(PUT["puts"]):
+    puts._take({"kind": "message", "direction": "client_to_server", "conn": 5, "time_ns": t0 + i * 1000,
+                "opcode": hex(SET["client"]["shop_buy"]), "body_hex": body}, "rec")
+checks += [
+    ("the recording's number for the store's puts is the set's shop_buy", int(PUT["recorded_opcode"], 16),
+     SET["client"]["shop_buy"]),
+    ("Feed: each put (tab, place, bundles, each, price) as listed", [p[1:] for p in puts.puts],
+     [(2, 4, 1, 1, 17_699_999), (2, 18, 2, 1, 831_999), (2, 13, 4, 1, 38_199), (2, 20, 2, 1, 191_999)]),
+    ("Feed: no buy and no take-out read from them", (puts.buys, puts.takeouts), ([], [])),
 ]
 
 bad = 0

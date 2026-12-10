@@ -143,7 +143,7 @@ linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --ne
 
 | What | Where | Why |
 |---|---|---|
-| The Mac's pictures and font shapes first (`look`, default `"mac"`): `templates/*_mac.png`, `shop_font_mac.json`, the "Remaining Enhancements" label, the tooltip stats read at two cuts and checked only when they agree | `shop_reader.py`, `store.py`, `trade.py`, `tests/trade_names_live.py` | Wine draws the text. The prefix on this PC has no Windows fonts, so it uses Wine's own, as CrossOver does on the Mac. The stricter tooltip reading never stores a digit as verified unless two readings agree |
+| The Mac's pictures and font shapes first (`look`, default `"mac"`): `templates/*_mac.png`, `shop_font_mac.json`, the "Remaining Enhancements" label, the tooltip stats read at two cuts and checked only when they agree | `shop_reader.py`, `store.py`, `trade.py`, `tests/trade_names_live.py` (removed 2026-12-10, git history) | Wine draws the text. The prefix on this PC has no Windows fonts, so it uses Wine's own, as CrossOver does on the Mac. The stricter tooltip reading never stores a digit as verified unless two readings agree |
 | The Mac's careful ways with the game's boxes: OK hovered then pressed; 1 s for a box's picture, then read by its text; no fast permit path; no click into the name field; the tab scrolled until it shows its top | `store.py` | the game under Wine (`game_io.WINE`) |
 | 3 s for the game menu after Esc (Windows 1.5 s) | `channel.py` | the same |
 | the minimap title bar's narrow part too | `room_mover.py` | needed on this PC in FM1: the whole template scored 0.64 there, the narrow part found the minimap |

@@ -266,7 +266,6 @@ checks.append((f"channel 1 room 1 (the table's x{f11}): still fair, rounded down
 store.set_store_location(10, 9, "test", log=lambda *a: None)
 f109 = TABLE["10"]["9"]
 checks.append((f"channel 10 room 9 (the table's x{f109}): still fair, rounded down", store.sell_price(47_682), 47_599))
-checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
 checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 47_599))
 store.set_store_location(None, None, "test", log=lambda *a: None)
 checks.append(("location cleared: the same", store.sell_price(47_682), 47_599))
@@ -463,6 +462,108 @@ store._end_nx_first(14, 15)
 _sc.CONFIG = _cfg_path
 checks.append(("nx first ended: the key out of the config, the rest kept", json.load(open(_tmpcfg)),
                {"store_slots": 18, "npc_only": ["x"]}))
+
+# The slots by kind on a small store (was tests/test_store_scrolls_equip_first.py; owner, 2026-12-05/06: "make them sell
+# scrolls and equipments only if that can fill out the shop", then "in general that is the item listing priority"):
+# equipment and stars, then the stat scrolls, then Etc, then NX, each the cheapest first
+def _kind_slots():
+    out = []
+    saved = (store.SLOTS, store.traded_names, store.equip_fair, store.nx_waiting, store._local_cfg)
+    store._local_cfg = lambda: {}   # (this checkout's config.local.json not read)
+    SCROLL, SCROLL2, HAT, ETC, STAR, NX_BIG, NX_CHEAP = 2040001, 2040005, 1002000, 4000048, 2070006, 1702000, 1702001
+    store.traded_names = lambda: {"Scroll A": SCROLL, "Scroll B": SCROLL2, "Mushmom Spore": ETC, "Subi Throwing-Stars": STAR}
+    store.equip_fair = lambda item_id, copy, *_: {"hat": 50_000.0}.get((copy or {}).get("is"))
+    store.nx_waiting = lambda now=None: None   # (no NX wait: this PC's logs/nx_list_wait.json not read)
+    inv = {"use": [{"slot": 0, "name": "Scroll A", "count": 1, "why": "ok"},                      # ~20k back
+                   {"slot": 1, "name": "Scroll B", "count": 1, "why": "ok"},                      # ~10k back
+                   {"slot": 2, "name": "Subi Throwing-Stars", "count": 1, "item_id": STAR, "why": "ok"}],   # ~30k back
+           "equip": [{"slot": 0, "name": "Red Hat", "count": 1, "item_id": HAT, "why": "ok", "copy": {"is": "hat"}}],   # ~47k
+           "etc": [{"slot": 0, "name": "Mushmom Spore", "count": 1, "why": "ok"}],               # ~390k back
+           "cash": [{"slot": 0, "name": "Big NX", "count": 1, "item_id": NX_BIG, "why": "ok"}]}  # ~290k back
+    fairs = {SCROLL: 21_000, SCROLL2: 10_500, STAR: 31_000, HAT: 5, ETC: 400_000, NX_BIG: 300_000}
+    fd = {i: {"item_id": i, "fair": f} for i, f in fairs.items()}
+    try:
+        store.SLOTS = 4
+        chosen, notes = store.plan(inv, fd, [])
+        out.append(("kinds, 4 slots: the scrolls, the hat and the stars fill it; the Spore and the NX left out",
+                    sorted(e["name"] for e in chosen), sorted(["Scroll A", "Scroll B", "Red Hat", "Subi Throwing-Stars"])))
+        out.append(("... each left out says why", sorted(n for n in notes if "the cheapest first" in n),
+                    ["Big NX: not in the 4 slots (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)",
+                     "Mushmom Spore: not in the 4 slots (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)"]))
+        store.SLOTS = 5
+        chosen, _ = store.plan(inv, fd, [])
+        out.append(("kinds, 5 slots: the slot the 4 leave goes to the Etc item (the Spore), not the NX",
+                    sorted(e["name"] for e in chosen),
+                    sorted(["Scroll A", "Scroll B", "Red Hat", "Subi Throwing-Stars", "Mushmom Spore"])))
+        fd[ETC] = {"item_id": ETC, "fair": 100_000}   # (the Spore now brings back less than the NX)
+        chosen, _ = store.plan(inv, fd, [])
+        out.append(("kinds, 5 slots, the Spore under the NX: the Etc item still before the NX (owner, 2026-12-06: \"then etc "
+                    "and only then nx\")", sorted(e["name"] for e in chosen),
+                    sorted(["Scroll A", "Scroll B", "Red Hat", "Subi Throwing-Stars", "Mushmom Spore"])))
+        fd[ETC] = {"item_id": ETC, "fair": fairs[ETC]}
+        store.SLOTS = 3
+        chosen, _ = store.plan(inv, fd, [])
+        out.append(("kinds, 3 slots: equipment and stars first, then the scrolls (owner, 2026-12-09 22:20: \"its now always "
+                    "equipment first\"): the hat, the stars and the cheaper scroll",
+                    sorted(e["name"] for e in chosen), sorted(["Red Hat", "Subi Throwing-Stars", "Scroll B"])))
+        out.append(("scroll_or_gear: a stat scroll, a piece, a star set yes; an Etc item, an NX piece no",
+                    [store.scroll_or_gear({"kind": k, "item_id": i}) for k, i in
+                     (("scroll", SCROLL), ("equip", HAT), ("NX", STAR), ("scroll", ETC), ("NX", NX_BIG))],
+                    [True, True, True, False, False]))
+        out.append(("... and anything in the Use or Equip tab (owner, 2026-12-06: \"equips and use tab\"): a Black Sack in the "
+                    "Use tab yes, the same id in the Etc tab no",
+                    [store.scroll_or_gear({"kind": "scroll", "item_id": 2100010, "tab": t}) for t in ("use", "etc")],
+                    [True, False]))
+        inv["cash"].append({"slot": 1, "name": "Cheap NX", "count": 1, "item_id": NX_CHEAP, "why": "ok"})
+        fd[NX_CHEAP] = {"item_id": NX_CHEAP, "fair": 80_000}
+        store.SLOTS = 6
+        chosen, _ = store.plan(inv, fd, [])
+        out.append(("NX: the cheapest by fair takes the one slot left (owner, 2026-12-06: \"choosing the cheapest items in "
+                    "terms of fair\")", [e["name"] for e in chosen if e["tab"] == "cash"], ["Cheap NX"]))
+        store.SLOTS = 7
+        chosen, _ = store.plan(inv, fd, [])
+        out.append(("... and the store still shows the dearest NX first", [e["name"] for e in chosen if e["tab"] == "cash"],
+                    ["Big NX", "Cheap NX"]))
+    finally:
+        store.SLOTS, store.traded_names, store.equip_fair, store.nx_waiting, store._local_cfg = saved
+    return out
+
+
+checks += _kind_slots()
+
+
+# The store's list checked on the screen (verify_listings without the game server's list; was tests/test_store_star_sets.py):
+# a set of throwing stars or bullets is listed one a set, but its row shows the stars in it (2026-12-09 13:28, Brahma after
+# the patch: three sets read as "not planned", the store left unopened). A set matches on its name and price
+def _star_sets():
+    plan_ = [{"name": "Steely Throwing Knives", "item_id": 2070007, "price": 17_699_999, "count": 1},
+             {"name": "Wooden Top", "item_id": 2070001, "price": 250_999, "count": 1},
+             {"name": "Mokbi Throwing Stars", "item_id": 2070003, "price": 218_999, "count": 1},
+             {"name": "Earring LUK Scroll: Lesser", "item_id": 2040303, "price": 38_199, "count": 4}]
+    shown = [{"item_name": "Steely Throwing Knives", "price": 17_699_999, "quantity": 1000},
+             {"item_name": "Wooden Top", "price": 250_999, "quantity": 800},
+             {"item_name": "Mokbi Throwing Stars", "price": 218_999, "quantity": 700},
+             {"item_name": "Earring LUK Scroll: Lesser", "price": 38_199, "quantity": 4}]
+    saved = store.store_all_rows
+
+    def check(rows):
+        store.store_all_rows = lambda hwnd: (rows, (0, 0))
+        return store.verify_listings(None, plan_)
+    try:
+        return [
+            ("screen check, Brahma's store after the patch: the three sets show their stars, all as planned", check(shown),
+             (True, [])),
+            ("... a set at another price: not ok", check([dict(shown[0], price=1)] + shown[1:])[0], False),
+            ("... a scroll at another count: not ok, as before", check(shown[:3] + [dict(shown[3], quantity=3)])[0], False),
+            ("... a set not planned (another set): not ok",
+             check(shown + [{"item_name": "Ilbi Throwing-Stars", "price": 5_000_000, "quantity": 500}])[0], False),
+            ("_a_set: stars and bullets only", [store._a_set(i) for i in (2070007, 2330000, 2040303, 1302000, None)],
+             [True, True, False, False, False])]
+    finally:
+        store.store_all_rows = saved
+
+
+checks += _star_sets()
 
 bad = 0
 for name, got, want in checks:

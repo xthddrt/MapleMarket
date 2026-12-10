@@ -2,7 +2,7 @@
 2026-10-09): rows deleted on a PC are deleted on the server; a restored or new market.db is refused; columns
 the server lacks are added, not dropped; a game_items upload is atomic and, when it changes anything, every
 sale is worked out again; offers and sales carry every verification flag; scans whose sales failed are tried
-again. A made-up PC database in a temp folder is synced through sync_client's own functions, its uploads
+again; a row sent again is overwritten by its own key, never stored twice. A made-up PC database in a temp folder is synced through sync_client's own functions, its uploads
 handed to central_server's handlers in this process (no network; the review page's JSON is fetched from a
 server on 127.0.0.1). Prints each case and ends with "FAILURES: n"."""
 import os as _os
@@ -74,7 +74,7 @@ class PC:
         return cid
 
     def scan(self, at, items, seller="Baggie", crawl=None, seller_checked=1, title_checked=1, ch=1, room=1,
-             image=r"D:\Elsewhere\MapleMarket\captures\2026-10-09\ch1-fm1\101010_baggie_rows.png"):
+             image="/home/elsewhere/MapleMarket/captures/2026-10-09/ch1-fm1/101010_baggie_rows.png"):
         """items: (name, quantity, price, sold[, name_checked[, item_id_checked]])"""
         sid = self.db.execute(
             "INSERT INTO scans (scanned_at, started_at, channel, room, seller, shop_title, title_checked, seller_checked, "
@@ -174,9 +174,9 @@ def count(sql, args=()):
 
 # ---- L1: screenshot paths cut at their captures folder ----
 checks.append(("relative(): another folder's captures path kept",
-               [sync_client.relative(p) for p in (r"D:\Elsewhere\MapleMarket\captures\2026-10-09\ch1-fm1\x_rows.png",
+               [sync_client.relative(p) for p in ("/home/elsewhere/MapleMarket/captures/2026-10-09/ch1-fm1/x_rows.png",
                                                   os.path.join(sync_client.ROOT, "captures", "2026-10-09", "y.png"),
-                                                  "captures/2026-10-09/z.png", r"C:\nowhere\x.png", None, "")],
+                                                  "captures/2026-10-09/z.png", "/nowhere/x.png", None, "")],
                ["captures/2026-10-09/ch1-fm1/x_rows.png", "captures/2026-10-09/y.png", "captures/2026-10-09/z.png", None, None, ""]))
 
 # ---- round trip; M1(a): a listing deleted on the PC is deleted on the server and leaves the offers ----
@@ -190,7 +190,7 @@ first = pc.sync()
 checks.append(("first sync: game_items, 2 crawls + 2 scans + 2 crawl_shops + 2 channel_log, nothing deleted; then nothing",
                (first, pc.sync()), ((1, 8, 0), (0, 0, 0))))
 checks.append(("image path from another folder stored (not NULL)",
-               cs.DB.execute("SELECT image_path FROM scans").fetchone()[0].replace("\\", "/").endswith("captures/2026-10-09/ch1-fm1/101010_baggie_rows.png"), True))
+               cs.DB.execute("SELECT image_path FROM scans").fetchone()[0].endswith("captures/2026-10-09/ch1-fm1/101010_baggie_rows.png"), True))
 checks.append(("sales = rebuild", equals_rebuild(pc), True))
 ore = pc.db.execute("SELECT id FROM listings WHERE scan_id = ? AND item_name = 'Iron Ore'", (s2,)).fetchone()[0]
 o = {v: k for k, v in origin(cs.DB).items()}
@@ -591,6 +591,33 @@ pc.db.commit()
 pc.sync()
 checks.append(("... then its price changed: worked out again", count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"), 1))
 checks.append(("...= rebuild", equals_rebuild(pc), True))
+
+# ---- each uploaded row found again by its own key (machine, its own id), never stored twice (owner, 2026-12-06: "if you
+#      upload the exact same data don't you just overwrite the last one and its fine?") ----
+server()
+cs.ingest({"machine": "pc", "table": "crawls", "rows": [{"id": 7, "started_at": "2026-12-06T01:00:00Z", "channel": 5, "room": 3}]})
+ks = {"id": 8, "scanned_at": "2026-12-06T01:00:05Z", "channel": 5, "room": 3, "seller": "S", "crawl_id": 7}
+kl = [{"id": 1, "scan_id": 8, "position": 0, "item_name": "x", "item_id": 2040804, "quantity": 3, "bundle_size": 1, "price": 50, "sold": 0},
+      {"id": 2, "scan_id": 8, "position": 1, "item_name": "y", "item_id": 2040805, "quantity": 1, "bundle_size": 1, "price": 70, "sold": 0}]
+cs.ingest({"machine": "pc", "table": "scans", "rows": [{"scan": ks, "listings": kl}]})
+cs.ingest({"machine": "pc", "table": "scans", "rows": [{"scan": ks, "listings": kl}]})
+checks.append(("a scan sent twice (an upload timed out after the server kept it): one scan, its quotes once each",
+               (count("SELECT count(*) FROM scans"), count("SELECT count(*) FROM listings")), (1, 2)))
+kl2 = [dict(kl[0], quantity=2)]
+cs.ingest({"machine": "pc", "table": "scans", "rows": [{"scan": ks, "listings": kl2}]})
+checks.append(("...sent again changed (slot 0 now 2 left, slot 1 gone): overwritten in place, the gone one deleted",
+               cs.DB.execute("SELECT position, quantity FROM listings").fetchall(), [(0, 2)]))
+cs.ingest({"machine": "other", "table": "scans", "rows": [{"scan": dict(ks, crawl_id=None), "listings": kl2}]})
+checks.append(("another PC's scan with the same row id: its own row", count("SELECT count(*) FROM scans"), 2))
+cs.ingest({"machine": "pc", "table": "crawl_shops", "rows": [{"rowid": 4, "crawl_id": 7, "x": 1, "y": 2, "outcome": "logged", "scan_id": 8}]})
+cs.ingest({"machine": "pc", "table": "crawl_shops", "rows": [{"rowid": 4, "crawl_id": 7, "x": 1, "y": 2, "outcome": "full", "scan_id": None}]})
+checks.append(("a shop-per-room sent again: overwritten by its room visit and own id",
+               tuple(cs.DB.execute("SELECT count(*), max(outcome) FROM crawl_shops").fetchone()), (1, "full")))
+cs.delete_rows({"machine": "pc", "table": "crawl_shops", "ids": [4]})
+checks.append(("...deleted on the PC: deleted here (found by its machine's room visits)", count("SELECT count(*) FROM crawl_shops"), 0))
+cs.delete_rows({"machine": "pc", "table": "scans", "ids": [8]})
+checks.append(("a scan deleted on the PC: gone here with its quotes; the other PC's kept",
+               (cs.DB.execute("SELECT machine FROM scans").fetchall(), count("SELECT count(*) FROM listings")), ([("other",)], 1)))
 
 cs.DB.close()
 bad = 0

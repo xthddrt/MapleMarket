@@ -1,7 +1,8 @@
 """room_mover._fast_floor_step: the running jump onto the rock (rooms 7-12, 17-20) starts from a run-up at
 ROCK_RUNUP_X or further left; from anywhere else on the bottom (where a login puts us in room 19, x 56.5; under
 the entrance, x 74.5) it walks back there first
-(owner, 2026-11-16: "jumped too early and hit the earlier ladder"). Offline: the moves are faked.
+(owner, 2026-11-16: "jumped too early and hit the earlier ladder"); walk_to_x at a store spot and on a ladder.
+Offline: the moves are faked.
 
     python tests/test_rock_runup.py      ends with FAILURES: n
 """
@@ -169,6 +170,39 @@ try:
 finally:
     rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map, rm.first_position = saved_lv
 checks.append(("leave_room under room 7's rock: back onto the entrance first, then Up", order[:2], ["entrance", "up"]))
+
+
+# walk_to_x at a store spot (owner, 2026-11-29: "when you find a spot in a shop to open, you jump from that spot to portal
+# then walk back to it ... fix as well"; was tests/test_walk_spot.py): a dot that stops within a minimap pixel of its
+# target on a floor's height has arrived (the minimap shows half pixels; :8 read 109.5 for 108.9 and jumped off "a
+# ladder"); a dot 1-2 px over its floor that doesn't move is on a ladder and still jumps off (room 7's rock, :8 2026-11-27)
+def walk_spot(pos, target, room):
+    """The dot stays at pos whatever is pressed; (the walk's answer, whether it jumped)."""
+    keys = []
+    saved = (rm.find_room_dot, rm.known_location, rm.sr.hold_key, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key,
+             rm.time.sleep, room_crawler.dismiss_popup)
+    rm.find_room_dot = lambda hwnd, tries=6: pos
+    rm.known_location = lambda: room
+    rm.sr.hold_key = lambda k, s: keys.append(k)
+    rm.sr.key_down = rm.sr.key_up = lambda k: None
+    rm.sr.press_key = lambda k: keys.append(k)
+    rm.time.sleep = lambda s: None
+    room_crawler.dismiss_popup = lambda hwnd: False
+    try:
+        got = rm.walk_to_x(None, target, log=lambda *a: None)
+    finally:
+        (rm.find_room_dot, rm.known_location, rm.sr.hold_key, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key,
+         rm.time.sleep, room_crawler.dismiss_popup) = saved
+    return got, "shift" in keys
+
+
+checks.append(("0.6 px short, on room 4's ground (74.5): arrived, no jump", walk_spot((109.5, 74.5), 108.9, 4),
+               ((109.5, 74.5), False)))
+checks.append(("1-2 px over room 7's bottom floor (78.5), 0.9 px short: a ladder, jumped off",
+               walk_spot((95.5, 76.5), 94.6, 7)[1], True))
+checks.append(("3 px short and not moving, on a floor: still a ladder's jump (not that close)",
+               walk_spot((100.0, 74.5), 103.0, 4)[1], True))
+checks.append(("the room not known: as before (a jump)", walk_spot((109.5, 74.5), 108.9, None)[1], True))
 
 bad = 0
 for name, got, want in checks:

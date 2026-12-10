@@ -1,11 +1,11 @@
 """Each item's group and sub-kinds (trade_items.item_group, item_tags, item_records; owner, 2026-11-28: "stars are stars and
-nx is nx ... add to each item's records what subcategory it is"); and the new-NX cut only for NX. No game, a made-up table."""
+nx is nx ... add to each item's records what subcategory it is"); the new-NX cut by group: tests/test_new_item_cut.py. No
+game, a made-up table."""
 import os
 import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import buy_rule  # noqa: E402
 import trade_items as T  # noqa: E402
 
 db = sqlite3.connect(":memory:")
@@ -34,10 +34,6 @@ checks = [
     ("the palette coupon: NX, time-limited, traded as NX", rec[2430045], {"group": "NX", "tags": ["time-limited", "traded as NX"]}),
     ("an etc item: Etc", rec[4000000]["group"], "Etc"),
     ("not in the game's table: Unknown", T.item_group(9999999, None, None), "Unknown"),
-    ("the new-NX cut: on NX", buy_rule.trigger_fair({"kind": "NX piece", "group": "NX", "fair": 100.0, "first_seen_ms": 1000},
-                                                   now_ms=1000) < 100, True),
-    ("... never on stars (an NX piece, group Throwing Stars)",
-     buy_rule.trigger_fair({"kind": "NX piece", "group": "Throwing Stars", "fair": 100.0, "first_seen_ms": 1000}, now_ms=1000), 100.0),
 ]
 bad = 0
 for name, got, want in checks:

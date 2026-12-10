@@ -1,7 +1,8 @@
 """A VPN exit that moved its address under the tunnel is restarted at once, on a new exit, past the restart guard, from
 any stall (owner, 2026-11-29: "is there something we can build that can watch for these vpn exit change addresses and
 immediately restart rather than stall"; Mini-5 :5 at 20:37 stood a minute at room 19's portal, then was refused,
-"restarted less than 5 min ago: stopped for the owner"). Offline: the exits, the restart and the tunnel faked.
+"restarted less than 5 min ago: stopped for the owner"). exit_watch's own look (poll_once) first. Offline: the exits,
+the restart and the tunnel faked.
 
     python tests/test_exit_drift_restart.py      ends with FAILURES: n
 """
@@ -21,6 +22,27 @@ checks = []
 saved_env = os.environ.get("DISPLAY")
 saved_ew = (ew.seen_exit, ew.start_exit, ew.drifted, ew.check_now, dict(ew._state))
 ew._quality = lambda n, drift: None   # (this PC's real VPN record left alone: vpn_quality)
+
+# -- exit_watch.poll_once: a moved exit reported once, then acknowledged (owner, 2026-11-29: "Yes, build it"; was
+#    tests/test_exit_watch.py)
+start = lambda n: "70.55.1.2"   # noqa: E731
+checks.append(("poll_once: the same address as at the sandbox's start: no change",
+               ew.poll_once("5", seen=lambda n: "70.55.1.2", start=start), None))
+checks.append(("poll_once: another address (the exit moved, :5 2026-11-29 20:19): (start, seen)",
+               ew.poll_once("5", seen=lambda n: "99.240.3.4", start=start), ("70.55.1.2", "99.240.3.4")))
+checks.append(("... drifted() reports it", ew._state["drift"], ("70.55.1.2", "99.240.3.4")))
+ew.acknowledge("99.240.3.4")
+checks.append(("... acknowledged (the restart is under way): not again, even with the record still the old one",
+               ew.poll_once("5", seen=lambda n: "99.240.3.4", start=start), None))
+checks.append(("... but a further change is reported",
+               ew.poll_once("5", seen=lambda n: "173.206.5.6", start=start), ("70.55.1.2", "173.206.5.6")))
+checks.append(("poll_once: the address can't be read: no change", ew.poll_once("5", seen=lambda n: None, start=start), None))
+checks.append(("poll_once: no record (no sandbox yet, or no VPN): no change",
+               ew.poll_once("5", seen=lambda n: "1.2.3.4", start=lambda n: None), None))
+checks.append(("masked for the logs", ew.masked("99.240.3.4"), "99.240.x.x"))
+os.environ["DISPLAY"] = ":0"
+ew._state.update(thread=None, drift=None, ack=None)
+checks.append(("the desktop (not a game display): never watched", (ew.drifted(), ew._state["thread"]), (None, None)))
 
 # -- exit_watch.check_now: a look made now, not the watch's last (up to 20 s old)
 os.environ["DISPLAY"] = ":5"
@@ -78,10 +100,6 @@ drift[0] = None
 login.restart_client("the game lost its connection to the server", lambda m: None)
 checks.append(("no drift: a restart as before (no fresh, new exit or force)", runs[-1],
                ("the game lost its connection to the server", {})))
-fake.__name__ = "account_recover"   # (Windows: its run takes none of them)
-drift[0] = ("70.31.31.146", "99.1.2.3")
-login.restart_client("stuck", lambda m: None)
-checks.append(("... Windows' account_recover: none passed", runs[-1][1], {}))
 login.recover_module = saved_rm
 ew.drifted, ew.check_now, ew.acknowledge = saved_ew[2], saved_ew[3], saved_ack
 ew._state.clear()

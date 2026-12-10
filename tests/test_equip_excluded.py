@@ -1,6 +1,6 @@
 """Equipment too little traded (owner, 2026-12-02: "for the filter lets build this at 2M and just one time remove all the
 currently filtered equipments out of the tradable list"): equip_feed.decide never buys an item in equip_excluded.json,
-the committed list is the 2M cut made once, and tools/equip_exclude.py makes it the same way again. Offline.
+the committed list holds equipment under its cutoff, and tools/equip_exclude.py makes it the same way again. Offline.
 
     python tests/test_equip_excluded.py      ends with FAILURES: n
 """
@@ -18,19 +18,8 @@ import equip_exclude as EX  # noqa: E402
 checks = []
 d = json.load(open(EF.EXCLUDED_FILE, encoding="utf-8"))
 ex = d["excluded"]
-names = {v[0] for v in ex.values()}
-checks.append(("the committed list: the 2M cut over 14 days, made 2026-12-02",
-               (d["cutoff_mesos"], d["days"], d["made"][:10]), (2_000_000, 14, "2026-12-02")))
-checks.append(("...every item on it under the cutoff, and only equipment ids (no hair, skin or face styles)",
+checks.append(("the committed list: every item on it under its cutoff, and only equipment ids (no hair, skin or face styles)",
                (all(v[1] < d["cutoff_mesos"] for v in ex.values()), min(int(k) for k in ex) >= 1_000_000), (True, True)))
-checks.append(("...Brown Skullcap on it (1.2M; bought on a bad fair, a loss)", "Brown Skullcap" in names, True))
-# (the equipment we bought and sold at a profit, 2026-11-25 to 12-02: the cut keeps every one; the lowest, Brown Pilfer,
-#  had 10.8M at its buy)
-flips = ["Brown Pilfer", "Red Starry Bandana", "Umber Shouldermail Pants", "Bone Helm", "Aqua Brace", "Blade of Harmony",
-         "Dark Avenger", "Golden Mole", "Crescent Polearm", "Dark Crusader Chainmail", "Black Green-Lined Shoes",
-         "Blood Avarice", "Cat's Eye", "Vaulter 2000", "Dark Shadow", "Steel Pow", "Rower", "Korean Fan", "Meba",
-         "Green Napoleon", "Steel Avarice", "Pink-Flowered Earrings", "Shinkita", "Dark Cleave", "Steel Slain", "Work Gloves"]
-checks.append(("...none of our profitable equipment flips on it", sorted(set(flips) & names), []))
 
 # the rule: a copy it would buy, of an item not on the list; the same copy of an excluded item: never, no price dict
 g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],

@@ -145,7 +145,7 @@ captures, so on the Mac it checks little: the Windows PCs should run it after pu
 Official run 2026-10-11 01:34-06:12 (machine "mac", channels 13-18, `--repeat`): 3357 scans, every name, price and
 item verified; passes of 98-118 min; logging back in after a disconnect and changing channel work.
 
-Buyer (2026-10-11, `tests/mac_buy_check_live.py`, nothing bought; five runs): the feed pulled (dry-run would-buys
+Buyer (2026-10-11, `tests/mac_buy_check_live.py`, removed 2026-12-10 with the Mac retired; nothing bought; five runs): the feed pulled (dry-run would-buys
 logged); our mesos read the same in every shop; a row re-checked (`row_matches`) and double-clicked, the game's
 message box found and read, Esc closes it with the shop still open; a stack's quantity box: Backspace, "1" typed
 through Wine, Enter, the total-price box read and equal to the price, Esc cancels; LEAVE STORE's middle after a buy

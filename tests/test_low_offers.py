@@ -117,9 +117,7 @@ def crash(line):
     return bought
 
 
-checks.append(("the crash night's 17 Steely orders, as read: every one refused at 15%",
-               crash(0.85), []))
-checks.append(("... at 12.5% the 14.5M and then the 14.0M are bought, as the replay had it (the line since 12-09 late: owner)",
+checks.append(("the crash night's Steely orders, as read: at 12.5% only the 14.5M and then the 14.0M are bought, as the replay had it",
                crash(0.875), [14499999, 13999999]))
 
 # ageing out

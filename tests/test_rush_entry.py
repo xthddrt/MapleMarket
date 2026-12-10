@@ -151,9 +151,6 @@ at["floor"] = rm.GROUND_Y
 rm.rush_through_portal = lambda *a, **k: False
 check("change_floor: rush missed -> the careful way", (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["careful"]),
       (True, 1))
-at["floor"] = rm.GROUND_Y
-check("change_floor(rush=False): no rush", (rm.change_floor(None, rm.UPPER_Y, lambda m: None, rush=False), got["careful"]),
-      (True, 2))
 # The four-floor Entrance (2026-11): up a floor at a time by each floor's up portal; down by a drop (Down + Shift), its
 # down portal only if the drop missed.
 at["floor"], got["keys"] = rm.GROUND_Y, []
@@ -195,13 +192,6 @@ at["floor"], got["keys"] = rm.FLOORS[1], []
 rm.rush_through_portal = lambda *a, **k: False   # (the rush misses on the floor we really are on: the careful way as before)
 check("change_floor: a missed rush still on the same floor -> the careful way, as before",
       (rm.change_floor(None, rm.FLOORS[2], lambda m: None), got["keys"], got["careful"] - careful_before), (True, ["up1"], 1))
-check("the rooms' floors (map data): 1-6 ground, 7-12 1st, 13-16 2nd, 17-20 3rd",
-      [rm.FLOORS.index(rm.entrance_floor(r)) for r in range(1, 21)], [0] * 6 + [1] * 6 + [2] * 4 + [3] * 4)
-route = [r for part in rm.ROUTE.split(",") for a, _, b in [part.partition("-")]
-         for r in (range(int(a), int(b or a) + 1) if int(a) <= int(b or a) else range(int(a), int(b) - 1, -1))]
-check("the route: every room once, 17-20, 16-13, 7-12, 6-1", (sorted(route) == list(range(1, 21)), route[:5], route[-6:]),
-      (True, [17, 18, 19, 20, 16], [6, 5, 4, 3, 2, 1]))
-check("the rock layout's rooms (a jump on arrival)", sorted(rm.JUMP_ROOMS), [7, 8, 9, 10, 11, 12, 17, 18, 19, 20])
 
 importlib.reload(rm)
 dots = iter([(40.0, 78.5), (41.5, 57.5)])

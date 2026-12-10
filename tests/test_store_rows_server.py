@@ -34,13 +34,6 @@ checks.append(("the window empty (its items back in the inventory): None, the li
                store.rows_from_server([]), None))
 checks.append(("the window's rows other prices: None", store.rows_from_server([{"price": 5}]), None))
 
-# a store that takes no more (the game's "Not available in the current state."): the rest left, none retried
-src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "store_open_live.py"),
-           encoding="utf-8").read()
-checks.append(("the listing loop stops at the game's 'takes no more', before any retry",
-               ("elif store.FULL_SAID in why:" in src and src.index("elif store.FULL_SAID in why:")
-                < src.index("elif tries[e[\"name\"]] <= LISTING_RETRIES:"), store.FULL_SAID), (True, "Not available in the current state")))
-
 bad = 0
 for name, got, want in checks:
     ok = got == want

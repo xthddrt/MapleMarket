@@ -53,12 +53,6 @@ ws = [("..layout using WASD for movement and", 640, 450), ("or Quickslots.", 600
 checks.append(("the key layout box: its CONFIRM, under its text", sc.layout_box(ws), ("CONFIRM", 760, 520)))
 checks.append(("CONFIRM with no such text (the options window): not the box",
                sc.layout_box([("CONFIRM", 763, 616), ("CANCEL", 832, 616)]), None))
-old = ["the character", "Select a character", "CONFIRM Classic Style", "OK on the controls guide", "chat window -",
-       "quick slots hidden", "MENU", "GAME OPTION", "Graphic tab", "Graphic Quality list", "Very Low", "CONFIRM options",
-       "Key Bindings", "Alt (Jump)", "Shift", "Ctrl (Attack)", "C", "CONFIRM key bindings"]
-checks.append(("--from: every step name of before 2026-12-03 still starts a step",
-               all(sc.OLD_NAMES.get(n, n) in sc.STEPS for n in old), True))
-
 # --- the controls guide: OK from its END CHAT, wherever the box stands
 checks.append(("the controls guide open: OK at (916, 495) (END CHAT at (430, 489))",
                sc.npc_ok(screen("guide_open_420_470.png")), (916, 495)))

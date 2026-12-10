@@ -128,11 +128,6 @@ finally:
 _nx50 = dict(TF)
 _nx50[RING] = dict(TF[RING], fair=40_000.0, sell_at=40_000.0)
 _nx_one = buy_rule.list_profit(40_000, 29_000)
-_mf = dict(buy_rule.SAVED)
-checks.append(("... an NX piece at 29,000 on a 40,000 fair: under its bid, but brings under 10,000: not a buy; at 28,000 it is",
-               (_nx_one < 10_000 <= buy_rule.list_profit(40_000, 28_000), buy_rule.is_buy(_mf, False, 40_000, 29_000, 4e6),
-                buy_rule.units_trigger(_mf, False, 1, 40_000, 29_000, 4e6), buy_rule.units_trigger(_mf, False, 1, 40_000, 28_000, 4e6)),
-               (True, True, 0, 1)))
 buyer.feed = lambda: _nx50
 try:
     checks.append(("... and the buyer declines such an NX order before any trip",
@@ -188,17 +183,6 @@ buyer.nx_ready = fake_ready("safety_charm_untradable.png")
 checks.append(("traded list: an NX item under its limit, read at the deal, untradable after a transaction: skipped, logged why",
                decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, 'an NX item untradable after a transaction (its tooltip): never bought')]))
 buyer.nx_ready = real_ready
-nx_trade._load()[str(RING)] = {"name": "Kitty Chat Ring", "untradable": False, "tag": None}
-checks.append(("traded list: an NX item under its limit, read as tradable: bought",
-               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, None)]))
-nx_trade._load()[str(RING)] = {"name": "Kitty Chat Ring", "untradable": True, "tag": "Untradable after transaction"}
-checks.append(("traded list: an NX item under its limit, untradable after a transaction: skipped, logged why",
-               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, 'an NX item untradable after a transaction (its tooltip): never bought')]))
-# Every stat scroll is bought again (trade_items.buy_ids, owner 2026-10-14): DEF and the accuracy the 10-12 list left out
-for iid, name in ((2040401, "Topwear DEF Scroll: Intermediate"), (2040809, "Gloves Accuracy Scroll: Intermediate")):
-    TF[iid] = dict(TF[SCROLL], item_id=iid)
-    checks.append((f"buy list: {name} under its limit: bought (all stat scrolls again)",
-                   decide([offer(iid, name, 13_000)], feed=TF), [(0, 1, None)]))
 
 # Time-limited items aren't bought at all (owner, 2026-10-17: "i plan on not trading time limited items period")
 for iid, name in ((2430045, "Mystery Palette Exchange Coupon"), (5222001, "Founder's Mystery Fashion Crate")):
@@ -215,9 +199,6 @@ checks.append(("an item with 9 sales known (minimum 10): skipped",
 TF9[SCROLL] = dict(TF[SCROLL], n_sales=10)
 checks.append(("...with 10 sales known: bought", decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF9),
                [(0, 1, None)]))
-checks.append(("the saved rule decides, not the feed: a feed with its own (old) mesos_filter changes nothing",
-               decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF,
-                      meta=dict(META, mesos_filter={"rule": "limit", "fee": 0.5, "loc": 0.1})), [(0, 1, None)]))
 
 # Our other money account's store (AMWF / Thrifty) is never bought from, nor sent as an order (review L5, 2026-10-12)
 checks.append(("our own store (Thrifty): a scroll under its limit: not bought",

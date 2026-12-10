@@ -90,7 +90,7 @@ def pct_page(pct):
 NAMES = ("_launcher_windows", "_front", "_grab", "_words", "_nudge_if_blank", "_click", "_shot", "_google_words", "time",
          "vpn_dead", "_close_popup")
 saved = {n: getattr(ar, n) for n in NAMES}
-saved_find, saved_activate, saved_maint = ar.gio.find_window, ar.gio.activate, maintenance.close
+saved_find, saved_activate, saved_list, saved_maint = ar.gio.find_window, ar.gio.activate, ar.gio.list_windows, maintenance.close
 try:
     maintenance.close = lambda log: False
     win = {"id": 1, "x": 0, "y": 0, "w": W, "h": H, "owner": "nexon_client.exe", "title": "Nexon Global Launcher"}
@@ -107,6 +107,7 @@ try:
     ar.vpn_dead = vpn_dead
     ar.gio.find_window = find_window
     ar.gio.activate = lambda hwnd: None
+    ar.gio.list_windows = lambda *a: []   # (the "no PLAY" note lists windows: no X display here)
 
     # PLAY, then the patch downloads 1% every 5 s to 60% and stands still there; the exit's look says dead all along
     def stalls(s):
@@ -182,7 +183,7 @@ try:
 finally:
     for n, v in saved.items():
         setattr(ar, n, v)
-    ar.gio.find_window, ar.gio.activate, maintenance.close = saved_find, saved_activate, saved_maint
+    ar.gio.find_window, ar.gio.activate, ar.gio.list_windows, maintenance.close = saved_find, saved_activate, saved_list, saved_maint
 
 bad = 0
 for name, got, want in checks:

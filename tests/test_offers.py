@@ -379,21 +379,6 @@ checks.append(("the game's list: a listed shop not opened again stays current af
                "doesn't keep the seller who left", (current(db), previous(db)),
                ({(1, 1, "Ann"): (a1, 1, "known", 1)}, {(1, 1, "Bob"): (b1, NOT_IN)})))
 
-# 23. Feedback migration: keys a run on the other PC moved to legacy_<this PC>_* are re-keyed here with
-#     --this-machine (when what was saved matches); others stay there.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "review"))
-import migrate_feedback_keys as mfk   # noqa: E402
-db = fresh()
-db.row_factory = sqlite3.Row
-crawl(db, "2026-10-08T10:00:00-06:00", room=1)
-crawl(db, "2026-10-08T11:00:00-06:00", room=2)
-fb = {"rooms": {"ch1-fm4-2026-10-09T19:08:13-06:00": {"room": 4}},
-      "legacy_desk1_rooms": {"crawl1": {"room": 1}, "crawl2": {"room": 5}}}
-out, _ = mfk.migrate(fb, db, {}, "desk2", "desk1")
-checks.append(("migration --this-machine: own legacy keys re-keyed, mismatches left", out,
-               {"rooms": {"ch1-fm1-2026-10-08T10:00:00-06:00": {"room": 1}, "ch1-fm4-2026-10-09T19:08:13-06:00": {"room": 4}},
-                "legacy_desk1_rooms": {"crawl2": {"room": 5}}}))
-
 bad = 0
 for name, got, want in checks:
     ok = got == want

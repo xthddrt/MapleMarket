@@ -192,9 +192,8 @@ r = subprocess.run(["bash", os.path.join(o, "linux", "own_display.sh"), os.path.
 checks.append(("own_display.sh, the account blocked: exit 3, no display, no command",
                (r.returncode, os.path.exists(os.path.join(o, "xwayland_started")), os.path.exists(os.path.join(o, "command_ran"))),
                (3, False, False)))
-for script in ("keep_runner.sh", "own_display.sh"):
-    r = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", script)], capture_output=True, text=True)
-    checks.append((f"{script} parses (bash -n)", (r.returncode, r.stderr), (0, "")))
+r = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "own_display.sh")], capture_output=True, text=True)
+checks.append(("own_display.sh parses (bash -n: the run above stops at its start)", (r.returncode, r.stderr), (0, "")))
 shutil.rmtree(TMP, ignore_errors=True)
 
 bad = 0

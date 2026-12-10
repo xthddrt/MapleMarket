@@ -17,7 +17,7 @@ saved = {n: getattr(ar, n) for n in ("_launcher_windows", "_windows", "_chrome_s
                                      "_words", "_shot", "_front", "_nudge_if_blank", "_launcher_shows_play",
                                      "_google_words", "GOOGLE_STALL_S")}
 saved["sleep"], saved["LINUX"] = ar.time.sleep, ar.LINUX
-saved_keys = (ar.gio.key_down, ar.gio.key_up)
+saved_keys = (ar.gio.key_down, ar.gio.key_up, ar.gio.find_window, ar.gio.list_windows)
 
 
 def run(pages):
@@ -28,6 +28,7 @@ def run(pages):
     ar._front = ar._shot = ar._nudge_if_blank = lambda *a, **k: None
     ar._grab = lambda wins: (None, 0, 0)
     ar._launcher_shows_play = lambda: False
+    ar.gio.find_window = lambda title: None   # (no game window; and no X display opened)
     ar.time.sleep = lambda s: None
     ar._chrome_signin = lambda: [{"title": "Sign in - Google Accounts - Google Chrome"}]
     ar._windows = lambda owner, title=lambda t: True, **k: [{"title": "Sign in to continue to Nexon account - Google Chrome"}]
@@ -43,7 +44,7 @@ def run(pages):
             ar._windows = lambda *a, **k: []   # (the browser gone: the loop ends)
             return []
     ar._words = look
-    ar._find_and_click = lambda get, test, what, log, **k: clicks.append(what)
+    ar._find_and_click = lambda get, test, what, log, **k: clicks.append(what) or True   # (clicked: False is "signed in meanwhile")
     ar.gio.key_down = lambda k: clicks.append(f"key {k}")   # (Back: never a real key from a test)
     ar.gio.key_up = lambda k: None
     try:
@@ -55,31 +56,19 @@ def run(pages):
 
 checks = []
 try:
-    # (asked for the address after the account's click: Back and the account again first, once; owner, 2026-12-03:
-    #  "i pressed back and pressed the account and it got you signed in")
-    got = run(["Sign in Email or phone Forgot email? Next", "Sign in Email or phone Forgot email? Next"])
-    checks.append(("asked for the address again, after Back and the account again too: the owner's (alerted and "
-                   "waited for by _launch), nothing typed", got,
-                   (["Continue with Google", f"the account {ACCOUNT}", "key alt", "key left", f"the account {ACCOUNT}"],
-                    "owner's turn")))
-    got = run(["Sign in Email or phone Forgot email? Next", "Returning to the Launcher."])
-    checks.append(("asked for the address once: Back, the account again, handed back", got,
-                   (["Continue with Google", f"the account {ACCOUNT}", "key alt", "key left", f"the account {ACCOUNT}"],
-                    "returned")))
+    # (the address asked, Back and the account again: tests/test_google_account_click.py)
     got = run(["Sign in to continue to Nexon account Email or phone Next"] * 2)
-    checks.append(("... Google's page whose title names Nexon is not the hand-back: still the owner's", got[1],
+    checks.append(("Google's page whose title names Nexon is not the hand-back: still the owner's", got[1],
                    "owner's turn"))
     got = run(["Welcome Enter your password Next"])
     checks.append(("a password asked: the owner's", got[1], "owner's turn"))
-    got = run(["Returning to the Launcher."])
-    checks.append(("Nexon's 'Returning to the Launcher': done, nothing more clicked", got,
-                   (["Continue with Google", f"the account {ACCOUNT}"], "returned")))
 
     # play(): Google's page still open while PLAY is waited for (the launcher raised over it hid it, :5 2026-11-29)
     def play_with(page_words, stall_s=40):
         ar.LINUX = True
         ar.GOOGLE_STALL_S = stall_s
         ar.gio.find_window = lambda title: None
+        ar.gio.list_windows = lambda onscreen_only=True: []   # (no PLAY: what else is there, logged; no X display here)
         ar._launcher_windows = lambda: [{"title": "Nexon Global Launcher"}]
         ar._google_words = lambda: page_words
         ar._words = lambda img: []   # (the launcher's page: no PLAY)
@@ -105,7 +94,7 @@ try:
     finally:
         ar.gio.find_window, ar.LAUNCHER_WAIT_S = real_find, real_wait
 finally:
-    ar.gio.key_down, ar.gio.key_up = saved_keys
+    ar.gio.key_down, ar.gio.key_up, ar.gio.find_window, ar.gio.list_windows = saved_keys
     for n, v in saved.items():
         if n == "sleep":
             ar.time.sleep = v

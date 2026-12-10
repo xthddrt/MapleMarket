@@ -37,6 +37,23 @@ checks.append(("a cut before all the data: everything kept",
 v = fair_item.trim(copy.deepcopy({k: x for k, x in d.items() if k != "eq"}), since)
 checks.append(("an item without equipment columns", ("eq" in v, len(v["q"])), (False, 2)))
 
+# a run's points for sales uploaded late never draw the fair line back in time (2430045, 2026-12-06)
+import json  # noqa: E402
+import tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as out:
+    os.makedirs(os.path.join(out, "item")); os.makedirs(os.path.join(out, "hist"))
+    runs = [{"r": 1, "f": [[100, 10, 9, 11], [200, 12, 11, 13]], "s": []},
+            {"r": 2, "f": [[150, 15, 14, 16], [300, 16, 15, 17]], "s": []}]   # (150: a sale uploaded late)
+    with open(os.path.join(out, "hist", "7.jsonl"), "w") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in runs))
+    with open(os.path.join(out, "item", "7.json"), "w") as fh:
+        json.dump({"r": 2, "generated_ms": 1, "key": "7", "name": "x"}, fh)
+    a = fair_item.assemble(out, "7", asks=False)
+    checks.append(("late points drawn at the newest time before them: assemble, line_since, trim",
+                   ([p[0] for p in a["fair"]], [p[1] for p in a["fair"]], [p[0] for p in fair_item.line_since(out, "7", 0)],
+                    [p[0] for p in fair_item.trim(a, 250)["fair"]]),
+                   ([100, 200, 200, 300], [10, 12, 15, 16], [100, 200, 200, 300], [200, 300])))
+
 fails = 0
 for what, got, want in checks:
     ok = got == want

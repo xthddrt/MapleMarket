@@ -65,13 +65,6 @@ try:
                    (got, len(tries), len(alerts), "after restarting everything" in (alerts or [""])[-1]),
                    (None, 2, 1, True)))
 
-    # -- not on a display of its own (the Mac, a plain desktop run): nothing restarted, alerted as before
-    alerts.clear()
-    tries.clear()
-    arm.restart_everything = lambda log, new_exit=False: False
-    got = arm.run(log=lambda m: None, why="test")
-    checks.append(("no display of its own: one launch round, alerted", (got, len(tries), len(alerts)), (None, 1, 1)))
-
     # -- fresh (login.drop_in_a_row): everything restarted after the game and launcher close, before the launch;
     #    a game that wouldn't close is ended with the sandbox
     calls.clear(); alerts.clear(); tries.clear()
@@ -120,9 +113,7 @@ try:
         gio.linux.NESTED = saved_nested
     checks.append(("restart_everything: the sandbox stopped, then the display ended, and back",
                    (ok, [c for c in ran if c][:2]), (True, ["/x/linux/sandbox.sh", "pkill"])))
-    os.environ.pop("MM_SANDBOX")
     subprocess.run = real_run
-    checks.append(("restart_everything without MM_SANDBOX: nothing done", arm.restart_everything(lambda m: None), False))
 finally:
     subprocess.run = real_run
     arm.LINUX = real_linux
@@ -159,9 +150,13 @@ class FakeListener:
         return self.alive
 
 
-import pynput.keyboard as kb  # noqa: E402
-saved_listener = kb.Listener
-kb.Listener = FakeListener
+# (pynput itself opens the X display at import: a stand-in module, imported by listen_for_f10 as the real one)
+fake_kb = types.ModuleType("pynput.keyboard")
+fake_kb.Listener, fake_kb.Key = FakeListener, types.SimpleNamespace(f10="f10")
+fake_pynput = types.ModuleType("pynput")
+fake_pynput.keyboard = fake_kb
+saved_mods = {m: sys.modules.get(m) for m in ("pynput", "pynput.keyboard")}
+sys.modules.update({"pynput": fake_pynput, "pynput.keyboard": fake_kb})
 try:
     rc._F10_LISTENER.clear()
     rc.listen_for_f10()
@@ -172,7 +167,11 @@ try:
     checks.append(("F10 listener: one while alive, a new one once it died", (one, len(started), len(rc._F10_LISTENER)),
                    (1, 2, 1)))
 finally:
-    kb.Listener = saved_listener
+    for m, v in saved_mods.items():
+        if v is None:
+            sys.modules.pop(m, None)
+        else:
+            sys.modules[m] = v
     rc._F10_LISTENER.clear()
 
 # -- login.drop_in_a_row: the 4th drop within 10 min of each other restarts everything; a gap starts the count again

@@ -279,26 +279,26 @@ try:
                     rc.in_plain_view((1340, 540), frame.shape)), (True, False, False, True, False, False)))
     warm = frame.copy()
     warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
-    checks.append(("edge_click past a balloon's reach: only where a booth's roof shows (warm pixels)",
-                   (rc.edge_click((-100, 484), frame.shape, frame), rc.edge_click((-100, 484), frame.shape, warm),
-                    rc.edge_click((-84, 482), frame.shape, frame)), (None, (1, 447), (1, 465))))
-    # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25; the
-    # same sign's point is (-84, 482) since the 2026-12-09 update drew the coins 6 px further right: so are the others here)
-    checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
-                   (rc.edge_click((-84, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
-                    rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape),
-                    rc.edge_click((-100, 484), frame.shape)),
-                   ((1, 465), None, None, None, (1, 447))))
+    # edge_click: x 1, its board's height (a balloon by its permit at its board's middle, y - 17; a booth at its roof,
+    # y - 37); none when it doesn't reach in, is off the playfield, or (a frame given) is past a balloon's reach with no
+    # booth's roof (warm pixels) showing. A sign cut off at the left edge: ch35 FM2 'cheap slop', click point (-90, 482),
+    # its roof's corner at x 0-25; the same sign's point is (-84, 482) since the 2026-12-09 update drew the coins 6 px
+    # further right (so are the others here): a balloon 92 px off the edge shows nothing and isn't clicked (8 clicks for
+    # nothing each visit to FM1 on 4 channels), one at 88 is
+    for point, fr, kind, want in (((-84, 482), None, None, (1, 465)), ((-84, 482), frame, None, (1, 465)),
+                                  ((-200, 482), None, None, None), ((-50, 30), None, None, None),
+                                  ((40, 482), None, None, None), ((-100, 484), None, None, (1, 447)),
+                                  ((-100, 484), frame, None, None), ((-100, 484), warm, None, (1, 447)),
+                                  ((-72, 482), frame, "balloon", (1, 465)), ((-72, 482), frame, "booth", (1, 445)),
+                                  ((-94, 484), warm, "balloon", None), ((-100, 484), warm, "booth", (1, 447)),
+                                  ((-92, 483), None, "balloon", None), ((-88, 486), None, "balloon", (1, 469))):
+        checks.append((f"edge_click {point}, {'no frame' if fr is None else 'warm' if fr is warm else 'a frame'}, {kind}",
+                       rc.edge_click(point, frame.shape, fr, kind), want))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
                                                      "x": -84 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
                    (why, look["board_clicks"].get((-84, 482)) if look else None, (-84, 482) in look["ids"] if look else None),
                    (None, (1, 465), True)))
-    checks.append(("edge_click by the sign's kind (2026-11-23): a balloon at its board's middle (y - 17), a booth at its roof "
-                   "(y - 37); a balloon past a balloon's reach shows nothing",
-                   (rc.edge_click((-72, 482), frame.shape, frame, "balloon"), rc.edge_click((-72, 482), frame.shape, frame, "booth"),
-                    rc.edge_click((-94, 484), frame.shape, warm, "balloon"), rc.edge_click((-100, 484), frame.shape, warm, "booth")),
-                   ((1, 465), (1, 445), None, (1, 447))))
     # not_found_on_screen: the shops the server lists that no sign found on screen is
     O = (-591, 974)
     own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-84 + O[0], 300 + O[1]),
@@ -322,6 +322,36 @@ try:
                    (None, "this room's view isn't learned yet")))
 finally:
     sr.grab, sr.is_blank, rc.time.sleep = saved
+
+# The signs after the 2026-12-09 game update, which draws every sign's coins 6 px further right (room_crawler's
+# coin-relative constants moved by 6): a yellow booth, whose coins the coin template misses (0.65), is found once, by its
+# counter, standing for its coins' point (with the old 8 px it stood 6 px left of them, didn't match its owner's place and
+# was opened twice: 27 times on :6, 13:53-14:38)
+import cv2  # noqa: E402
+
+booth_frame = cv2.imread(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures",
+                                      "yellow_booth_20261209.png"))   # (:6, 14:40, its top-left 130, 0)
+checks.append(("a yellow booth: one shop, found by its counter", rc.find_shops(booth_frame), [(115, 118)]))
+checks.append(("... standing for its coins' point (77, 43), within a pixel", rc.STANDS_FOR.get((115, 118)), (77, 44)))
+
+
+# room_crawler.same_shop: two shops read from the game server's data are the same only by the seller's id (2026-11-17
+# 13:16, ch5 FM20: "EastNoLose" and "EastNoLose17", both titled "1", were taken for one shop and EastNoLose's reading was
+# dropped; 15:41, ch4 FM1: "SEXY", "SEXY1" the same). Readings without ids (the screen's) are compared as before.
+def read(seller, title, seller_id=None, items=("Red Potion",)):
+    return {"seller": seller, "title": title, "seller_id": seller_id, "items": [{"item_name": i} for i in items]}
+
+
+checks += [
+    ("same_shop: alike names, the same title and items, different ids: two shops",
+     rc.same_shop(read("EastNoLose", "1", 192950384), read("EastNoLose17", "1", 197830287)), False),
+    ("same_shop: SEXY and SEXY1: two shops", rc.same_shop(read("SEXY", "10% SCROLL", 1), read("SEXY1", "10% SCROLL", 2)),
+     False),
+    ("same_shop: the same id: one shop, whatever the name read",
+     rc.same_shop(read("EastNoLose", "1", 192950384), read("EastN0Lose", "x", 192950384)), True),
+    ("same_shop: no ids (the screen): a misread name with the same title is still the same shop",
+     rc.same_shop(read("Iangbamsg", "trash"), read("langbamsg", "trash")), True),
+]
 
 # known_shops: the same channel, seller and shop number, a usable reading within KNOWN_HOURS
 db = sqlite3.connect(":memory:")

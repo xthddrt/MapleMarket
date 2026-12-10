@@ -1,7 +1,8 @@
 """A new display's runner with an empty market.db (owner, 2026-12-03: "Yes, add it"; mini-4 :8 stopped every pass at "No
 game item data" until the table was built by hand and the runner started again): shop_reader.require_game_data builds
 game_items from this display's own game data (build_game_items.refresh) and reads it in everywhere, so the first pass
-goes on; with no game data to build from, it still refuses. Needs the game's data on this PC (config.local.json's
+goes on; with no game data to build from, it still refuses; and a shop's item game_items hasn't rebuilds it once
+(packet_shop.refresh_items). Needs the game's data on this PC (config.local.json's
 wine_prefix, or MM_GAME_DATA=<its Data folder>; skipped without).
 
     python tests/test_game_items_first_build.py      ends with FAILURES: n
@@ -63,6 +64,59 @@ try:
 finally:
     sr.DB_PATH = saved
     sr.reload_game_items()
+
+# a shop holding an item game_items hasn't (a game update's new item; 2026-11-18: 13 of 495 shops read from the screen for 5
+# new items): packet_shop rebuilds game_items (build_game_items.refresh, swapped in one transaction), reads it again
+# everywhere (shop_reader.reload_game_items) and reads the shop from the server's data; once per change of the data files.
+# On a copy of market.db's game_items without Moon and Sun Cape (1107026, new that day).
+import shutil  # noqa: E402
+import packet_shop as ps  # noqa: E402
+CAPE = 1107026
+tmp2 = tempfile.mkdtemp()
+db_path = os.path.join(tmp2, "market.db")
+src = sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)
+db = sqlite3.connect(db_path)
+src.backup(db)
+db.execute("DELETE FROM game_items WHERE item_id = ?", (CAPE,))
+db.commit()
+db.close()
+logged = []
+saved = (sr.DB_PATH, ps._ITEMS_BUILT_FOR[0])
+slot = {"item_id": CAPE, "bundles": 1, "per": 1, "price": 1000, "kind": 1, "qty": 1, "stats": {}, "slots_left": 7,
+        "upgrades": 0, "serial": "00", "expires_at": None, "tag": None, "pet_name": None, "pet_level": None}
+try:
+    sr.DB_PATH = db_path
+    sr.reload_game_items()
+    ps._NAMES.clear()
+    ps._ITEMS_BUILT_FOR[0] = None
+    before = len(sr.GAME_ITEMS)
+    try:
+        ps.listing(slot, 0)
+        raised = None
+    except ps.UnknownItem as e:
+        raised = e.item_id
+    checks.append(("the cape missing: UnknownItem, with its id", (raised, "Moon and Sun Cape" in sr.GAME_ITEMS), (CAPE, False)))
+    found = ps.refresh_items(CAPE, logged.append)
+    con = sqlite3.connect(db_path)
+    checks += [
+        ("refresh_items: rebuilt, the cape found, said so", (found, any("Moon and Sun Cape" in m for m in logged)), (True, True)),
+        ("... the table swapped whole, its index kept",
+         (con.execute("SELECT name FROM game_items WHERE item_id = ?", (CAPE,)).fetchone(),
+          con.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_game_items_name'").fetchone()[0]),
+         (("Moon and Sun Cape",), 1)),
+        ("... read again everywhere: names, sorted names, look-alikes, categories",
+         ("Moon and Sun Cape" in sr.GAME_ITEMS, "Moon and Sun Cape" in sr.GAME_SORTED,
+          sr.game_name_same_glyphs("Moon and Sun Cape"), sr.ITEM_CATEGORIES.get(CAPE), len(sr.GAME_ITEMS) > before),
+         (True, True, "Moon and Sun Cape", "Equip", True)),
+        ("... the shop's slot reads now", ps.listing(slot, 0)["item_name"], "Moon and Sun Cape"),
+        ("the build's file beside the database removed", [f for f in os.listdir(tmp2) if "game_items" in f], []),
+        ("the same game data: not rebuilt again (an item the data hasn't)", ps.refresh_items(999999999, logged.append), False),
+    ]
+finally:
+    sr.DB_PATH, ps._ITEMS_BUILT_FOR[0] = saved
+    sr.reload_game_items()
+    ps._NAMES.clear()
+    shutil.rmtree(tmp2)
 
 bad = 0
 for name, got, want in checks:

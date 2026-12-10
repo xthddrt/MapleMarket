@@ -16,12 +16,8 @@ checks = []
 cs.DB = cs.open_db()
 claim = lambda m, cands: cs.claim_channel({"machine": m, "candidates": cands})["channel"]
 
-order = [7, 3, 12, 1]   # (no channel taken yet: the candidates' own order)
-a = claim("desk1", order)
-b = claim("desk2", order)
-c = claim("mac", order)
-checks.append(("three PCs asking with the same list: three different channels, the first ones",
-               (a, b, c), (7, 3, 12)))
+for m in ("desk1", "desk2", "mac"):   # (7, 3 and 12: tests/test_channel_queue.py checks the first hand-outs)
+    claim(m, [7, 3, 12, 1])
 checks.append(("desk1 done with 7 asks for its next (7 not listed: swept this pass): 1 (3 and 12 are held)",
                claim("desk1", [3, 12, 1, 5]), 1))
 checks.append(("...so its old channel is free again for another PC", claim("mac", [7, 5]), 7))
@@ -77,12 +73,6 @@ cs.DB.execute("UPDATE crawls SET machine = 'mac', local_id = 1 WHERE id = ?", (c
 checks.append(("a channel another PC started a room crawl in 1 min ago, unclaimed: not taken", claim("mac", [9]), 9))
 checks.append(("...claimed by it: taken", claim("desk1", [9, 10]), 10))
 checks.append(("...but not for that PC itself", claim("mac", [9, 10]), 9))
-checks.append(("every candidate taken: None", claim("desk2", [9, 10]), None))
-try:
-    claim("", [1]); refused = False
-except ValueError:
-    refused = True
-checks.append(("a claim without its machine is refused", refused, True))
 
 # /api/coverage shows each PC's claim as active (PCs on older code skip it too); /api/channels/claim over HTTP
 from http.server import ThreadingHTTPServer

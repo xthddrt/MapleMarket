@@ -46,13 +46,7 @@ checks.append(("a 100 px glide: the scraper's ~0.08-0.11 s, a person's ~0.19-0.2
                (0.08 <= scraper[1] <= 0.12, 0.18 <= human[1] <= 0.27), (True, True)))
 c = click_waits()
 checks.append(("a click at a person's pace: look + glide + rest on it, ~0.6-1.05 s", 0.55 <= c <= 1.1, True))
-sr.RUSH = True
-r = click_waits()
-# (RUSH: the fastest people's pace since 2026-11-30, tests/test_rush_pace.py: a look, a glide of 583 px ~0.32 s, a rest
-#  of 0.10-0.14 s; was the scraper's, under 0.5 s)
-# (583 px takes longer since 2026-12-05's distance term in the glide, sr.rush_glide_s: ~0.39-0.53 s)
-checks.append(("...on the way to a purchase (RUSH): the fastest people's, ~0.65-1.0 s", 0.6 <= r <= 1.05, True))
-sr.RUSH = False
+# (a click on the way to a purchase, RUSH: tests/test_rush_pace.py)
 sr._last_key[:] = [None, 0.0]
 slept.clear()
 sr.press_key("esc")
@@ -87,16 +81,13 @@ checks.append(("add_listing runs at LIST_PACE and puts the usual pace back after
                sr.HUMAN_PACE[0]), (store.LIST_PACE, 1.0)))
 sr.HUMAN = False
 import buyer  # noqa: E402
-sr.HUMAN, sr.RUSH = True, True
-buyer.time.sleep = lambda s: None
-buyer.after_buy_pause()
-checks.append(("after the buy (buyer.after_buy_pause): a person's pace again", sr.human(), True))
+# (after the buy, buyer.after_buy_pause: the runner's own pace again, tests/test_rush_pace.py)
 # the buy-order runner's BUYER_PACE (owner, 2026-11-28: every input 5-10% slower; a quantity box's entry 5-10% faster)
 import random  # noqa: E402
 
 
 def same_draws(pace, fn):
-    sr.time.sleep = slept.append   # (buyer.time.sleep was stubbed above: the same time module)
+    sr.time.sleep = slept.append   # (every module's sleeps: the one time module)
     sr.BUYER_PACE[0] = pace
     random.seed(7)
     slept.clear()
@@ -111,10 +102,6 @@ for label, human_on, rush_on in (("a person's pace", True, False), ("on the way 
     quick = same_draws(buyer.QTY_PACE, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
     checks.append((f"{label}: every glide, rest, press and key at ORDER_PACE 7.5% slower, at QTY_PACE 7.5% quicker",
                    (round(slow / base, 3), round(quick / base, 3)), (buyer.ORDER_PACE, buyer.QTY_PACE)))
-sr.BUYER_PACE[0] = 1.0
-checks.append(("the scrapers' pace is untouched (BUYER_PACE 1.0 unless task_runner --orders-only sets it)",
-               (sr.BUYER_PACE[0], 1.05 <= buyer.ORDER_PACE <= 1.10, 0.90 <= buyer.QTY_PACE <= 0.95,
-                1.10 <= buyer.CALM_SLOWER <= 1.15), (1.0, True, True, True)))
 sr.BUYER_PACE[0] = buyer.ORDER_PACE
 saved_inner = buyer._buy_row_rush
 buyer._buy_row_rush = lambda *a, **k: (sr.BUYER_PACE.__setitem__(0, buyer.QTY_PACE), "bought")[1]

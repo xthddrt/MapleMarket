@@ -184,25 +184,17 @@ check("header", ps.parse_header(header("123", "NotAmy")),
 check("sign", (ps.parse_sign(player(7, "S> Spot 20k")), ps.parse_sign(player(8))), ("S> Spot 20k", None))
 
 
-# --- the shop on screen vs the server's: the 18 cases sent to the screen on 2026-11-15 15:48-16:10, all the same shop ---
+# --- the shop on screen vs the server's: one of each kind of the 18 cases sent to the screen on 2026-11-15 15:48-16:10
+# (all the same shop) and of the 2026-11-16/17 slips ---
 cases = [  # (server seller, server title, screen seller, its exact?, screen title, its exact?)
     ("langbamsg", "trash", "Iangbamsg", True, "trash", True),
-    ("KnifeIssues", "x", "Knifelssues", True, "x", True),
-    ("WorkGIoves", "x", "WorkGloves", True, "x", True),
-    ("lishy", "x", "Iishy", True, "x", True),
     ("Seller", ";", "Seller", True, ":", True),
     ("Susxn", "stuff", "Sun", False, "stuff", False),
-    ("RRaZz", "stuff", "RRa", False, "stuff", False),
-    ("Netx", "stuff", "Ne", False, "stuff", False),
     ("EspoirCity", "stuff", "Esp0irC1", False, "stuff", False),
-    ("Someone", "Shinkita&EQ40-50&Scroll", "S0me", False, "…&EQ40-50&Scroll", True),
     ("Someone", "best you need", "S0me", False, "…u need", True),
     ("Someone", "Equips", "S0me", False, "…", True),
     # (2026-11-16/17: an exact-read seller alike but not equal, every one the server's; the screen's name was saved)
     ("SnowVixen", "Etc and more!", "SnowWixen", True, "Etc and more!", True),
-    ("ShadowVv", "0 0", "ShadowWv", True, "0 0", True),
-    ("HollowVoiD", "AP Res, Gear, Pet, Scrolls", "HollowWoiD", True, "AP Res, Gear, Pet, Scrolls", True),
-    ("iNOZUONODIEi", "S>full Assassin gear set", "NOZUONODIE", True, "S>full Assassin gear set", True),
     ("BLACKP4NTHER", "nx and more cheap", "LACKP4NTHE", True, "nx and more cheap", True),
 ]
 for sv_seller, sv_title, seller, s_ok, title, t_ok in cases:
@@ -307,31 +299,7 @@ try:
     screen["seller"] = ("NotAmi", True)
     check("scan: another seller on screen (read exactly): the server's data all the same (packets win, 2026-11-17)",
           (ps.scan(None, 17, since, log=logs.append)["seller"], "the server's data is used" in logs[-1]), ("NotAmy", True))
-    real = ps.parse_header
-    ps.parse_header = lambda b: dict(real(b), seller="langbamsg")
-    screen["seller"] = ("Iangbamsg", True)
-    check("scan: a capital i read for a small L (the font draws them alike): the server's spelling",
-          ps.scan(None, 17, since, log=logs.append)["seller"], "langbamsg")
-    ps.parse_header = real
-    screen["seller"] = ("N0tAmy", False)
-    check("scan: a seller not read exactly, alike: the server's", ps.scan(None, 17, since, log=logs.append)["seller"],
-          "NotAmy")
-    screen["seller"], screen["title"] = ("Zx", False), ("Scr", False)
-    check("scan: nothing read exactly, nothing alike: the server's data", ps.scan(None, 17, since, log=logs.append)["source"],
-          "server")
-    screen["title"] = ("NX", True)
-    screen["seller"] = ("N0tAmy", False)
-    screen["title"] = ("Scrolls 4 sale", True)
-    check("scan: seller not exact, another title on screen (read exactly): the server's data",
-          ps.scan(None, 17, since, log=logs.append)["title"], "NX")
-    screen["title"] = ("N X", True)
-    check("scan: the exact font's slips in a title ('N X'): the server's", ps.scan(None, 17, since, log=logs.append)["title"],
-          "NX")
-    screen["seller"] = ("NotAmy", True)
-    screen["title"] = ("Scrolls 4 sale", True)
-    check("scan: the seller read exactly decides (a title misread doesn't send it to the screen)",
-          ps.scan(None, 17, since, log=logs.append)["title"], "NX")
-    screen["title"] = ("NX", True)
+    screen["seller"], screen["title"] = ("NotAmy", True), ("NX", True)
     buyer.settings = lambda: (True, False)
     check("scan: a buy-order runner (live) scraping: the server's data (a scrape never buys)",
           ps.scan(None, 17, since, log=logs.append)["title"], "NX")

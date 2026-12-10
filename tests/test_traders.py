@@ -177,6 +177,39 @@ e4 = order(3_000_000, room=9, profit=400_000)
 checks.append(("a hot order only one can afford: its alone", (pending(I), pending(B)), (0, 1)))
 orders_off()
 
+# a hot room raced (owner, 2026-12-05: "if there is a 100k+ order just go directly for it no delays"): the claim stays the
+# first's, the racer noted and not offered it again; the racer's buy credited, the claimer's later miss doesn't replace it
+row_of = lambda i: (lambda r: (r[0], r[1], json.loads(r[2] or "[]"), r[3]))(  # noqa: E731
+    db.execute("SELECT status, claimed_by, raced_by, result FROM buy_orders WHERE id = ?", (i,)).fetchone())
+r1, r2 = order(70_000, room=11), order(480_000, room=11, profit=279_000)
+checks.append(("a hot room claimed by the buyer: the other's to race at once, not the claimer's own poll",
+               (claim(I), pending(B), pending(I)), ([r1, r2], 2, 0)))
+checks.append(("... the racer claims the whole room; still the buyer's claim, the racer noted; not again for it",
+               (claim(B), row_of(r2)[:3], pending(B), claim(B)), ([r1, r2], ("claimed", MI, [MB]), 0, [])))
+cs.order_results({"results": [{"id": r2, "result": "bought 1 at 480000"}], "machine": MB})
+cs.order_results({"results": [{"id": r2, "result": "not seen: the shop or the offer wasn't there"}], "machine": MI})
+checks.append(("... the racer bought it: credited to it, the claimer's later 'not seen' doesn't replace it",
+               (row_of(r2)[0], row_of(r2)[1], row_of(r2)[3]), ("done", MB, "bought 1 at 480000")))
+orders_off()
+r3 = order(300_000, room=12, profit=250_000)
+claim(I)
+r4 = order(20_000, room=13)
+db.execute("UPDATE buy_orders SET for_account = ? WHERE id = ?", (B, r4))
+db.commit()
+checks.append(("a hot room raced before the racer's own lower order, then its own", (claim(B), claim(B)), ([r3], [r4])))
+orders_off()
+r5 = order(400_000, room=14, profit=250_000)
+claim(I)
+cs.order_results({"results": [{"id": r5, "result": "bought 1 at 400000"}], "machine": MI})
+checks.append(("a hot claim done: nothing to race", (pending(B), claim(B)), (0, [])))
+orders_off()
+r6 = order(400_000, room=15, profit=250_000)
+claim(I)
+db.execute("UPDATE buy_orders SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-400 seconds') WHERE id = ?", (r6,))
+db.commit()
+checks.append(("a hot claim past max_age_s: not raced", (pending(B), claim(B)), (0, [])))
+orders_off()
+
 # rule 3: an account that can't take an order after all isn't offered it again
 f1 = order(300_000)
 checks.append(("an order the buyer claims", claim(I), [f1]))
@@ -239,6 +272,7 @@ import sync_client  # noqa: E402
 sync_client.CONFIG = cfgp
 import traders  # noqa: E402
 import orders  # noqa: E402
+import money_swap  # noqa: E402
 import buyer as buyer_mod  # noqa: E402
 import store  # noqa: E402
 import store_policy  # noqa: E402
@@ -309,6 +343,48 @@ cfg["shop_sell_only"] = True
 checks.append(("the old shop_sell_only key still means it", traders.sell_only(), True))
 cfg.pop("shop_sell_only")
 checks.append(("neither: not sell only", traders.sell_only(), False))
+# ... its end: config "shop_sell_only_until" an ISO time (local with no zone, or UTC "Z") or epoch seconds; over from that
+# second; the note names it; anything else no end (owner, 2026-12-02: "leave it in shop for 30 minutes to sell")
+cfg["shop_sell_only"] = True
+checks.append(("shop_sell_only, no end: never over; its note", (traders.sell_only_until(), traders.sell_only_over(),
+                                                                traders.sell_only_note()), (None, False, "shop sell only mode")))
+cfg["shop_sell_only_until"] = "2026-12-02T11:15"
+checks.append(("...until a local time with no zone: that time here", traders.sell_only_until(), datetime(2026, 12, 2, 11, 15).timestamp()))
+cfg["shop_sell_only_until"] = "2026-12-02T17:15:00Z"
+checks.append(("...until a UTC time ('Z')", traders.sell_only_until(), 1796231700.0))
+cfg["shop_sell_only_until"] = 1796231700
+checks.append(("...until epoch seconds; over from that second, not before; its note names the end",
+               (traders.sell_only_until(), traders.sell_only_over(1796231699.9), traders.sell_only_over(1796231700), traders.sell_only_note()),
+               (1796231700.0, False, True, "shop sell only mode until " + time.strftime("%Y-%m-%d %H:%M", time.localtime(1796231700)))))
+traders.STATUS.update(available=True)
+traders.beat(log=lambda *a: None)
+row = db.execute("SELECT available, note FROM traders WHERE account = ?", (I,)).fetchone()
+checks.append(("...its beat: not available, the note with its end; the runner's own STATUS left as it was",
+               (row[0], row[1], traders.STATUS["available"]), (0, traders.sell_only_note(), True)))
+cfg["shop_sell_only"] = False
+checks.append(("...the mode off: never over, even past its end", traders.sell_only_over(1796231700 + 3600), False))
+traders.beat(log=lambda *a: None)
+checks.append(("...and its beat available again, no note",
+               tuple(db.execute("SELECT available, note FROM traders WHERE account = ?", (I,)).fetchone()), (1, None)))
+cfg["shop_sell_only"] = True
+for bad_until in ("soon", True, ""):
+    cfg["shop_sell_only_until"] = bad_until
+    checks.append((f"...until {bad_until!r}: not a time, no end", (traders.sell_only_until(), traders.sell_only_over()), (None, False)))
+cfg["shop_sell_only_until"] = "soon"
+checks.append(("...and its note says so", "isn't a time" in traders.sell_only_note(), True))
+# no order for it: pending false, claim takes nothing, no claim sent
+_serves_saved, _post_saved, sent_claims = money_swap.serves_orders, sync_client.post, []
+money_swap.serves_orders = lambda: True
+sync_client.post = lambda *a, **k: sent_claims.append(a[1]) or _post_saved(*a, **k)
+orders._state["open"] = 3
+cfg["shop_sell_only"] = False
+checks.append(("mode off, 3 orders waiting: pending", orders.pending(), True))
+cfg["shop_sell_only"] = True
+checks.append(("mode on: not pending, nothing claimed, no claim sent to the server", (orders.pending(), orders.claim(), sent_claims),
+               (False, [], [])))
+money_swap.serves_orders, sync_client.post = _serves_saved, _post_saved
+orders._state["open"] = 0
+cfg.pop("shop_sell_only"), cfg.pop("shop_sell_only_until")
 
 # the whole-order split and the release
 go, cant = traders.split_whole([{"id": 1, "price": 300_000}, {"id": 2, "price": 150_000, "units": 2, "bundle_size": 1},
@@ -323,12 +399,6 @@ h1 = order(1_000_000)
 checks.append(("this account is the buyer and claims an order", (traders.role(), claim(I)), ("buyer", [h1])))
 traders.release([{"id": h1, "item_name": "Item 1000000", "price": 1_000_000}], log=lambda *a: None)
 checks.append(("release: the order open again, for the other account only", (pending(I), pending(B)), (0, 1)))
-
-src = open(os.path.join(ROOT, "traders.py"), encoding="utf-8").read() + open(os.path.join(ROOT, "task_runner.py"),
-                                                                             encoding="utf-8").read()
-checks.append(("the old switches are gone from the runner",
-               [k for k in ("top_buyer", "backup_buyer", "alternate_priority", "hold_kinds", "race_orders", "store_every",
-                            "buyer_store", '"no_store"') if k in src], []))
 
 # the short-stock swap (owner, 2026-12-06: "add a swap logic where illusionist didn't even have enough items to fill out
 # their entire shop. that should also be a swap trigger")
@@ -359,9 +429,6 @@ beat(I, 2_000_000, fullest=5, store_open=True, stock=12, slots=12)
 beat(B, 57_000_000, fullest=10, stock=30)
 checks.append(("a 12-slot store filled by 12: not short, no swap", buyer(), B))
 # (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
-beat(I, 2_000_000, fullest=29)
-beat(B, 57_000_000, fullest=29)
-checks.append(("the buyer at 29, the seller at 29 too: no swap", buyer(), B))
 beat(I, 2_000_000, fullest=28)
 beat(B, 57_000_000, fullest=29)
 checks.append(("the buyer at 29, the seller at 28 (over ROOM_AT): the seller is the buyer now",

@@ -166,30 +166,7 @@ checks.append(("10 minutes on: the 50-minute-old offer has left the hour, the 20
                (got["later"], LH.at(P2, "2070005", NOW / 1000 + 601)[1:], same("2070005", NOW + 600_000), same(hat_key, NOW + 600_000),
                 same("4000019", NOW + 600_000)), (3, (None, 0, 15_555_555, 1), True, True, True)))
 
-# ---- size: unchanged keys cost nothing
-P3 = os.path.join(TMP, "size.db")
-h = LH.open(P3)
-big = {f"{1_000_000 + i}|[[['STR', {i % 9}]], 7]": ((500_000.0 + i, 1), (500_000.0 + i, 2)) for i in range(20_000)}
-n1 = LH.write(h, T0, big)
-n2 = LH.write(h, T0 + 600, big)
-big2 = dict(big)
-for i in range(0, 20_000, 100):
-    big2[f"{1_000_000 + i}|[[['STR', {i % 9}]], 7]"] = ((499_000.0, 2), (499_000.0, 3))
-n3 = LH.write(h, T0 + 1200, big2)
-h.close()
-h = LH.open(P3)   # (and the restart's read-back of 20,000 keys)
-n4 = LH.write(h, T0 + 1800, big2)
-h.close()
-checks.append(("20,000 equipment keys: all once, then only the 200 that changed, and none again after a restart",
-               (n1, n2, n3, n4, count(P3)), (20_000, 0, 200, 0, 20_200)))
-P4 = os.path.join(TMP, "rows.db")
-h = LH.open(P4)
-for i in range(400):   # (100 keys whose numbers change at every snapshot: 40,000 rows)
-    LH.write(h, T0 + i * 600, {f"{1_000_000 + j}|[[['STR', {j % 9}]], 7]": ((500_000.0 + i + j, 1), (480_000.0 + i, 2)) for j in range(100)})
-h.close()
-per_row = os.path.getsize(P4) / count(P4)
-checks.append((f"a row costs under 28 bytes, the size estimate's figure with the 10-minute number in (here {per_row:.1f})",
-               (count(P4), per_row < 28), (40_000, True)))
+# ---- a snapshot of another shape refused whole
 try:
     hh = LH.open(os.path.join(TMP, "three.db"))
     LH.write(hh, T0, {ITEM: (NONE, (1.0, 1), (1.0, 1))})

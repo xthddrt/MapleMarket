@@ -1,5 +1,5 @@
 """The PCs tab (owner, 2026-12-06: "we need much less than we use for pc tab"): who each PC is, a scraper's last room
-read, a buyer/seller's state, the sign-in flag and the saved uptime dots. Temp folder, no server."""
+read, a buyer/seller's state, the sign-in flag (pc_signin_wait from the log lines) and the saved uptime dots. Temp folder, no server."""
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -11,13 +11,7 @@ os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 import central_server as cs  # noqa: E402
 
-checks = [
-    ("the buyers' names (owner, 2026-12-05), listed first by their -buyer; work-1.2.1 and mini-6.1-buyer off the tab",
-     ([cs.PC_NAMES[m] for m in ("linux4", "linux-home-2-D", "linux-home-2-E")],
-      {"mini-6-1-buyer"} <= cs.PCS_RETIRED and "richard-linux-5" not in cs.PCS_RETIRED
-      and cs.PC_NAMES["richard-linux-5"] == "work-1.1"),
-     (["home-1.1-buyer", "home-2.1-buyer", "home-2.2-buyer"], True)),
-]
+checks = []
 # an account a PC's log names is kept in pc_accounts.json: still there once that line is gone and the server restarts
 import json  # noqa: E402
 import sqlite3  # noqa: E402
@@ -168,6 +162,43 @@ ts = [threading.Thread(target=cs.pcs_view) for _ in range(5)]
 [t.start() for t in ts]
 [t.join() for t in ts]
 checks.append(("five pages at a cold start: one build, all answered from it", (len(made), cs.pcs_view()), (1, {"pcs": []})))
+
+# a PC waiting for the owner's sign-in (central_server.pc_signin_wait; owner, 2026-11-29: "have it in the pc tab log that
+# need manual sign in. instead of just green live"): from its log lines, the address masked
+sdb = sqlite3.connect(":memory:")
+sdb.execute("CREATE TABLE pc_log (id INTEGER PRIMARY KEY, machine TEXT, at TEXT, line TEXT)")
+
+
+def slog(machine, *lines):
+    for line in lines:
+        sdb.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, '2026-11-30T03:00:00Z', ?)", (machine, line))
+
+
+slog("a", "Room 3: 20:19:02", "=== new VPN exit for x@gmail.com: waiting for the owner to sign in",
+     "ALERT new_vpn_exit: x@gmail.com is on a new VPN exit (99.240.1.2): sign in on the game's display :5",
+     "  account fix: opening the Nexon launcher", "  account fix: Continue with Google",
+     "  account fix: the account x@gmail.com: the page asks for something only the owner can give ('verify it'): stopped, "
+     "nothing typed; waiting for the owner (99.240.1.2)")
+slog("f", "=== new VPN exit for f@gmail.com: waiting for the owner to sign in",
+     "ALERT new_vpn_exit: f@gmail.com is on a new VPN exit (70.55.1.2): sign in on the game's display :6",
+     "  account fix: opening the Nexon launcher", "  account fix: Continue with Google")
+slog("b", "=== new VPN exit for y@gmail.com: waiting for the owner to sign in", "  account fix: the account y@gmail.com",
+     "  account fix: signed in on the new exit (the launcher shows PLAY)", "  account fix: PLAY")
+slog("c", "  account fix: the account z@gmail.com",
+     "  account fix: Google asks for the account's address again (Email or phone): the owner enters it; waiting")
+slog("d", "Room 5: 20:00:00", "Room 6: 20:00:10")
+slog("e", "ALERT google_verify: Google asks e@gmail.com for its own check: verify on the game's display :7",
+     "Started 2026-11-29 21:00:00 (by the keeper: runner not running)")
+w = cs.pc_signin_wait(sdb, "a", 0)
+checks.append(("sign-in: a new VPN exit, Google's check handed to the owner: waits, the line masked",
+               (w is not None, w and "99.240.x.x" in w[1], w and "@gmail" not in w[1]), (True, True, True)))
+checks.append(("... signed in by itself and PLAY: no wait", cs.pc_signin_wait(sdb, "b", 0), None))
+checks.append(("a new VPN exit, the runner still trying by itself (not handed over yet): no wait",
+               cs.pc_signin_wait(sdb, "f", 0), None))
+checks.append(("Google's address page left to the owner: waits", cs.pc_signin_wait(sdb, "c", 0) is not None, True))
+checks.append(("only rooms: no wait", cs.pc_signin_wait(sdb, "d", 0), None))
+checks.append(("a wait, then a new run of the runner: no wait", cs.pc_signin_wait(sdb, "e", 0), None))
+checks.append(("a wait older than the window (since_id past it): no wait", cs.pc_signin_wait(sdb, "a", 10 ** 6), None))
 
 bad = 0
 for name, got, want in checks:

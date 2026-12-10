@@ -17,8 +17,7 @@ buyer_report.listed_spans = lambda: ([[1, "A", 0, 4 * H], [1, "A", 5 * H, 8 * H]
 got = store.listed_hours({2: 6 * H})
 checks = [("two openings add up", round(got.get(1, 0), 3), 7.0),
           ("only since the latest buy", round(got.get(2, 0), 3), 4.0),
-          ("a span with no end isn't counted", got.get(3, 0), 0),
-          ("the cut's line (owner, 2026-12-09: 3 h, was 6)", store.UNSOLD_H, 3)]
+          ("a span with no end isn't counted", got.get(3, 0), 0)]
 buyer_report.listed_spans = lambda: 1 / 0
 checks.append(("logs unreadable: no cut", store.listed_hours({}), {}))
 bad = 0

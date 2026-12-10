@@ -1,13 +1,18 @@
 """linux/vpn_netns.sh connect, none fast enough: an exit in a measured place is had again by up to FINAL_TRIES connects,
 the fastest place first, instead of one connect and then a disconnected tunnel (Mini-5 mm5, 2026-11-29 21:16 and 23:16:
 "the fastest place (US washington, 183 ms) again: exit IP none ... disconnected"; owner: "Yes, fix and merge").
-Offline: final_connect taken from the script and run in bash with Mysterium, WireGuard and the reach check faked.
+Offline: final_connect taken from the script and run in bash with Mysterium, WireGuard and the reach check faked. And no
+rule against shared exits (owner, 2026-12-07), with what stays of the 2026-12-05 ones (was tests/test_vpn_new_exit.py).
 
     python tests/test_vpn_final_connect.py      ends with FAILURES: n
 """
+import json
 import os
 import re
 import subprocess
+import sys
+import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = open(os.path.join(ROOT, "linux", "vpn_netns.sh"), encoding="utf-8").read()
@@ -59,22 +64,22 @@ T = "--ip-type residential --country CA --city toronto"
 C = "--ip-type residential --country US --city california"
 kept, conns, _ = run("5.5.5.5")
 checks.append(("the fastest place's exit on the first connect: kept", (kept, conns), ("5.5.5.5", [W])))
-kept, conns, err = run("none 5.5.5.5")
+kept, conns, _ = run("none 5.5.5.5")
 checks.append(("its first connect gave none (23:16): a second there, kept (was: disconnected)", (kept, conns),
                ("5.5.5.5", [W, W])))
-checks.append(("... the log says which try", "US washington (183 ms when measured) again, try 2: exit IP 5.5.5.5" in err,
-               True))
 kept, conns, _ = run("none none 6.6.6.6")
 checks.append(("two none in the fastest place: the next fastest place (Toronto, 693 ms)", (kept, conns),
                ("6.6.6.6", [W, W, T])))
 kept, conns, _ = run("7.7.7.7 8.8.8.9", taken="7.7.7.7")
 checks.append(("an exit in $taken (since 2026-11-30 only one that reached nothing earlier in this connect): not kept, "
                "connected again", (kept, conns), ("8.8.8.9", [W, W])))
-# (owner, 2026-11-30: "i don't care if the scraper runners share ip address. you don't have to do avoid vpn": no other
-#  tunnel's exit and no dropped one is left out; connect starts with nothing taken)
-checks.append(("connect leaves out no exit: another tunnel's and a dropped one are fine",
-               (bool(re.search(r'^\s*taken=""\s*$', SCRIPT, re.M)), "others_ips" in SCRIPT, "AVOID" in SCRIPT),
-               (True, False, False)))
+# (owner, 2026-11-30: "i don't care if the scraper runners share ip address. you don't have to do avoid vpn"; 2026-12-07:
+#  "im ok with overlap mysterium vpn ip addresses. please do not have a rule against that in the future": no other
+#  tunnel's exit, no dropped one and none another display or PC had is left out; connect starts with nothing taken)
+checks.append(("connect leaves out no exit: another tunnel's, a dropped one, another display's are fine",
+               (bool(re.search(r'^\s*taken=""\s*$', SCRIPT, re.M)),
+                [w for w in ("others_ips", "AVOID", "is_used", "used_ips", "strict_new", "USED_", "used_skips",
+                             "vpn_used_exits") if w in SCRIPT]), (True, [])))
 kept, conns, _ = run("7.7.7.7 8.8.8.9", dead="7.7.7.7")
 checks.append(("an exit that reaches nothing: not kept, connected again", (kept, conns), ("8.8.8.9", [W, W])))
 kept, conns, _ = run("none none none none 9.9.9.9")
@@ -102,8 +107,35 @@ checks.append(("known exit at 200 ms and 800 ms kept, a new one at 200 ms kept a
                "game answer not",
                (kept_at("1.1.1.1", 200), kept_at("1.1.1.1", 800), kept_at("2.2.2.2", 200), kept_at("2.2.2.2", 201),
                 kept_at("1.1.1.1", 9999)), ("yes", "yes", "yes", "no", "no")))
-checks.append(("connects per attempt: at most 4 measured + 3 re-picks (was 6 + 4)",
-               (re.search(r"^ATTEMPTS_MAX=(\d+)", SCRIPT, re.M).group(1), TRIES), ("4", "3")))
+
+# -- what stays of the 2026-12-05 exit rules (was tests/test_vpn_new_exit.py): vpn_quality.refresh keeps only the server's
+#    bad exits (its whole list of exits is no list to avoid), `forget`, new_display.sh forgetting its build exits
+sys.path.insert(0, ROOT)
+import vpn_quality as vq  # noqa: E402
+import sync_client  # noqa: E402
+TMP = tempfile.mkdtemp(prefix="mm_newexit_")
+vq.STATE_DIR = os.path.join(TMP, "state")
+vq.LOCAL = os.path.join(vq.STATE_DIR, "vpn_exits.jsonl")
+vq.BAD_FILE = os.path.join(vq.STATE_DIR, "bad.txt")
+vq.SERVER_BAD = os.path.join(vq.STATE_DIR, "server.json")
+os.makedirs(vq.STATE_DIR)
+with open(vq.LOCAL, "w") as f:
+    f.write(json.dumps({"event": "up", "ip": "1.1.1.1", "at": time.time()}) + "\n")
+saved = (sync_client.get, sync_client.load_config)
+sync_client.load_config = lambda: {}
+sync_client.get = lambda cfg, path, timeout=5: {"exits": [{"ip": "2.2.2.2"}, {"ip": "3.3.3.3"}], "bad": [{"ip": "3.3.3.3"}]}
+try:
+    vq.refresh()
+finally:
+    sync_client.get, sync_client.load_config = saved
+checks.append(("refresh: BAD_FILE the server's bad ones; no list of exits other displays had",
+               (open(vq.BAD_FILE).read().split(), sorted(os.listdir(vq.STATE_DIR)), hasattr(vq, "USED_FILE")),
+               (["3.3.3.3"], ["bad.txt", "server.json", "vpn_exits.jsonl"], False)))
+checks.append(("forget: down, its history emptied", bool(re.search(r'^forget\) "\$0" down "\$N"\n\s+rm -f "\$HIST"', SCRIPT,
+                                                                 re.M)), True))
+nd = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
+checks.append(("new_display.sh: a new display's build exits forgotten after the build, the server's bad list fetched first",
+               (nd.index("vpn forget") > nd.index("end_build_display\n"), "vpn_quality.py refresh" in nd), (True, True)))
 
 bad = 0
 for name, got, want in checks:

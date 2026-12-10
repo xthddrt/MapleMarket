@@ -1666,3 +1666,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    the same place 150 uses before PLAY); "Verifying" waited for after PLAY too. The keeper restarts nothing but a GPU
    hang while the runner's log has a new "downloading"/"updating the game (NN%)" line within DL_STALL_S (180 s): no
    dead-exit, moved-exit, no-room or failed-fix restart. 150's waits_on_purpose stays as it was.
+154. **Minimal test suite (2026-12-10).** Owner: "i want a minimal test suite". Cut dead and duplicate tests, merged small
+     ones into the test covering the same code, dropped source-text greps and constant pins. Kept every switched-off
+     feature's tests ("i might bring them back. like sales quote list tabs are important to me. and patrol, etc.").
+     Mac and Windows retired for good ("yes mac and windows retired for good"): their live scripts cut, with
+     order_now_live.py ("no i don't anymore"). Offline 190 -> 160 files, all passing; live scripts 61 -> 10.
+     Plan: research/test_trim/PLAN.md.

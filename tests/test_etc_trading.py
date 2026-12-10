@@ -50,8 +50,6 @@ check("... every other Etc item not untradeable or time-limited: those count",
       len([i for i in buy if game.get(i, (None, None))[1] == "Etc"]) > 200, True)
 check("tradeable_ids() (the fair model's groups, the scroll / NX refit): no Etc item, as before",
       [i for i in ids.values() if i in TI.tradeable_ids(db)], [])
-check("tradeable_ids(etc=True): with them, a cut one too (the store's names, its buy tally)",
-      all(TI.tradeable_ids(db, etc=True).get(i) == "etc" for i in list(ids.values()) + [ORE]), True)
 check("is_etc: an id or its text yes, Iron Ore too (on the not-traded list: not_traded); a scroll, None no",
       (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.not_traded(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
       (True, True, True, True, False, False))
@@ -65,7 +63,6 @@ def scroll_share(F):
     return min(BR.S_CEILING, 0.4656 + (0.9472 - 0.4656) / (1 + (14423 / F) ** 1.1202))
 
 
-check("S_CURVE_ETC, S_TOP_ETC: the 3.5% refit on the new fair of 2026-12-08", (BR.S_CURVE_ETC, BR.S_TOP_ETC), ((0.1478, 2_461, 8.0), 1.2))
 check("s_curve: an Etc or Use item's (Iron Ore too since 2026-12-06); any other the kind's as before",
       (BR.s_curve(True, SPORE), BR.s_curve(True, SCROLL), BR.s_curve(True, ORE), BR.s_curve(False, None)),
       ((0.1478, 1.2, 2_461, 8.0), (0.4656, 0.9472, 14_423, 1.1202), (0.1478, 1.2, 2_461, 8.0), (0.7869, 1.2, 337_403, 8.0)))
@@ -208,17 +205,17 @@ try:
                              {"slot": 1, "name": "Black Crystal Ore", "count": 45, "item_id": ORE2}]}
     try:
         store._BOUGHT_FOR["mtime"] = -1
-        # (now: one tier, the most mesos back if sold whatever the kind; owner, 2026-12-02: "going forward both stores just
-        #  list their highest liquidatable value items. instead of nx scrolls first")
+        # (now: by kind, each the cheapest by fair first; owner, 2026-12-09 22:20: "1. all the equipments ... AND any
+        #  non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first")
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
-        out_ = [n.split(":")[0] for n in notes if "slots with the most mesos back" in n]
-        check("equipment, stars and scrolls first, then Etc (owner, 2026-12-06: \"equip stars scroll then etc then nx\"): "
-              "the 18 scrolls take the 18 slots, by mesos back; the stars (less back), the Mushmom Spore (Etc, though "
-              "more back than any) and the NPC buy left out",
-              (store.KIND_TIERS, SPORE in [e["item_id"] for e in got],
-               sum(e["item_id"] in B for e in got), STARS in [e["item_id"] for e in got],
-               ORE2 in [e["item_id"] for e in got], len(got), "Subi Throwing Stars" in out_, len(out_)),
-              (False, False, 18, False, False, 18, True, 2))
+        ids_ = [e["item_id"] for e in got]
+        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)" in n)
+        check("equipment and stars first, then scrolls, then Etc, each the cheapest first (owner, 2026-12-09 22:20): the stars "
+              "and the 17 cheapest scrolls take the 18 slots; the dearest scroll and the Mushmom Spore (Etc, though more back "
+              "than any) left out, saying why; the NPC buy none",
+              (store.KIND_TIERS, STARS in ids_, sorted(i for i in ids_ if i in B) == B[:17], SPORE in ids_, ORE2 in ids_,
+               len(got), out_),
+              (False, True, True, False, False, 18, ["Mushmom Spore", "Scroll 17"]))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
               sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))

@@ -37,10 +37,6 @@ checks.append(("npc_buy: 600 ores (60,000 at the NPC) at 75 each, 15,000 more: a
     buyer.npc_buy(4010005, 75, 600), buyer.npc_buy(4010005, 76, 600)), (True, False)))
 checks.append(("... 250 ores at 60 each, exactly 10,000 more: a buy; at 61 (9,750): not", (
     buyer.npc_buy(4010005, 60, 250), buyer.npc_buy(4010005, 61, 250)), (True, False)))
-checks.append(("... 400 ores at 75 (10,000 more: not from 2026-12-03 to 12-07): a buy", buyer.npc_buy(4010005, 75, 400), True))
-checks.append(("... 1,000 ores at 76 (24,000 more, but only 24% under): not", buyer.npc_buy(4010005, 76, 1000), False))
-checks.append(("... 100 ores at 66 (3,400 more: a buy until 2026-11-26): not", buyer.npc_buy(4010005, 66, 100), False))
-checks.append(("... 20 ores (2,000) at 10 each: not (too little to be worth a trip)", buyer.npc_buy(4010005, 10, 20), False))
 checks.append(("... a scroll (NPC 1) or NX (none): never", (buyer.npc_buy(2040502, 0.1, 999), buyer.npc_buy(5000000, 1, 9)),
                (False, False)))
 
@@ -119,10 +115,6 @@ npc_trip._FORCED_AT[0] = 0.0
 checks.append(("an npc_only copy held forces an NPC trip (whatever it brings), not again within 30 min, none without one",
                (held_now, held_again, npc_trip.owner_held()), (True, False, False)))
 store.server_tab = _tab
-# the buyer keeps an order's purpose and serial with its buy (what the store reads back)
-src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "buyer.py"), encoding="utf-8").read()
-checks.append(("buy_order_now logs the order's purpose and serial",
-               '"purpose": order.get("purpose"), "serial": order.get("serial")}' in src, True))
 
 # the store's slots: an NPC buy with a market price is listed only in a slot nothing else needs (owner, 2026-11-29: "if it
 # ever gets listed then list it. but it is the bottom of the barrel priority vs nx and scrolls then equipments + stars")

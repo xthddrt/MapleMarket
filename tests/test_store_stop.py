@@ -89,9 +89,6 @@ checks.append(("the client's message names another slot (a scroll that missed): 
                (got[0], got[1].startswith(store.MISLISTED), "slot 9" in got[1]), (False, True, True)))
 store.PUT_CHECK[0] = True
 checks.append(("stop_now() without STOP_SEARCH", store.stop_now(), False))
-src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_open_live.py"), encoding="utf-8").read()
-checks.append(("store_open_live stops at once on add_listing's STOPPED, and with the window up before the plan",
-               ('why == store.STOPPED' in src, 'stop_for_order("set up")' in src), (True, True)))
 
 bad = 0
 for name, got_, want in checks:

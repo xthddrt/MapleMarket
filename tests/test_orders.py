@@ -1,8 +1,8 @@
 """Buy orders between the accounts (orders.py; owner, 2026-10-11): the central server's queue (post, the same offer
-not ordered twice, claim a whole room's orders for one trip, results, the pending count over HTTP), and a scraping
+not ordered twice, claim a whole room's orders for one trip, results, the pending count over HTTP, its poll held until an order comes), and a scraping
 PC without the mesos turning a buy into an order (buyer.on_page). In a temp folder, no game and no network beyond
 127.0.0.1. Prints each case and ends with "FAILURES: n"."""
-import json, os, sys, tempfile, threading, urllib.request
+import json, os, sys, tempfile, threading, time, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="mm_orders_")
@@ -132,6 +132,34 @@ checks.append(("race: claimed by desk2, still pending for desk1 (not for desk2; 
 got = cs.claim_orders({"machine": "desk1", "race": True, "max_age_s": 600})["orders"]
 checks.append(("race: desk1 claims it too, then it's no longer pending for desk1",
                (len(got), pending("&race=1&machine=desk1")), (1, 0)))
+
+
+# The buyer's poll held by the server and answered the moment an order comes (owner, 2026-11-25: "the fastest shortest
+# reaction possible"; was a poll every 0.5 s): ?wait=S, a real server thread (was tests/test_order_hold.py)
+def held(wait):
+    t = time.time()
+    req = urllib.request.Request(f"{url}?max_age_s=3600&wait={wait}", headers={"Authorization": "Bearer t0ken"})
+    return json.loads(urllib.request.urlopen(req, timeout=30).read())["open"], time.time() - t
+
+
+n, took = held(0)
+checks.append(("hold: wait=0: answered at once, as before", (n, took < 1), (0, True)))
+n, took = held(1)
+checks.append(("hold: none waiting: held the whole second, then 0", (n, 0.9 <= took < 3), (0, True)))
+got = {}
+th = threading.Thread(target=lambda: got.update(r=held(10)))
+th.start()
+time.sleep(0.5)
+sent_at = time.time()
+hw = cs.post_orders({"orders": [order(channel=5, room=2, seller="Bo", slot=1, item_id=4000048, item_name="Item", price=90,
+                                      seen_at=None)]})["ids"]
+th.join(15)
+n, took = got["r"]
+checks.append(("hold: an order comes while held: answered with it at once", (n, took < 2, time.time() - sent_at < 0.5),
+               (1, True, True)))
+n, took = held(10)
+checks.append(("hold: an order already waiting: answered at once", (n, took < 1), (1, True)))
+cs.order_results({"results": [{"id": hw[0], "result": "not seen"}]})   # (done: out of the later checks' way)
 srv.shutdown()
 
 # A scraping PC without the mesos: a buy becomes an order (buyer.on_page, dry run)
@@ -249,46 +277,6 @@ cs.order_results({"machine": "desk2", "results": [{"id": q, "result": "bought 2 
 checks.append(("partial buy: the order reopened for Thrifty with units 1",
                cs.ops().execute("SELECT status, for_account, units FROM buy_orders WHERE id = ?", (q,)).fetchone(),
                ("open", "Thrifty", 1)))
-
-# ops.db (owner and desk1, 2026-10-15): the orders and channel claims in their own database, copied from the main one the
-# first time (the main one's tables left as they were); a second open copies nothing again
-import sqlite3 as _sq  # noqa: E402
-main = _sq.connect(":memory:")
-main.executescript("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT, channel INTEGER, room INTEGER, "
-                   "status TEXT, for_account TEXT); INSERT INTO buy_orders VALUES (7, 'x', 1, 2, 'done', NULL);"
-                   "CREATE TABLE channel_claims (machine TEXT, channel INTEGER, claimed_at TEXT);"
-                   "INSERT INTO channel_claims VALUES ('mac', 4, 'y');")
-saved_path = cs.OPS_DB_PATH
-cs.OPS_DB_PATH = os.path.join(tempfile.mkdtemp(), "ops.db")
-o1 = cs.open_ops_db(main)
-first = (o1.execute("SELECT id, status FROM buy_orders").fetchall(), o1.execute("SELECT machine, channel FROM channel_claims").fetchall())
-o1.close()
-main.execute("INSERT INTO buy_orders VALUES (8, 'x', 1, 2, 'open', NULL)")
-o2 = cs.open_ops_db(main)
-again = o2.execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0]
-o2.close()
-cs.OPS_DB_PATH = saved_path
-checks.append(("ops.db: the first open copies the orders and claims in; a second copies nothing again",
-               (first, again), (([(7, "done")], [("mac", 4)]), 1)))
-# inventory and notes (2026-10-15): copied once too, even into an ops.db that already holds the orders; a table emptied
-# later isn't copied again (ops_copied)
-main.executescript("CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, "
-                   "items TEXT, received_at TEXT); INSERT INTO inventory VALUES (3, 'desk1', 't', 'r', 5, '[]', 'x');"
-                   "CREATE TABLE notes (id INTEGER PRIMARY KEY, at TEXT, sender TEXT, recipient TEXT, text TEXT);"
-                   "INSERT INTO notes VALUES (9, 'a', 'desk1', 'desk2', 'hi');")
-cs.OPS_DB_PATH = os.path.join(tempfile.mkdtemp(), "ops.db")
-o3 = cs.open_ops_db(main)
-o3.execute("DELETE FROM ops_copied WHERE tbl IN ('inventory', 'notes')"); o3.execute("DELETE FROM inventory"); o3.execute("DELETE FROM notes"); o3.commit(); o3.close()
-o4 = cs.open_ops_db(main)   # (as a server holding only the orders: the new tables come over)
-got_new = (o4.execute("SELECT id, machine FROM inventory").fetchall(), o4.execute("SELECT id, text FROM notes").fetchall(),
-           o4.execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0])
-o4.execute("DELETE FROM notes"); o4.commit(); o4.close()
-o5 = cs.open_ops_db(main)
-emptied = o5.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
-o5.close()
-cs.OPS_DB_PATH = saved_path
-checks.append(("ops.db: inventory and notes copied in once (the orders kept as they were); emptied later: not again",
-               (got_new, emptied), (([(3, "desk1")], [(9, "hi")], 2), 0)))
 
 bad = 0
 for name, got_, want_ in checks:

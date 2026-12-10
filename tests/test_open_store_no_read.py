@@ -12,6 +12,8 @@ import runpy
 import sys
 import time
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import packet_shop  # noqa: E402
 import shop_reader as sr  # noqa: E402
@@ -21,7 +23,8 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_open_li
 time.sleep = lambda s: None
 sr.find_game_window = lambda: 1
 sr.bring_to_front = lambda hwnd: None
-sr.grab = lambda hwnd: "frame"
+FRAME = np.zeros((768, 1366, 3), np.uint8)   # (a blank screen: the window's first page reads as empty rows)
+sr.grab = lambda hwnd: FRAME
 sr.find_anchor = lambda frame: (400, 180)
 store.is_own_store = lambda frame, anchor: True
 checks = []
