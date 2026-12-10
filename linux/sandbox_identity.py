@@ -15,10 +15,13 @@ own too since 2026-12-05 (win_user: new identities; sandbox.sh gives it to every
 
     python3 linux/sandbox_identity.py save-marks STATE_DIR PREFIX  the prefix's marks saved to the folder of the account that ran
                                                                     last (linux/new_display.sh, before it sets a prefix aside)
-    python3 linux/sandbox_identity.py rehardware STATE_DIR ACCOUNT PREFIX [--force]
+    python3 linux/sandbox_identity.py rehardware STATE_DIR ACCOUNT PREFIX [--force] [--all]
                                                                     an existing account's board, BIOS, graphics name, RAM, install
-                                                                    date, Windows user name and LAN address made again for this PC (only on the
-                                                                    owner's word; refused once the game has run in the prefix)
+                                                                    date, Windows user name and LAN address made right for this PC:
+                                                                    what doesn't fit or is missing (--all: every one); only on the
+                                                                    owner's word; refused once the game has run in the prefix unless
+                                                                    --force (then its profile folder renamed too)
+    python3 linux/sandbox_identity.py misfits STATE_DIR ACCOUNT    what of the account's identity doesn't fit this PC
 
 Migration: the identity in use before this protocol (STATE/machine-id and STATE/mac, host name "maple", the prefix's
 own MachineGuid) only ever went with one account in the sandbox; it becomes the identity of the account given the
@@ -609,7 +612,7 @@ def game_has_run(prefix):
         return False
 
 
-def adopt_win_user(prefix, user):
+def adopt_win_user(prefix, user, force=False):
     """The prefix's one profile folder (C:\\users\\<name>, made by wineboot under the PC's login name when the display was built)
     becomes C:\\users\\<user>, with the paths that name it in the three registry files (Wine doesn't rewrite them when the name
     changes: tested, the shell folders, TEMP and the profile list kept the old one); with no wineserver running, as write_reg.
@@ -625,7 +628,7 @@ def adopt_win_user(prefix, user):
         return ""
     if len(have) != 1:
         return f"several profile folders ({', '.join(have)}): left as they are"
-    if game_has_run(prefix):
+    if game_has_run(prefix) and not force:   # (force: rehardware --force, the owner's word; the launcher's paths rewritten)
         return f"the game has run here under '{have[0]}': that profile is left as it is"
     old = have[0]
     os.rename(os.path.join(users, old), os.path.join(users, user))
@@ -676,30 +679,65 @@ def rewrite_profile_files(profile, old, new):
     return changed
 
 
-def rehardware(state, account, prefix, force=False):
-    """An existing account's made-up hardware made again for this PC (owner's word, one account at a time): its board, BIOS,
-    graphics name, RAM, install date and Windows user name now from this PC's CPU and card; the machine-id, MAC, host name and
-    MachineGuid stay (they are the account). The old identity.json kept beside it. Refused when the game has run in the prefix
-    (the same account has already shown Nexon the old machine) unless force. Returns the identity folder."""
+def misfits(ident, era=None, gpu=None):
+    """What of an identity doesn't fit this PC or is missing: "board" (a board not of this CPU's era, or an install date outside
+    it), "gpu" (not the card's own Windows name), "ram" (outside RAM_KB), "win_user", "lan" (none: the PC's login name and pasta's
+    10.0.2.15, the same in every sandbox made before 2026-12-05)."""
+    era = cpu_era() if era is None else era
+    boards = {b["board_name"] for b in BOARDS_BY_ERA.get(era) or BOARDS}
+    lo, hi = INSTALL_DATES_BY_ERA.get(era, INSTALL_DATES)
+    hw = ident.get("hw") or {}
+    out = []
+    if (ident.get("dmi") or {}).get("board_name") not in boards or not lo <= int(ident.get("install_date") or 0) < hi:
+        out.append("board")
+    if hw.get("gpu") != gpu_name(gpu):
+        out.append("gpu")
+    if not RAM_KB[0] <= int(hw.get("ram_kb") or 0) < RAM_KB[1]:
+        out.append("ram")
+    out += [k for k in ("win_user", "lan") if not ident.get(k)]
+    return out
+
+
+def rehardware(state, account, prefix, force=False, every=False):
+    """An existing account's made-up hardware made right for this PC (owner's word): what doesn't fit or is missing (misfits:
+    its board, BIOS and install date when the board isn't of this CPU's era; the graphics name; the RAM; a Windows user name and a
+    LAN address of its own), the rest kept, so the account changes as little as it can (owner, 2026-12-10: "make sure all wayland
+    sandbox are unique and different from each other but consistent ... all reasonable and consistent"); every: all of them made
+    again. The machine-id, MAC, host name and MachineGuid stay (they are the account). The old identity.json kept beside it.
+    Refused when the game has run in the prefix (the same account has already shown Nexon the old machine) unless force; with
+    force, its profile folder is renamed to the new Windows user too (adopt_win_user: the registry and the launcher's settings).
+    Returns the identity folder."""
     d = os.path.join(state, "id", slug(account))
     f = os.path.join(d, "identity.json")
     with open(f) as fh:
         ident = json.load(fh)
     if game_has_run(prefix) and not force:
         raise SystemExit(f"{account}: the game has run in {prefix}: the account has shown Nexon its old hardware (--force to make it again)")
-    shutil.copy2(f, f + time.strftime(".before-rehardware-%Y%m%d-%H%M%S"))
-    for key in ("dmi", "hw", "install_date", "win_user", "lan"):
-        ident.pop(key, None)
     era = cpu_era()
-    ident.update(dmi=new_dmi(era), hw=new_hw(), install_date=new_install_date(era),
-                 win_user=new_win_user(taken_win_users(state)), lan=new_lan())
+    redo = ["board", "gpu", "ram", "win_user", "lan"] if every else misfits(ident, era)
+    if not redo:
+        return ensure(state, account, prefix, force_profile=force)
+    shutil.copy2(f, f + time.strftime(".before-rehardware-%Y%m%d-%H%M%S"))
+    if "board" in redo:
+        ident.update(dmi=new_dmi(era), install_date=new_install_date(era))
+    hw = dict(ident.get("hw") or {}, cpu="")
+    if "gpu" in redo:
+        hw["gpu"] = gpu_name()
+    if "ram" in redo:
+        hw["ram_kb"] = new_hw()["ram_kb"]
+    ident["hw"] = hw
+    if "win_user" in redo:
+        ident["win_user"] = new_win_user(taken_win_users(state) - {ident.get("win_user") or ""})
+    if "lan" in redo:
+        ident["lan"] = new_lan()
+    print(f"sandbox_identity: {account}: made again: {', '.join(redo)}", file=sys.stderr)
     with open(f + ".tmp", "w") as out:
         json.dump(ident, out, indent=1)
     os.replace(f + ".tmp", f)
-    return ensure(state, account, prefix)
+    return ensure(state, account, prefix, force_profile=force)
 
 
-def ensure(state, account, prefix):
+def ensure(state, account, prefix, force_profile=False):
     """The account's identity folder (made, or taken over from the identity in use before, the first time), its values
     written into the prefix's registry."""
     ids = os.path.join(state, "id")
@@ -751,7 +789,7 @@ def ensure(state, account, prefix):
     if ident.get("win_user"):
         with open(win_user_file, "w") as out:
             out.write(ident["win_user"] + "\n")
-        said = adopt_win_user(prefix, ident["win_user"])
+        said = adopt_win_user(prefix, ident["win_user"], force=force_profile)
         if said:
             print(f"sandbox_identity: Windows user {ident['win_user']}: {said}", file=sys.stderr)
     elif os.path.exists(win_user_file):
@@ -848,8 +886,11 @@ if __name__ == "__main__":
         print(region(*sys.argv[2:]))
     elif len(sys.argv) == 4 and sys.argv[1] == "save-marks":
         print(save_markers(*sys.argv[2:]) or "")
-    elif len(sys.argv) in (5, 6) and sys.argv[1] == "rehardware":
-        print(rehardware(*sys.argv[2:5], force=sys.argv[5:] == ["--force"]))
+    elif len(sys.argv) >= 5 and sys.argv[1] == "rehardware" and set(sys.argv[5:]) <= {"--force", "--all"}:
+        print(rehardware(*sys.argv[2:5], force="--force" in sys.argv[5:], every="--all" in sys.argv[5:]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "misfits":
+        d = os.path.join(sys.argv[2], "id", slug(sys.argv[3]), "identity.json")
+        print(", ".join(misfits(json.load(open(d)))) or "nothing: every piece fits this PC")
     elif len(sys.argv) == 4:
         print(ensure(*sys.argv[1:]))
     else:

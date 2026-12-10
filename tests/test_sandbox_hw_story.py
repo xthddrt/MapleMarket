@@ -161,6 +161,29 @@ try:
     except SystemExit:
         refused = True
     checks.append(("rehardware where the game has run: refused (the owner's --force)", refused, True))
+    # (owner, 2026-12-10: "make sure all wayland sandbox are unique and different from each other but consistent"): an identity
+    # whose board and card already fit keeps them and gets only its own Windows user and LAN; --force renames a played profile
+    fit = dict(old, dmi={**si.COMMON, **si.BOARDS_BY_ERA["lga1151a"][0], "board_serial": "23001"},
+               hw={"cpu": "", "gpu": "Intel(R) HD Graphics 530", "ram_kb": 16300000},
+               install_date=si.INSTALL_DATES_BY_ERA.get("lga1151a", si.INSTALL_DATES)[0] + 1000)
+    json.dump(fit, open(os.path.join(idd, "identity.json"), "w"))
+    checks.append(("misfits: a board and card of this PC: only the user name and LAN missing", si.misfits(fit), ["win_user", "lan"]))
+    p3 = prefix("rehw-force", played=True)
+    app = os.path.join(p3, "drive_c", "users", "mini-5", "AppData", "Roaming", "NexonLauncher")
+    os.makedirs(app)
+    open(os.path.join(app, "apps-settings.db"), "w").write('{"downloadPath": "C:\\\\users\\\\mini-5\\\\AppData\\\\Roaming"}')
+    si.rehardware(state, "new@example.com", p3, force=True)
+    new = json.load(open(os.path.join(idd, "identity.json")))
+    app = os.path.join(p3, "drive_c", "users", new["win_user"], "AppData", "Roaming", "NexonLauncher")
+    checks.append(("rehardware --force on a fitting, played one: board, BIOS, date, card and RAM kept; a user name and LAN of its own; "
+                   "the played profile renamed, the launcher's path with it",
+                   ([new[k] == fit[k] for k in ("dmi", "hw", "install_date", "machine_id", "mac")], new["win_user"] in si.WIN_USERS,
+                    bool(new.get("lan", {}).get("addr")), sorted(os.listdir(os.path.join(p3, "drive_c", "users"))) == ["Public", new["win_user"]],
+                    "users\\\\" + new["win_user"] in open(os.path.join(app, "apps-settings.db")).read()),
+                   ([True] * 5, True, True, True, True)))
+    before = json.load(open(os.path.join(idd, "identity.json")))
+    si.rehardware(state, "new@example.com", p3, force=True)
+    checks.append(("... again: nothing left to redo, nothing changed", json.load(open(os.path.join(idd, "identity.json"))) == before, True))
 finally:
     si.cpu_era, si.real_gpu = real
 
