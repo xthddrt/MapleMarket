@@ -2931,8 +2931,11 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
 FRESH_SQL = channel_age.fresh_sql()   # (an empty visit cut short is not fresh: channel_age.fresh_sql)
 ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
 #                      None: no channel reached (an error, a refusal)
-ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 1))   # a room crawled completely this recently in the same
+ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 0.5))   # a room crawled completely this recently in the same
 # channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
+# (30 s since 2026-12-10, was 1 min; owner: "i think we should shorten it from 1min to 30 seconds", after home-2-G took
+#  channel 2 12 s after mini-3-6's full pass and skipped only rooms 4, 5, 6 and 12, the ones under a minute old: a busy
+#  channel's pass takes ~2.5 min, so a 1-minute window split it; OWNER_DECISIONS 136)
 # (1 min since 2026-12-04, was 5; owner: "make it every room crawled in the last 1 minute never triggers background
 #  pick": with the fleet every channel's rooms were ~6 min old, and 56 of mini-4.2's 294 channel changes that day found
 #  every room crawled within 5 min, an empty sweep and a pick again, e.g. channel 39 three times at 18:34, 47 s)
@@ -3700,7 +3703,7 @@ def _main(argv=None):
             fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
             todo = [r for r in rooms if r not in fresh]
             if fresh & set(rooms):
-                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN:.0f} min: "
+                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN * 60:.0f} s: "
                       "not again")
             # (the skip rule: the rooms the server left out of this pass, few shops and none new; never all of them,
             #  a channel change for nothing: then the one visited longest ago is kept)

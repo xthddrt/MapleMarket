@@ -446,7 +446,7 @@ try:
             if room_mover.ROOMS_TODO[0] == 0 and time.time() - started < 120:
                 # (every room crawled in the last ROOM_FRESH_MIN: nothing due, not stuck; 2026-11-27 05:15 on :7 three
                 #  such passes restarted the game for nothing. A minute's wait, then the next pass)
-                print(f"=== pass {n}: every room was crawled in the last {room_mover.ROOM_FRESH_MIN:.0f} min; "
+                print(f"=== pass {n}: every room was crawled in the last {room_mover.ROOM_FRESH_MIN * 60:.0f} s; "
                       "waiting a minute", flush=True)
                 time.sleep(60)
                 continue

@@ -1488,3 +1488,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    discount if the lowest was 5% lower than fair or more". list_rule.target: the lowest other offer of the 30 minutes
    under fair but not 2.5% under: 0.975 x fair; 2.5% to 5% under: at that offer; 5% or more under: 0.95 x fair (MOST_UNDER),
    never lower; then the store's rounding down. Was 0.975 x fair for any offer under fair (118).
+136. **Room memory 30 seconds (2026-12-10)**: home-2-G took channel 2 at 19:33 CST, 12 s after mini-3-6's full pass,
+   and skipped only rooms 4, 5, 6 and 12 (the ones under a minute old; a busy channel's pass takes ~2.5 min). Owner:
+   "i think we should shorten it from 1min to 30 seconds". room_mover.ROOM_FRESH_MIN 0.5 (was 1 since 2026-12-04): a
+   room any PC crawled completely in the last 30 s isn't crawled again when a channel starts. Runner-side only.

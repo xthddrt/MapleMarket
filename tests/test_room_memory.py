@@ -40,10 +40,11 @@ sync_client.load_config = lambda: {}
 sync_client.get = lambda cfg, path, timeout=15: cov
 check("this PC's room 1 and another PC's room 7 (10 min ago); not room 8 (60 min) nor channel 6's",
       sorted(rm.recently_crawled(db, 5, 30, log=lambda *a: None)), [1, 7])
-# The window itself: 1 min since 2026-12-04 (owner: "make it every room crawled in the last 1 minute never triggers
-# background pick"; 5 min since 2026-11-27, was 30)
-check("ROOM_FRESH_MIN is 1 min (unless MM_ROOM_FRESH_MIN sets it)",
-      rm.ROOM_FRESH_MIN if "MM_ROOM_FRESH_MIN" not in os.environ else 1.0, 1.0)
+# The window itself: 30 s since 2026-12-10 (owner: "i think we should shorten it from 1min to 30 seconds"); 1 min since
+# 2026-12-04 (owner: "make it every room crawled in the last 1 minute never triggers background pick"); 5 min since
+# 2026-11-27, was 30
+check("ROOM_FRESH_MIN is 30 s (unless MM_ROOM_FRESH_MIN sets it)",
+      rm.ROOM_FRESH_MIN if "MM_ROOM_FRESH_MIN" not in os.environ else 0.5, 0.5)
 cov["rooms"].append([5, 11, iso(3), None])   # another PC, 3 min ago
 rm._COVERAGE[1] = None   # (room_mover.coverage keeps the server's answer COVERAGE_REUSE_S: asked again here)
 empty = sqlite3.connect(":memory:")
