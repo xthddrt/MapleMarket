@@ -11,3 +11,10 @@ onnxruntime==1.30.0
 python-xlib==0.33             # game_io/linux.py: windows, screenshots, XTest input
 pynput==1.8.2                 # the F8/F10 hotkeys (its X11 backend; it also installs evdev)
 cryptography==50.0.2         # packet_proxy.py: the client side of the game connection (AES-OFB, the opcode table)
+# Statistics and charts for the sessions' own analysis (owner, 2026-12-10: "add matplotlib and all python pandas numpy
+# and stuff to the maplemarket repo. we need fast statistics and visualization"). The runners don't import them, and a
+# pull installs nothing: a PC gets them with the install line above (or pip install these three into its .venv).
+# Tested beside numpy 2.5.3 on Python 3.12.3 (2026-12-10).
+pandas==3.1.2
+scipy==1.18.1
+matplotlib==3.11.2
