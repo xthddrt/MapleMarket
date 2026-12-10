@@ -1492,6 +1492,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    and skipped only rooms 4, 5, 6 and 12 (the ones under a minute old; a busy channel's pass takes ~2.5 min). Owner:
    "i think we should shorten it from 1min to 30 seconds". room_mover.ROOM_FRESH_MIN 0.5 (was 1 since 2026-12-04): a
    room any PC crawled completely in the last 30 s isn't crawled again when a channel starts. Runner-side only.
+137. **No Esc after a buy in a crawled shop (2026-12-10)**: Brahma's buy at ch31 FM1 (20:02 CST) went through the
+   room crawl (the fast buy's click missed: the room's view was from before the patch, signs drawn 6 px left since);
+   the crawl closed the shop with Esc, which after a buy's boxes opens the game's menu instead (9 such closes that
+   day, each right after a buy). Owner: "it wasn't smooth ... see if theres anything that we need to fix", then "Fix
+   both, restart". room_crawler.close_read_shop: after a buy (AFTER_BUY) LEAVE STORE's middle at once, never Esc, as
+   the fast buy's leave. The traders' room_views.json entries learned before the patch were moved 6 px (dx -6) by hand
+   once, so fast buys find their shops again. Runner-side only.
 138. **Brahma buyer only, Counterfeits off for the storage lesson (2026-12-10)**: owner: "keep brahma as just a buyer
    only. stop the runner and keeper for counterfeits and record me as i show you how to use the storage to do inventory
    management. so in this time period only 1 account is buyer seller and that is brahma". Config "role": "buyer_only"

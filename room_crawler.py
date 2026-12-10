@@ -752,6 +752,18 @@ def close_by_packet(hwnd, t_opened):
     return False
 
 
+def close_read_shop(hwnd, via_packets, t_opened):
+    """Close a shop the crawl just read: True by Esc and the client's leave (close_by_packet), False the screen way
+    (leave_shop), None when it's still open. After a buy in it (AFTER_BUY) never Esc: the buy's boxes took the keyboard
+    from the shop window, so Esc opened the game's menu at the lower right and the first click on LEAVE STORE only
+    closed that menu (Brahma, ch31 FM1, 2026-12-09 20:02, owner: "when it finished buy the esc was pressed or something
+    and a menu in the lower right popped up"; 9 such closes that day, each right after a buy): LEAVE STORE's middle at
+    once, as the fast buy's leave does."""
+    if via_packets and not AFTER_BUY and close_by_packet(hwnd, t_opened):
+        return True
+    return False if leave_shop(hwnd, quick=True) else None
+
+
 def leave_shop(hwnd, quick=False):
     """Close the open shop: press Esc (no mouse movement needed); if the shop is still open after
     about a second, click LEAVE STORE instead. Twice, before giving up. A black screenshot says
@@ -2521,11 +2533,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.remove(other)
             else:
                 set_outcome((x, y), "logged", save(scan, (x, y)))
-            if via_packets and close_by_packet(hwnd, t_opened):
-                left_by_packet = True
-            elif not leave_shop(hwnd, quick=True):
+            closed = close_read_shop(hwnd, via_packets, t_opened)
+            if closed is None:
                 print("  LEAVE STORE didn't close the shop; stopping")
                 break
+            left_by_packet = closed
             if verdict == "other":
                 # This sign's own shop is still to be read: once more, on its other spot.
                 if not misclicked.get(i):
