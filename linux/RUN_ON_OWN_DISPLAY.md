@@ -313,9 +313,16 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   (tested), so `sandbox.sh` gives every program inside `USER` and `LOGNAME` and this uid's passwd line that name; the prefix's one
   profile folder, made under the PC's login name by the build's `wineboot`, is renamed with every registry path naming it (Wine
   doesn't rewrite them: tested) at the start, only where the game has never run. Still the PC's login name: the paths
-  `/home/<login>/...` (`HOME`, `WINEPREFIX`, Wine's `Z:` drive). An existing account redone, only on the owner's word, one at a
-  time (refused once the game has run in its prefix; its machine-id, MAC, host name and MachineGuid stay; the old file kept):
-  `python3 linux/sandbox_identity.py rehardware ~/.config/maple-sandbox-N ACCOUNT ~/.wine-nexon-N`, with the sandbox stopped.
+  `/home/<login>/...` (`HOME`, `WINEPREFIX`, Wine's `Z:` drive). An existing account made right, only on the owner's word
+  (owner, 2026-12-10: "make sure all wayland sandbox are unique and different from each other but consistent"): `misfits` says
+  what of it doesn't fit this PC or is missing (a board or install date not of this CPU's era, a graphics name not the card's own,
+  RAM out of range, no Windows user, no LAN address), `rehardware` redoes those only (`--all`: every piece); its machine-id, MAC,
+  host name and MachineGuid stay; the old file kept. Refused once the game has run in its prefix unless `--force`, which also
+  renames the played profile folder (the registry's paths and the launcher's apps-settings.db download path; nothing else in a
+  profile names it, checked on four played prefixes 2026-12-10):
+  `python3 linux/sandbox_identity.py misfits ~/.config/maple-sandbox-N ACCOUNT`, then
+  `python3 linux/sandbox_identity.py rehardware ~/.config/maple-sandbox-N ACCOUNT ~/.wine-nexon-N [--force]`, with the sandbox
+  stopped (no wineserver of the prefix). ACCOUNT is the identity folder's name (an empty "account" field reads as "default").
   `tests/test_sandbox_hw_story.py`.
   **A LAN address of its own (2026-12-05; owner: "iovation can this be adjusted for each wayland sandbox to be
   unique?", "Yes, build it")**: Nexon's Create Your New Account sends iovation's device fingerprint, made in the launcher's browser (not

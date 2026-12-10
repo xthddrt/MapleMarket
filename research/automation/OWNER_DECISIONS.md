@@ -1618,3 +1618,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    by Nexon 2026-12-09 13:09 and its display deleted; owner: "i made it a new account so it shoould be mini-8.2 and the
    everythingbread is now defunct". mini-8-7 (:7) shows as mini-8.2 and takes mini-8-5's place in set 1; mini-8-5 is
    off the PCs tab (PCS_RETIRED).
+149. **Every sandbox identity unique and consistent (2026-12-10 00:35 CST, linux-home-2)**: owner, after the audit showed
+   the identities made before 2026-12-05 had no Windows user or LAN address of their own (the PC's login 'main' and
+   pasta's 10.0.2.15, the same in each) and two claimed a B760 board and "UHD Graphics 730" this PC's Core Ultra and card
+   can't have: "ok we make sure all wayland sandbox are unique and different from each other but consistent with the actual
+   identity piecies are all reasonable and consistent". sandbox_identity.rehardware now redoes only what doesn't fit or is
+   missing (misfits), and with --force renames a played profile folder (registry and the launcher's download path).
+   Done here with --force, each sandbox stopped first: Counterfeits (:8) and Illusionists (:9) board, BIOS, install date,
+   graphics name, Windows user, LAN; linux-home-2-F (:7) and linux-home-2-G (:10) Windows user and LAN only (their boards
+   already fit). linux-home-2-I (:6) and Brahma (:11) already fit. After: every identifying value differs between the six
+   (user, LAN, machine-id, MAC, host name, GUID, router MAC, board serial, RAM, install date); display_walls "nothing
+   shared"; :7 and :8 audit all PASS. Board models repeat (B860M D3HP on four), as real boards do.
