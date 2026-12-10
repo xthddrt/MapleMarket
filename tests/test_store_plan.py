@@ -87,9 +87,10 @@ store.equip_fair = lambda item_id, copy, *_: 350_000.0
 _rowers = {"equip": [{"slot": k, "name": "Rower", "count": 1, "item_id": 1462007, "why": "ok", "copy": {"stats": st}}
                      for k, st in enumerate(("WATK 75", "WATK 75", "WATK 77"))]}
 chosen, notes = store.plan(_rowers, feed, buys)
-checks.append(("two identical Rowers and one with other stats: one of the twins and the other listed, the second twin not",
+checks.append(("two identical Rowers and one with other stats: all three listed (owner, 2026-12-09 23:10: \"in terms of "
+               "listing for equipments, there is no need to try to avoid duplicates\"; one of the twins till then)",
                (sorted(e["slot"] for e in chosen if e["name"] == "Rower"), sum("one already in the store" in n for n in notes)),
-               ([0, 2], 1)))
+               ([0, 1, 2], 0)))
 chosen, _ = store.plan({"setup": [{"slot": k, "name": "Chair", "count": 1, "item_id": 3010000, "why": "ok"} for k in range(2)]},
                        {**feed, 3010000: {"item_id": 3010000, "fair": 50_000}}, buys)
 checks.append(("two of a Set-up item (a chair): one listed", [e["name"] for e in chosen], ["Chair"]))
@@ -363,9 +364,10 @@ checks.append(("tiers: 16 NX: and the 2 most valuable of equipment and stars (90
 store.KIND_TIERS = False
 checks.append(("5 NX: and every piece of equipment and the stars (room for them all)", _pick(5),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
-checks.append(("... with one piece already in the store (filled again after a stop): the rest",
+checks.append(("... with one piece already in the store (filled again after a stop): every piece still (copies of equipment "
+               "may stand side by side since 2026-12-09)",
                _pick(5, listed=[{"item_name": "Gear 2", "price": 489_999, "quantity": 1}]),
-               ["Gear 0", "Gear 1", "Subi Throwing-Stars"]))
+               ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
 store.SLOTS, store.equip_fair, store._copy_key = _saved
 
 # The store's list checked before opening (owner, 2026-11-28: "its ok if it happens but no need to get stuck here. just

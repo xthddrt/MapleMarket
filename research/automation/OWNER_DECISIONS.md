@@ -1574,4 +1574,6 @@ this file behind the live code); each cites the commit that carries the owner's 
    fullest tab first; the NPC-only items still last; the store still shows its rows the dearest first). Storage
    (storage_policy): a seller about to list keeps 18 equipment and star and bullet sets, the dearest stored; before
    listing with under 18 of them, the cheapest stored come out up to 18, then 141's take-out (under 18 items: each tab
-   back to 25).
+   back to 25). Then (23:10): "in terms of listing for equipments, there is no need to try to avoid duplicates. just
+   list the cheapest 18 you can get": equipment copies alike may stand side by side (the 2026-11-27 one-of-each rule
+   now for NX, star and bullet sets and Set-up items only).
