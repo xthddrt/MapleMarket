@@ -1483,3 +1483,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    (the buyer at 29 in a tab swaps with a seller under 29, ROOM_AT or not); trader_state sends each trader's tabs.
    Stores: top_tab, the limited tab holding the most items on any live account (this one's inventory, the others' last
    beats), goes ahead of everything, the NX-first one-off too; replaces NEARLY_FULL (own tab at 24+).
+135. **List 2.5% to 5% under fair by the lowest offer (2026-12-10)**: after Brahma's store showed 10 of 18 items over
+   another seller's lowest offer: "use 2.5% discount if there was a lowest offer 30min ago was lower. and up to 5%
+   discount if the lowest was 5% lower than fair or more". list_rule.target: the lowest other offer of the 30 minutes
+   under fair but not 2.5% under: 0.975 x fair; 2.5% to 5% under: at that offer; 5% or more under: 0.95 x fair (MOST_UNDER),
+   never lower; then the store's rounding down. Was 0.975 x fair for any offer under fair (118).

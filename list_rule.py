@@ -1,13 +1,16 @@
-"""Our stores' list price: fair, or 2.5% under fair when another seller offers it for less (owner, 2026-12-09, late:
-"in terms of selling listing price adjustment, lets just do this. you list at fair. so no more list above fair to the
-lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at fair * .975";
-OWNER_DECISIONS 118, in place of 113's steps above fair).
+"""Our stores' list price: fair, or 2.5% to 5% under fair when another seller offers it for less (owner, 2026-12-09,
+late: "in terms of selling listing price adjustment, lets just do this. you list at fair. so no more list above fair to
+the lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at fair * .975";
+OWNER_DECISIONS 118, in place of 113's steps above fair; 2026-12-10: "use 2.5% discount if there was a lowest offer 30min
+ago was lower. and up to 5% discount if the lowest was 5% lower than fair or more", OWNER_DECISIONS 135).
   fair          what the store lists at: an item's fair in the pricing feed; an equipment copy's own price
                 (store.equip_fair: its fair by its stats, after its two price-down rules)
   lowest offer  the cheapest unsold offer of the same item (equipment: an identical copy, same stats and slots left)
                 from another seller read in the last 30 minutes, our own stores and what we ordered left out: the
                 server's low_offers.Store, asked once per store set-up (POST /api/lows; store.list_lows)
-  an offer under fair   UNDER_FAIR x fair
+  an offer under fair, but not 2.5% under      UNDER_FAIR x fair (2.5% under)
+  an offer 2.5% to 5% under fair               at that offer
+  an offer 5% or more under fair               MOST_UNDER x fair (5% under, never lower)
   otherwise             fair (no offer read in the 30 minutes, none under fair, or no answer from the server)
 then the store's rounding (buy_rule.store_price: 3 leading digits, then 9s, down), which the caller passes in.
 MODE: "off" the stores ask nothing and list at fair; "log" they ask, list at fair, and every set-up records what the
@@ -19,7 +22,8 @@ Standard library only: no game, no network, no clock.
 """
 MODE = "on"
 WINDOW = "30"            # which of the server's two numbers ("30", "60": minutes) the price follows
-UNDER_FAIR = 0.975       # (owner, 2026-12-09: "sell at fair * .975")
+UNDER_FAIR = 0.975       # the least cut under an offer below fair (owner, 2026-12-09: "sell at fair * .975")
+MOST_UNDER = 0.95        # the most (owner, 2026-12-10: "up to 5% discount if the lowest was 5% lower than fair or more")
 
 
 def target(fair, low):
@@ -30,7 +34,11 @@ def target(fair, low):
     if not low:
         return fair, "fair: no other offer read in the 30 minutes"
     if low < fair:
-        return UNDER_FAIR * fair, "2.5% under fair: another seller's offer under fair in the 30 minutes"
+        if low >= UNDER_FAIR * fair:
+            return UNDER_FAIR * fair, "2.5% under fair: another seller's offer under fair in the 30 minutes"
+        if low <= MOST_UNDER * fair:
+            return MOST_UNDER * fair, "5% under fair: another seller's offer 5% or more under fair in the 30 minutes"
+        return low, f"{100 * (1 - low / fair):.1f}% under fair: at another seller's offer in the 30 minutes"
     return fair, "fair: no other offer under it"
 
 
@@ -52,8 +60,9 @@ def listed(q, at_fair):
 
 def could_be(fair, price, round_price):
     """True when a store row at this price can be our listing of something of this fair: the price at fair, or (MODE
-    "on") 2.5% under it. For telling items of one cut-short name apart."""
-    return price == round_price(fair) or (MODE == "on" and price == round_price(UNDER_FAIR * fair))
+    "on") 2.5% to 5% under it. For telling items of one cut-short name apart."""
+    return price == round_price(fair) or (MODE == "on"
+                                          and round_price(MOST_UNDER * fair) <= price <= round_price(UNDER_FAIR * fair))
 
 
 def record(listings, answer, now_s):
@@ -75,7 +84,9 @@ if __name__ == "__main__":
     assert target(1_000_000, 999_999) == (975_000.0, "2.5% under fair: another seller's offer under fair in the 30 minutes")
     assert target(1_000_000, 1_000_000) == (1_000_000, "fair: no other offer under it")
     assert target(1_000_000, 5_000_000)[0] == 1_000_000 and target(40_000, None)[0] == 40_000
-    assert quote(1_000_000, {"30": [900_000, 2], "60": [800_000, 3]}, r)["rule"] == 975_000
+    assert target(1_000_000, 960_000)[0] == 960_000 and target(1_000_000, 950_000)[0] == 950_000
+    assert target(1_000_000, 1)[0] == 950_000 and target(1_000_000, 975_000)[0] == 975_000
+    assert quote(1_000_000, {"30": [900_000, 2], "60": [800_000, 3]}, r)["rule"] == 950_000
     assert quote(1_000_000, {"30": None, "60": [800_000, 3]}, r)["rule"] == 1_000_000   # (the 60-minute number is not used)
     assert quote(1_000_000, None, r)["rule"] == 1_000_000
     print("ok")

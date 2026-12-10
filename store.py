@@ -1301,8 +1301,8 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
             kind = ("equip" if tab == "equip" else
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
-            # (the list price: fair, rounded down; 2.5% under fair when another seller offered it for less in the last 30
-            #  minutes (list_rule.py; owner, 2026-12-09), when the caller brought the server's numbers (lows:
+            # (the list price: fair, rounded down; 2.5% to 5% under fair when another seller offered it for less in the last 30
+            #  minutes (list_rule.py; owner, 2026-12-09, 5%: 12-10), when the caller brought the server's numbers (lows:
             #  store.list_lows, the store's set-up) and list_rule.MODE is "on"; "log": the rule's price is only kept on
             #  the listing (e["rule"]))
             low_key = lows_key(tab, iid, s)
