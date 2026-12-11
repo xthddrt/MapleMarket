@@ -84,7 +84,7 @@ v = {p["machine"]: p for p in view["pcs"]}
 checks.append(("each scraper's shift set on its row (none: no set given), the set on now in the view; the four old rows gone",
                (v["linux"]["set"], v["linux7"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
                 sorted(m for m in ("linux4", "mini-3-5", "linux-home-2", "linux-home-2-B") if m in v)),
-               (1, 2, None, True, [])))
+               (2, 1, None, True, [])))   # (home-1-B set 2, home-1-D set 1 since the swap of 2026-12-10 22:09 CST)
 checks.append(("a buyer/seller's row says when its shift ends; an account in no shift: nothing",
                (sorted(v["linux-home-2-H"]["shift"]), v["buy-a"]["shift"]), (["on", "stage", "until"], None)))
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
