@@ -610,7 +610,21 @@ NPC_TRIP_MIN = 25_000   # what we sell to an NPC (npc_sell) is sold there before
                         # atleast 25k of liquidation value or more"; open_own -> npc_trip.sell_held)
 
 
-def npc_sell(tab, item_id, copy=None):
+NPC_EQUIP_MAX = 60_000   # an equipment copy whose fair is this or less is sold to an NPC, never listed (owner, 2026-12-10:
+                         # "any equipments worth 60k or less just designate it as npc sell"; decision 169)
+
+
+def cheap_equip(item_id, copy, ours=()):
+    """True for an equipment copy we hold whose fair (equip_feed.price's, by its stats: _equip_price) is NPC_EQUIP_MAX
+    or less: sold to an NPC (npc_sell). False with no price for it (no table, under 3 sales like it)."""
+    try:
+        p = _equip_price(item_id, copy, ours) if copy else None
+    except Exception:   # noqa: BLE001  (no table: not known to be cheap)
+        return False
+    return p is not None and p.get("fair") is not None and p["fair"] <= NPC_EQUIP_MAX
+
+
+def npc_sell(tab, item_id, copy=None, ours=()):
     """True only for what the buyer bought to sell to an NPC (an NPC order's buy: purpose "npc" in logs/buys.jsonl; an
     equipment copy by its serial when both are known) and never bought to list, and the owner's own one-offs (npc_only).
     Nothing else ever goes to an NPC (owner, 2026-11-29: "make it such that only those ever bought for npc sell can ever
@@ -625,6 +639,8 @@ def npc_sell(tab, item_id, copy=None):
         return False
     if tab == "equip" and npc_only(copy):
         return True   # (the owner's own one-offs, config.local.json's npc_only)
+    if tab == "equip" and cheap_equip(item_id, copy, ours):
+        return True   # (worth NPC_EQUIP_MAX or less: owner, 2026-12-10)
     npc, listed = bought_for()
     if item_id not in npc:
         return False   # (never bought on an NPC trigger: never sold there)
@@ -674,10 +690,12 @@ def npc_bound(inventory, listing=()):
     else needed: owner, 2026-11-29, "if it ever gets listed then list it")."""
     import buyer
     kept = {(e["tab"], e["slot"]) for e in listing}
+    ours = [s["copy"]["serial"] for s in inventory.get("equip") or [] if (s.get("copy") or {}).get("serial")]
     return [(tab, s["name"], s.get("count") or 1, buyer.npc_price(s["item_id"]))
             for tab in ("equip", "use", "setup", "etc") for s in inventory.get(tab) or []
             if s.get("item_id") is not None and s["item_id"] not in trade_items.HOLD_IDS
-            and (tab, s.get("slot")) not in kept and (npc_only(s.get("copy")) or npc_sell(tab, s["item_id"], s.get("copy")))]
+            and (tab, s.get("slot")) not in kept
+            and (npc_only(s.get("copy")) or npc_sell(tab, s["item_id"], s.get("copy"), ours))]
 
 
 UNSOLD_H = 3   # listed this long unsold: priced down to the cheapest identical offer (equip_fair). Owner, 2026-12-09:
@@ -1315,8 +1333,11 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
                 if npc_only(s.get("copy")):   # (the owner's one-off: only to an NPC, never listed)
                     notes.append(f"{s['name']}: sold to an NPC (config.local.json's npc_only)")
                     continue
+                if cheap_equip(iid, s.get("copy"), ours):   # (worth NPC_EQUIP_MAX or less: to an NPC, never listed)
+                    notes.append(f"{s['name']}: sold to an NPC (fair {NPC_EQUIP_MAX:,} or less)")
+                    continue
                 fair_copy = equip_fair(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
-                npc = npc_sell(tab, iid, s.get("copy"))
+                npc = npc_sell(tab, iid, s.get("copy"), ours)
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (bought to sell there)" if npc else
                                                      "no price for this copy in the equipment table: not listed"))

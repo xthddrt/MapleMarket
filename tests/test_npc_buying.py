@@ -109,6 +109,31 @@ checks.append(("... a copy whose serial config.local.json's npc_only holds (the 
                "sold to an NPC", (store.equip_fair(1040067, {"serial": "3cb6049d40d06903"}),
                                   store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
 checks.append(("... another copy of the item: not", store.npc_only({"serial": "1111111111aaaaaa"}), False))
+# equipment worth 60,000 or less: sold to an NPC, never listed (owner, 2026-12-10: "any equipments worth 60k or less just
+# designate it as npc sell"); a copy with no price (no table, under 3 sales like it) is not
+_ep = store._equip_price
+store._equip_price = lambda iid, copy, ours=(): {"fair": {1: 60_000.0, 2: 60_001.0}[copy["k"]]} if copy.get("k") else None
+cheap = {"slot": 0, "name": "Cheap Hat", "count": 1, "item_id": 1040067, "copy": {"k": 1}}
+checks.append(("equipment of fair 60,000 or less: to an NPC (npc_sell, npc_bound); 60,001 or unpriced: not",
+               (store.NPC_EQUIP_MAX, store.npc_sell("equip", 1040067, {"k": 1}), store.npc_sell("equip", 1040067, {"k": 2}),
+                store.npc_sell("equip", 1040067, {"serial": "2222222222bbbbbb"}), store.npc_bound({"equip": [cheap]})),
+               (60_000, True, False, False, [("equip", "Cheap Hat", 1, 7000)])))
+store._equip_price = _ep
+# the owner's one-off (2026-12-10: "before next shop list sell all the npc items"): the first trip after SELL_ALL_FROM
+# goes whatever it brings; once a trip is logged after it, NPC_TRIP_MIN again
+_log, npc_trip.SALES_LOG = npc_trip.SALES_LOG, os.path.join(TMP, "npc_sales.jsonl")
+due = [npc_trip.sell_all_due(npc_trip.SELL_ALL_FROM - 60), npc_trip.sell_all_due()]
+import json  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+with open(npc_trip.SALES_LOG, "a") as f:
+    f.write(json.dumps({"at": datetime.fromtimestamp(npc_trip.SELL_ALL_FROM - 600, timezone.utc).isoformat()}) + "\n")
+due.append(npc_trip.sell_all_due())
+with open(npc_trip.SALES_LOG, "a") as f:
+    f.write(json.dumps({"at": datetime.fromtimestamp(npc_trip.SELL_ALL_FROM + 600, timezone.utc).isoformat()}) + "\n")
+due.append(npc_trip.sell_all_due())
+npc_trip.SALES_LOG = _log
+checks.append(("sell everything to the NPC once: not before SELL_ALL_FROM, due with no trip or one before it, done after one",
+               due, [False, True, True, False]))
 import npc_trip  # noqa: E402
 _tab = store.server_tab
 store.server_tab = lambda tab: [{"item_id": 1040067, "copy": {"serial": "3cb6049d40d06903"}}] if tab == "equip" else []

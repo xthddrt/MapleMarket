@@ -1817,3 +1817,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      and deploy". buy_rule.MIN_PROFIT_NX 20,000, MIN_PROFIT 40,000, MIN_PROFIT_TOP 80,000 (163's 25,000 / 50,000 /
      100,000); a shop's offers count at half of them (SHOP_SHARE: 10,000 / 20,000 / 40,000), SHOP_MIN 100,000 unchanged.
      NPC lots keep their own 25,000 a whole lot (buyer.NPC_MIN_PROFIT; not among the three named).
+169. **Equipment worth 60,000 or less goes to an NPC; everything NPC-bound sold before the next store (2026-12-10 ~18:12
+     CST, linux-home-2).** Owner: "any equipments worth 60k or less just designate it as npc sell. and before next shop
+     list sell all the npc items". store.NPC_EQUIP_MAX 60,000: an equipment copy whose fair (its own, by its stats:
+     equip_feed.price, the credible low included) is 60,000 or less is never listed and is sold on an NPC trip
+     (store.cheap_equip, npc_sell, npc_bound); a copy with no price (no table, under 3 sales like it) is not. One-off:
+     the first NPC trip after npc_trip.SELL_ALL_FROM (2026-12-11 00:12 UTC) goes whatever it brings (sell_all_due);
+     once one is logged in logs/npc_sales.jsonl after it, NPC_TRIP_MIN (25,000) again.
