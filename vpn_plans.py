@@ -7,7 +7,8 @@ A tunnel's sign-in (/root/mystvpn-mm<N>/mystvpn/credentials/access_token, root's
 its SHA-256, the same on every PC for one account, never the token. The PCs tab names each fingerprint once (the owner,
 POST /api/vpn/plan_name) and counts its lines: a signed-in tunnel holds one, connected or not.
 
-    python3 vpn_plans.py report            this PC's tunnels to the server (POST /api/vpn/plans); linux/sandbox.sh at each start
+    python3 vpn_plans.py report            this PC's tunnels to the server (POST /api/vpn/plans); linux/sandbox.sh at each start.
+                                           Its config: this checkout's, else the first display's (~/MapleMarket-<N>)
     python3 vpn_plans.py fingerprint FILE  a sign-in's plan fingerprint (linux/vpn_netns.sh plans, as root)
 """
 import base64
@@ -80,7 +81,17 @@ def read_tunnels():
 
 def report():
     import sync_client   # (here: `fingerprint` runs as root, from vpn_netns.sh, and needs nothing else)
-    cfg = sync_client.load_config()
+    cfg = None
+    for path in [sync_client.CONFIG] + sorted(glob.glob(os.path.expanduser("~/MapleMarket-*/config.local.json"))):
+        try:   # (the PC's own checkout's config has no machine on some PCs: a display's, then)
+            c = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if all(c.get(k) for k in ("machine", "server", "token")):
+            cfg = c
+            break
+    if cfg is None:
+        raise SystemExit("vpn_plans.py: no config.local.json here or in ~/MapleMarket-<N> with machine, server and token")
     names = machines()
     tunnels = [dict(t, machine=names.get(t["ns"])) for t in read_tunnels()]
     body = {"host": socket.gethostname(), "machine": cfg["machine"], "tunnels": tunnels}
