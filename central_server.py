@@ -1516,6 +1516,11 @@ SELLER_S, SELL_ONLY_S = 2 * 3600, 3600   # before its logout: the seller from 2 
 SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "shifts_on")   # the switch, by hand on the server:
 #   the shifts run only while this file is there. Without it every PC's timer leaves its displays as they are and no
 #   account is wound down (a deploy changes nothing until the PCs' timers are in; and the way to stop it all at once)
+SCRAPER_SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "scraper_shifts_on")   # the scrapers alone: their
+#   sets swap by the clock every 12 h while this file (or SHIFTS_ON) is there; the buyer/seller accounts only with SHIFTS_ON
+#   (owner, 2026-12-10: "build the automation in the code that it automatically swaps it between sets every 12h")
+SHIFT_ASKED = {}   # machine -> when its PC's timer last asked /api/shift (the PCs tab: the ones that swap by themselves)
+SHIFT_ASKED_S = 600   # (a timer asks every 2 minutes)
 
 
 def scraper_set(machine):
@@ -1553,18 +1558,17 @@ def _stage(account):
 
 def shift_plan(machines, now=None):
     """What each of a PC's displays (their machine names) does now, for the PC's timer: {"kind": "scraper" or "buyer",
-    "run", "since", "until"} each; one in no shift, and every one while the shifts aren't switched on (SHIFTS_ON):
-    {"kind": None, "run": None} (the timer leaves it as it is)."""
+    "run", "since", "until"} each; one in no shift, and every one while the shifts aren't switched on (SHIFTS_ON; a
+    scraper also with SCRAPER_SHIFTS_ON): {"kind": None, "run": None} (the timer leaves it as it is)."""
     now = now or datetime.now(timezone.utc)
     on, until = scraper_shift(now)
+    every, scrapers = os.path.exists(SHIFTS_ON), os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)
     out = {}
     for m in machines:
-        if not os.path.exists(SHIFTS_ON):
-            out[m] = {"kind": None, "run": None}
-        elif scraper_set(m):
+        if scraper_set(m) and scrapers:
             out[m] = {"kind": "scraper", "set": scraper_set(m), "run": scraper_set(m) == on,
                       "since": (until - timedelta(hours=2 * SHIFT_H)).strftime(_TS), "until": until.strftime(_TS)}
-        elif m in TRADE_MACHINES:
+        elif m in TRADE_MACHINES and every:
             s = trade_shift(TRADE_MACHINES[m], now)
             out[m] = {"kind": "buyer", "account": TRADE_MACHINES[m], "run": s["on"], "stage": s["stage"],
                       "since": s["since"].strftime(_TS), "until": s["until"].strftime(_TS)}
@@ -3220,13 +3224,15 @@ def _pcs_make():
         odb.close()
     for p in pcs.values():
         p["uptime"] = spans.get(p["machine"], [])
+        p["follows"] = time.time() - SHIFT_ASKED.get(p["machine"], 0) < SHIFT_ASKED_S
         p["status"] = ("signin" if p["signin_at"] else p["state"] if p.get("trader")
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
     order = {"signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
              "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
-            "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS)))),
+            "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS))),
+                          auto=os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)),
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view
@@ -4565,7 +4571,9 @@ class Handler(review_server.Handler):
         if url.path == "/api/shift":   # which of a PC's displays run now (linux/shift_follow.sh; ?machines=a,b,c)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
-            return self.send(shift_plan([m for m in (parse_qs(url.query).get("machines") or [""])[0].split(",") if m]))
+            ms = [m for m in (parse_qs(url.query).get("machines") or [""])[0].split(",") if m]
+            SHIFT_ASKED.update(dict.fromkeys(ms, time.time()))
+            return self.send(shift_plan(ms))
         if url.path == "/api/traders":   # the buyer/seller accounts: their beats, who's live, the buyer (traders.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

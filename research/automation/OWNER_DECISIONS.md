@@ -1924,3 +1924,12 @@ this file behind the live code); each cites the commit that carries the owner's 
 180. **mini-5.3 and mini-5.4 swap scraper sets (2026-12-10 night, linux-home-1).** The PCs tab showed mini-5.4 (set 2)
      crawling since ~10:00 CST and mini-5.3 (set 1) stopped; owner: "the one row swap it you knwo wahts runnign into its
      acutal runnign set". SCRAPER_SETS: mini-5-11 (mini-5.4) is set 1 (8 PM to 8 AM Regina), mini-5-10 (mini-5.3) set 2.
+
+181. **Scrapers swap sets by themselves every 12 h (2026-12-10 night, linux-home-1).** Owner: "build the automation in the
+     code that it automatically swaps it between sets every 12h" ... "test on 1 scraper with the automatic timer and see if
+     it works. when testing looks correct push and merge and deploy and install a timer and get it fully set up". The
+     server's clock and each PC's 2-minute timer (linux/shift_follow.sh) were there, switched off (no shifts_on), and
+     shifts_on would also put the buyer/seller accounts on the clock. New: scraper_shifts_on in the server's data folder
+     turns on the scrapers alone; the PCs tab says "swaps by itself: N of M PCs following" per set and marks "auto" each
+     display whose PC's timer asked in the last 10 min. Tested on HOME-1 with a test plan: :5 stopped, its Mysterium
+     sign-in moved to :7, :7 started (32 s). A PC still needs its timer once (linux/shift_follow.sh GROUPS --install).

@@ -548,6 +548,11 @@ _tr.STATUS.clear(); _tr.STATUS.update(_saved[4])
 #     6 h apart, two in at any time; the one leaving a seller from 2 h before its logout, our store only from 1 h before
 checks.append(("the shifts not switched on (no shifts_on file): no shift, no wind-down, every display left as it is",
                (cs.trade_shift(I), cs.shift_plan(["linux"])["displays"]["linux"]["run"]), (None, None)))
+open(cs.SCRAPER_SHIFTS_ON, "w").close()
+plan = cs.shift_plan(["linux2", "linux7", "linux-home-2-E"], datetime(2026, 12, 7, 9, tzinfo=UTC))["displays"]
+checks.append(("scrapers alone switched on (scraper_shifts_on): the sets swap by the clock, the accounts left as they are",
+               [(d["kind"], d["run"]) for d in plan.values()], [("scraper", True), ("scraper", False), (None, None)]))
+os.remove(cs.SCRAPER_SHIFTS_ON)
 open(cs.SHIFTS_ON, "w").close()
 Z = cs.SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=UTC)   # (8 PM in Regina)
 at = lambda h: Z + timedelta(hours=h)   # noqa: E731
@@ -575,8 +580,9 @@ checks.append(("the plan for a PC's displays: its scraper set on, the other off,
                [1, "2026-12-07T14:00:00Z", ("scraper", True, "2026-12-07T14:00:00Z"), ("scraper", False, "2026-12-07T14:00:00Z"),
                 ("buyer", True, "2026-12-07T14:00:00Z"), ("buyer", False, "2026-12-07T14:00:00Z"), (None, None, None)]))
 req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux7", headers={"Authorization": "Bearer t0ken"})
-checks.append(("/api/shift answers a PC's timer", sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]),
-               ["linux", "linux7"]))
+checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
+               (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),
+               (["linux", "linux7"], ["linux", "linux7"])))
 # the wind-down, on the live rules: Illusionists 1.5 h before its logout, Brahma stays
 clear()
 cs.SHIFT_ZERO = ago(10.5)
