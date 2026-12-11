@@ -1,8 +1,8 @@
 """The skip rule (owner, 2026-12-07: "if we have a skip rule by new shops, how would you construct it. we'll use the
 30min ... zero new shop and zero shops period you might visit it once every N (large number) pass", then on the points
 rule: "yes build this and push and merge and deploy it"; OWNER_DECISIONS 97): a room's points are its shops standing
-+ 2 x its new shops of the last 30 min; 9+ comes every pass, 4-8 every 2nd, 2-3 every 4th, 0-1 every 12th (owner,
-2026-12-11: "lets do every pass, 2nd pass, 4th pass and 12 pass now"; every 3rd, 6th and 24th from 2026-12-09, owner:
++ 2 x its new shops of the last 30 min; 9+ comes every pass, 4-8 every 2nd, 2-3 every 4th, 0-1 every 16th (owner,
+2026-12-11: "every 2nd 4th and 16th. not 12th"; every 3rd, 6th and 24th from 2026-12-09, owner:
 "yes make stricter room tier"; every 2nd, 3rd and 12th before). Every
 scraper's room report carries the room's shop numbers (store.report_room_spots), the server keeps each room's state
 (central_server.room_seen) and hands a PC following the rule (every Wayland scraper unless its config says "skip_rooms":
@@ -38,7 +38,7 @@ checks.append(("9 shops: every pass; 8: every 2nd; 7 and a new one (9 points): e
                (cs.skip_passes(9, 0), cs.skip_passes(8, 0), cs.skip_passes(7, 1)), (1, 2, 1)))
 checks.append(("4 shops: every 2nd; 3: every 4th; an empty room with one new shop (2 points): every 4th",
                (cs.skip_passes(4, 0), cs.skip_passes(3, 0), cs.skip_passes(0, 1)), (2, 4, 4)))
-checks.append(("1 shop or none, nothing new: every 12th", (cs.skip_passes(1, 0), cs.skip_passes(0, 0)), (12, 12)))
+checks.append(("1 shop or none, nothing new: every 16th", (cs.skip_passes(1, 0), cs.skip_passes(0, 0)), (16, 16)))
 
 # ---- a room's state: its shops standing, its new shops of the last 30 min
 T = 1_000_000.0
@@ -70,7 +70,7 @@ checks.append(("a visit without the shop numbers (an older PC): the room is unkn
 cs.put_room_spots({"machine": "pc1", "rooms": [
     {"channel": 4, "room": 1, "free": 2, "shops": 10, "setup": [], "ids": list(range(100, 110))},   # 10 points: every pass
     {"channel": 4, "room": 2, "free": 9, "shops": 5, "setup": [], "ids": [201, 202, 203, 204, 205]},  # 5: every 2nd
-    {"channel": 4, "room": 13, "setup": [], "ids": []},                                              # 0: every 12th
+    {"channel": 4, "room": 13, "setup": [], "ids": []},                                              # 0: every 16th
     {"channel": 4, "room": 6, "free": 20, "shops": 0}]})                                             # no numbers: unknown
 claim = lambda skip=True, **kw: cs.claim_channel({"machine": "pc1", "candidates": [4], "scraped": None, "skip": skip, **kw})
 checks.append(("a PC not told to follow the rule: no rooms left out", claim(skip=False).get("skip_rooms"), None))
@@ -84,8 +84,8 @@ cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 4, "room": 2, "free":
                                                "ids": [201, 202, 203, 204, 205]}]})
 checks.append(("its visit starts its count again: out of the next pass; listed by their last visit, the longest ago "
                "first", claim().get("skip_rooms"), [13, 2]))
-outs = [13 in (claim().get("skip_rooms") or []) for _ in range(8)]   # (passes 5 to 12 since the empty room's visit)
-checks.append(("the empty room is left out of 11 passes and due on the 12th", outs, [True] * 7 + [False]))
+outs = [13 in (claim().get("skip_rooms") or []) for _ in range(12)]   # (passes 5 to 16 since the empty room's visit)
+checks.append(("the empty room is left out of 15 passes and due on the 16th", outs, [True] * 11 + [False]))
 cs.put_room_spots({"machine": "pc2", "rooms": [{"channel": 4, "room": 13, "setup": [[9, 777]], "ids": [777]}]})
 checks.append(("a new shop in the empty room (1 shop + 2 x 1 new = 3 points): every 4th pass",
                [13 in (claim().get("skip_rooms") or []) for _ in range(4)], [True] * 3 + [False]))
