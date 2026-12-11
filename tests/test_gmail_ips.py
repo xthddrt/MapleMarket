@@ -74,6 +74,20 @@ checks.append(("vpn_netns.sh: its file is the tool's",
                "/.local/state/maplemarket/gmail_bad_ips.txt" in next(l for l in src.splitlines() if l.startswith("GMAIL_BAD_FILE=")),
                True))
 checks.append(("vpn_netns.sh: resume and connect both ask gmail_bad", src.count('gmail_bad "$ip"'), 3))
+rc, out = run("anywhere", "13", "on")
+on_file = g.anywhere_file(13)
+checks.append(("anywhere on: the tunnel's file is there", os.path.exists(on_file), True))
+fn = next(line for line in src.splitlines() if line.startswith("allowed_cc()"))
+def allowed(file):
+    r = subprocess.run(["bash", "-c", f'VPN_COUNTRIES="CA"\nGMAIL_ANYWHERE={file}\n{fn}\nfor cc in CA GB ""; do '
+                        f'allowed_cc "$cc" && echo y || echo n; done'], capture_output=True, text=True)
+    return r.stdout.split()
+checks.append(("vpn_netns.sh allowed_cc with the file: any country, none still refused", allowed(on_file), ["y", "y", "n"]))
+checks.append(("vpn_netns.sh: its file is the tool's",
+               "/.local/state/maplemarket/gmail_anywhere_$NS" in next(l for l in src.splitlines() if l.startswith("GMAIL_ANYWHERE=")),
+               True))
+run("anywhere", "13", "off")
+checks.append(("anywhere off: the file gone, only VPN_COUNTRIES", (os.path.exists(on_file), allowed(on_file)), (False, ["y", "n", "n"])))
 syntax = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh")], capture_output=True, text=True)
 checks.append(("vpn_netns.sh parses (bash -n)", (syntax.returncode, syntax.stderr), (0, "")))
 

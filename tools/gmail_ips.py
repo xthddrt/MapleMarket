@@ -10,6 +10,10 @@ my references").
     tools/gmail_ips.py bad [--ip IP] [--note TEXT]  Google had a problem on that exit (the newest attempt's, or IP): never
                                                     again. linux/vpn_netns.sh connect passes it over on every tunnel here
     tools/gmail_ips.py list                         the record: each exit, when, where, the Gmails made on it, problems
+    tools/gmail_ips.py anywhere N on|off            mmN may take an exit in any country (on), or only linux/vpn_netns.sh's
+                                                    VPN_COUNTRIES again (off: before the display's game signs in; owner,
+                                                    2026-12-11: "choose a less popular residential vpn address ip. like it
+                                                    can be anywhere in the world")
 
 Private, never in the repo (it names the owner's accounts): the record ~/.local/state/maplemarket/gmail_ips.jsonl (one
 line an event, oldest first), the list connect reads ~/.local/state/maplemarket/gmail_bad_ips.txt (one IP a line), and
@@ -28,6 +32,10 @@ STATE = os.path.expanduser("~/.local/state/maplemarket")
 RECORD = os.path.join(STATE, "gmail_ips.jsonl")
 BAD = os.path.join(STATE, "gmail_bad_ips.txt")   # (as linux/vpn_netns.sh's GMAIL_BAD_FILE)
 READABLE = os.path.expanduser("~/MapleMarket/logs/gmail_ips.txt")
+
+
+def anywhere_file(n):
+    return os.path.join(STATE, f"gmail_anywhere_mm{n}")   # (as linux/vpn_netns.sh's GMAIL_ANYWHERE)
 
 
 def events():
@@ -119,6 +127,7 @@ def main(argv=None):
     a = sub.add_parser("made"); a.add_argument("email"); a.add_argument("--ip")
     a = sub.add_parser("bad"); a.add_argument("--ip"); a.add_argument("--note", default="")
     sub.add_parser("list")
+    a = sub.add_parser("anywhere"); a.add_argument("display", type=int); a.add_argument("switch", choices=("on", "off"))
     args = p.parse_args(argv)
     evs = events()
 
@@ -152,6 +161,18 @@ def main(argv=None):
         evs = events()
         write_bad(evs)
         write_readable(evs)
+        return 0
+
+    if args.cmd == "anywhere":
+        f = anywhere_file(args.display)
+        if args.switch == "on":
+            os.makedirs(STATE, exist_ok=True)
+            open(f, "a").close()
+            print(f"mm{args.display}: any country (a connect names it: sudo linux/vpn_netns.sh connect {args.display} CC city)")
+        else:
+            if os.path.exists(f):
+                os.remove(f)
+            print(f"mm{args.display}: only VPN_COUNTRIES again (a tunnel up elsewhere is connected again at the sandbox's start)")
         return 0
 
     sys.stdout.write(table(evs) if evs else "no Gmail attempt noted yet\n")

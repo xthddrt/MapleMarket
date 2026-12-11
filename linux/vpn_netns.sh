@@ -142,7 +142,12 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # A tunnel up in another country fails `check` and is connected again (linux/sandbox.sh), and linux/sandbox.sh starts
 # no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
 VPN_COUNTRIES="CA"
-allowed_cc() { [ -n "${1:-}" ] && grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }
+# Anywhere for the owner's Gmail sign-ups (owner, 2026-12-11, after two Canadian exits failed: "choose a less popular
+# residential vpn address ip. like it can be anywhere in the world"): a tunnel with the file
+# ~/.local/state/maplemarket/gmail_anywhere_mm<N> (tools/gmail_ips.py anywhere N on) takes any country given by hand, and
+# its sandbox starts there; `tools/gmail_ips.py anywhere N off` puts it back to VPN_COUNTRIES before its game signs in
+GMAIL_ANYWHERE=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.local/state/maplemarket/gmail_anywhere_$NS
+allowed_cc() { [ -n "${1:-}" ] && { [ -e "${GMAIL_ANYWHERE:-}" ] || grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }; }
 allowed_places() {   # stdin: lines "CC city"; stdout: those in VPN_COUNTRIES
     local cc rest
     while read -r cc rest; do allowed_cc "$cc" && printf '%s %s\n' "$cc" "$rest"; done

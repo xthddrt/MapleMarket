@@ -1973,3 +1973,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      the Gmail made on it, `bad` a problem on it, `list` the record. Private, never in the repo: ~/.local/state/maplemarket
      (gmail_ips.jsonl, gmail_bad_ips.txt) and the main checkout's logs/gmail_ips.txt. linux/vpn_netns.sh connect never
      resumes a listed exit and passes one over on every tunnel of the PC (up to 4 a connect); `now` exits 3 on one.
+
+188. **A Gmail sign-up's tunnel may leave Canada, on a switch (2026-12-11 ~09:20 CST, linux-home-2).** Owner, after the
+     Halifax and Oshawa exits both failed for a new Gmail on :13: "choose a less popular residential vpn address ip. like it
+     can be anywhere in the world. but choose the ones you think are least used by other vpn users". `tools/gmail_ips.py
+     anywhere N on` lets mmN take an exit in any country given by hand (linux/vpn_netns.sh allowed_cc), its sandbox too;
+     `anywhere N off` puts it back to VPN_COUNTRIES (Canada, decision of 2026-12-02), which every other tunnel keeps.
+     Least used, as chosen: a small town's only Mysterium residential node on a home ISP (Mysterium's public list), not
+     the clusters of hundreds in one city (Yogyakarta, Vyshneve, Lisbon) nor a capital, in a country the sandbox has a zone
+     for (GB, DE).
