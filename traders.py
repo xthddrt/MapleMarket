@@ -23,6 +23,10 @@ config.local.json, per PC:
     "store_slots": 12                 its store permit's slots (18 if not given)
     "role": "seller_only"             our store only, no buy orders (shop sell only mode; "shop_sell_only": true too)
     "role": "buyer_only"              buy orders only, never a store of ours: the buyer even as the only live account
+Each beat tells the server this PC's "role" ("role_set"), read as it's sent: a config change counts at the next beat,
+no restart (owner, 2026-12-11: "why don't you automatically coordinate what the pc sets and what the server knows").
+The server routes by it (central_server.route_room): a buyer_only account gets every room it can take; a HOT_PROFIT
+room goes to every account; seller_only takes no orders (its beat says it can't).
 
 The buy triggers stay the one-account ones (buy_rule.ACCOUNTS 1). A server without traders (an older one) answers
 nothing: then this account is buyer and seller, as before.
@@ -93,7 +97,7 @@ def beat(log=print):
         return False
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(), "channel": _channel(),
-            **STATUS}
+            "role_set": role_set(), **STATUS}
     if _cfg_sell_only():   # (shop sell only mode by config: can't take orders, so the server routes none here and doesn't
         body.update(available=False, note=sell_only_note())   # count it live. Its shift's last hour: the server knows)
     try:
@@ -188,6 +192,16 @@ def may_list():
 # "2026-12-02T11:15" local or with its zone, or epoch seconds): then the account is turned off: its store's last sales
 # logged, the store closed, logged out, the game and launcher closed, and the runner and its keeper end
 # (task_runner, stop_after_pass.txt). Both read from the config as they're needed: no restart to turn it on or off.
+
+
+def role_set():
+    """This PC's own role for the server's routing (beat): "buyer_only", "seller_only" (or the old "shop_sell_only"),
+    or None (buyer and seller, as the server decides)."""
+    c = _cfg()
+    r = c.get("role")
+    if r in ("buyer_only", "seller_only"):
+        return r
+    return "seller_only" if c.get("shop_sell_only") else None
 
 
 def _cfg_sell_only():

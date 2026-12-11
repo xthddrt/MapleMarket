@@ -941,6 +941,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN moved_at TEXT")
     if "trip_at" not in tcols:   # (... and before its last trip, the dual sellers' turns, 2026-12-10)
         db.execute("ALTER TABLE traders ADD COLUMN trip_at TEXT")
+    if "role_set" not in tcols:   # (... and before its PC's own role, buyer_only or seller_only, 2026-12-11: PC_ROLES)
+        db.execute("ALTER TABLE traders ADD COLUMN role_set TEXT")
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -1405,8 +1407,21 @@ def _account_machine(account):
 #   there is one that is priority buyer that alternates. lets keep it that way"): the same for any number live, every
 #   one a seller with its store, the rooms going round by turns. (One buyer and two sellers with three live, ac3d6e1,
 #   was live 10:56-11:0x that day and dropped.)
+#   THE PC'S OWN ROLE (owner, 2026-12-11: "i thought when there is a buyer only and buyer seller that all order directly
+#   just go to the buyer and only the orders thats 250k profit or higher do all accounts go for regardless", "why don't
+#   you automatically coordinate what the pc sets and what the server knows ... build that simple communication and
+#   implement it"): each beat carries its PC's config "role" (role_set; traders.role_set). A live buyer_only account is
+#   the buyer, and every room it can take goes to it, turns or not (one it can't take: mesos, a full tab, tried before,
+#   goes to the others as before); HOT_PROFIT rooms still go to every account that can; no swap moves the buyer off it.
+#   seller_only takes no orders (its beat says available false, so it isn't live here).
 DUAL_SELLERS = True
 TAKE_TURNS = True
+PC_ROLES = ("buyer_only", "seller_only")
+
+
+def _pc_buyers(live):
+    """The live accounts whose PC set them buyer_only (role_set), when two or more are live."""
+    return [t for t in live if t.get("role_set") == "buyer_only"] if len(live) >= 2 else []
 
 
 def _dual(live):
@@ -1419,7 +1434,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "holds", "setup", "channel", "fullest", "tabs", "stock", "trip_at")
+            "holds", "setup", "channel", "fullest", "tabs", "stock", "trip_at", "role_set")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1583,7 +1598,7 @@ def _wind_down(db, live):
     stays with the most room is the buyer from now. Its account, or None: no swap."""
     stay = [t for t in live if not _stage(t["account"])]
     buyer = _buyer(live)
-    if len(stay) == len(live) or not stay or buyer in {t["account"] for t in stay}:
+    if len(stay) == len(live) or not stay or buyer in {t["account"] for t in stay} or _pc_buyers(live):
         return None
     to = _roomiest(stay)
     _make_buyer(db, to["account"], f"{buyer} logs out within 2 h, a seller until then; {to['account']} stays" if buyer
@@ -1592,7 +1607,11 @@ def _wind_down(db, live):
 
 
 def _buyer(live):
-    """The buyer of two or more live accounts: the one made it last (chosen_at); None: fewer than two, or none made yet."""
+    """The buyer of two or more live accounts: one its PC set buyer_only (_pc_buyers; of two, the one made it last, then
+    by name), else the one made it last (chosen_at); None: fewer than two, or none made yet."""
+    pcs = _pc_buyers(live)
+    if pcs:
+        return max(pcs, key=lambda t: (t.get("chosen_at") or "", [-ord(c) for c in t["account"]]))["account"]
     marked = [t for t in live if t.get("chosen_at")] if len(live) >= 2 else []
     return max(marked, key=lambda t: t["chosen_at"])["account"] if marked else None
 
@@ -1612,6 +1631,16 @@ def _next_turn(ts):
     return min(ts, key=lambda t: (t.get("trip_at") or "", _used(t), -(t["mesos"] or 0), t["account"]))
 
 
+def _pc_buyer_made(db, live):
+    """A buyer_only account (its PC's role, _pc_buyers) not the last one made the buyer: made it now, so the Buyers tab
+    shows since when and why. Its account, or None."""
+    b = _buyer(live) if _pc_buyers(live) else None
+    if not b or max(live, key=lambda t: t.get("chosen_at") or "")["account"] == b:
+        return None
+    _make_buyer(db, b, f"{b}'s PC set it buyer only")
+    return b
+
+
 def _make_buyer(db, account, why):
     """`account` is the buyer from now; when and why kept for the Buyers tab (owner, 2026-12-05: "the time of last swap
     and why")."""
@@ -1622,7 +1651,7 @@ def _make_buyer(db, account, why):
 def _swap_if_full(db, live):
     """The buyer full (FULL_AT in a tab), or none made yet: the seller with the most room (ROOM_AT or fewer; the buyer
     at MUST_AT: any under it; none made yet: any) is the buyer from now. Its account, or None: no swap."""
-    if len(live) < 2:
+    if len(live) < 2 or _pc_buyers(live):   # (its PC set the buyer: no swap)
         return None
     buyer = _buyer(live)
     if buyer is None:
@@ -1655,7 +1684,7 @@ def _swap_if_short(db, live):
     Not within SHORT_GAP_S of the last swap, nor with dual sellers (_dual: the buyer's store lists its stock too). Its
     account, or None: no swap."""
     buyer = _buyer(live)
-    if buyer is None or _dual(live):
+    if buyer is None or _dual(live) or _pc_buyers(live):
         return None
     b = next(t for t in live if t["account"] == buyer)
     try:
@@ -1678,7 +1707,7 @@ def _swap_for_mesos(db, live, account, cost):
     """`account`, a seller with room, takes orders the buyer's mesos don't cover: it is the buyer from now. True: swapped."""
     buyer = _buyer(live)
     me = next((t for t in live if t["account"] == account), None)
-    if buyer is None or buyer == account or me is None or _used(me) > ROOM_AT or _stage(account):
+    if buyer is None or buyer == account or me is None or _used(me) > ROOM_AT or _stage(account) or _pc_buyers(live):
         return False   # (_stage: it logs out within 2 h, a seller until then)
     b = next(t for t in live if t["account"] == buyer)
     if _affords(b, cost):
@@ -1794,6 +1823,9 @@ def route_room(orders, live):
         return set()
     if _hot(orders):
         return {t["account"] for t in can}
+    first = _pc_buyers(can) if len(live) >= 2 else []   # (its PC set it buyer_only: every room it can take)
+    if first:
+        return {_next_turn(first)["account"]}
     if _dual(live) and TAKE_TURNS:   # (whose turn it is, of those that can take it: the other's turn stays its own)
         return {_next_turn(can)["account"]}
     buyer = _buyer(live)
@@ -1830,7 +1862,7 @@ def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "note", "setup", "fullest", "chosen_why", "tabs")
+            "note", "setup", "fullest", "chosen_why", "tabs", "role_set")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
@@ -1850,7 +1882,8 @@ def trader_state(db, account=None):
             if shift and shift["stage"] in ("sell_only", "off") else None,
             "full_at": FULL_AT, "room_at": ROOM_AT, "dual": dual,   # (the buyer keeps a store too)
             # (taking turns: who goes for the next room, of those live, as route_room picks it when both can take it)
-            "turns": turns, "next_turn": _next_turn(live)["account"] if turns and len(live) >= 2 else None,
+            "turns": turns, "next_turn": _next_turn(_pc_buyers(live) or live)["account"] if turns and len(live) >= 2
+            else None,
             "swap": {"at": made["chosen_at"], "to": buyer, "why": made["chosen_why"]} if made else None}
 
 
@@ -1865,21 +1898,23 @@ def trader_beat(body):
     num = lambda k: None if body.get(k) is None else int(body[k])
     with ops_lock:
         db = ops()
-        old = db.execute("SELECT mesos, available, store_open, setup, fullest, tabs FROM traders WHERE account = ?",
+        old = db.execute("SELECT mesos, available, store_open, setup, fullest, tabs, role_set FROM traders WHERE account = ?",
                          (account,)).fetchone()
         tabs = {str(k): int(v) for k, v in (body.get("tabs") or {}).items() if v is not None}   # (slots used: equip, use, etc)
         fullest = max(tabs.values()) if tabs else num("fullest")
         tabs = json.dumps(tabs, sort_keys=True) if tabs else None
         setup = int(bool(body.get("store_setup")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
+        role_set = body.get("role_set") if body.get("role_set") in PC_ROLES else None   # (its PC's own role: PC_ROLES)
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
-                   "holds, setup, channel, fullest, tabs, stock, store_since, moved_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
+                   "holds, setup, channel, fullest, tabs, stock, store_since, moved_at, role_set) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
                    "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END, "
-                   "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ON CONFLICT(account) "
+                   "strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
                    "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
                    "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs, stock = excluded.stock, "
+                   "role_set = excluded.role_set, "
                    "store_since = CASE WHEN excluded.store_open = 1 THEN COALESCE(traders.store_since, excluded.at) END, "
                    # (its last move, the PCs tab's idle colour: back after TRADER_LIVE_S with no beat (a start), its store
                    #  opened, closed or being set up, in or out of the game, another channel; an order's trip is the
@@ -1891,16 +1926,16 @@ def trader_beat(body):
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
                     holds, setup, num("channel"), fullest, tabs, num("stock"), int(bool(body.get("store_open"))),
-                    TRADER_LIVE_S))
+                    role_set, TRADER_LIVE_S))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         stay = [t for t in live if not _stage(t["account"])]   # (one that logs out within 2 h is never made the buyer)
-        swapped = _wind_down(db, live) or _swap_if_full(db, stay) or _swap_if_short(db, stay)
+        swapped = _wind_down(db, live) or _swap_if_full(db, stay) or _swap_if_short(db, stay) or _pc_buyer_made(db, live)
         db.commit()
         state = trader_state(db, account)
     if (stale or swapped or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
             or bool(old[2]) != bool(body.get("store_open")) or bool(old[3]) != bool(setup) or old[4] != fullest
-            or old[5] != tabs):
+            or old[5] != tabs or (old[6] or None) != role_set):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
 

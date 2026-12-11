@@ -48,13 +48,14 @@ def order(price, room=5, profit=20_000, units=1, bundle=1, **kw):
     return i
 
 
-def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None, stock=None, slots=18):
+def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None, stock=None, slots=18, role_set=None):
     """A beat; its slots used by tab: `tabs`, else `fullest` in Use and none in the others. stock: the store rows its
     stock would fill (None: a runner from before 2026-12-06)."""
     tabs = tabs or {"equip": 0, "use": fullest, "etc": 0}
     return cs.trader_beat({"account": account, "machine": MACHINE[account], "mesos": mesos, "held": sum(tabs.values()),
                            "tabs": tabs, "available": available, "in_game": True, "slots": slots,
-                           "store_open": store_open, "store_setup": False, "channel": None, "stock": stock})
+                           "store_open": store_open, "store_setup": False, "channel": None, "stock": stock,
+                           "role_set": role_set})
 
 
 SCROLL, EQUIP, NX = 2040804, 1302000, 1002999   # (made-up ids: a Use item, an Equip one, an NX one (Deco))
@@ -341,6 +342,23 @@ traders._state.update(state=None, at=0.0)
 checks.append(("... and with nothing known from the server", (traders.role(), traders.may_list()), ("buyer", False)))
 cfg.pop("role")
 checks.append(("role removed: buyer and seller again", traders.role(), "both"))
+# the beat tells the server its PC's role (owner, 2026-12-11: "why don't you automatically coordinate what the pc sets
+# and what the server knows"), read as it's sent: a config change counts at the next beat
+role_row = lambda: db.execute("SELECT role_set FROM traders WHERE account = ?", (I,)).fetchone()[0]   # noqa: E731
+cfg["role"] = "buyer_only"
+traders.beat(log=lambda *a: None)
+sent = role_row()
+cfg["role"] = "seller_only"
+as_seller = traders.role_set()
+cfg.pop("role")
+cfg["shop_sell_only"] = True
+old_key = traders.role_set()
+cfg.pop("shop_sell_only")
+traders.beat(log=lambda *a: None)
+checks.append(("the beat carries its PC's role: buyer_only on the server; seller_only (the old shop_sell_only too); "
+               "removed: none on the server", (sent, as_seller, old_key, traders.role_set(), role_row()),
+               ("buyer_only", "seller_only", "seller_only", None, None)))
+traders._state.update(state=None, at=0.0)
 
 # shop sell only mode: config role "seller_only" (or the old shop_sell_only): its beat says it takes no orders
 cfg["role"] = "seller_only"
@@ -519,6 +537,38 @@ del MACHINE["Counterfeits"]
 checks.append(("... two live again: dual sellers taking turns", (cs.trader_state(db)["dual"], cs.trader_state(db)["turns"]),
                (True, True)))
 orders_off()
+# the PC's own role (owner, 2026-12-11: "i thought when there is a buyer only and buyer seller that all order directly
+# just go to the buyer and only the orders thats 250k profit or higher do all accounts go for regardless"): a buyer_only
+# account gets every room it can take, turns or not; a HOT_PROFIT room: both; no swap moves the buyer off it
+db.execute("UPDATE traders SET trip_at = NULL"); db.commit()
+beat(B, 57_000_000, fullest=10)
+beat(I, 2_000_000, fullest=5, role_set="buyer_only")
+o1 = order(100_000, room=11)
+st = cs.trader_state(db)
+checks.append(("PC role: Illusionists buyer_only: the buyer (made it, why), the room its alone",
+               (st["buyer"], st["swap"]["why"], st["next_turn"], pending(B), claim(I)),
+               (I, "Illusionists's PC set it buyer only", I, 0, [o1])))
+time.sleep(0.01)
+o2 = order(100_000, room=12)
+checks.append(("... its trip done: the next room is its again, not Brahma's turn", (pending(B), claim(I)), (0, [o2])))
+o3 = order(3_000_000, room=13)
+checks.append(("... a room its mesos (2M) don't cover: Brahma's, and no swap", (pending(I), claim(B), buyer()), (0, [o3], I)))
+order(900_000, room=15, profit=cs.HOT_PROFIT)
+checks.append(("... a HOT_PROFIT room: both go for it", (pending(I), pending(B)), (1, 1)))
+orders_off()
+beat(I, 2_000_000, fullest=29, role_set="buyer_only")
+beat(B, 57_000_000, fullest=3)
+checks.append(("... Illusionists full (29), Brahma has room: no swap, its PC decides", buyer(), I))
+beat(I, 2_000_000, fullest=5)
+time.sleep(0.01)
+o4 = order(100_000, room=16)
+c4 = claim(I)
+time.sleep(0.01)
+o5 = order(100_000, room=17)
+checks.append(("... the role removed on its PC: by turns again (Brahma went last: Illusionists, then Brahma)",
+               (c4, pending(I), claim(B)), ([o4], 0, [o5])))
+orders_off()
+cs._make_buyer(db, B, "test"); db.commit()   # (as before this part: Brahma the buyer)
 cs.DUAL_SELLERS = False
 # (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
 beat(I, 2_000_000, fullest=28)
