@@ -69,6 +69,14 @@ def owner_time(where, x, y, around, slack=1.5):
     return best
 
 
+def resume_time(where, x, y):
+    """When the owner, on the ground at our height (y), was at x, at any time on the map (the first): where the owner's
+    keys can be taken up again from where we stand. None: not on the owner's way. (Owner, 2026-12-10, HOME-2 :12's
+    JuniperFinch 7 s behind on map 30, sent back toward the map's entry it couldn't walk to: "i already have a good script
+    for you can you not see where it can be applied again")"""
+    return owner_time(where, x, y, -1e9, slack=float("inf"))
+
+
 def walk_to(gio, x, near=10):
     """Walk along the ground to x: hold the arrow for the distance at walking speed, read the move message the client
     sends as we stop, again until within near px (the login's spot isn't fixed: -189 then -94 on map 0, 2026-11-27)."""
@@ -119,8 +127,14 @@ def main():
             gio.key_up(k)
             held.discard(k)
 
-    def play(m, keys, where, anchor):
-        """The owner's keys on map m from anchor; None when played, else why it went off the owner's way."""
+    def play(m, keys, where, anchor, from_t=None):
+        """The owner's keys on map m from anchor; None when played, else why it went off the owner's way. from_t: taken up
+        at that owner time (where we stand: resume_time): a key held then is pressed at once for the rest of its hold,
+        the ones over before it left out."""
+        if from_t is not None:
+            keys = [(max(t, from_t), t + h - max(t, from_t), k) for t, h, k in keys if t + h > from_t]
+            if not keys:
+                return None
         # (the owner's times; live = anchor + owner time, the anchor moved by every ground move message to where
         #  the owner was at that x: a jump goes where the owner jumped, not just when; 2026-11-27 14:1x, by time
         #  alone map 0 was 26 px behind at the first jump and the second hit the ledge's wall)
@@ -170,10 +184,21 @@ def main():
                     sys.exit(f"STOPPED: on map {ps.FEED.map}, the route {'goes again' if tries else 'starts'} on {m}")
                 if not keys:   # (the last map: nothing to press)
                     break
-                if walk_to(gio, start[0]) is None:   # (x: the owner's spawn was in the air; on the ground from there)
-                    sys.exit(f"STOPPED: couldn't walk to x {start[0]}, where the owner entered map {m} (at {ps.FEED.moved})")
-                time.sleep(0.5)
-                anchor = time.time() + START_S - keys[0][0]
+                # Where we stand on the owner's way (a retry, or a route started on a later map): the owner's keys from the
+                # moment the owner stood there, not back to the map's entry (map 30's is 1300 px back, under ledges: the
+                # walk there never came, HOME-2 :12 2026-12-10). Not map 0: the login's spot comes before the owner's way.
+                mv = ps.FEED.moved
+                from_t = resume_time(where, mv[1], mv[2]) if m != maps[0] and mv is not None and GROUND(mv[3]) else None
+                if from_t is not None and from_t > keys[0][0] + 0.5:
+                    print(f"  map {m}: at {tuple(mv[1:3])}, where the owner was {from_t:.1f} s in: the owner's keys from "
+                          f"there", flush=True)
+                    anchor = time.time() - from_t
+                else:
+                    from_t = None
+                    if walk_to(gio, start[0]) is None:   # (x: the owner's spawn was in the air; on the ground from there)
+                        sys.exit(f"STOPPED: couldn't walk to x {start[0]}, where the owner entered map {m} (at {ps.FEED.moved})")
+                    time.sleep(0.5)
+                    anchor = time.time() + START_S - keys[0][0]
             else:
                 end, again = time.time() + ARRIVE_S, True
                 while not (ps.FEED.map == m and ps.FEED.room_at / 1e9 > t_start):
@@ -195,13 +220,14 @@ def main():
                         n, from_entry = n - 1, True
                         continue
                     sys.exit(f"STOPPED: map {m} didn't come (on {ps.FEED.map})")
-                tries = 0
+                tries, from_t = 0, None
                 anchor = ps.FEED.room_at / 1e9   # (the set field's own time: the owner's keys were timed from it)
-            off = play(m, keys, where, anchor)
+            off = play(m, keys, where, anchor, from_t)
             if off:
                 if tries < RETRIES:
                     tries += 1
-                    print(f"  map {m}: {off}: back to where it was entered, its keys again ({tries}/{RETRIES})", flush=True)
+                    print(f"  map {m}: {off}: the owner's keys again, from where it stands on the owner's way (else from "
+                          f"where the map was entered) ({tries}/{RETRIES})", flush=True)
                     from_entry = True
                     continue
                 sys.exit(f"STOPPED on map {m}: {off}")

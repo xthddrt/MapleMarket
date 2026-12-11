@@ -2103,8 +2103,7 @@ class Player:
         return False
 
     def to_fm(self):
-        """From Snail Hunting Ground I (map 40; or Maple Road's maps 20 and 30, when the owner's keys lost the route there) to
-        the Free Market, the owner's route: 150 mesos from snails first.
+        """From Snail Hunting Ground I (map 40) to the Free Market, the owner's route: 150 mesos from snails first.
         An NPC box left open (a popup) is closed first, on every map. In Southperry without the fare (mesos known under
         it, or Shanks's talk led nowhere with them unknown: a reconnect's login doesn't say them), back west for the
         fare (FARE_MAPS): map 50's mobs first, then on west to the snails; the mesos then are the server's own (each
@@ -2117,11 +2116,7 @@ class Player:
             if not self.fight(minutes=40, until_mesos=SHIP_MESOS):
                 return "not enough mesos"
         need_fare, fare_tried = False, set()
-        # (20, 30: Maple Road's last two maps, for a route the owner's keys lost: map 30's way out is up its ropes, at
-        #  (1433, -924); HOME-2 :12's JuniperFinch missed a climb there and stayed on the ground, 2026-12-10 22:18; owner:
-        #  "it looks like it got stuck and buged out figure it out". The planner takes it from where it stands)
-        route = {20: "out00", 30: "out00",
-                 40: "east00", 41: "east00", 42: "east00", 50: "east01", 60: "shanks", 1010: "west00", 1000: "west00",
+        route = {40: "east00", 41: "east00", 42: "east00", 50: "east01", 60: "shanks", 1010: "west00", 1000: "west00",
                  10000000: "east00",
                  10000010: "east00", 10000011: "east00", 10000012: "east00", 10000013: "east00", 10000020: "east00",
                  10001030: "east00", 10001020: "die", 10001000: "in00", 10001040: "market00"}

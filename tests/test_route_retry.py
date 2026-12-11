@@ -69,6 +69,38 @@ try:
                    (out.startswith("STOPPED: map 20 didn't come"), len(walks)), (True, rr.RETRIES + 1)))
     out, walks, holds = run(0, start_map=20)
     checks.append(("started on map 20 (a route stopped there): from map 20's start", (out, walks), ("ARRIVED", [(20, 50)])))
+    # Standing on the owner's way mid-map (a route started on map 20 where the last one stopped, 1.3 s into the owner's
+    # walk): the owner's keys from that moment, no walk back to the entry; the key held then pressed at once for the rest
+    # of its hold, the jump already over left out (owner, 2026-12-10, HOME-2 :12 on map 30: "i already have a good script
+    # for you can you not see where it can be applied again")
+    MID = [[10, [[0.05, 0.1, "right"], [0.2, 0.064, "up"]], [], [100, 200]],
+           [20, [[0.05, 1.5, "right"], [0.6, 0.05, "shift"], [1.8, 0.064, "up"]], [[0, 0, 200], [1, 77, 200], [2, 154, 200]], [0, 200]],
+           [40, [], [], []]]
+    feed = types.SimpleNamespace(map=20, room_at=0, moved=(time.time_ns(), 100, 200, 5), poll=lambda: None, fresh=lambda: True)
+    pressed, walks = [], []
+
+    def key_down(k):
+        pressed.append((k, round(time.time() - t0, 1)))
+
+    def key_up(k):
+        if k == "up" and feed.map == 20:
+            feed.map, feed.room_at = 40, time.time_ns()
+
+    sys.modules["game_io"] = types.SimpleNamespace(key_down=key_down, key_up=key_up)
+    rr.ps.Feed = lambda path: feed
+    rr.read_route = lambda: [list(r) for r in MID]
+    rr.walk_to = lambda gio, x, near=10: walks.append((feed.map, x)) or (x, 200)
+    sys.argv = ["replay_route.py"]
+    t0 = time.time()
+    try:
+        rr.main()
+        out = "ARRIVED"
+    except SystemExit as e:
+        out = str(e)
+    checks.append(("mid-map on the owner's way: the owner's keys from there (right at once, the jump left out, Up 0.5 s "
+                   "later), no walk to the entry", (out, walks, pressed), ("ARRIVED", [], [("right", 0.0), ("up", 0.5)])))
+    checks.append(("  resume_time: off the owner's way (another height, or before its first step) is None",
+                   (rr.resume_time(MID[1][2], 100, 120), rr.resume_time(MID[1][2], -50, 200)), (None, None)))
 finally:
     rr.ARRIVE_S, rr.ps.Feed, rr.read_route, rr.walk_to, gm, sys.argv[:] = saved
     if gm is None:

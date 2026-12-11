@@ -74,10 +74,9 @@ out, calls, _ = scenario("fm", [FAIL, OK], [])
 checks.append(("fm fails by itself, no drift: stopped for a look, no restart, says --from fm",
                (out.startswith("stopped at fm for a look (exit 1): the game is left as it is"), "--from fm" in out,
                 calls["restarts"]), (True, True, 0)))
-out, calls, _ = scenario("route", [FAIL, OK], [])
-checks.append(("route fails by itself, no drift: the fm stage's planner goes on from there (HOME-2 :12, 2026-12-10), no restart",
-               (out, calls["restarts"], any("fm stage's planner goes on" in l for l in log), any("== fm: done" in l for l in log)),
-               ("finished", 0, True, True)))
+out, calls, _ = scenario("route", [FAIL], [])
+checks.append(("route fails, no drift: the same", (out.startswith("stopped at route for a look"), calls["restarts"]),
+               (True, 0)))
 # fm getting nowhere (the stall watch): restarted as stuck, STUCK_RESTARTS times, then stopped
 out, calls, _ = scenario("fm", ["STALL"] * (nf.STUCK_RESTARTS + 1), [])
 checks.append((f"fm stalls, no drift: {nf.STUCK_RESTARTS} stuck restarts, then stopped",
