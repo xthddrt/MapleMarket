@@ -187,7 +187,8 @@ def _find_row(hwnd, tab, name, log=print):
 
 def _rows_seen(hwnd, box):
     """{row in view: (its name's letters as read, its price as read or None)} of a shop list's rows with a word read:
-    the name line's words left to right, the price the price line's first number (its "Mesos" read "0OS" once)."""
+    the name line's words left to right, the price the price line's first number (its "Mesos" read "0OS" and "Mes0s":
+    the digits after it aren't the price's)."""
     rows = {}
     for w, x, y in sorted(_words(hwnd, box), key=lambda t: t[1]):
         r, dy = divmod(y - box[1], ROW_H)
@@ -196,8 +197,8 @@ def _rows_seen(hwnd, box):
         name, price = rows.get(r, ("", None))
         if dy < ROW_H // 2 + 3:
             name += _letters(w)
-        elif price is None and re.search(r"\d", w):
-            price = int(re.sub(r"\D", "", w))
+        elif price is None and re.search(r"\d", w):   # (its first number only: "12,600 Mes0s", "13.500Mes0s" on
+            price = int(re.sub(r"\D", "", re.search(r"\d[\d,.]*", w).group()))   # Brahma's Buy Back, 19:57)
         rows[r] = (name, price)
     return rows
 

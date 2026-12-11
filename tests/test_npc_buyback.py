@@ -166,6 +166,21 @@ fits = [npc_trip._fits(w, s) for w, s in (
     (("Sai", 13500), ("", None)))]
 checks.append(("a row read: a slip of the name or a part of it fits; another price or name doesn't; nothing read fits",
                fits, [True, True, False, False, True]))
+class Words:
+    def __init__(self, words):
+        self.w = words
+
+    def __call__(self, hwnd, box):
+        return self.w
+
+
+_w = npc_trip._words
+npc_trip._words = Words([("Blue Starlight", 538, 372), ("12,600 Mes0s", 555, 390), ("Pansy Earrings", 543, 533),
+                         ("13.500Mes0s", 555, 550), ("Work Gloves", 535, 332), ("1,200", 530, 351), ("0OS", 578, 351)])
+checks.append(("prices as Brahma's Buy Back read them (19:57): the first number only, not the 0 of \"Mes0s\"",
+               npc_trip._rows_seen(None, npc_trip.BB_LIST),
+               {0: ("workgloves", 1200), 1: ("bluestarlight", 12600), 5: ("pansyearrings", 13500)}))
+npc_trip._words = _w
 f = use(Fake(bb, {}))
 f.tops["bb"] = 2   # (turned before: back to the top first)
 xy = npc_trip._show_row(None, npc_trip.BB_LIST, npc_trip.BB_WHEEL_AT, f.rows("bb"), 8, log=lambda m: None)
