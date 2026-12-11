@@ -15,3 +15,15 @@ rules so other sessions and claude will do that too".
 - Don't run the whole suite (`tests/run_offline.sh`) for an update. Run it only when the owner asks for it.
 - Never run `tests/*_live.py` while that display's runner is up (one killed the live game on 2026-11-23), and never run
   tests from a runner's own checkout (`~/MapleMarket-<N>`).
+
+## Analysis: the data libraries are in .venv
+
+Owner, 2026-12-10: "i want the project to buy default have matplotlib python pandas, numpy and the key 2 3 statistics
+data science libraries".
+
+- For statistics, backtests and charts use the project's own `.venv/bin/python`: numpy, pandas, scipy, statsmodels,
+  scikit-learn and matplotlib (`matplotlib.use("Agg")`: no display) are pinned in `requirements-linux.txt`. Don't make
+  a separate venv for them.
+- A Linux PC without them: install those five pinned lines with what's already there held fixed (the runners share the
+  `.venv`): `.venv/bin/pip freeze > /tmp/held.txt && .venv/bin/pip install -c /tmp/held.txt pandas==3.1.2 scipy==1.18.1
+  matplotlib==3.11.2 statsmodels==0.15.0 scikit-learn==1.10.0`.
