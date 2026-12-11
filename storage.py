@@ -159,8 +159,8 @@ def box_kind(text):
         return "count"
     if "costs" in t or "storetheitem" in t:
         return "fee"
-    if "recover" in t:
-        return "recover"
+    if "recover" in t or "fromstorage" in t or re.search(r"re[a-z]{1,2}over", t):   # (the OCR's "resover", "reaover",
+        return "recover"                                                            #  "rRcover": 4 trips missed, 12-10)
     return None
 
 

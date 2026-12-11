@@ -35,6 +35,12 @@ checks.append(("box words", [storage.box_kind(t) for t in (
     "It costs 100 mesos to store the item(s). Are you sure you want to store the items(s)? OK CANCEL",
     "Are you sure you want to recover the item(s) from storage? OK CANCEL",
     "Equip Use Set-up")], ["count", "fee", "recover", None]))
+checks.append(("the take-out box as the OCR misreads it (12-10: 4 take-outs missed): still the take-out box",
+               [storage.box_kind(t) for t in ("Are you sure you vant to resover the item(s) from storage? OK CANCEL",
+                                             "Are you sure you vant to reaover the item(s) from storage? OK CANCEL",
+                                             "Are you sure you vant to rRcover the item(s) from storage? OK CANCEL",
+                                             "Are you sure you vant to rxxxver the item(s) from stor age? OK CANCEL")],
+               ["recover", "recover", "recover", "recover"]))
 checks.append(("tooltip names: OCR's slips allowed, another scroll not",
                (storage.same_name("Earring LUK Scroll: Greater", "Earring LUK Scroll: Greater"),
                 storage.same_name("Earring LUK Scroll:Greater", "Earring LUK Scroll: Greater"),
