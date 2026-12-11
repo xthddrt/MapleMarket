@@ -144,12 +144,12 @@ function renderVpn() {
   const L = vpn.lines, since = ts => { const s = Math.max(0, (Date.parse(vpn.now) - Date.parse(ts)) / 1000 + (Date.now() - vpnAt) / 1000);
     return s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`; };
   const plan = p => `<div class="plan"><h3>${p.name ? esc(p.name) : `<span class="muted">unnamed plan</span>`} <span class="muted">· ${esc(p.plan)}</span></h3>
-    <div><b>${p.lines}</b> of ${L} lines signed in · ${p.connected} connected now${p.lines >= L ? ` · <span class="err">full</span>` : ` · ${L - p.lines} free`}</div>
-    <div class="meter"><i class="${p.lines >= L ? "full" : p.lines >= L - 2 ? "near" : ""}" style="width:${Math.min(100, 100 * p.lines / L)}%"></i></div>
-    <ul>${p.tunnels.map(t => `<li>${esc(t.pc)} <span class="muted">· ${esc(t.ns)} · ${t.connected ? "connected" : "signed in, not connected"}</span></li>`).join("")}</ul>
+    <div><b>${p.connected}</b> of ${L} connected now${p.connected > L ? ` · <span class="err">${p.connected - L} over</span>` : p.connected === L ? ` · <span class="err">full</span>` : ` · ${L - p.connected} free`}${p.lines > p.connected ? ` <span class="muted">· ${p.lines - p.connected} more signed in, not connected</span>` : ""}</div>
+    <div class="meter"><i class="${p.connected >= L ? "full" : p.connected >= L - 2 ? "near" : ""}" style="width:${Math.min(100, 100 * p.connected / L)}%"></i></div>
+    <ul>${p.tunnels.filter(t => t.connected).map(t => `<li>${esc(t.pc)} <span class="muted">· ${esc(t.ns)}</span></li>`).join("") || `<li class="muted">none connected</li>`}</ul>
     <div style="margin-top:8px"><input data-plan="${esc(p.plan)}" placeholder="name this plan" value="${esc(p.name || "")}">
       <button onclick="namePlan('${esc(p.plan)}')">Save</button></div></div>`;
-  el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one tunnel signed in to the plan, connected or not ·
+  el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel (owner, 2026-12-11: "can we just show whats active on that plan? because we should only have 10") ·
     the fullest first · a PC reports its tunnels each time a display starts</span></div>` +
     (vpn.plans.length ? `<div class="plans">${vpn.plans.map(plan).join("")}</div>` : `<div class="muted" style="margin-top:6px">No PC has reported its tunnels yet.</div>`) +
     `<div class="muted" style="margin-top:8px">Reported: ${vpn.hosts.map(h => `${esc(h.pc || h.host)} ${since(h.at)} ago`).join(" · ") || "none"}` +

@@ -2585,7 +2585,7 @@ def put_vpn_exits(body):
 # ---------- which Mysterium plan each PC's VPN tunnel is signed in to (owner, 2026-12-10: two plans of 10 lines each; "if you
 # can't find from server or logs which is which, then you should build something that our server or website knows this and its
 # in the pc tab"; vpn_plans.py on the PCs). A plan is its account id's fingerprint; the owner names it once on the PCs tab ----------
-VPN_PLAN_LINES = 10   # lines a plan has: a signed-in tunnel holds one, connected or not
+VPN_PLAN_LINES = 10   # lines a plan has: the PCs tab counts its connected tunnels against them (owner, 2026-12-11)
 VPN_PLANS_FILE = os.environ.get("MARKET_VPN_PLANS") or os.path.join(os.path.dirname(os.path.abspath(OPS_DB_PATH)), "vpn_plans.json")
 _VPN_PLANS_LOCK = threading.Lock()
 
