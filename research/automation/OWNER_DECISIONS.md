@@ -1965,3 +1965,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      every pass, 2nd pass, 4th pass and 12 pass now", then ~08:25: "ok i mean every 2nd 4th and 16th. not 12th" (12th was
      live ~10 min). central_server.SKIP_PASSES ((9, 1), (4, 2), (2, 4), (0, 16)): a room of 9+ points (shops standing + 2 x
      new shops of the last 30 min) every pass, 4-8 every 2nd, 2-3 every 4th, 0-1 every 16th. Was every pass / 3rd / 6th / 24th (2026-12-09). The points, the channels' turns and the rest of decision 97 stand.
+
+187. **Gmail exits are recorded; one Google had a problem on is never used again (2026-12-11 ~09:00 CST, linux-home-2).**
+     Owner, making new Gmails in a new display's Chrome on its VPN: "track which ip address i am using so i know if i run
+     into a problem with that ip address we won't try it again", "in the record it can also show which email i made on which
+     ip address for my references". tools/gmail_ips.py: `now N` notes the exit mmN has (as the internet sees it), `made EMAIL`
+     the Gmail made on it, `bad` a problem on it, `list` the record. Private, never in the repo: ~/.local/state/maplemarket
+     (gmail_ips.jsonl, gmail_bad_ips.txt) and the main checkout's logs/gmail_ips.txt. linux/vpn_netns.sh connect never
+     resumes a listed exit and passes one over on every tunnel of the PC (up to 4 a connect); `now` exits 3 on one.
