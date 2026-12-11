@@ -77,10 +77,14 @@ runner_in() {   # a runner (Python itself) whose working folder is this checkout
         [ "$(readlink "/proc/$p/cwd")" = "$1" ] && return 0
     done; return 1
 }
-keeper_in() { local p; for p in $(pgrep -f '^[^ ]*bash linux/keep_runner\.sh( |$)'); do [ "$(readlink "/proc/$p/cwd")" = "$1" ] && echo "$p"; done; }
+# (a keeper started by its full path too, /home/main/MapleMarket-7/linux/keep_runner.sh, as the user services of
+#  memory's keeper-start note: HOME-2 2026-12-10, :7's such keeper was missed, outlived each stop and started :7's runner
+#  again a minute later, so :7 opened and closed every 2 minutes all night; owner: "why is wayland 7 constantly starting
+#  and closing")
+keeper_in() { local p; for p in $(pgrep -f '^[^ ]*bash ([^ ]*/)?linux/keep_runner\.sh( |$)'); do [ "$(readlink "/proc/$p/cwd")" = "$1" ] && echo "$p"; done; }
 uploader_in() { pgrep -f "^[^ ]*python[^ ]* $1/sync_client\.py" >/dev/null; }
 sandbox_up() { local p; p=$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
-scopes() { systemctl --user list-units --type=scope --no-legend --plain 2>/dev/null | awk -v p="$1" 'index($1, p) == 1 {print $1}'; }
+scopes() { systemctl --user list-units --type=scope,service --no-legend --plain 2>/dev/null | awk -v p="$1" 'index($1, p) == 1 {print $1}'; }   # (services too: a keeper started with systemd-run --user without --scope)
 up_in() { runner_in "$2" || sandbox_up "$1" || [ -n "$(keeper_in "$2")" ]; }   # anything of display $1 (checkout $2) up
 
 if [ "$MODE" = uninstall ]; then
