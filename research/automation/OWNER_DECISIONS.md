@@ -1999,3 +1999,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      before d7dac05: every tunnel Canada only, decision of 2026-12-02), the record and lists in ~/.local/state/maplemarket,
      logs/gmail_ips.txt and the five Chrome folders of :13's tries. Decisions 187 and 188 no longer hold. Display :13
      (linux-home-2-K, no account) is kept, closed, its tunnel down.
+
+191. **Every NX item at a fair of 1M or more on the buy and hold list: 7 added (2026-12-11 ~10:45 CST, linux-home-2).**
+     Owner: "can you tell me of all items that are nx with fair 1mil or more how many are we missing for that list", then
+     "Add all 7". Of the 20 NX items at a fair of 1M+ in the feed, 13 were held (decision 105's list); added: White Choco
+     Bunny (1.39M), Torn-Up Jeans (1.26M), Mummy Mask (1.24M), Black Blazer (1.13M), Ragged Top (1.12M), Black Suit Pants
+     (1.07M), Silver Earrings (1.06M). trade_items.HOLD_IDS and central_server.HOLD_IDS: 26 ids (25 items; White Label
+     Ring has two). Bought as usual, never listed. The 6 held items now under 1M (Tania Sword, Tania Cloak, Chained
+     Princess Chain, Frog Label Ring, Pink Angel Syringe, Pink Rabbit Puppet) stay. A one-time addition, not a standing
+     rule: an NX item that later rises past 1M isn't added by itself.

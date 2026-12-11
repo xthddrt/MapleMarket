@@ -74,6 +74,14 @@ HOLD_IDS = {
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702046: 'Starlight Heart Scepter',
             1112227: 'Ink-and-Wash Thought Bubble Ring',
+            # (owner, 2026-12-11: every NX item at a fair of 1M or more held too: "Add all 7")
+            1007144: 'White Choco Bunny',
+            1067047: 'Torn-Up Jeans',
+            1017021: 'Mummy Mask',
+            1047042: 'Black Blazer',
+            1047060: 'Ragged Top',
+            1067030: 'Black Suit Pants',
+            1037002: 'Silver Earrings',
 }
 
 
