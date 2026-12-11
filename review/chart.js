@@ -84,7 +84,8 @@ let marks = [];
 // Points outside are pinned to the top or bottom edge.
 function yRange(q, s, fair, ours, all, log) {
   const sp = s.map(p => p[2]).filter(v => v > 0), qp = q.map(p => p[1]).filter(v => v > 0);
-  const base = sp.length ? sp : qp, vals = [...ours, ...fair.flatMap(p => [p[2], p[3]])].filter(v => v > 0);
+  // (S.quotesInRange, the Variants tab: offers are half its story; a joke ask over 3x the median sale stays a pin at the edge)
+  const mid = quantile(sp.length ? sp : qp, .5), base = S.quotesInRange ? [...sp, ...qp.filter(v => v <= 3 * mid)] : sp.length ? sp : qp, vals = [...ours, ...fair.flatMap(p => [p[2], p[3]])].filter(v => v > 0);
   if (base.length) vals.push(...(base.length < 5 ? [Math.min(...base), Math.max(...base)] : [quantile(base, .02), quantile(base, .98)]));
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (all) lo = [...qp, ...sp].reduce((m, v) => v < m ? v : m, lo);   // (everything below shown; above as before)
@@ -143,13 +144,15 @@ function drawChart(d) {
   const yt = log ? logTicks(lo, hi) : linTicks(lo, hi);
   svg += yt.map(v => `<line x1="${M.l}" x2="${W - M.r}" y1="${f1(Yr(v))}" y2="${f1(Yr(v))}" stroke="var(--line)"/>
     <text x="${M.l - 6}" y="${f1(Yr(v) + 4)}" text-anchor="end">${short(v)}</text>`).join("");
-  const hour = 36e5, span = (x1 - x0) / hour, stepH = [1, 2, 3, 6, 12].find(h => span / h <= pw / 64) || 24;
+  // (a month at 24 h steps ran its labels together: whole days past 24 h, a date alone)
+  const hour = 36e5, span = (x1 - x0) / hour, stepH = [1, 2, 3, 6, 12, 24, 48, 96, 168].find(h => span / h <= pw / 64) || 336;
   const t0 = new Date(x0); t0.setMinutes(0, 0, 0);
   let lastDay = null;
   for (let t = t0.getTime(); t <= x1; t += hour) {
     const dt = new Date(t);
-    if (t < x0 || dt.getHours() % stepH) continue;
-    const day = dt.toDateString(), lab = day !== lastDay ? `${dt.toLocaleDateString(undefined, {month: "short", day: "numeric"})} ${hm(t)}` : hm(t);
+    if (t < x0 || (stepH < 24 ? dt.getHours() % stepH : dt.getHours() || Math.round((t - dt.getTimezoneOffset() * 6e4) / 864e5) % (stepH / 24))) continue;
+    const date = dt.toLocaleDateString(undefined, {month: "short", day: "numeric"});
+    const day = dt.toDateString(), lab = stepH >= 24 ? date : day !== lastDay ? `${date} ${hm(t)}` : hm(t);
     lastDay = day;
     svg += `<line x1="${f1(X(t))}" x2="${f1(X(t))}" y1="${M.t}" y2="${M.t + ph}" stroke="var(--line)" stroke-dasharray="2 3"/>
       <text x="${f1(X(t))}" y="${H - 8}" text-anchor="middle">${lab}</text>`;

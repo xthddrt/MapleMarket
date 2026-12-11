@@ -28,7 +28,7 @@ FILES = ["central_server.py", "channel_age.py", "review_server.py", "sales.py", 
          "market_rows.py",   # (/api/rows: any window's rows, streamed; imported by central_server.py, 2026-12-09)
          "review/review.html", "review/market.html",
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",
-         "review/spots.html", "review/deviation.html", "review/equip_deviation.html", "review/pcs.html",
+         "review/spots.html", "review/deviation.html", "review/equip_deviation.html", "review/pcs.html", "review/variants.html", "variants.py",
          "review/tabsrefresh.js"]   # (the Deviation and Equipment tabs' Refresh button)
 # The Backtest and Scalp tabs' data isn't code: research/optimize/refresh_scalp.py runs research/optimize/export_scalp.py
 # and research/backtest/export_web.py, which write central/scalp_web and central/backtest_web, and

@@ -1,0 +1,127 @@
+"""The Variants tab (owner, 2026-12-11: "variant tab should just have all the equipment variants split out and each having
+their own graphing of sales, fair line"; "can you also add offers points. not just sales points"): every equipment
+variant (an item's copies with the same stats and slots left, equip_feed.copy_key) in one list, and for one variant its
+chart: every sale and every offer kept in the refresh's own state (research/lean/sales_fair.py: a group's sales, its last
+300 quotes: an unsold listing at a shop's first read, our own stores' left out) and its fair over time.
+
+The fair line is the buyers' rule (equip_feed.price) worked out again at each sale and offer on what was known then: the
+sales up to it, the quote median of the offers up to it. The live fair also takes the credible low of the offers up now
+(equip_feed.price's "a"): the line's last point is that, the fair we list at now (equip_feed.price_held); the points
+before it go without it (the asks of then aren't kept).
+"""
+import json
+import math
+import time
+
+import equip_feed as EF
+import fair_formula as F
+import trade_items
+
+ORDER = ["STR", "DEX", "INT", "LUK", "HP", "MP", "WATK", "MATK", "WDEF", "MDEF", "ACC", "EVA", "SPD", "JMP"]   # the tooltip's
+
+
+def label(vkey):
+    """A variant's stats as the game lists them: "INT 12, WDEF 21, MDEF 9, ACC 3"."""
+    stats, _ = json.loads(vkey)
+    rank = {n: i for i, n in enumerate(ORDER)}
+    return ", ".join(f"{n} {v:g}" for n, v in sorted(stats, key=lambda s: (rank.get(s[0], 99), s[0])))
+
+
+def index(table, names):
+    """Every variant of the buyers' table (equip_feed.json: the ones with a sale): [{key, item, name, variant, left,
+    fair (what we'd list a copy at now), sales, last_sale, last_price, q_med (quote median), low (its cheapest live
+    offer)}]."""
+    rows = []
+    for iid, groups in ((table or {}).get("items") or {}).items():
+        for vk, g in groups.items():
+            p = EF.price_held(groups, vk, None, None)
+            s = g.get("s") or []
+            key = f"{iid}|{vk}"
+            rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk),
+                         "left": json.loads(vk)[1], "fair": round(p["sell"]) if p and p.get("sell") else None,
+                         "sales": len(s), "last_sale": s[-1][3] if s else None,
+                         "last_price": s[-1][0] if s else None, "q_med": g.get("q"),
+                         "low": min((a[0] for a in g.get("a") or ()), default=None)})
+    return rows
+
+
+def fair_line(sales, quotes):
+    """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
+    ([[t, fair]], each sale's fair just before it). sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in
+    time order."""
+    ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
+    known, q_lps, line, before = [], [], [], [None] * len(sales)
+    ns = nt = nqt = None
+    nq = 0.0
+
+    def now(t):
+        if not known:
+            return None
+        q = 10 ** F.wmedian(q_lps, F.half_n(nq, F.QUOTES)) if q_lps else None
+        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt}
+        p = EF.price(g, None, None, t, (), min_n=1)
+        return p and p.get("sell")
+
+    for t, kind, i in ev:
+        if kind == 0:
+            before[i] = now(t)
+            _, price, seller, serial = sales[i]
+            known.append([price, seller, serial, t])
+            ns, nt = F.add_n(ns or 0.0, nt, t)
+        else:
+            q_lps.append(math.log10(quotes[i][1]))
+            nq, nqt = F.add_n(nq, nqt, t)
+        f = now(t)
+        if f is not None:
+            line.append([t, f])
+    return line, before
+
+
+def chart(st, table, key, names, now_ms=None):
+    """One variant's chart in review/chart.js's shapes: {"q": [[t, price, 1]] its offers, "s": [[t, None, price, qty,
+    "s" or "ours" (our own sale), fair before, "", 0, 0]] its sales, "fair": [[t, fair, fair, fair]] (a step line), "sales": [{t, price, qty,
+    ours, fair}] the table's, ...}; None: no such variant. st: the refresh's state (sales_fair.db)."""
+    iid, vk = key.split("|", 1)
+    r = st.execute("SELECT g FROM grp WHERE key = ?", (key,)).fetchone()
+    q = st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
+    groups = ((table or {}).get("items") or {}).get(iid) or {}
+    if not r and not q and vk not in groups:
+        return None
+    sales = [(t, round(10 ** lp), seller, serial, qty) for t, lp, qty, seller, serial, *_ in (json.loads(r[0])["s"] if r else [])]
+    quotes = [(t, round(10 ** lp)) for t, _, lp in (json.loads(q[0]) if q else [])]
+    line, before = fair_line([s[:4] for s in sales], quotes)
+    p = EF.price_held(groups, vk, None, None) if groups else None
+    now = time.time() * 1000 if now_ms is None else now_ms
+    if p and p.get("sell"):
+        line.append([now, p["sell"]])
+    step = []
+    for t, f in line:   # (a step line: the fair holds until the next sale or offer moves it)
+        if step:
+            step.append([t, step[-1][1], step[-1][1], step[-1][1]])
+        step.append([t, f, f, f])
+    ours = set(trade_items.OUR_SELLERS)
+    return {"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk), "left": json.loads(vk)[1],
+            "now": now, "fair_now": p and p.get("sell"), "q": [[t, price, 1] for t, price in quotes],
+            "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
+                  for (t, price, seller, _, qty), fv in zip(sales, before)],
+            "fair": step, "buys": [], "fills": [],
+            "sales": [{"t": t, "price": price, "qty": qty, "ours": seller in ours, "fair": fv}
+                      for (t, price, seller, _, qty), fv in zip(sales, before)]}
+
+
+def selfcheck():
+    assert label('[[["WDEF", 21], ["INT", 12], ["ACC", 3], ["MDEF", 9]], 0]') == "INT 12, WDEF 21, MDEF 9, ACC 3"
+    line, before = fair_line([(1000, 100, "a", "x"), (2000, 200, "b", "y"), (3000, 150, "c", "z")], [(500, 1000), (2500, 110)])
+    assert before[0] is None and line[0][0] == 1000, (line, before)   # (no fair before the first sale)
+    assert all(f > 0 for _, f in line) and len(line) == 4, line
+    T = time.time() * 1000
+    tab = {"items": {"1002128": {'[[["INT", 3]], 7]': {"s": [[4000, "a", "x", T - 2e8], [5000, "b", "y", T - 1e8]], "a": [[4500, "c", "z"]],
+                                                     "w": [], "q": 4800, "nq": 2.0}}}}
+    (r,) = index(tab, {1002128: "Hat"})
+    assert r["name"] == "Hat" and r["variant"] == "INT 3" and r["left"] == 7 and r["sales"] == 2 and r["low"] == 4500, r
+    assert r["fair"] and r["last_price"] == 5000, r
+    return True
+
+
+if __name__ == "__main__":
+    print("ok" if selfcheck() else "FAIL")

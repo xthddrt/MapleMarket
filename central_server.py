@@ -34,6 +34,7 @@ sends it again next round, after that row.
 """
 import argparse
 import email.utils
+import gzip
 import hashlib
 import io
 import json
@@ -60,6 +61,7 @@ review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers 
 import sales           # noqa: E402
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
+import variants        # noqa: E402  (the Variants tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
 import buy_rule        # noqa: E402  (feed_cl: our buy limit, over which an offer counts for the credible low)
@@ -4856,6 +4858,23 @@ class Handler(review_server.Handler):
                 return self.send(buyers_api(url))
             except (ValueError, KeyError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+        if url.path in ("/variants", "/api/variants", "/api/variants/chart"):   # the Variants tab (variants.py)
+            if not self.authorized():
+                return None
+            if url.path == "/variants":
+                return self.send(open(VARIANTS_PAGE, "rb").read(), "text/html; charset=utf-8")
+            if url.path == "/api/variants":
+                body = variants_list()
+                return self.send(body, gzipped=True) if body else self.send({"error": "no equipment table yet"}, code=404)
+            try:
+                st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
+                try:
+                    d = variants.chart(st, _equip_table(), parse_qs(url.query).get("key", [""])[0], _item_names())
+                finally:
+                    st.close()
+            except (ValueError, sqlite3.Error) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+            return self.send(d) if d else self.send({"error": "no such variant"}, code=404)
         if url.path == "/api/buyers/todo":   # for the buyer PCs: the orders they took to judge (buyer_report.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
@@ -4882,6 +4901,37 @@ class Handler(review_server.Handler):
 
 
 # ---------- the Buyers tab (buyers.py) ----------
+
+VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
+LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
+_VARIANTS = {"mtime": None, "body": None}
+_ITEM_NAMES = {"names": None, "at": 0.0}
+
+
+def _item_names():
+    """{item_id: name} from game_items, read again every 10 min."""
+    if _ITEM_NAMES["names"] is None or time.time() - _ITEM_NAMES["at"] > 600:
+        db = _central_ro()
+        try:
+            _ITEM_NAMES["names"] = dict(db.execute("SELECT item_id, name FROM game_items"))
+        finally:
+            db.close()
+        _ITEM_NAMES["at"] = time.time()
+    return _ITEM_NAMES["names"]
+
+
+def variants_list():
+    """The Variants tab's list (variants.index), gzipped: built again only when equip_feed.json changes (~1 s)."""
+    table = _equip_table()
+    if table is None:
+        return None
+    if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
+        rows = variants.index(table, _item_names())
+        cols = list(rows[0]) if rows else []
+        body = {"generated_ms": int(_EQUIP_TABLE["mtime"] * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
+        _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=_EQUIP_TABLE["mtime"])
+    return _VARIANTS["body"]
+
 
 BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")
 EDGE_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "edge.db")   # (the "no order" rows: post_orders)

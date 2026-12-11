@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variants · MapleStory Market</title>
+<style>
+  /* the look of market.html (its variables and table styles) */
+  :root {
+    --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
+    --accent: #3987e5; --ok: #0ca30c; --bad: #e66767; --warn: #fab219; --chip: #262624;
+    --quote: #898781; --sale: #d95926; --fair: #3987e5; --band: rgba(57, 135, 229, .28); --buy: #199e70;
+    --ask: #c98500; --fill: #9085e9;
+    --hover: #242422; --sel: #1f2f45; --on-ink: #121212; --okchip: #17321c; --badchip: #3d1f1f; --stats: #c3c2b7; --imgbg: #0d0d0d; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                       border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .flag { color: var(--bad); font-weight: 600; }
+  .filters input[type=search], .filters select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .filters input[type=search] { width: 260px; max-width: 100%; }
+  .filters label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .tbl { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-height: 46vh; overflow: auto; }
+  .tbl th { position: sticky; top: 0; background: var(--panel); cursor: pointer; white-space: nowrap; user-select: none; z-index: 1; }
+  .tbl td { white-space: nowrap; }
+  .tbl td.wrap { white-space: normal; min-width: 160px; }
+  .tbl tbody tr { cursor: pointer; }
+  .tbl tbody tr:hover td { background: var(--hover); }
+  .tbl tbody tr.sel td { background: var(--sel); }
+  .tbl tfoot td { font-weight: 600; background: var(--chip); position: sticky; bottom: 0; }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  /* this page */
+  .pos { color: var(--ok); } .neg { color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips span { background: var(--chip); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv b { color: var(--muted); font-weight: 600; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+  .stats div { background: var(--bg); border-radius: 6px; padding: 6px 8px; }
+  .stats b { display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .stats span { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .chartwrap { position: relative; touch-action: pan-y; }
+  .chartwrap svg { display: block; width: 100%; }
+  .chartwrap text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
+  #tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+         box-shadow: 0 2px 8px rgba(0,0,0,.12); padding: 6px 8px; font-size: 12px; line-height: 1.35; display: none; z-index: 3; max-width: 290px; }
+  #tip .h { color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend svg { width: 22px; height: 12px; }
+  .def { font-size: 13px; margin: 0; }
+  details summary { cursor: pointer; }
+  @media (max-width: 600px) { main { padding: 10px 10px 40px; } .filters input[type=search] { width: 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button class="on">Variants</button><button data-retired hidden onclick="location.href='/deviation'">Deviation</button><button data-retired hidden onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
+  <div class="spacer"></div>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<script src="/chart.js"></script>
+<script>
+// Every equipment variant (an item's copies with the same stats and slots left) with its own chart: every sale, every
+// offer and its fair over time (owner, 2026-12-11: "variant tab should just have all the equipment variants split out
+// and each having their own graphing of sales, fair line ... can you also add offers points"). Served by
+// central_server.py (/api/variants, /api/variants/chart?key=...), made by variants.py. Times unix ms, prices mesos.
+const RANGES = [["7 days", 7], ["30 days", 30], ["All", null]];
+const SHOW = 500;   // rows drawn at once (27k variants): search narrows them
+const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", view: [], sel: null,
+           ctx: false, log: false, robust: true, adj: false, rings: false, noEdge: true, range: null, cache: {}, item: null,
+           quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
+KIND.s = "sold"; KIND.ours = "our sale";
+const COLS = [   // [key, label, cell, class, first-click direction]
+  ["name", "Item", r => esc(r.name), "wrap", 1],
+  ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
+  ["left", "Slots left", r => fmt(r.left), "num", -1],
+  ["fair", "Fair", r => each(r.fair), "num", -1],
+  ["low", "Cheapest offer", r => each(r.low), "num", 1],
+  ["q_med", "Quote median", r => each(r.q_med), "num", -1],
+  ["sales", "Sales", r => fmt(r.sales), "num", -1],
+  ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
+];
+
+async function start() {
+  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]]))); }
+  catch (e) {
+    $("#main").innerHTML = `<div class="card"><p class="flag">Couldn't load the variants: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
+    return;
+  }
+  $("#main").innerHTML = `
+    <div class="card">
+      <h3>Equipment variants</h3>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores left out; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+    </div>
+    <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
+    <div class="bar filters">
+      <input type="search" id="fq" placeholder="Search item or stats (e.g. Icarus INT 12)">
+      <span class="muted" id="count"></span>
+      <span class="muted">Click a column to sort; <kbd>↑</kbd> <kbd>↓</kbd> move between variants.</span>
+    </div>
+    <div class="tbl" id="tbl"></div>`;
+  $("#fq").oninput = e => { S.q = e.target.value; drawTable(); };
+  drawTable();
+  const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
+  if (want && S.items.some(r => r.key === want)) select(want);
+}
+function drawTable() {
+  const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name + stats)
+  const {k, dir} = S.sort;
+  const all = S.items.filter(r => { const t = `${r.name} ${r.variant} ${r.item}`.toLowerCase(); return words.every(w => t.includes(w)); });
+  const rows = S.view = all.sort((a, b) => { const x = a[k], y = b[k];
+      return (x == null || y == null ? (x == null) - (y == null) : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir)
+        || (b.last_sale || 0) - (a.last_sale || 0); }).slice(0, SHOW);
+  const n = all.length;
+  $("#count").textContent = `${n.toLocaleString()} of ${S.items.length.toLocaleString()} variants${n > SHOW ? ` (first ${SHOW} shown)` : ""}`;
+  const arrow = c => S.sort.k === c ? (S.sort.dir > 0 ? " ▲" : " ▼") : "";
+  $("#tbl").innerHTML = `<table><thead><tr>${COLS.map(([c, label, , cls]) => `<th data-k="${c}" class="${cls === "num" ? "num" : ""}">${label}${arrow(c)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${COLS.map(([, , fn, cls]) => `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
+    const c = h.dataset.k, col = COLS.find(x => x[0] === c);
+    S.sort = S.sort.k === c ? {k: c, dir: -S.sort.dir} : {k: c, dir: col[4]};
+    drawTable();
+  });
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(tr.dataset.key));
+}
+function select(key) {
+  S.sel = key;
+  history.replaceState(null, "", "#key=" + encodeURIComponent(key));
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.key === key));
+  showItem(key);
+}
+function step(d) {   // (chart.js's ↑ ↓)
+  const keys = S.view.map(r => r.key);
+  if (!keys.length) return;
+  const i = keys.indexOf(S.sel);
+  select(keys[Math.max(0, Math.min(keys.length - 1, i < 0 ? 0 : i + d))]);
+}
+let seq = 0;
+async function showItem(key) {
+  const n = ++seq;
+  if (!S.cache[key]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading …</span>`; }
+  let d;
+  try { d = S.cache[key] || (S.cache[key] = await getJSON(`/api/variants/chart?key=${encodeURIComponent(key)}`)); }
+  catch (e) { if (n === seq) $("#detail").innerHTML = `<p class="flag">Couldn't load the chart: ${esc(e.message)}.</p>`; return; }
+  if (n !== seq) return;
+  const r = S.items.find(x => x.key === key) || {};
+  S.item = d;
+  const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
+  S.meta.window_ms = [S.range == null ? first : Math.max(first, d.now - S.range * 864e5), d.now];
+  S.meta.context_ms = S.meta.window_ms[0];
+  const st = (label, v) => `<div><b>${label}</b><span>${v}</span></div>`;
+  const tog = (id, on, label) => `<button class="btn ${on ? "on" : ""}" id="${id}">${label}</button>`;
+  const ours = d.sales.filter(x => x.ours).length;
+  $("#detail").innerHTML = `
+    <div class="bar" style="justify-content:space-between">
+      <div><b style="font-size:16px">${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · id ${d.item}</span></div>
+      <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
+    </div>
+    <div class="stats">
+      ${st("Fair now", each(d.fair_now))}${st("Cheapest offer", each(r.low))}${st("Quote median", each(r.q_med))}
+      ${st("Sales", `${fmt(d.sales.length)}${ours ? ` · ${fmt(ours)} ours` : ""}`)}${st("Offers", fmt(d.q.length))}
+      ${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}
+    </div>
+    <div class="chartwrap" id="chart"></div>
+    <div class="legend">
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
+      <span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair</span>
+      <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (“All points” shows the ones below)</span>
+    </div>
+    <details style="margin-top:10px"><summary class="muted">Every sale (${fmt(d.sales.length)})</summary>
+      <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>Seen</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Fair before it</th><th>Ours</th></tr></thead>
+      <tbody>${d.sales.slice().reverse().map(x => `<tr><td>${when(x.t)}</td><td class="num">${each(x.price)}</td><td class="num">${fmt(x.qty)}</td><td class="num">${each(x.fair)}</td><td>${x.ours ? "yes" : ""}</td></tr>`).join("")}</tbody></table></div></details>`;
+  RANGES.forEach(([, v], i) => $("#rg" + i).onclick = () => { S.range = v; showItem(key); });
+  $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
+  $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
+  drawChart(d);
+}
+start();
+</script>
+</body>
+</html>
