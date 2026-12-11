@@ -6,7 +6,11 @@ browser (CEF) each MapleStory.exe starts beside it, which shows Nexon's web page
 the game asks. Nothing of ours uses it, and in every prefix on linux-home-2 its saved browser data was empty (no page
 ever visited). It held ~0.57 GB a game (RAM and swap); closed by hand on :7 :8 :9 2026-12-10 10:22, all three games went
 on (scraping, stores standing) and it didn't come back. It comes back with each game start, so the login closes it
-again: login.ensure_in_game calls close() each time it finds the game in, at most once a CHECK_S.
+again: login.ensure_in_game calls close() each time it finds the game in, at most once a CHECK_S, and login._restarted
+right after a game start. An orders-only runner that starts with its game already in never asks the login (it knows
+the game is in by the game server's messages), so its loop also calls close(when=in the game) each pass: Brahma's
+overlay, from a game started before this file, ran 9.7 h through two runner restarts on 2026-12-10 until closed by hand
+at 20:21 (owner: "can you see if we are removing the unneccesary overlay when starting a new wayland maplestory").
 
 Linux only (each display's Wine prefix: another display's overlay is that runner's). Off: CLOSE = False."""
 import os
@@ -49,13 +53,16 @@ def _alive(pid):
         return False
 
 
-def close(log=print, force=False):
+def close(log=print, force=False, when=None):
     """This game's overlay ended if it is running; the number of its processes ended (0: none, off, or looked at less
-    than CHECK_S ago). Never raises: the overlay is not worth a failed login."""
+    than CHECK_S ago). when: asked (after the minute's check, so at most once a CHECK_S) whether to look now, e.g.
+    whether the game is in; False: not looked at. Never raises: the overlay is not worth a failed login."""
     if not CLOSE or not os.environ.get("MM_DISPLAY") or (not force and time.time() - _LAST[0] < CHECK_S):
         return 0   # (MM_DISPLAY: only a display's runner, set by its keeper; never a test or a tool run by hand)
     _LAST[0] = time.time()
     try:
+        if when is not None and not when():
+            return 0
         pids = _pids()
         if not pids:
             return 0

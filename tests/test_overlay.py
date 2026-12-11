@@ -82,6 +82,23 @@ try:
     overlay._LAST[0] = time.time()
     checks.append(("the game just started (force): looked at even within the minute",
                    (overlay.close(logs.append, force=True), sorted({p for p, _ in sent})), (2, [103, 104])))
+
+    # an orders-only runner started on a game already in: its loop asks each pass, when = in the game (Brahma, 2026-12-10)
+    sent.clear()
+    alive.update({103, 104})
+    overlay._LAST[0] = 0.0
+    asked = []
+    checks.append(("not in the game (when False): not looked at, and not asked again within the minute",
+                   (overlay.close(logs.append, when=lambda: asked.append(1) or False),
+                    overlay.close(logs.append, when=lambda: asked.append(1) or True), list(sent), len(asked)),
+                   (0, 0, [], 1)))
+    overlay._LAST[0] -= overlay.CHECK_S + 1
+    checks.append(("in the game (when True) a minute on: closed",
+                   (overlay.close(logs.append, when=lambda: True), sorted({p for p, _ in sent})), (2, [103, 104])))
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "task_runner.py")).read()
+    checks.append(("task_runner's orders-only loop asks it each pass, only in the game",
+                   "overlay.close(print, when=lambda: not room_mover.LOGGED_OUT[0] and room_mover.server_location() is not None)"
+                   in src, True))
 finally:
     os.environ.pop("MM_DISPLAY", None)
     if saved_md is not None:

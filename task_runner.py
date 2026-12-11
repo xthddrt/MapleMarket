@@ -585,6 +585,12 @@ try:
         note_sell_mode()
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
+                # (Nexon's overlay of a game that was in before this runner started: the login, which closes it, is never
+                #  asked then; at most once a minute, only in the game. Brahma 2026-12-10: 9.7 h with it, ~0.5 GB, until
+                #  20:21; owner: "can you see if we are removing the unneccesary overlay when starting a new wayland
+                #  maplestory")
+                import overlay
+                overlay.close(print, when=lambda: not room_mover.LOGGED_OUT[0] and room_mover.server_location() is not None)
                 if traders.sell_only_over():
                     # (shop sell only mode's time is up, traders.sell_only_until: the account turned off. Owner,
                     #  2026-12-02: "leave it in shop for 30 minutes to sell some items and then after that turn off the
