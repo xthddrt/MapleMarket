@@ -71,6 +71,9 @@ AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "
                                   # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
 EGG = 2010002
 SOUTHPERRY = 60       # (its map in the packets): never a rest there, after a revive either (to_fm)
+HENESYS = 10001000    # no rest after a revive there either: no mobs from there to the FM (owner, 2026-12-11, :13's
+                      # QuillComet resting 3 min in Henesys after a death on 10001030: "why is it not in fm yet it in
+                      # henesey", then "Yes, change it")
 SHIP_MESOS = 150      # Shanks's fare
 SNAIL_MAPS = (40, 41, 42)   # where the fare is earned (to_fm), wherever the character comes back to them
 # Back for the fare without it: a reconnect put the character in Southperry with ~0 mesos (the server's return map for
@@ -2135,6 +2138,8 @@ class Player:
                     # go straight to shanks if it is in southperry")
                     self.log(f"died on map {old}: revived in Southperry (map {st.map}): straight to Shanks, the rest in "
                              f"Lith Harbor")
+                elif st.map == HENESYS:   # (the FM two portals on, no mobs: no rest)
+                    self.log(f"died on map {old}: revived in Henesys (map {st.map}): no mobs from there to the FM, no rest")
                 else:
                     self.log(f"died on map {old}: revived on map {st.map}")
                     self.heal_full()

@@ -6,7 +6,8 @@ going until it reaches snails map and gets the 150 mesos ... or you can just go 
 snails and shrooms"). Its name tag's picture was the minimap's edge, so the fight stood among snails it didn't see
 (owner: "make sure the screenvision works on the pcs going forward"). And to_fm after a death on the way (owner,
 2026-12-03: "it should never heal while in southperry. it should always go straight to shanks if it is in southperry"):
-revived in Southperry, Shanks at once and the rest to full HP in Lith Harbor; revived anywhere else, the rest there first
+revived in Southperry, Shanks at once and the rest to full HP in Lith Harbor; in Henesys, no rest (no mobs from there to the
+FM); revived anywhere else, the rest there first
 (owner, 2026-11-28: "when you die immediately press revive and wait for hp to heal up before going again"). The player's
 keys, clicks and the packets are stand-ins: no game. Prints each check and ends with "FAILURES: n"."""
 import os
@@ -178,6 +179,10 @@ checks.append(("... and it says so", any("straight to Shanks" in s for s in said
 did, said, result = revive(10000010, mi.HEAL_TOWN)
 checks.append(("died past Lith Harbor, revived there: the rest first, then on",
                (did[:1], result), ([("rest", mi.HEAL_TOWN)], "fm")))
+did, said, result = revive(10001030, mi.HENESYS)
+checks.append(("died on 10001030, revived in Henesys: no rest, straight in (no mobs from there to the FM; owner 2026-12-11)",
+               (did, result), ([("portal", mi.HENESYS, "in00")], "fm")))
+checks.append(("... and it says so", any("revived in Henesys" in s and "no rest" in s for s in said), True))
 
 bad = 0
 for name, got, want in checks:
