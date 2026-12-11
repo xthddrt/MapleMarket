@@ -453,8 +453,9 @@ def tick(hwnd, log=print, listing=False, stop=None):
                       + (f" ({sum(1 for iid in listed if is_gear(iid))} in our standing store)" if listed else "")
                       + f" (under {GEAR_MIN}): the cheapest stored out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
                    if any(st[5] == "gear" for st in steps) else [])
-                  + ([f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: the "
-                      f"scrolls, then Etc, then NX out, the cheapest first, to {LIST_MIN}"] if fill else []))
+                  + ([f"{sum(mine.values())} items in the four tabs, {storage.used()} stored: the Use tab, then Etc, then "
+                      f"NX out, each while it and the kinds before it (held and in our store) are short of {LIST_MIN}, "
+                      f"the cheapest first"] if fill else []))
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
         log("  a buy order waits: storage later")
