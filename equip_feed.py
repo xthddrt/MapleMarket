@@ -192,7 +192,7 @@ def price(group, seller, serial, now_ms=None, ours=()):
     # sells, the chance on the sales N as of the group's newest sale (n_new, the median window's: flat between sales;
     # the N faded to now slid the bid down every hour and jumped it at each sale). No cap at the cheapest copy unsold in
     # 3 days (one vanished copy, or one we bought, held the bid at a fraction of fair for days) and no cut to another
-    # seller's cheaper ask: the 20% buy line (low_offers) refuses a price over 0.80 x a cheaper offer of the last 60 minutes.
+    # seller's cheaper ask: the 12.5% buy line (low_offers) refuses a price over 0.875 x a cheaper offer of the last 60 minutes.
     # "sell" (the store's list fair, store.equip_fair) and "stood" (its price-down after UNSOLD_H) stay as they were.
     chance = n_new / (n_new + CHANCE_A)
     base = fair * chance

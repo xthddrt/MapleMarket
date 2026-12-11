@@ -1874,3 +1874,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      planned while our own store's window is up counts that store's rows as held (storage_policy.standing: the rows it
      opened with, less the units sold since): no trip unless it is still short; the runner takes the standing store over
      instead. Rows not known: no trip till the store closes.
+
+176. **The buy line back to 12.5% under, on the 60 minutes (2026-12-10 ~20:30 CST, linux-home-2).** Owner, after the
+     walk-through of how a falling run of asks walks the low down (each order the line refuses keeps its offer in the
+     low; no floor): "no i like this, but lets set it to .125 instead of .2 and 60 min we'll still keep". low_offers.LINE
+     0.875 (was 0.80 from decision 174), LINE_WINDOW "60" kept. The Buyers tab's Low 60m hint says 12.5%.
