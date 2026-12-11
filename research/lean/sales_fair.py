@@ -514,11 +514,12 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     t1 = time.time()
     n_asks = update_asks(db, st, gi, perm, sold, last_listing, _newest_scan(db, max_scan))
     st.execute("COMMIT")
-    # the buyer's equipment table: each group with IDENT_MIN sales, its last EQ_LAST_N [price, seller, serial, t], the
-    # listings of its copies (asks_of), and its sales N and quote side for the formula
+    # the buyer's equipment table: each group with a sale (owner, 2026-12-10: "the 3 limit is just to buy it": the
+    # buyer's equip_feed.decide still wants IDENT_MIN; a copy we hold is priced from 1, equip_feed.price_held), its last
+    # EQ_LAST_N [price, seller, serial, t], the listings of its copies (asks_of), and its sales N and quote side
     asks, eq = asks_of(st), {}
     for k, g in groups.items():
-        if "|" in k and len(g["s"]) >= EF.IDENT_MIN:
+        if "|" in k and g["s"]:
             item, ck = k.split("|", 1)
             a, w, c = asks.get(k, ((), (), ()))
             e = eq.setdefault(item, {})[ck] = {**table_sales(g), "a": list(a), "w": list(w),
@@ -526,7 +527,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             # the credible low (fair_formula.credible_low; owner, 2026-12-10): the other sellers' copies of the last
             # CL_EQUIP_H hours not seen sold, each seller's cheapest, over our buy limit on the formula's fair (the group
             # as priced before "cl"); equip_feed.price takes the lower of it and the formula's fair
-            p = EF.price(e, None, None, now_ms=now) if c else None
+            p = EF.price(e, None, None, now_ms=now, min_n=1) if c else None
             cl = p and F.credible_low([x for x in c if x <= p["s_med"] * EF.ASK_MAX], p["bid"])
             if cl:
                 e["cl"] = round(cl)

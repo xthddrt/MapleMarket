@@ -797,9 +797,9 @@ def copy_now(central, table, item_id, serial, seller):
     stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
                             "LIMIT 1", (serial,)).fetchone() if serial else None
     key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
-    group = (((table or {}).get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
-    p = equip_feed.price(group, seller, serial) if group else None
-    return key, (p["sell"] if p else None)
+    groups = ((table or {}).get("items") or {}).get(str(item_id)) if key else None
+    p = equip_feed.price_held(groups, key, seller, serial) if groups else None   # (as our store prices it: from 1
+    return key, (p["sell"] if p else None)                                      #  sale, else the nearest stats)
 
 
 def order_copy_fair(ops, central, table, order_id):

@@ -82,6 +82,16 @@ eqt = json.load(open(os.path.join(TMP, "oa", "equip_deviation_web", "equip_feed.
 g = eqt["items"]["1002000"][EF.copy_key(STATS)]
 checks.append(("an equipment group: its last 20 sales, no asks", (len(g["s"]), g["a"], g["w"]), (15, [], [])))
 checks.append(("...the buyer prices a copy from it", EF.price(g, "someone", "ffff", now_ms=g["s"][-1][3]) is not None, True))
+# a group of 1 sale is in the table too (owner, 2026-12-10: "the 3 limit is just to buy it"): a copy we hold is priced
+# from it (equip_feed.price_held), the buyer still wants IDENT_MIN (3) identical sales
+db1 = make_db(os.path.join(TMP, "one.db"))
+sale(db1, 0, 1002000, 70000, seller="z0", stats=STATS, serial="00000000000000aa")
+SF.run(db1, SF.open_state(os.path.join(TMP, "one")), os.path.join(TMP, "o1"), log=lambda m: None)
+g1 = json.load(open(os.path.join(TMP, "o1", "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]
+checks.append(("a group of 1 sale: in the table; priced for a copy we hold, not for the buyer",
+               (len(g1["s"]), round(EF.price_held({EF.copy_key(STATS): g1}, EF.copy_key(STATS), None, "bb",
+                                                  now_ms=g1["s"][-1][3])["fair_formula"]),
+                EF.price(g1, None, "bb", now_ms=g1["s"][-1][3])), (1, 70000, None)))
 hist = [json.loads(x) for x in open(os.path.join(TMP, "ob", "fair_web", "hist", "4000000.jsonl"))]
 checks.append(("the Fair tab's history: a line a run, every sale once", ([h["r"] for h in hist], sum(len(h["s"]) for h in hist)),
                ([1, 2, 3, 4], 15)))

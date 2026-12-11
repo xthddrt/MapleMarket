@@ -212,6 +212,59 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
             "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0}
 
 
+def price_held(item_groups, key, seller, serial, now_ms=None, ours=()):
+    """price() of a copy we hold, to sell (store._equip_price; the Buyers tab's list fair, buyers.copy_now): every
+    tradable copy gets one (owner, 2026-12-10: "there should be no equipments or items that shouldn't be able to be
+    priced unless its untradable ... the 3 limit is just to buy it"). Its own group's from 1 sale by another seller
+    (IDENT_MIN is the buy trigger's alone); none (its stats and slots left never sold to another, or only to us): the
+    nearest group of the item's (each stat's difference, slots left as a stat, over that stat's spread among the item's
+    groups, summed), the lowest fair of the nearest, its "near" that group's key and its "sell" its fair (another
+    stats' asks are no offer of this copy: no c1, c1b, stood or stoodb). None: no key or no group of the item priced.
+    item_groups: the table's {copy key: group} of the item."""
+    if not key or not item_groups:
+        return None
+    g = item_groups.get(key)
+    p = price(g, seller, serial, now_ms, ours, min_n=1) if g else None
+    if p is not None:
+        return p
+    own = json.loads(key)
+    parsed = {k: json.loads(k) for k in item_groups if k != key}
+    if not parsed:
+        return None
+    names = set(dict(own[0])) | {n for st, _ in parsed.values() for n, _ in st}
+    spread = {}
+    for n in names:
+        v = [dict(st).get(n, 0) for st, _ in parsed.values()] + [dict(own[0]).get(n, 0)]
+        spread[n] = (max(v) - min(v)) or 1
+    lefts = [l for _, l in parsed.values()] + [own[1]]
+    spread_l = (max(lefts) - min(lefts)) or 1
+    mine = dict(own[0])
+
+    def dist(st, left):
+        d = dict(st)
+        return sum(abs(d.get(n, 0) - mine.get(n, 0)) / spread[n] for n in names) + abs(left - own[1]) / spread_l
+
+    best = None
+    for k, (st, left) in sorted(parsed.items(), key=lambda kv: dist(*kv[1])):
+        dk = dist(st, left)
+        if best is not None and dk > best[0] + 1e-9:
+            break
+        q = price(item_groups[k], seller, serial, now_ms, ours, min_n=1)
+        if q is not None and (best is None or q["fair"] < best[1]["fair"]):
+            best = (dk, q, k)
+    if best is None:   # (the nearest priced nothing, e.g. only our own copies' sales: the next ones)
+        for k, (st, left) in sorted(parsed.items(), key=lambda kv: dist(*kv[1])):
+            q = price(item_groups[k], seller, serial, now_ms, ours, min_n=1)
+            if q is not None:
+                best = (dist(st, left), q, k)
+                break
+    if best is None:
+        return None
+    q = dict(best[1])
+    q.update(sell=q["fair"], c1=None, c1b=None, stood=None, stoodb=None, near=best[2])
+    return q
+
+
 # The base copies bought at any list fair, under MIN_FAIR too ({item id: copy key}): none since 2026-12-10 (owner: "yes
 # drop the exception", after a base Pansy Earrings bought at 18,500 sold at 18,799 by the 3 h price-down, its credible-low
 # fair 44,444, its bid 18,699). From 2026-12-05 ("for the two equipments, it is the base versions and any versions that has
@@ -254,6 +307,16 @@ def self_check():
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None   # (3 others' sales: IDENT_MIN 3)
     assert price(g, "a", "03") is None and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 and 1 left: under it)
+    # a copy we hold whose stats never sold: the nearest group's fair (each stat over its spread), the lower of a tie
+    item = {key_of({"WATK": 60}, 5): {"s": [[15_000, "a", "11"], [15_000, "b", "12"]], "a": []},
+            key_of({"WATK": 64}, 6): {"s": [[90_000, "a", "21"]], "a": [[70_000, "c", "22"]]},
+            key_of({"WATK": 64}, 4): {"s": [[60_000, "a", "31"]], "a": []},
+            key_of({"WATK": 64}, 7): {"s": [[80_000, "a", "41"], [80_000, "b", "42"], [80_000, "d", "43"]], "a": []}}
+    held = price_held(item, key_of({"WATK": 64}, 5), None, "99")
+    assert (held["near"], round(held["fair"]), held["sell"] == held["fair"], held["c1"]) == \
+        (key_of({"WATK": 64}, 4), 60_000, True, None), held   # (64/4 and 64/6 both 1 away: the lower)
+    assert price_held(item, key_of({"WATK": 60}, 5), None, "99").get("near") is None   # (its own group: from 2 sales)
+    assert price_held({}, key_of({"WATK": 64}, 5), None, "99") is None and price_held(item, None, None, "99") is None
     assert price(g, "a", "03", min_n=1)["n"] == 2 and price({"s": g["s"][:1], "a": []}, "a", "01", min_n=1) is None   # (a
     #  copy we hold: from 1 other sale; none left: no price)
     # the unsold copies of the last days: "stood", for the store's price-down (store.equip_fair), never the bid since
