@@ -183,7 +183,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     asks = [a for a in asks if a <= s_med + math.log10(ASK_MAX)]
     fair = fair_formula = 10 ** fair
     # the credible low (fair_formula.credible_low; owner, 2026-12-10: "fair = lower of today's and the credible low"):
-    # the table's "cl", worked out by the server on the formula's fair; every rule below on the lower of the two
+    # the table's "cl", worked out by the server on the formula's fair; the fair (the store's list fair, "sell",
+    # "stood") is the lower of the two; the bid is not on it (OWNER_DECISIONS 179, below)
     cl = group.get("cl")
     if cl and cl < fair:
         fair = float(cl)
@@ -196,9 +197,14 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     # 3 days (one vanished copy, or one we bought, held the bid at a fraction of fair for days) and no cut to another
     # seller's cheaper ask: the 12.5% buy line (low_offers) refuses a price over 0.875 x a cheaper offer of the last 60 minutes.
     # "sell" (the store's list fair, store.equip_fair) and "stood" (its price-down after UNSOLD_H) stay as they were.
+    # The bid is the lowest of three apart, none on another (owner, 2026-12-10, OWNER_DECISIONS 179: "split them out so
+    # its lower of those scenarios not combined"): the S-curve on the formula's fair x the chance, the credible low itself,
+    # and the server's 12.5% line (low_offers).
     chance = n_new / (n_new + CHANCE_A)
-    base = fair * chance
+    base = fair_formula * chance
     bid = share(base) * base
+    if cl and cl < bid:
+        bid = float(cl)
     match = [10 ** a for a in asks if 10 ** a > bid]   # (an ask we would buy ourselves: a bargain, no offer)
     sell = min(fair, min(match)) if match and n < CONS_N else fair
     # the price-down's two (store.equip_fair after UNSOLD_H) over our bid only (owner, 2026-12-10: "fix the 3h price down
@@ -423,14 +429,16 @@ def self_check():
     assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9   # (the chance on the fair's N: 200, not the rows' 20)
     assert abs(p["chance"] - 200 / 202) < 1e-12
     assert round(price(busy, "x", None, now_ms=8 * 86_400_000)["s_med"]) == 800_000   # (8 quiet days: the same median)
-    # the credible low (owner, 2026-12-10): the table's "cl" under the formula's fair is the fair, and every rule on it;
-    # over it, nothing changes
+    # the credible low (owner, 2026-12-10): the table's "cl" under the formula's fair is the fair (the list fair and the
+    # price-down's); the bid stays on the formula's fair, the credible low a cap of its own (OWNER_DECISIONS 179); over
+    # it, nothing changes
     cg = {"s": [[2_500_000, k, f"{i:02d}", 0] for i, k in enumerate("abcde")], "a": [[1_000_000, "z", "90"], [2_005_000, "y", "91"]],
           "w": [[1_000_000, "z", "90"], [2_005_000, "y", "91"]], "ns": 5.0, "nt": 0}
     base = price(cg, "x", None, now_ms=0)
     p = price(dict(cg, cl=2_005_000), "x", None, now_ms=0)
     assert round(base["fair"]) == 2_500_000 and p["fair"] == 2_005_000 and p["fair_formula"] == base["fair"] and p["cl"] == 2_005_000
-    assert p["bid"] < base["bid"] and abs(p["bid"] - share(p["base"]) * p["base"]) < 1e-6 and round(p["sell"]) == 2_005_000
+    assert p["bid"] == base["bid"] and p["base"] == base["base"] and round(p["sell"]) == 2_005_000
+    assert price(dict(cg, cl=900_000), "x", None, now_ms=0)["bid"] == 900_000   # (a credible low under the bid: the cap)
     assert price(dict(cg, cl=3_000_000), "x", None, now_ms=0)["fair"] == base["fair"]
     # the price-down's two over our bid only: the 1,000,000 copy is under the bid, a bargain (no c1b / stoodb from it)
     assert p["c1"] == 1_000_000 and p["stood"] == 1_000_000 and p["c1b"] == 2_005_000 and p["stoodb"] == 2_005_000

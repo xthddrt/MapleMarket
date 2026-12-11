@@ -7,7 +7,9 @@ remove the 10min, lets just keep 30min and 60min").
                   lowest other offer of the last LINE_WINDOW (60) minutes (over_line); none known: bought as now
   the list price  list_rule.py on the selling PCs, through POST /api/lows
   the fair        an item's credible low of the hour (Store.credible; fair_formula.credible_low): the server's feed
-                  lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
+                  lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10):
+                  the stores' list fair; the buyers' bid stays on the formula's fair, the credible low a cap of its own
+                  beside it and the line (buy_rule.bid_fair, units_trigger's cap; OWNER_DECISIONS 179)
 
 An offer: an unsold listing (sold 0, a price) of another seller's shop, EVERY read of it (a later read is fresh proof
 it still stands; so the count beside a price is offers read: one listing read by two passes counts twice), counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it

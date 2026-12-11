@@ -1904,3 +1904,19 @@ this file behind the live code); each cites the commit that carries the owner's 
      an account, dropped when its search ends without a store; the server out of reach: tried as before. Sharing a room
      with a store of ours that already stands is still allowed (2026-10-16: "you don't have to avoid same channel or
      same room anymore"); only the setting up at once is kept apart.
+179. **The buy price the lowest of three apart: the bid on the formula's fair, the credible low, the 12.5% line (2026-12-10
+     ~22:30 CST, linux-home-2).** Owner, after the Steely crash's replay (12-08 18:26-18:50: 5 x 17.0M, then 14.5M and
+     14.0M; the line at 12.5% was set to buy those two and not the 17.0M): "i feel like we have too many filters and
+     discount logic all multiplied on each other now" ... "lets just split them out so its lower of those scenarios not
+     combined". Found: the credible low (155, 163-164) lowered the fair the S-curve's bid is on, so after an ask just over
+     our bid became the credible low, the next one had to be 20% under it, stricter than the line's 12.5%; the line then
+     never decided, and the 14.5M and 14.0M offers were not bought (replay on today's rules). Now the most we pay is the
+     lowest of: the S-curve's bid on the formula's fair (buy_rule.bid_fair: the feed's "fair_formula", the new-item cut
+     as before; equipment equip_feed.price: on the formula's fair x the chance), the credible low itself (units_trigger's
+     and limit_price's cap; the equipment bid's), and the server's 12.5% line on the 60 minutes (176, unchanged). The
+     credible low counts only asks over the bid, so it never sits under it: in effect the bid and the line. Unchanged:
+     the fair the stores list at and the profit an offer must bring at our list (the lower of the formula's and the
+     credible low), NX (no credible low). Replays: Steely 11-11 to 12-10 2 more buys (the crash's 14.5M and 14.0M; the
+     17.0M sets refused by the line even on that night's 21.75M fair), the Gloves Attack Scroll: Intermediate 1 more
+     (1.48M, 12-05), 68 equipment items' month none changed, the clean CR2 Work Gloves 3 more (480k-650k, fair a day later
+     650k-848k).

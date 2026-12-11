@@ -293,6 +293,18 @@ def trigger_fair(row, now_ms=None):
     return row["fair"] * new_share(g, row.get("first_seen_ms"), now_ms or time.time() * 1000)
 
 
+def bid_fair(row, now_ms=None):
+    """The fair the bid is on: the formula's ("fair_formula": the feed's fair before the credible low; owner, 2026-12-10,
+    OWNER_DECISIONS 179: "split them out so its lower of those scenarios not combined"), with trigger_fair's new-item
+    cut and 0 as trigger_fair's. The row's "fair" (the lower of the formula's and the credible low) stays the list fair
+    the profit is counted at; the credible low itself is a cap of its own (units_trigger's cap), and the line the
+    server's (low_offers). A row without "fair_formula" (NX, an equipment row, an older feed): trigger_fair's."""
+    f = trigger_fair(row, now_ms)
+    if not f or not row.get("fair") or not row.get("fair_formula") or row["fair_formula"] <= row["fair"]:
+        return f
+    return f * row["fair_formula"] / row["fair"]
+
+
 def min_fair_ok(stackable, fair, item_id=None):
     """True when the item's fair is enough to buy at all: a piece always (its own minimum is the buyer's, PIECE_MIN_FAIR),
     a stackable at STACK_MIN_FAIR or more, an item of trade_items.ANY_FAIR at any fair (owner, 2026-12-05: Black Crystal
@@ -312,19 +324,26 @@ def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
                 and min_fair_ok(stackable, fair, item_id))
 
 
-def limit_price(mf, stackable, fair, M, name=None, item_id=None):
-    """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid (item_id: the Etc curve for an
-    item of trade_items.is_etc), 0 for a stackable under STACK_MIN_FAIR. mf, M, name: kept for the callers."""
-    return s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id) else 0.0
+def limit_price(mf, stackable, fair, M, name=None, item_id=None, cap=None):
+    """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid on fair (item_id: the Etc curve
+    for an item of trade_items.is_etc; bid_fair's for a feed row), 0 for a stackable under STACK_MIN_FAIR, never over
+    cap (the credible low, units_trigger's). mf, M, name: kept for the callers."""
+    lim = s_share(stackable, fair, item_id) * fair if fair and fair > 0 and min_fair_ok(stackable, fair, item_id) else 0.0
+    return min(lim, cap) if cap else lim
 
 
-def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, nx=False, share=1.0):
+def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, nx=False, share=1.0,
+                  bid_on=None, cap=None):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if one unit is a buy (owner, 2026-10-12:
     "there should be no limit"; only our mesos limit it, buyer.on_page), and only when one unit brings its kind's
     min_profit at our list (lot_pays: per unit; nx: an NX piece's MIN_PROFIT_NX, a star set MIN_PROFIT_TOP by its
-    item_id). item_id: an Etc item's own curve (s_curve). share: SHOP_SHARE for an offer of a shop worth the trip."""
-    if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id):
+    item_id). item_id: an Etc item's own curve (s_curve). share: SHOP_SHARE for an offer of a shop worth the trip.
+    The price is the lowest of three apart (owner, 2026-12-10, OWNER_DECISIONS 179): the S-curve's bid on bid_on (the
+    formula's fair, bid_fair; None: fair), cap (the credible low; None: none) and the server's 12.5% line; fair is the
+    list fair the profit is counted at."""
+    if (cap and price > cap) or not min_fair_ok(stackable, fair, item_id) or \
+            not is_buy(mf, stackable, fair if bid_on is None else bid_on, price, M, sigma, name, item_id):
         return 0
     if not lot_pays(stackable, fair, price, qty, item_id, nx=nx, share=share):
         return 0

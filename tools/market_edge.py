@@ -54,8 +54,8 @@ def judge(sale, feed, tab, units=None):
     stackable = row["kind"] == "stackable"
     if not stackable and (row.get("fair") or 0) < buyer.PIECE_MIN_FAIR:
         return None
-    fair = buy_rule.trigger_fair(row, t_ms)
-    ok = buy_rule.is_buy(None, stackable, fair, each, 0, item_id=iid) and (
+    fair = buy_rule.trigger_fair(row, t_ms)   # (the list fair: the profit's; the bid on the formula's, the credible low a cap: OWNER_DECISIONS 179)
+    ok = (not row.get("cl") or each <= row["cl"]) and buy_rule.is_buy(None, stackable, buy_rule.bid_fair(row, t_ms), each, 0, item_id=iid) and (
         (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid, nx=buy_rule.is_nx(row)))
     return ("dev", row["fair"]) if ok else None
 

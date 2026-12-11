@@ -725,7 +725,8 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
     # Only copies over our bid (owner, 2026-12-10: "fix the 3h price down that didn't remove bargain items"): one we'd buy
     # ourselves is a bargain, not a price (a Blue Sauna Robe of fair 125k went to 8,499; a Black Yellow-Lined Shoes of
-    # 145k to 8,879 on 12-09); fair is the lower of the formula's and the credible low (equip_feed.price)
+    # 145k to 8,879 on 12-09); fair is the lower of the formula's and the credible low (equip_feed.price; the bid alone is
+    # on the formula's, OWNER_DECISIONS 179)
     return min(x for x in (p["fair"], p.get("c1b"), p.get("stoodb")) if x is not None)
 
 

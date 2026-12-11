@@ -234,8 +234,10 @@ function render() {
     Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee,
     less those over the low line (orders it refused, and no-orders it would have);
     a "no order" comes in with the buy orders, the moment the scraper reads the shop (sold before we read it, or skipped there, with why).
-    <br>The buy rule (owner, 2026-12-10): at or under its S-curve bid on the fair (every kind but NX the lower of the sales
-    median, the quote median ÷ its premium and the credible low; NX the blend), and a unit bringing at our list at least
+    <br>The buy rule (owner, 2026-12-10): at or under the lowest of three, none taken on another: its S-curve bid on the
+    formula's fair (every kind but NX the lower of the sales median and the quote median ÷ its premium; NX the blend), the
+    credible low, and 12.5% under the lowest other offer of the last 60 minutes; and a unit bringing at our list (the lower
+    of the formula's fair and the credible low) at least
     20,000 for NX, 80,000 for equipment and star sets, 40,000 for the rest; a lot for an NPC 25,000 for the whole lot
     (<span class="v">npc</span>). A shop whose offers together bring 100,000 or more is bought down to half those minimums
     (<span class="v">shop</span>). The server sends the next trip to the room whose open orders bring the most together, to the

@@ -259,7 +259,8 @@ def order_units(order):
     want = buy_rule.units_trigger(mf, stackable, lot, fair, each,
                                   trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
                                                                                        order.get("item_name")),
-                                  item_id=order.get("item_id"), nx=nx, share=share)   # (an Etc item: its own curve, buy_rule.s_curve)
+                                  item_id=order.get("item_id"), nx=nx, share=share,   # (an Etc item: its own curve, buy_rule.s_curve)
+                                  bid_on=buy_rule.bid_fair(row), cap=row.get("cl"))   # (OWNER_DECISIONS 179: the bid on the formula's fair, the credible low a cap of its own)
     if want <= 0 or (stackable and want < order["bundle_size"]):
         return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
                    f"{buy_rule.list_profit(row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}"
@@ -799,7 +800,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             stackable = row["kind"] == "stackable"
             want = buy_rule.units_trigger(mf, stackable, int(available), buy_rule.trigger_fair(row), each, M, row.get("sigma_log10"),
                                           game_name(it["item_id"], it["item_name"]), item_id=it["item_id"],
-                                          nx=buy_rule.is_nx(row), share=buy_rule.SHOP_SHARE)
+                                          nx=buy_rule.is_nx(row), share=buy_rule.SHOP_SHARE,
+                                          bid_on=buy_rule.bid_fair(row), cap=row.get("cl"))   # (OWNER_DECISIONS 179)
             if want <= 0 or (stackable and want < it["bundle_size"]):
                 if not gone:
                     near_miss(it, first_slot, row, mf, stackable, each, M)
@@ -845,9 +847,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor"), "equip": eq}
         if mf is not None:   # (the S-curve's numbers, and the profit at our store's price)
             rec.update(rule="mesos", rule_M=M,
-                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.trigger_fair(row), M,
+                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.bid_fair(row), M,
                                                              game_name(it["item_id"], it["item_name"]),
-                                                             item_id=it["item_id"]), 1),
+                                                             item_id=it["item_id"], cap=row.get("cl")), 1),
                        rule_units=want, margin_each=round(buy_rule.list_profit(row["fair"], each), 1),
                        expected_profit=round(buy_rule.list_profit(row["fair"], each, units)),
                        price_to_fair=round(each / row["fair"], 4) if row["fair"] else None)
@@ -989,8 +991,8 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
     "not acted on, i don't understand why were they not": the live feed's fair, the limit it gives and the feed's age,
     so every "why not" can be answered afterwards, tools/missed_triggers.py; the server keeps these lines)."""
     try:
-        lim = buy_rule.limit_price(mf, stackable, buy_rule.trigger_fair(row), M, game_name(it["item_id"], it["item_name"]),
-                                   item_id=it["item_id"])
+        lim = buy_rule.limit_price(mf, stackable, buy_rule.bid_fair(row), M, game_name(it["item_id"], it["item_name"]),
+                                   item_id=it["item_id"], cap=row.get("cl"))
         if not lim or each > NEAR_MISS * lim:
             return
         age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000
