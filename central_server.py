@@ -1521,12 +1521,14 @@ SCRAPER_SETS = (
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
     #   which hasn't been run yet so set 1")
     {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
-     "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9"})   # set 2: mini-1.1, mini-2.1,
-#       mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B,
-#       home-1-C, home-1-E. The two swapped at 22:00 CST 2026-12-10 (owner: "are you ready to make all pc swap to the other
-#       set now"): the ones that rested 12-10 take the night until 8 AM, the ones that crawled 12-10 rest; every PC's
-#       timer swaps them within 2 minutes. (Before: set 1 the ones resting 12-09 noon to midnight, 12-10 00:00; mini-5.3 /
-#       mini-5.4 put in the sets they ran in, 12-10.)
+     "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9", "linux-home-2-K"})   # set 2: mini-1.1,
+#       mini-2.1, mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B,
+#       home-1-C, home-1-E; home-2-F (HOME-2 :13, a new account built 2026-12-11, the other half of :12's home-2-E: owner,
+#       "the new wayland that is the alternate to hailey scraper ... make sure its in the right set in pc tab"). The two
+#       swapped at 22:00 CST 2026-12-10 (owner: "are you ready to make all pc swap to the other set now"): the ones that
+#       rested 12-10 take the night until 8 AM, the ones that crawled 12-10 rest; every PC's timer swaps them within 2
+#       minutes. (Before: set 1 the ones resting 12-09 noon to midnight, 12-10 00:00; mini-5.3 / mini-5.4 put in the sets
+#       they ran in, 12-10.)
 TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order; Illusionists and Brahma were the two in
 #   on 2026-12-07, so Illusionists leaves first, at 8 AM Regina, and Counterfeits comes in)
 TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", "linux-home-2-D": "Counterfeits"}
