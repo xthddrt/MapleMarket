@@ -216,10 +216,15 @@ fairs = {1050010: {"fair": 49_999.0, "fair_formula": 115_000.0}, 1032013: {"fair
          1102008: {"fair": 270_000.0, "fair_formula": 270_000.0}}
 store._equip_price = lambda iid, copy, ours=(): fairs.get(iid)
 store.npc_sell = lambda tab, iid, copy=None, ours=(): False
-checks.append(("sold_by_mistake: every copy not bought for the NPC whose formula fair is over what it costs back (the "
-               "robes, Skull Earrings 40,909 > 16,500, the cape); no price (Shoes, Sai, Pow), a stack: no",
+checks.append(("sold_by_mistake: a copy not bought for the NPC whose formula fair is 60,000 or more (the robes, the cape);"
+               " Skull Earrings (40,909), no price (Shoes, Sai, Pow), a stack: no",
                [npc_trip.sold_by_mistake(e) for e in bb] + [npc_trip.sold_by_mistake(dict(bb[0], item={"kind": 2}))],
-               [True, False, True, True, True, True, False, False, True, False]))
+               [False, False, True, True, True, True, False, False, True, False]))
+_ep2 = store._equip_price
+store._equip_price = lambda iid, copy, ours=(): {"fair": 9_999.0, "fair_formula": v}.copy() if (v := {0: 59_999.0, 1: 60_000.0}.get(copy.get("k"))) else None
+checks.append(("... formula 59,999: no; 60,000: yes (a credible low of 9,999 doesn't count)",
+               [npc_trip.sold_by_mistake(dict(bb[2], item={"kind": 1, "k": k}, price=5_000)) for k in (0, 1)], [False, True]))
+store._equip_price = _ep2
 store.npc_sell = lambda tab, iid, copy=None, ours=(): True
 checks.append(("... a copy bought to sell to the NPC: never", npc_trip.sold_by_mistake(bb[2]), False))
 

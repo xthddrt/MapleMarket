@@ -368,10 +368,14 @@ def _copy_text(item):
     return ", ".join(f"{k} {v}" for k, v in (item.get("stats") or {}).items()) + f", {item.get('slots_left', 0)} slots"
 
 
+BUYBACK_MIN = 60_000   # only a copy whose formula fair is this or more is bought back (owner, 2026-12-10: "only buy
+                       # back whats 60k or more. fair without credible lows")
+
+
 def sold_by_mistake(row):
     """True for a Buy Back row (parse_npc_shop's) that is an equipment copy not bought to sell to an NPC (store.npc_sell:
     the only things that go there, decision 177) whose fair by the formula, by its own stats (store._equip_price's
-    "fair_formula"), is over what it costs back. (Owner, 2026-12-10: Blue Sauna Robes of 115,000 went to the NPC at
+    "fair_formula", never the credible low), is BUYBACK_MIN or more and over what it costs back. (Owner, 2026-12-10: Blue Sauna Robes of 115,000 went to the NPC at
     5,400 on a credible low of 49,999, decision 173; a Black Napoleon of 270,000 went for the one of 100,000 meant.)"""
     import store
     it = row.get("item") or {}
@@ -384,7 +388,7 @@ def sold_by_mistake(row):
     except Exception:   # noqa: BLE001  (no table: not known)
         return False
     f = None if p is None else p.get("fair_formula", p.get("fair"))
-    return f is not None and f > row["price"]
+    return f is not None and f >= BUYBACK_MIN and f > row["price"]
 
 
 def log_buybacks(rows, paid):
