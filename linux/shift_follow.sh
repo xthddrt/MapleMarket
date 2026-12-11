@@ -3,7 +3,7 @@
 # one set act as runner scraper. then at the 12h mark you swap it fully for the other set"; the three buyer/seller
 # accounts: "each takes 12h shift ... they stagger by 6 hours"; the automation: "Server schedule"). A timer asks the server
 # every 2 minutes (/api/shift, central_server.shift_plan) which of this PC's displays run now. One whose shift is over is
-# stopped fully (its keeper, runner, upload, sandbox and X server); then one whose shift began is started (its runner and
+# stopped fully (its keeper, runner, upload, sandbox, X server and tunnel); then one whose shift began is started (its runner and
 # keeper), its tunnel first given the Mysterium sign-in of a stopped display of its group when it holds none (one sign-in
 # in two tunnels at once breaks both: linux/vpn_netns.sh take).
 #
@@ -199,6 +199,11 @@ stop_display() {   # $1 N, $2 its checkout: its keeper first (it would start the
         sandbox_up "$n" && { say ":$n's sandbox didn't stop"; return 1; }
         say "  :$n stopped (keeper, runner, sandbox, X server)"
     fi
+    # (its tunnel down, its sign-in kept: the sandbox connects it again at the next start. Owner: at most 2 tunnels
+    #  connected on a PC, an idle one taken down, OWNER_DECISIONS 93; HOME-2 2026-12-10: a stop left mm7 up beside two)
+    if [ -n "$DRY" ]; then echo "  would: sudo linux/vpn_netns.sh down $n (its sign-in stays)"
+    elif vpn down "$n" >/dev/null 2>&1; then say "  mm$n's tunnel down (its sign-in stays)"
+    else say "  mm$n's tunnel not taken down (sudo -n linux/vpn_netns.sh down $n didn't go)"; fi
     return 0
 }
 
