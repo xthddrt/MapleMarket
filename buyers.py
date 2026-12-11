@@ -802,6 +802,53 @@ def copy_now(central, table, item_id, serial, seller):
     return key, (p["sell"] if p else None)                                      #  sale, else the nearest stats)
 
 
+# A copy's stats on the Buyers tab's item chart (owner, 2026-12-11: "when i click an item if its an equipment it gives me
+# its exact stats. so base (+stats) slots left"): each stat as the game's base and this copy's difference from it, in
+# the tooltip's order, and its slots left of the item's own.
+COPY_STATS = [("STR", "STR", "str"), ("DEX", "DEX", "dex"), ("INT", "INT", "int"), ("LUK", "LUK", "luk"),
+              ("MaxHP", "HP", "max_hp"), ("MaxMP", "MP", "max_mp"), ("Weapon Attack", "WATK", "weapon_attack"),
+              ("Magic Attack", "MATK", "magic_attack"), ("Weapon Def.", "WDEF", "weapon_def"),
+              ("Magic Def.", "MDEF", "magic_def"), ("Accuracy", "ACC", "accuracy"), ("Evasion", "EVA", "evasion"),
+              ("Avoidability", "EVA", "evasion"), ("Speed", "SPD", "speed"), ("Jump", "JMP", "jump"),
+              ("Critical Rate", "CR", "critical_rate"), ("Critical Damage", "CD", "critical_damage")]
+
+
+def copy_detail(central, item_id, serial):
+    """An equipment copy's stats as last read under its serial: {"stats": [[short name, value, base]], "left": slots
+    left, "slots": the item's own slots, "upgrades": scrolls taken (None: not read)}, or None (no stats read). A stat
+    is stored with its "base" only when it differs from the game's (packet_shop.listing, shop_reader); without one the
+    base is the game's (0 where the game has none). A stat the game has and the copy doesn't rolled down to 0 (the game
+    doesn't show a 0 stat: shop_reader.MISSING_STAT_MAX)."""
+    if not serial:
+        return None
+    row = central.execute("SELECT stats, upgrades FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
+                          "LIMIT 1", (serial,)).fetchone()
+    if not row:
+        return None
+    try:
+        st = json.loads(row[0])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(st, dict):
+        return None
+    cols = sorted({c for _, _, c in COPY_STATS})
+    g = central.execute(f"SELECT {', '.join(cols)}, upgrade_slots FROM game_items WHERE item_id = ?", (item_id,)).fetchone()
+    game = dict(zip(cols, g[:-1])) if g else {}
+    out, seen = [], set()
+    for tip, short, col in COPY_STATS:
+        v = st.get(tip)
+        if isinstance(v, dict) and isinstance(v.get("value"), (int, float)) and short not in seen:
+            seen.add(short)
+            out.append([short, v["value"], v["base"] if isinstance(v.get("base"), (int, float)) else (game.get(col) or 0)])
+    for tip, short, col in COPY_STATS:
+        if short not in seen and game.get(col):
+            seen.add(short)
+            out.append([short, 0, game[col]])
+    left = st.get("Remaining Enhancements")
+    return {"stats": out, "left": left.get("value") if isinstance(left, dict) else None,
+            "slots": g[-1] if g else None, "upgrades": row[1]}
+
+
 def order_copy_fair(ops, central, table, order_id):
     """An order's equipment copy's list fair now (copy_now), None without the order or what it needs."""
     if not order_id:
@@ -816,7 +863,8 @@ def order_copy_fair(ops, central, table, order_id):
 def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=None):
     """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows): the last 7
     days of its item: the fair line and its sales (no quote points; equipment: only the copies with the same stats, and
-    their fair now). {name, fair: [[t ms, fair]], sales: [[t ms, each, units]], order: {at, price, fair}, note}."""
+    their fair now). {name, fair: [[t ms, fair]], sales: [[t ms, each, units]], order: {at, price, fair}, note}; an
+    equipment copy also "copy": its stats, base and slots left (copy_detail; None: not read)."""
     import equip_feed
     import fair_item
     if offer is not None:
@@ -834,6 +882,7 @@ def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=No
     out = {"name": name, "order": {"at": utc(at) * 1000, "price": price / max(bundle or 1, 1), "fair": fair},
            "fair": [], "sales": [], "note": None}
     if is_equip(iid):
+        out["copy"] = copy_detail(central, iid, serial)
         key, sell = copy_now(central, table, iid, serial, seller)
         if key is None:
             out["note"] = "its copy's stats aren't known: no identical copies to show"
@@ -969,6 +1018,22 @@ def selfcheck():
                  moved["B"][2], lambda i: 300, utc("2026-12-01T05:20:00Z"))
     assert [(r["units"], r["paid"]) for r in h["items"]] == [(2, 125.0)], h   # (1 at 100 and 1 at 150: their average)
     assert all(set(x) >= {"at", "from", "to", "items"} and all(len(i) == 3 for i in x["items"]) for x in TRANSFERS)
+    # a copy's stats: base from the stored "base", else the game's (0 where it has none); a game stat the copy lacks
+    # rolled to 0; slots left of the item's own; the newest read of its serial
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT, upgrades INTEGER)")
+    db.execute("CREATE TABLE game_items (item_id INTEGER, upgrade_slots INTEGER, "
+               + ", ".join(f"{c} INTEGER" for c in sorted({c for _, _, c in COPY_STATS})) + ")")
+    db.execute("INSERT INTO game_items (item_id, upgrade_slots, weapon_attack, str, luk) VALUES (1332016, 7, 67, 2, 3)")
+    db.execute("INSERT INTO listings (serial, stats, upgrades) VALUES ('ab', ?, 0)",
+               (json.dumps({"Weapon Attack": {"value": 60}, "Remaining Enhancements": {"value": 5}}),))
+    db.execute("INSERT INTO listings (serial, stats, upgrades) VALUES ('ab', ?, 2)", (json.dumps(
+        {"Type": "Dagger", "Weapon Attack": {"value": 70, "base": 67}, "STR": {"value": 2}, "DEX": {"value": 1},
+         "Remaining Enhancements": {"value": 5}}),))
+    d = copy_detail(db, 1332016, "ab")
+    assert d == {"stats": [["STR", 2, 2], ["DEX", 1, 0], ["WATK", 70, 67], ["LUK", 0, 3]], "left": 5, "slots": 7,
+                 "upgrades": 2}, d
+    assert copy_detail(db, 1332016, "zz") is None and copy_detail(db, 1332016, None) is None
     print("selfcheck: ok")
 
 

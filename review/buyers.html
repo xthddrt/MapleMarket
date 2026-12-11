@@ -40,6 +40,8 @@
   th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
   tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
   .chart svg { width: 100%; max-width: 900px; height: auto; display: block; }
+  .chart .copy { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+  .chart .copy b { color: var(--muted); font-weight: 500; margin-right: 2px; } .chart .copy .up { color: var(--ok); } .chart .copy .down { color: var(--bad); }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 4px 0 0; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin-right: 5px; }
   .shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -322,10 +324,15 @@ async function drawChart(r) {
   const missed = r.order != null && !["bought", "bought_part", "waiting", "on_trip"].includes(r.verdict);
   const shots = (sh.names || []).length ? `<div class="shots">${sh.names.map(n => `<a href="${src(n)}" target="_blank" title="${esc(n)}"><img src="${src(n)}" alt="${esc(n)}" loading="lazy"></a>`).join("")}</div>`
     : missed ? `<div class="muted" style="margin-top:6px">No screenshots of this order (misses are shot from 2026-12-02 on, kept a week).</div>` : "";
+  // (an equipment copy's exact stats: the game's base and its difference, slots left; owner, 2026-12-11: "when i click
+  //  an item if its an equipment it gives me its exact stats. so base (+stats) slots left")
+  const cp = c.copy, sgn = d => d > 0 ? `+${d}` : `−${-d}`;
+  const copy = cp ? `<div class="copy">${cp.stats.map(([k, v, b]) => `<span title="${esc(k)} ${v}: the game's base ${b}${v !== b ? `, this copy ${sgn(v - b)}` : ""}"><b>${esc(k)}</b> ${b}${v !== b ? ` <span class="${v > b ? "up" : "down"}">(${sgn(v - b)})</span>` : ""}</span>`).join("")}<span><b>Slots left</b> ${cp.left ?? "?"}${cp.slots != null ? ` of ${cp.slots}` : ""}${cp.upgrades ? ` · ${cp.upgrades} scrolled` : ""}</span></div>`
+    : c.copy === null ? `<div class="copy muted">This copy's stats weren't read.</div>` : "";
   const W = 900, H = 240, L = 70, R = 12, T = 12, B = 26, now = Date.now(), t0 = now - 7 * 864e5;
   const pts = c.sales.filter(s => s[0] >= t0), fair = c.fair;
   const vals = pts.map(s => s[1]).concat(fair.map(f => f[1]), [c.order.price, c.order.fair].filter(v => v));
-  if (!vals.length) { el.innerHTML = `<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>${shots}`; return; }
+  if (!vals.length) { el.innerHTML = `${copy}<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>${shots}`; return; }
   const sorted = vals.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
   let lo = Math.min(q(0.02), c.order.price || Infinity), hi = Math.max(q(0.98), c.order.fair || 0);
   const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
@@ -335,7 +342,7 @@ async function drawChart(r) {
   if (fair.length) line += ` H${x(now).toFixed(1)}`;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(k => lo + k * (hi - lo));
   const days = Array.from({length: 8}, (_, k) => t0 + k * 864e5);
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.name)}: fair and sales, 7 days">
+  el.innerHTML = `${copy}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.name)}: fair and sales, 7 days">
     ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" fill="var(--muted)" font-size="11" text-anchor="end">${fmt(v)}</text>`).join("")}
     ${days.map(t => `<text x="${x(t)}" y="${H - 8}" fill="var(--muted)" font-size="11" text-anchor="middle">${new Date(t).toLocaleDateString([], {month: "short", day: "numeric"})}</text>`).join("")}
     ${pts.map(s => `<circle cx="${x(s[0]).toFixed(1)}" cy="${y(s[1]).toFixed(1)}" r="${pts.length > 200 ? 2.5 : 4}" fill="var(--sale)" stroke="var(--panel)" stroke-width="${pts.length > 200 ? 1 : 2}"><title>${when(s[0])}: ${fmt(s[1])} each × ${s[2]}</title></circle>`).join("")}
