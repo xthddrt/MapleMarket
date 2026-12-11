@@ -142,12 +142,7 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # A tunnel up in another country fails `check` and is connected again (linux/sandbox.sh), and linux/sandbox.sh starts
 # no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
 VPN_COUNTRIES="CA"
-# Anywhere for the owner's Gmail sign-ups (owner, 2026-12-11, after two Canadian exits failed: "choose a less popular
-# residential vpn address ip. like it can be anywhere in the world"): a tunnel with the file
-# ~/.local/state/maplemarket/gmail_anywhere_mm<N> (tools/gmail_ips.py anywhere N on) takes any country given by hand, and
-# its sandbox starts there; `tools/gmail_ips.py anywhere N off` puts it back to VPN_COUNTRIES before its game signs in
-GMAIL_ANYWHERE=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.local/state/maplemarket/gmail_anywhere_$NS
-allowed_cc() { [ -n "${1:-}" ] && { [ -e "${GMAIL_ANYWHERE:-}" ] || grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }; }
+allowed_cc() { [ -n "${1:-}" ] && grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }
 allowed_places() {   # stdin: lines "CC city"; stdout: those in VPN_COUNTRIES
     local cc rest
     while read -r cc rest; do allowed_cc "$cc" && printf '%s %s\n' "$cc" "$rest"; done
@@ -269,12 +264,6 @@ BAD_SKIPS_MAX=4
 # passed over for being on the list. The record itself is still kept (vpn_quality.py). 1 turns the skipping back on.
 BAD_SKIP=0
 is_bad() { [ "$BAD_SKIP" = 1 ] && [ -n "${1:-}" ] && [ -s "$BAD_FILE" ] && grep -qxF "$1" "$BAD_FILE"; }
-# Exits Google had a problem on while the owner made a Gmail (tools/gmail_ips.py bad; owner, 2026-12-11: "track which ip
-# address i am using so i know if i run into a problem with that ip address we won't try it again"): never resumed, and
-# passed over in connect whatever BAD_SKIP says (up to BAD_SKIPS_MAX a connect, as the list above was; past that,
-# tools/gmail_ips.py now says so before a Gmail is tried on it)
-GMAIL_BAD_FILE=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)/.local/state/maplemarket/gmail_bad_ips.txt
-gmail_bad() { [ -n "${1:-}" ] && [ -s "$GMAIL_BAD_FILE" ] && grep -qxF "$1" "$GMAIL_BAD_FILE"; }
 # No exit is passed over for having been another account's (owner, 2026-12-07: "im ok with overlap mysterium vpn ip
 # addresses. please do not have a rule against that in the future"). The rule of 2026-12-05 (a new display never on an exit
 # any display of any PC had; an old one past up to 4 of them) cost a connect for each one passed over: on 12-07 :11 found
@@ -369,8 +358,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              grep -qxiF "$pcc $pcity" <<< "$unavailable" && continue
              mine=$(hist_ips "$pcc" "$pcity")
              if [ "$k" -eq 1 ] && ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken" &&
-                ! { is_bad "$ip" && echo "$NS: its saved connection's exit IP $ip is unreliable (vpn_quality): a new one" >&2; } &&
-                ! { gmail_bad "$ip" && echo "$NS: its saved connection's exit IP $ip had a Gmail problem (gmail_ips): a new one" >&2; }; then
+                ! { is_bad "$ip" && echo "$NS: its saved connection's exit IP $ip is unreliable (vpn_quality): a new one" >&2; }; then
                  attempts=$((attempts + 1))
                  if reaches; then
                      measured=$((measured + 1))
@@ -402,9 +390,8 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                  echo "$NS: $pcc $pcity: exit IP $ip reaches nothing" >&2
                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
              fi
-             if { is_bad "$ip" || gmail_bad "$ip"; } && [ "$bad_skips" -lt "$BAD_SKIPS_MAX" ]; then
-                 if gmail_bad "$ip"; then echo "$NS: $pcc $pcity: exit IP $ip had a Gmail problem (gmail_ips): the next" >&2
-                 else echo "$NS: $pcc $pcity: exit IP $ip is unreliable (vpn_quality: it dropped soon after a start lately): the next" >&2; fi
+             if is_bad "$ip" && [ "$bad_skips" -lt "$BAD_SKIPS_MAX" ]; then
+                 echo "$NS: $pcc $pcity: exit IP $ip is unreliable (vpn_quality: it dropped soon after a start lately): the next" >&2
                  bad_skips=$((bad_skips + 1)); attempts=$((attempts - 1))
                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
              fi

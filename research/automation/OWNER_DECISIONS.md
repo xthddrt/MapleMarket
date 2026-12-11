@@ -1966,7 +1966,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      live ~10 min). central_server.SKIP_PASSES ((9, 1), (4, 2), (2, 4), (0, 16)): a room of 9+ points (shops standing + 2 x
      new shops of the last 30 min) every pass, 4-8 every 2nd, 2-3 every 4th, 0-1 every 16th. Was every pass / 3rd / 6th / 24th (2026-12-09). The points, the channels' turns and the rest of decision 97 stand.
 
-187. **Gmail exits are recorded; one Google had a problem on is never used again (2026-12-11 ~09:00 CST, linux-home-2).**
+187. [REMOVED by 190] **Gmail exits are recorded; one Google had a problem on is never used again (2026-12-11 ~09:00 CST, linux-home-2).**
      Owner, making new Gmails in a new display's Chrome on its VPN: "track which ip address i am using so i know if i run
      into a problem with that ip address we won't try it again", "in the record it can also show which email i made on which
      ip address for my references". tools/gmail_ips.py: `now N` notes the exit mmN has (as the internet sees it), `made EMAIL`
@@ -1974,7 +1974,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      (gmail_ips.jsonl, gmail_bad_ips.txt) and the main checkout's logs/gmail_ips.txt. linux/vpn_netns.sh connect never
      resumes a listed exit and passes one over on every tunnel of the PC (up to 4 a connect); `now` exits 3 on one.
 
-188. **A Gmail sign-up's tunnel may leave Canada, on a switch (2026-12-11 ~09:20 CST, linux-home-2).** Owner, after the
+188. [REMOVED by 190] **A Gmail sign-up's tunnel may leave Canada, on a switch (2026-12-11 ~09:20 CST, linux-home-2).** Owner, after the
      Halifax and Oshawa exits both failed for a new Gmail on :13: "choose a less popular residential vpn address ip. like it
      can be anywhere in the world. but choose the ones you think are least used by other vpn users". `tools/gmail_ips.py
      anywhere N on` lets mmN take an exit in any country given by hand (linux/vpn_netns.sh allowed_cc), its sandbox too;
@@ -1992,3 +1992,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      out while what's held of it and of the kinds before it is under 18 (it was: while the four tabs held under 18 of
      anything, so Brahma's 8 equipment, 7 scrolls and 4 Etc items, 19, kept its 42 stored Use stacks in storage and it
      listed 3 Etc items). The store's display order (equipment and stars, NX, scrolls, the rest) is unchanged.
+
+190. **The Gmail-on-VPN work scrapped, code and data (2026-12-11 ~09:40 CST, linux-home-2).** Owner, after five exits failed
+     (Halifax, Oshawa, Barrhead, Hull, Colton): "just scratch all gmail vpn work code and data. that idea doesn't work".
+     Removed: tools/gmail_ips.py and its test, linux/vpn_netns.sh's Gmail list and any-country switch (back to its state
+     before d7dac05: every tunnel Canada only, decision of 2026-12-02), the record and lists in ~/.local/state/maplemarket,
+     logs/gmail_ips.txt and the five Chrome folders of :13's tries. Decisions 187 and 188 no longer hold. Display :13
+     (linux-home-2-K, no account) is kept, closed, its tunnel down.
