@@ -1849,3 +1849,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      the swaps at storage put those in before any listable piece. Kept: the cheapest listable stored out first and the
      dearest stored first (owner, 2026-12-09: "we try to list the cheapest items first. so we store the most expensive
      ones"); asked whether equipment should go the other way.
+
+173. **The NPC line reads the formula's fair, never the credible low (2026-12-10 ~20:30 CST, linux-home-2).** Owner: "ok so
+     npc decisions should not take in consideration credible fair. fix that upgrade the code". Illusionists' 19:07 NPC trip
+     sold four clean Blue Sauna Robes (formula fair 115,000; 8 sales at 110,000-150,000 in the 3 hours before) at 5,400
+     each and a Black Napoleon LUK3 WDEF22 ACC4 (formula 100,000) at 13,200: the credible low (decision 155) had them at
+     49,999 / 50,000 from two listings each read once 12-18 hours before, under decision 169's 60,000 line. Now
+     store.cheap_equip (npc_sell, npc_bound, storage_policy's listable) compares equip_feed.price's "fair_formula" with
+     NPC_EQUIP_MAX; the list price and the buy rule still take the credible low. 36 of 9,673 priced groups were over
+     60,000 by the formula and under it by the credible low that evening.

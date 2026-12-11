@@ -610,18 +610,24 @@ NPC_TRIP_MIN = 25_000   # what we sell to an NPC (npc_sell) is sold there before
                         # atleast 25k of liquidation value or more"; open_own -> npc_trip.sell_held)
 
 
-NPC_EQUIP_MAX = 60_000   # an equipment copy whose fair is this or less is sold to an NPC, never listed (owner, 2026-12-10:
-                         # "any equipments worth 60k or less just designate it as npc sell"; decision 169)
+NPC_EQUIP_MAX = 60_000   # an equipment copy whose formula fair is this or less is sold to an NPC, never listed (owner,
+                         # 2026-12-10: "any equipments worth 60k or less just designate it as npc sell"; decision 169;
+                         # the formula's fair, not the credible low's: decision 173)
 
 
 def cheap_equip(item_id, copy, ours=()):
-    """True for an equipment copy we hold whose fair (equip_feed.price's, by its stats: _equip_price) is NPC_EQUIP_MAX
-    or less: sold to an NPC (npc_sell). False with no price for it (no table, under 3 sales like it)."""
+    """True for an equipment copy we hold whose fair by the formula (equip_feed.price's "fair_formula", by its stats:
+    _equip_price) is NPC_EQUIP_MAX or less: sold to an NPC (npc_sell). Never the credible low's fair (owner, 2026-12-10:
+    "npc decisions should not take in consideration credible fair", decision 173): it took four clean Blue Sauna Robes
+    (formula 115,000, selling at 110,000-150,000 that evening) and a Black Napoleon (100,000) to an NPC at 5,400-13,200,
+    the credible low at 49,999 / 50,000 from two listings read once 12-18 hours before. False with no price for it (no
+    table, under 3 sales like it)."""
     try:
         p = _equip_price(item_id, copy, ours) if copy else None
     except Exception:   # noqa: BLE001  (no table: not known to be cheap)
         return False
-    return p is not None and p.get("fair") is not None and p["fair"] <= NPC_EQUIP_MAX
+    f = None if p is None else p.get("fair_formula", p.get("fair"))   # (a test's dict may hold "fair" alone)
+    return f is not None and f <= NPC_EQUIP_MAX
 
 
 def npc_sell(tab, item_id, copy=None, ours=()):
@@ -1334,7 +1340,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
                     notes.append(f"{s['name']}: sold to an NPC (config.local.json's npc_only)")
                     continue
                 if cheap_equip(iid, s.get("copy"), ours):   # (worth NPC_EQUIP_MAX or less: to an NPC, never listed)
-                    notes.append(f"{s['name']}: sold to an NPC (fair {NPC_EQUIP_MAX:,} or less)")
+                    notes.append(f"{s['name']}: sold to an NPC (formula fair {NPC_EQUIP_MAX:,} or less)")
                     continue
                 fair_copy = equip_fair(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
                 npc = npc_sell(tab, iid, s.get("copy"), ours)

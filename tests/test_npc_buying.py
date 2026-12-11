@@ -118,6 +118,12 @@ checks.append(("equipment of fair 60,000 or less: to an NPC (npc_sell, npc_bound
                (store.NPC_EQUIP_MAX, store.npc_sell("equip", 1040067, {"k": 1}), store.npc_sell("equip", 1040067, {"k": 2}),
                 store.npc_sell("equip", 1040067, {"serial": "2222222222bbbbbb"}), store.npc_bound({"equip": [cheap]})),
                (60_000, True, False, False, [("equip", "Cheap Hat", 1, 7000)])))
+# the formula's fair decides, never the credible low's (owner, 2026-12-10, decision 173: four clean Blue Sauna Robes at
+# formula 115,000 went to an NPC at 5,400 on a credible low of 49,999)
+store._equip_price = lambda iid, copy, ours=(): {1: {"fair": 49_999.0, "fair_formula": 115_000.0},
+                                                 2: {"fair": 30_000.0, "fair_formula": 55_000.0}}[copy["k"]]
+checks.append(("a credible low of 49,999 under a formula fair of 115,000: listed, not an NPC copy; formula 55,000: NPC",
+               (store.cheap_equip(1050010, {"k": 1}), store.cheap_equip(1050010, {"k": 2})), (False, True)))
 store._equip_price = _ep
 # the owner's one-off (2026-12-10: "before next shop list sell all the npc items"): the first trip after SELL_ALL_FROM
 # goes whatever it brings; once a trip is logged after it, NPC_TRIP_MIN again
