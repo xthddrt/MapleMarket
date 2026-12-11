@@ -353,6 +353,11 @@ def run(a, cmds, t_all):
                 what = {STALLED: f"no progress for {STALL_S} s",
                         SILENT: f"the game server silent for {SILENT_S} s"}.get(code, f"exit {code}")
                 log(f"== {stage}: STOPPED ({what}) in {time.time() - t0:.0f} s")
+                if stage == "route" and code not in (STALLED, SILENT):   # (the owner's keys lost the way on Maple Road:
+                    #  the fm stage's planner goes on from where the character stands, maps 20 and 30 too; HOME-2 :12
+                    #  2026-12-10, owner: "it looks like it got stuck and buged out figure it out")
+                    log("== route: the owner's keys lost the way; the fm stage's planner goes on from here")
+                    break
                 if code not in (STALLED, SILENT):   # (its own stop, on something it doesn't know: for a look, no restart)
                     sys.exit(f"stopped at {stage} for a look ({what}): the game is left as it is{snapshot(stage)}. The "
                              f"stage's last lines above say what it met; once it's put right: --from {stage}")
