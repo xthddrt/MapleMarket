@@ -34,6 +34,8 @@ SCHEMA = """
     CREATE TABLE IF NOT EXISTS storage_events (id INTEGER PRIMARY KEY, account TEXT, machine TEXT, at TEXT NOT NULL,
         step TEXT NOT NULL, item_id INTEGER, name TEXT, units INTEGER, tab TEXT, fee INTEGER, received_at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS storage_events_at ON storage_events(account, at);
+    CREATE TABLE IF NOT EXISTS last_read (key TEXT PRIMARY KEY, s INTEGER);
+        -- a Trades row's Last read once final (room_last_read's cache; "order:<id>" or a no-order's key; 2026-12-11)
 """
 EDGE_SCHEMA = """
     CREATE TABLE IF NOT EXISTS offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT,

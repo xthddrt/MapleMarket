@@ -4333,7 +4333,43 @@ def post_nx_trade(body):
 
 
 _UNTRADABLE = {"ids": None, "at": 0.0}
-_LAST_READ = {}   # (a Trades row's seconds since its room's visit before: buyers.room_last_read; ~350 rows a day)
+_LAST_READ = None   # (a Trades row's seconds since its room's visit before: buyers.room_last_read; ~350 rows a day)
+
+
+def _last_read_cache():
+    """room_last_read's cache of final values (rows 15 min old), kept in ops' last_read too: a restart read them from the
+    crawls again, 27 s for a 24 h window with the crawls on disk (owner, 2026-12-11: "why does this page take so long to
+    load each time i go into it"; then "yes do it")."""
+    global _LAST_READ
+    if _LAST_READ is None:
+        with ops_lock:
+            _LAST_READ = dict(ops().execute("SELECT key, s FROM last_read"))
+    return _LAST_READ
+
+
+def _last_read_keep(cache, before):
+    """The values room_last_read added to the cache (after its first `before`) written to ops' last_read."""
+    new = list(cache.items())[before:]
+    if new:
+        with ops_lock:
+            db = ops()
+            db.executemany("INSERT OR IGNORE INTO last_read (key, s) VALUES (?, ?)", new)
+            db.commit()
+
+
+_EQUIP_TABLE = {"mtime": None, "table": None}
+
+
+def _equip_table():
+    """equip_feed.json (the buyers' equipment table), parsed again only when the file changes (0.3 s a parse)."""
+    p = os.path.join(ROOT, "equip_deviation_web", "equip_feed.json")
+    try:
+        m = os.path.getmtime(p)
+    except OSError:
+        return None
+    if _EQUIP_TABLE["mtime"] != m:
+        _EQUIP_TABLE.update(table=_load_json(p), mtime=m)
+    return _EQUIP_TABLE["table"]
 
 
 def nx_untradable():
@@ -4886,7 +4922,7 @@ def buyers_api(url):
         if url.path.endswith("/chart"):
             central = _central_ro()
             try:
-                table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
+                table = _equip_table()
                 offer = q.get("offer", [None])[0]   # (a listing with no order: the trades table's "no order" rows)
                 if offer is not None:
                     edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
@@ -4913,7 +4949,7 @@ def buyers_api(url):
         fairs = _feed_fair()
         central = _central_ro()   # (held equipment at its copy's fair now: its order's copy on the buyers' table)
         try:
-            table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
+            table = _equip_table()
             out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of,
                               copy_fair=lambda oid: buyers.order_copy_fair(db, central, table, oid))
         finally:
@@ -4938,10 +4974,13 @@ def buyers_api(url):
         c = _central_ro()
         try:
             first = lambda jd: _first_since(c, "crawls", "started_at", jd)   # noqa: E731
-            buyers.room_last_read(c, out["orders"], _LAST_READ, ident=lambda r: ("order", r["id"]),
+            cache = _last_read_cache()
+            before = len(cache)
+            buyers.room_last_read(c, out["orders"], cache, ident=lambda r: f"order:{r['id']}",
                                   at=("seen_at", "created_at"), first_id=first)
             if out["edge"]:
-                buyers.room_last_read(c, out["edge"]["unordered"], _LAST_READ, first_id=first)
+                buyers.room_last_read(c, out["edge"]["unordered"], cache, first_id=first)
+            _last_read_keep(cache, before)
         finally:
             c.close()
         return out
