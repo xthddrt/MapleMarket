@@ -92,6 +92,16 @@ checks.append(("a read left out (excluded, or its list not read to the end): no 
                (work(db, e), work(db, f), db.execute("SELECT session_note FROM scans WHERE id IN (?, ?) ORDER BY id", (e, f)).fetchall()),
                ([], [], [("left out: misread",), ("left out: the list wasn't read to the end",)])))
 
+# our own buys are never a sale (owner, 2026-12-10): sales.OURS says how many of a sale's units were ours
+db4 = fresh()
+sales.OURS = lambda ev: {"Ore": 35, "Gloves": 1}.get(ev["item_name"], 0) if ev["unit_price"] in (100, 9000) else (
+    4 if ev["unit_price"] == 50 else 0)
+g = add(db4, [("Ore", 0, 100, 35), ("Ore", 0, 50, 10), ("Ore", 2, 70, 5), ("Gloves", 0, 9000, 1, "aa01")])
+checks.append(("our buys: all 35 Ore at 100 ours: no sale; 4 of 10 at 50 ours: 6 sold; at 70 none ours: 3; the Gloves ours: none",
+               (work(db4, g), db4.execute("SELECT mesos FROM sales WHERE unit_price = 50").fetchone()[0]),
+               ([("sold_on_first_sight", "Ore", 6, 0), ("partial_on_first_sight", "Ore", 3, 0)], 300)))
+sales.OURS = None
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

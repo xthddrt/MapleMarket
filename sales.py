@@ -104,6 +104,12 @@ SALE_COLUMNS = ("kind", "quantity", "quantity_assumed", "unit_price", "bundle_si
                 "scan_id", "prev_scan_id", "listing_id", "prev_listing_id", "crawl_id",
                 "listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name", "source")
 # (the last seven: what the game server's data has for the listing, packet_shop; NULL for a screen reading)
+# Our own buys are never a sale (owner, 2026-12-10: "lets make it consistent and have it not done anywhere in all things
+# that touch sales"): a read after we bought from a shop shows the slot sold, and that sale, at our bargain price, went
+# into every fair (71 of our 1,994 buys of 2026-12-04..10). OURS(ev): how many of a sale's units were ours (0: none),
+# set by the central server from its buy orders (central_server.our_units); None (a PC's own database): no such check.
+OURS = None
+
 SERVER_FIELDS = ("listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name")
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "market.db")
 
@@ -524,6 +530,18 @@ def record_for_scan(db, scan_id):
                 continue   # (a later read of the shop has this slot's sale)
             for sid, _ in others:
                 db.execute("DELETE FROM sales WHERE id = ?", (sid,))
+            kept.append(ev)
+        events = kept
+    if OURS is not None and events:
+        kept = []
+        for ev in events:
+            ours = OURS(ev) or 0
+            if ours >= (ev["quantity"] or 0):
+                continue   # (all of it was our buy: no sale)
+            if ours:
+                ev["quantity"] -= ours
+                ev["mesos"] = (None if ev["unit_price"] is None or not ev["bundle_size"]
+                               else ev["quantity"] * ev["unit_price"] // ev["bundle_size"])
             kept.append(ev)
         events = kept
     db.execute("UPDATE scans SET session_id = ?, session_note = 'read' WHERE id = ?", (scan_id, scan_id))

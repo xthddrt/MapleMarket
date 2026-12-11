@@ -287,6 +287,24 @@ checks.append(("partial buy: the order reopened for Thrifty with units 1",
                cs.ops().execute("SELECT status, for_account, units FROM buy_orders WHERE id = ?", (q,)).fetchone(),
                ("open", "Thrifty", 1)))
 
+# our own buys are never a sale (owner, 2026-12-10): our_units finds our done orders behind a read's sold slot
+_o = cs.ops()
+_o.executemany("INSERT INTO buy_orders (created_at, channel, room, seller, item_id, price, bundle_size, units, status, "
+               "result, done_at, serial) VALUES ('2026-12-10T10:00:00Z', 1, 1, ?, ?, ?, 1, 1, 'done', ?, ?, ?)",
+               [("Kim", 1452006, 45000, "bought 1 at 45000", "2026-12-10T10:00:00Z", "8b5c11111a111111"),
+                ("Kim", 4000000, 100, "bought 30 at 100", "2026-12-10T10:00:00Z", None),
+                ("Kim", 4000000, 100, "not seen: the shop or the offer wasn't there", "2026-12-10T10:00:00Z", None)])
+_o.commit()
+_ev = lambda **k: {"seller": "kim", "item_id": 4000000, "unit_price": 100, "seen_at": "2026-12-10T05:00:00-06:00",   # noqa: E731
+                   "serial": None, **k}
+checks.append(("our_units: 30 Ore bought before the read (a done order 'bought 30'; one not bought doesn't count); a read "
+               "before our buy, another price, 15 days later: 0; the Vaulter by its serial, not another copy",
+               (cs.our_units(_ev()), cs.our_units(_ev(seen_at="2026-12-10T03:00:00-06:00")), cs.our_units(_ev(unit_price=99)),
+                cs.our_units(_ev(seen_at="2026-12-25T10:00:00Z")),
+                cs.our_units(_ev(item_id=1452006, unit_price=45000, serial="8b5c11111a111111")),
+                cs.our_units(_ev(item_id=1452006, unit_price=45000, serial="1111111111111111"))),
+               (30, 0, 0, 0, 1, 0)))
+
 bad = 0
 for name, got_, want_ in checks:
     ok = got_ == want_

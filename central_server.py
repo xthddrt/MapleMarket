@@ -660,6 +660,37 @@ def start_state(db):
     state.update(rebuild=stored is None or asked, last_rebuild=0.0, last_retry=0.0)
 
 
+_OURS_DB = [None]
+
+
+def our_units(ev):
+    """sales.OURS: how many of a sale's units were our own buy (owner, 2026-12-10: our buys are never a sale, "in all
+    things that touch sales"): our orders done "bought N at P" from that seller of that item at that price, bought
+    before the read that saw the slot sold and at most OURS_DAYS before it, an equipment copy's only when its serial
+    is the sale's (both known). 0: none."""
+    if ev.get("item_id") is None or ev.get("unit_price") is None or not ev.get("seller") or not ev.get("seen_at"):
+        return 0
+    if _OURS_DB[0] is None:
+        ops()
+        _OURS_DB[0] = sqlite3.connect(f"file:{OPS_DB_PATH}?mode=ro", uri=True, check_same_thread=False)
+    rows = _OURS_DB[0].execute(
+        "SELECT result, serial FROM buy_orders WHERE status = 'done' AND result LIKE 'bought %' AND lower(seller) = ? "
+        "AND item_id = ? AND price = ? AND julianday(done_at) <= julianday(?) AND julianday(done_at) >= julianday(?) - ?",
+        (ev["seller"].lower(), ev["item_id"], ev["unit_price"], ev["seen_at"], ev["seen_at"], OURS_DAYS)).fetchall()
+    key = lambda x: (x[6:] if x.startswith("000000") else x[:10]) if x else None   # noqa: E731  (equip_feed.serial_key)
+    n = 0
+    for result, serial in rows:
+        if ev.get("serial") and serial and key(ev["serial"]) != key(serial):
+            continue
+        m = re.match(r"bought (\d+)", result or "")
+        n += int(m.group(1)) if m else 0
+    return n
+
+
+OURS_DAYS = 14   # (a shop stays up for days: a read that late can still show the slot we bought from sold)
+sales.OURS = our_units
+
+
 def record_sales():
     """Work out the sessions and sales of the scans waiting (session_note IS NULL), in visit order; all of
     them again when state["rebuild"] (start_state). What waits is in the database, so a restart or an
