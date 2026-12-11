@@ -208,19 +208,21 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     return out
 
 
-TAKE_ORDER = ("scroll", "other", "NX")   # after equipment and star sets, what's taken out to fill the store, in turn
+TAKE_ORDER = ("use", "other", "NX")   # after equipment and star sets, what's taken out to fill the store, in turn: the Use
+#                                       tab's items (the scrolls and the rest), then Etc and Set-up, then NX (store.list_order)
 
 
 def take_kind(item_id):
-    """"gear" (equipment, star and bullet sets), "scroll" (STAT_SCROLL_IDS), "NX" (trade_items.NX_LIKE) or "other" (Etc,
-    Set-up and the Use tab's other items): to_take's order."""
+    """"gear" (equipment, star and bullet sets), "NX" (trade_items.NX_LIKE), "use" (the Use tab's other items: the scrolls
+    and the rest) or "other" (Etc and Set-up): the store's order (owner, 2026-12-11: "for all trader accounts the priority
+    is equipments tab, use tab, then etc tab, then NX for sales"; was: the stat scrolls, then the Use tab's other items
+    with the Etc) and to_take's."""
     import trade_items
     if is_gear(item_id):
         return "gear"
     if item_id in trade_items.NX_LIKE:
         return "NX"
-    lo, hi = trade_items.STAT_SCROLL_IDS
-    return "scroll" if lo <= item_id <= hi else "other"
+    return "use" if int(item_id) // 1_000_000 == 2 else "other"
 
 
 def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()):
@@ -230,10 +232,12 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
     on the hold list; decision 172), the stored listable ones, the cheapest first, up to it (owner, 2026-12-09: "all the
     equipments (all 18 if you can) pull from storage to get to 18 if you need"), and where the tab is at OVER already, a
     held one our store wouldn't list stored first to make room ("room"; free: storage's free slots, None: not known;
-    skip: what the game won't store); then, holding under LIST_MIN in the four tabs, the scrolls, then the Etc (and the other Use and
-    Set-up items), then the NX, each the cheapest first, until LIST_MIN are held (owner, 2026-12-10: "if all equipments is
-    sold out then you take out scrolls until you have enough or even a full scrolls 18. then etc then nx"; was: each tab
-    back to UP_TO, the cheapest first, whatever the kind). started: kept for the callers (no longer changes anything).
+    skip: what the game won't store); then the Use tab's items (the scrolls and the rest), then the Etc and Set-up items,
+    then the NX, each the cheapest first, a kind while what's held of it and of the kinds before it is under LIST_MIN (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until
+    you have enough or even a full scrolls 18. then etc then nx"; 2026-12-11: "if theres any items in the higher priority
+    tab you should list them first. so brahma i see is listing etc items while it can list scrolls": until then a kind was
+    taken while the four tabs held under LIST_MIN of anything, so Brahma's 8 equipment, 7 scrolls and 4 Etc items kept its
+    42 stored Use stacks in storage and listed 3 Etc items; before 2026-12-10: each tab back to UP_TO). started: kept for the callers (no longer changes anything).
     listed: the item ids of our standing store's rows (standing): held for these rules, they come back to their tabs when
     the store closes."""
     mine = tab_counts(inv)
@@ -277,21 +281,31 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
             picked.add((tab, i))
             mine[tab] += 1
             need -= 1
-    held = sum(mine.values())
+    # (ahead: the store's slots the kinds so far fill: what's held of them (any slot, as before) and what's taken out)
+    ahead = gear_count(inv, fair) + sum(1 for iid in listed if is_gear(iid)) + sum(1 for x in out if x[5] == "gear")
+    held_kind = dict.fromkeys(TAKE_ORDER, 0)
+    for tab in TABS:
+        for v in ((inv or {}).get(tab) or {}).values():
+            if v[0] is not None and take_kind(v[0]) in held_kind:
+                held_kind[take_kind(v[0])] += 1
+    for iid in listed:
+        if take_kind(int(iid)) in held_kind:
+            held_kind[take_kind(int(iid))] += 1
     for kind in TAKE_ORDER:
-        if held >= LIST_MIN:
+        ahead += held_kind[kind]
+        if ahead >= LIST_MIN:
             break
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
                 if (tab, i) not in picked and take_kind(it["item_id"]) == kind]
         rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (TABS.index(x[0]), x[1]))
         for tab, i, it in rows:
-            if held >= LIST_MIN:
+            if ahead >= LIST_MIN:
                 break
             if mine[tab] >= OVER:
                 continue
             out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "tabs"))
             mine[tab] += 1
-            held += 1
+            ahead += 1
     return out
 
 

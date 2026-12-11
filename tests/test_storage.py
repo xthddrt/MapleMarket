@@ -256,13 +256,31 @@ _mix = {"use": [{"item_id": 2430045, "units": 1}] + [{"item_id": 2040300 + k, "u
         "etc": [{"item_id": 4000000 + k, "units": 5} for k in range(10)]}                                     # 10 Etc
 gfree = lambda i, rec=None: 1000 * (i % 100)   # noqa: E731  (the NX coupon the cheapest of all: the order still holds)
 checks.append(("nothing held, no equipment stored: the 6 scrolls, then 10 Etc, then the NX: 17 out",
-               [sp.take_kind(x[2]) for x in sp.to_take({}, _mix, gfree)], ["scroll"] * 6 + ["other"] * 10 + ["NX"]))
+               [sp.take_kind(x[2]) for x in sp.to_take({}, _mix, gfree)], ["use"] * 6 + ["other"] * 10 + ["NX"]))
 checks.append(("... 5 held: the 6 scrolls, then the 7 cheapest Etc (to 18), no NX",
                [x[2] for x in sp.to_take(inv(5, "etc"), _mix, gfree)],
                [2040300 + k for k in range(6)] + [4000000 + k for k in range(7)]))
 checks.append(("... 30 scrolls stored, nothing held: 18 scrolls, the cheapest, no Etc",
                [sp.take_kind(x[2]) for x in sp.to_take({}, {"use": [{"item_id": 2040300 + k, "units": 1} for k in range(30)],
-                                                            "etc": _mix["etc"]}, gfree)], ["scroll"] * 18))
+                                                            "etc": _mix["etc"]}, gfree)], ["use"] * 18))
+
+# (owner, 2026-12-11: "for all trader accounts the priority is equipments tab, use tab, then etc tab, then NX for sales
+# ... if theres any items in the higher priority tab you should list them first. so brahma i see is listing etc items
+# while it can list scrolls": Brahma held 8 equipment, 7 scrolls and 4 Etc items, 42 Use stacks stored, and took none)
+_brahma = {**eq(8), "use": {k + 1: [2040500 + k, 1] for k in range(7)}, "etc": {k + 1: [4000100 + k, 3] for k in range(4)}}
+_bst = {"use": [{"item_id": 2040600 + k, "units": 1} for k in range(42)] + [{"item_id": 2100010, "units": 2}],
+        "etc": [{"item_id": 4000200 + k, "units": 1} for k in range(5)]}
+checks.append(("Brahma: 8 equipment, 7 Use, 4 Etc held, 42 Use stacks stored: the 3 cheapest Use out (to 18 without the Etc), "
+               "the 10k Black Sack first",
+               [x[2] for x in sp.to_take(_brahma, _bst, gfair)], [2100010, 2040600, 2040601]))
+checks.append(("... a Use item that isn't a scroll (a Black Sack) is Use too: ahead of every Etc item stored",
+               sp.take_kind(2100010), "use"))
+checks.append(("... 18 equipment held: nothing else out", sp.to_take({**eq(18), **{t: v for t, v in _brahma.items() if t != "equip"}},
+                                                                  _bst, gfair), []))
+checks.append(("... no equipment, 15 Etc held, 20 Use stored: 18 Use out (the Etc wait)",
+               [sp.take_kind(x[2]) for x in sp.to_take(inv(15, "etc", 4000300), {"use": _bst["use"][:20]}, gfair)], ["use"] * 18))
+checks.append(("... 16 Use held, 10 Etc held: 2 more Use out, no Etc", [sp.take_kind(x[2]) for x in sp.to_take(
+               {"use": {k + 1: [2040700 + k, 1] for k in range(16)}, **inv(10, "etc", 4000300)}, _bst, gfair)], ["use"] * 2))
 
 # at storage anyway, a tab over 15 stored down to 15, not swapped one for one (owner, 2026-12-10: "Yes, fix both"; 00:48
 # Counterfeits took 5 scrolls out with Use at 25 and stored all 5 again at 00:50, after one more buy)

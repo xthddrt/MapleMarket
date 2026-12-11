@@ -365,7 +365,7 @@ checks.append(("a 30-slot tab nearly full goes first (owner, 2026-12-04): 25 che
                (sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), len(store.plan(_two, _fs, [])[0])), (["use"], 18)))
 checks.append(("... and the plan says why (by kind, the cheapest first; the fullest tab first is gone, owner 2026-12-09: "
                "\"no its now always equipment first\")",
-               (any("by kind: equipment and stars, scrolls, Etc, NX; the cheapest first" in n for n in store.plan(_two, _fs, [])[1]),
+               (any("by kind: equipment and stars, Use, Etc, NX; the cheapest first" in n for n in store.plan(_two, _fs, [])[1]),
                 any("fullest" in n for n in store.plan(_two, _fs, [])[1])), (True, False)))
 _23 = {"deco": _nx(20), "use": _two["use"][:23]}
 checks.append(("... 23 in Use: still the fullest limited tab, so first (owner, 2026-12-09: \"always list the tab that is "
@@ -397,6 +397,11 @@ checks.append(("... a 10k star set before a 1M scroll, a 1M scroll before a 1k E
                 store.list_order(_e("other", 2040001, 1_000_000)) < store.list_order(_e("other", 4000000, 1_000)),
                 store.list_order(_e("other", 4000000, 1_000_000)) < store.list_order(_e("NX", 5000000, 1_000))),
                (True, True, True)))
+checks.append(("a Use item that isn't a stat scroll (2100010) before a cheaper Etc item, after a dearer star set "
+               "(owner, 2026-12-11: \"equips + stars then scrolls and all other use tabs stuff then etc then nx\")",
+               (store.list_order(dict(_e("other", 2100010, 500_000), tab="use")) < store.list_order(_e("other", 4000000, 1_000)),
+                store.list_order(_e("other", 2070006, 900_000)) < store.list_order(dict(_e("other", 2100010, 1_000), tab="use"))),
+               (True, True)))
 _nx40 = {"deco": [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(40)],
          "use": _two["use"][:5]}
 _f40 = {**_fs, **{5000000 + k: {"item_id": 5000000 + k, "fair": 3_000} for k in range(40)}}
@@ -513,8 +518,8 @@ def _kind_slots():
         out.append(("kinds, 4 slots: the scrolls, the hat and the stars fill it; the Spore and the NX left out",
                     sorted(e["name"] for e in chosen), sorted(["Scroll A", "Scroll B", "Red Hat", "Subi Throwing-Stars"])))
         out.append(("... each left out says why", sorted(n for n in notes if "the cheapest first" in n),
-                    ["Big NX: not in the 4 slots (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)",
-                     "Mushmom Spore: not in the 4 slots (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)"]))
+                    ["Big NX: not in the 4 slots (by kind: equipment and stars, Use, Etc, NX; the cheapest first)",
+                     "Mushmom Spore: not in the 4 slots (by kind: equipment and stars, Use, Etc, NX; the cheapest first)"]))
         store.SLOTS = 5
         chosen, _ = store.plan(inv, fd, [])
         out.append(("kinds, 5 slots: the slot the 4 leave goes to the Etc item (the Spore), not the NX",

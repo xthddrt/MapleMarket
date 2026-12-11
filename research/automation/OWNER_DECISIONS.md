@@ -1982,3 +1982,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      Least used, as chosen: a small town's only Mysterium residential node on a home ISP (Mysterium's public list), not
      the clusters of hundreds in one city (Yogyakarta, Vyshneve, Lisbon) nor a capital, in a country the sandbox has a zone
      for (GB, DE).
+
+189. **Every trader's store: equipment and stars, then the whole Use tab, then Etc, then NX; storage follows it
+     (2026-12-11 ~09:30 CST, linux-home-2).** Owner: "for all trader accounts the priority is equipments tab, use tab, then
+     etc tab, then NX for sales. And it goes equips + stars then scrolls and all other use tabs stuff then etc then nx. if
+     theres any items in the higher priority tab you should list them first. so brahma i see is listing etc items while it
+     can list scrolls. fix the logic then push and deploy". store.list_order: the Use tab's other items (Black Sacks and
+     the rest) join the scrolls, ahead of Etc and Set-up (they were with the Etc). storage_policy.to_take: a kind is taken
+     out while what's held of it and of the kinds before it is under 18 (it was: while the four tabs held under 18 of
+     anything, so Brahma's 8 equipment, 7 scrolls and 4 Etc items, 19, kept its 42 stored Use stacks in storage and it
+     listed 3 Etc items). The store's display order (equipment and stars, NX, scrolls, the rest) is unchanged.

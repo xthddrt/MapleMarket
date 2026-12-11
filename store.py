@@ -1436,7 +1436,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     for e in rest[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} slots"
                      + (" (the NX first while the Deco tab is full)" if nx_first and e["kind"] != "NX" else
-                        " (by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)" if first else
+                        " (by kind: equipment and stars, Use, Etc, NX; the cheapest first)" if first else
                         " with the most mesos back if sold"))
     for e in gear[room:]:
         notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
@@ -1455,12 +1455,15 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
 
 
 def list_order(e, nx_tier=3):
-    """A listing's place for the store's slots (plan): equipment, stars and bullets (0), the stat scrolls (1), the Etc
-    items and the rest (2), the NX (nx_tier: 3, or -1 for Illusionists' NX-first one-off); within each the cheapest by
-    the unit's fair first (owner, 2026-12-09: "we try to list the cheapest items first. so we store the most expensive
-    ones"; storage_policy stores the dearest), then the most mesos back."""
-    lo, hi = trade_items.STAT_SCROLL_IDS
-    kind = 0 if is_gear(e) else nx_tier if e["kind"] == "NX" else 1 if lo <= e["item_id"] <= hi else 2
+    """A listing's place for the store's slots (plan): equipment, stars and bullets (0), the Use tab's other items, the
+    scrolls and the rest (1), the Etc and Set-up items (2), the NX (nx_tier: 3, or -1 for Illusionists' NX-first
+    one-off); within each the cheapest by the unit's fair first (owner, 2026-12-09: "we try to list the cheapest items
+    first. so we store the most expensive ones"; storage_policy stores the dearest), then the most mesos back. Owner,
+    2026-12-11: "for all trader accounts the priority is equipments tab, use tab, then etc tab, then NX for sales. And it
+    goes equips + stars then scrolls and all other use tabs stuff then etc then nx" (was: only the stat scrolls in 1, the
+    Use tab's other items with the Etc)."""
+    use = e.get("tab") == "use" or e["item_id"] // 1_000_000 == 2
+    kind = 0 if is_gear(e) else nx_tier if e["kind"] == "NX" else 1 if use else 2
     return kind, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
 
 
