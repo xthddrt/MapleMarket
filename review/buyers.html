@@ -54,9 +54,6 @@
      for buy orders and holdings"); what was last chosen is kept in the browser */
   details.sec { margin: 22px 0 0; }
   /* the market edge: a card like the orders' summary, its breakdown by kind a click away (owner, 2026-12-05) */
-  #edgeBox { padding: 0; } #edgeBox > summary { list-style: none; cursor: pointer; padding: 12px 14px; color: var(--ink); }
-  #edgeBox > summary::-webkit-details-marker { display: none; }
-  #edgeBox .tbl { margin: 0 14px 14px; }
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
 </style>
@@ -70,11 +67,11 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <details class="card" id="edgeBox"><summary><div class="sum" id="edge"></div></summary>
-  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Our share of profit</th><th>Ours, units</th><th>Ours, profit</th><th>All market, units</th><th>All market, profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
+  <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10: "market share
+       area you can just remove the toggle for the breakdown of market share by cateogry") -->
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what the low line skipped: Low 60m, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
-  <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
+  <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
@@ -96,7 +93,7 @@ const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", e
 // (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
 //  window 1 h by default (owner, 2026-12-05; was 3 h). A section or window the viewer picks is kept in the browser)
 const OPEN_FIRST = {trades: true};
-let hours = 1, data = null, fetchedAt = 0;
+let hours = 1, data = null, fetchedAt = 0, asked = 0;
 // The trades table (owner, 2026-12-05: "a combined table of just trades ... sortable by the columns"): our buy orders
 // (each with its verdict) and the market's sales the buy rule would take that had no order of ours. [key, header, left,
 // hover]: short headers, the words on hover, so it fits without scrolling (owner, 2026-12-09: "i have to scroll right to
@@ -176,7 +173,7 @@ function windows() {
 
 function render() {
   if (!data) return;
-  const W = WINDOWS.find(w => w[0] === hours)?.[1] || `${hours} h`;
+  const H = data.hours ?? hours, W = WINDOWS.find(w => w[0] === H)?.[1] || `${H} h`;   // (the window the data is for)
   $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 2 min`;
   $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
     const h = a.holdings;
@@ -201,18 +198,15 @@ function render() {
   //  a bait relist isn't one. Owner, 2026-12-05: "the market edge should be based on everything that we would buy")
   //  Not one the low line refuses, order or no-order: not a trade we'd make (owner, 2026-12-09: "anything that is
   //  considered market edge should be things we would trade")
-  const byKind = {}, all = {ours: [0, 0], all: [0, 0]};
+  const all = {ours: [0, 0], all: [0, 0]};
   tradeRows().filter(r => r.verdict !== "relisted" && r.verdict !== "over_line").forEach(r => {
-    const c = byKind[r.kind] = byKind[r.kind] || {ours: [0, 0], all: [0, 0]}, mine = r.verdict === "bought" || r.verdict === "bought_part";
-    [c, all].forEach(x => { x.all[0] += r.units || 0; x.all[1] += r.profit || 0; if (mine) { x.ours[0] += r.units || 0; x.ours[1] += r.profit || 0; } });
+    const mine = r.verdict === "bought" || r.verdict === "bought_part";
+    [all].forEach(x => { x.all[0] += r.units || 0; x.all[1] += r.profit || 0; if (mine) { x.ours[0] += r.units || 0; x.ours[1] += r.profit || 0; } });
   });
   const share = r => r.all[1] > 0 ? (100 * r.ours[1] / r.all[1]).toFixed(1) + "%" : "—";
   $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
     <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.all[1])}</b> all market</span>
-    <span class="muted" title="profit of every listing the buy rule would take and the low line lets through: the trades table's rows, less those over the low line">market edge · breakdown ${$("edgeBox").open ? "▴" : "▾"}</span>`;
-  const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${share(r)}</td><td>${fmt(r.ours[0])}</td>
-    <td>${fmt(r.ours[1])}</td><td>${fmt(r.all[0])}</td><td>${fmt(r.all[1])}</td></tr>`;
-  $("edgeKinds").innerHTML = Object.entries(byKind).sort((a, b) => b[1].all[1] - a[1].all[1]).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
+    <span class="muted" title="profit of every listing the buy rule would take and the low line lets through: the trades table's rows, less those over the low line">market edge, last ${W}</span>`;
   trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
@@ -227,6 +221,7 @@ function render() {
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
   }).join("");
   const f = data.flips;
+  $("flipsSum").innerHTML = `<b style="color:var(${f.reduce((s, x) => s + x.profit, 0) >= 0 ? "--ok" : "--bad"})">${fmt(f.reduce((s, x) => s + x.profit, 0))}</b> <span class="muted">from ${f.length} sold in the last ${W}</span>`;
   $("flips").innerHTML = f.map(x => `<tr><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
     (f.length ? `<tr><td class="l" colspan="7"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="9">No sales matched to our buys in the last ${W}.</td></tr>`);
@@ -352,9 +347,15 @@ async function drawChart(r) {
 
 async function load() {
   try {
-    const r = await fetch(`/api/buyers?hours=${hours}`);
+    // (only the answer for the window picked last is shown: a 7 d load still on its way when 1 h was picked, or the
+    //  2-minute refresh of the old window, came in after the new one and its sales filled Realized profit under the
+    //  new window's button; owner, 2026-12-10: "realized profit section is not tuned to the time window properly")
+    const n = ++asked, want = hours;
+    const r = await fetch(`/api/buyers?hours=${want}`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    data = await r.json(); fetchedAt = Date.now(); render();
+    const got = await r.json();
+    if (n !== asked || want !== hours) return;
+    data = got; fetchedAt = Date.now(); render();
   } catch (e) {
     $("accts").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
   }
@@ -369,7 +370,6 @@ document.querySelectorAll("details.sec").forEach(d => {
   d.addEventListener("toggle", () => { try { d.open === first ? localStorage.removeItem(key) : localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 });
 $("again").onclick = load;
-$("edgeBox").addEventListener("toggle", render);
 // (every 5 min while the page is in view, and at once when it comes back into view: every 30 min till 2026-12-06,
 //  so a store's sales showed in Realized profit up to 35 min late; owner: "how come realized profit is not showing the
 //  sales that happened in counterfeit's store", then "just do every 5 min like for everything else". The buyer PCs
