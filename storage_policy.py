@@ -17,7 +17,7 @@
   try to list the cheapest items first. so we store the most expensive ones"; "1. the cheapest" (out of storage too).
 
 So, for each of those tabs of this character, counted in slots by the game server's data (packet_shop's inventory):
-  - store when it holds over OVER (26 or more): down to DOWN_TO in that tab, the stackables (scrolls, Etc) first, then
+  - store when it holds over OVER (21 or more: under 10 free of a tab's 30): down to DOWN_TO in that tab, the stackables (scrolls, Etc) first, then
     equipment and star and bullet sets, each the highest unit fair first (an equipment copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
     of its equipment and star and bullet sets (the dearest stored, so the cheapest stay to be listed);
   - take out only before listing our store: holding under GEAR_MIN equipment and star and bullet sets, those stored,
@@ -30,7 +30,12 @@ step.
 import os
 import time
 
-OVER = 25          # a tab over this (26 or more slots) is stored down
+OVER = 20          # a tab over this (21 or more slots: under 10 free of its 30) is stored down, and nothing taken out
+#                    fills it past this (owner, 2026-12-10: "counterfeits has 30 slots in use and storage spaces. so why
+#                    didn't it free up some use slots. as if there is a buy order for use it won't be able to get it"; was
+#                    25: one order could take a tab from 25 to full, and take-outs filled a tab stored down to 15 again)
+TAB_FULL = 30      # a 30-slot tab (Equip, Use, Etc) this full takes no buy order for it (central_server.TAB_SLOTS)
+FULL_CLOSE_S = 1800   # our standing store closed for storage at most this often (full_tab)
 DOWN_TO = 15
 LIST_MIN = 18      # under this many in the four tabs, before listing: take out (and storing leaves a seller this many)
 UP_TO = 25
@@ -169,10 +174,15 @@ def to_take(inv, stored_tabs, fair, started=False):
     if need > 0:
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or []) if is_gear(it["item_id"])]
         rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (x[1],))
-        for tab, i, it in rows[:need]:
+        for tab, i, it in rows:
+            if need <= 0:
+                break
+            if mine[tab] >= OVER:
+                continue
             out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "gear"))
             picked.add((tab, i))
             mine[tab] += 1
+            need -= 1
     held = sum(mine.values())
     for kind in TAKE_ORDER:
         if held >= LIST_MIN:
@@ -180,8 +190,13 @@ def to_take(inv, stored_tabs, fair, started=False):
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
                 if (tab, i) not in picked and take_kind(it["item_id"]) == kind]
         rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (TABS.index(x[0]), x[1]))
-        for tab, i, it in rows[:LIST_MIN - held]:
+        for tab, i, it in rows:
+            if held >= LIST_MIN:
+                break
+            if mine[tab] >= OVER:
+                continue
             out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "tabs"))
+            mine[tab] += 1
             held += 1
     return out
 
@@ -208,6 +223,23 @@ def to_swap(inv, stored_tabs, fair, skip=()):
             out.append((tab, pos, v[0], fair(v[0], v[2] if len(v) > 2 else None), i, it["item_id"],
                         fair(it["item_id"], it.get("record"))))
     return out
+
+
+def full_tab():
+    """A 30-slot tab full now, our open store's rows counted (traders.note_held: they come back to it when the store
+    closes), while storage has a free slot (or its size isn't known): our standing store is closed for storage then
+    (task_runner), since storage runs only with no store up and a full tab gets no buy order for it; else None.
+    shortcut: closes even when everything there is equipment and stars kept for the store (nothing stored then), at most
+    every FULL_CLOSE_S; look at the inventory first if that happens."""
+    import storage
+    import traders
+    full = [t for t, n in (traders.STATUS.get("tabs") or {}).items() if n >= TAB_FULL]
+    if not full:
+        return None
+    d = storage.contents()
+    if d.get("slots") and storage.used(d) >= d["slots"]:
+        return None
+    return full[0]
 
 
 def misplaced(inv, stored_tabs, skip=()):
@@ -293,7 +325,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
     fill = kind == "take" and any(st[5] == "tabs" for st in steps)   # (the four tabs' rule, each back to UP_TO)
     why = (f"{', '.join(misplaced(inv0, storage.contents()['tabs'], storage.refused()))}: equipment or star sets stored "
            f"while stackables are held: swapped") if kind == "swap" else \
-        ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}" \
+        ", ".join(f"{t} {mine[t]}" for t in TABS) + f" ({OVER + 1} or more: down to {DOWN_TO}" \
         + (f", {LIST_MIN} and {GEAR_MIN} equipment and stars kept for our store" if listing else "") + ")" \
         if kind == "store" else \
         "; ".join(([f"the rest of {len([st for st in steps if st[5] == 'rest'])} stacks we list"]

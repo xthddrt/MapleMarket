@@ -142,7 +142,8 @@ inv = lambda n, tab="use", base=1: {tab: {k + 1: [base + k, 1] for k in range(n)
 ids = lambda steps: [x[2] for x in steps]   # noqa: E731
 checks.append(("Use 28 (26 or more): 13 stored, the dearest first, down to 15",
                ids(sp.to_store(inv(28), fair)), list(range(28, 15, -1))))
-checks.append(("Use 26: 11 stored; Use 25: nothing", (len(sp.to_store(inv(26), fair)), sp.to_store(inv(25), fair)), (11, [])))
+checks.append(("Use 26: 11 stored; Use 21 (under 10 free): 6; Use 20: nothing (owner, 2026-12-10: Counterfeits at Use 30)",
+               (len(sp.to_store(inv(26), fair)), len(sp.to_store(inv(21), fair)), sp.to_store(inv(20), fair)), (11, 6, [])))
 checks.append(("being stored down already: on to 15 though no longer over", len(sp.to_store(inv(25), fair, started={"use"})),
                10))
 checks.append(("an item the game won't store skipped; a fair not known last",
@@ -300,14 +301,14 @@ _stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots":
 checks.append(("... the next buy: Use 16, no trip (the old way: Use 26, the 5 taken out stored again)",
                sp.plan(False, fair=gfair)[0], None))
 _stg._inventory, _stg.contents = _stg_saved
-_got, _logs = _trip({"use": {k + 1: [2040100 + k, 1] for k in range(25)}},
+_got, _logs = _trip({"use": {k + 1: [2040100 + k, 1] for k in range(20)}},
                     {"use": [{"item_id": 2070900, "units": 1000}] + _cf_kept["use"]})
-checks.append(("a swap trip (a star set stored, Use 25 held): Use stored down to 15 first, then swapped",
-               (_got[0], len(_inv["use"]), any("10 stored to bring a tab down to 15" in m for m in _logs)), ("swap", 15, True)))
+checks.append(("a swap trip (a star set stored, Use 20 held): Use stored down to 15 first, then swapped",
+               (_got[0], len(_inv["use"]), any("5 stored to bring a tab down to 15" in m for m in _logs)), ("swap", 15, True)))
 _got, _logs = _trip({"equip": {k + 1: [1000100 + k, 1] for k in range(26)},
-                     "use": {k + 1: [2040100 + k, 1] for k in range(25)}}, _cf_kept, listing=True)
+                     "use": {k + 1: [2040100 + k, 1] for k in range(20)}}, _cf_kept, listing=True)
 checks.append(("a seller about to list: no storing down while there (it keeps what it lists), the swaps as before",
-               (_got[0], len(_inv["use"]), len(_inv["equip"])), ("store", 25, 18)))
+               (_got[0], len(_inv["use"]), len(_inv["equip"])), ("store", 20, 18)))
 
 # a seller about to list that came to store takes out its missing equipment in the same trip (owner, 2026-12-10: "if you
 # are going to list a shop and you can have 18 equipment items but some are in your storage, you are going to the storage
@@ -428,6 +429,31 @@ for k, v in _stg_saved.items():
 storage._SESSION["feed"] = None
 
 fails = 0
+# take-outs never fill a tab past OVER (owner, 2026-12-10: "counterfeits has 30 slots in use and storage spaces ... if
+# there is a buy order for use it won't be able to get it"): star sets taken out for the store land in Use
+_held = {"use": {k + 1: (2040100 + k, 1) for k in range(18)}, "equip": {}, "setup": {}, "etc": {}}
+_kept = {"use": [{"item_id": 2070000 + k, "units": 500} for k in range(10)],
+         "equip": [{"item_id": 1000200 + k, "units": 1} for k in range(5)]}
+_tk = sp.to_take(_held, _kept, lambda i, r=None: 1000)
+checks.append(("Use 18, no gear held, 10 star sets and 5 pieces stored: the 5 pieces and 2 star sets out (Use to 20, not 28)",
+               (sum(1 for s in _tk if s[0] == "equip"), sum(1 for s in _tk if s[0] == "use")), (5, 2)))
+# a full tab while our store stands: closed for storage (task_runner), not when storage is full or the tab has room
+import traders  # noqa: E402
+_st, _ct = dict(traders.STATUS), storage.contents
+storage.contents = lambda: {"tabs": {"use": [{"item_id": 1}] * 35}, "slots": 50}
+_ft = []
+for _tabs in ({"equip": 14, "use": 30, "etc": 8}, {"equip": 14, "use": 29, "etc": 8}):
+    traders.STATUS["tabs"] = _tabs
+    _ft.append(sp.full_tab())
+storage.contents = lambda: {"tabs": {"use": [{"item_id": 1}] * 50}, "slots": 50}
+traders.STATUS["tabs"] = {"equip": 14, "use": 30, "etc": 8}
+_ft.append(sp.full_tab())
+storage.contents = _ct
+traders.STATUS.clear()
+traders.STATUS.update(_st)
+checks.append(("full_tab: Use 30 (its store's rows counted) and 15 free in storage: use; Use 29: none; storage full: none",
+               _ft, ["use", None, None]))
+
 for what, got, want in checks:
     ok = got == want
     fails += not ok

@@ -1831,3 +1831,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      out ("rest"); it joins the held stack, so it takes no slot and doesn't count toward the 18 / equipment rules after
      it. No case of a half listing was found on linux-home-2's three traders before this (160 listed scroll and Etc rows
      since storage began, 12-09 20:00, checked against the storage steps).
+171. **Storage keeps room for buy orders (2026-12-10, HOME-1)**: owner: "counterfeits has 30 slots in use and storage
+     spaces. so why didn't it free up some use slots. as if there is a buy order for use it won't be able to get it ...
+     figure out the logic and improve it". Two causes besides 99057a1's wrong take-out cells: storage ran only with no store
+     up, and a full tab gets no buy order for it (central_server.TAB_SLOTS), so a standing store was never closed for it;
+     and a tab was stored down only at 26+, so one order could fill it from 25. Now (storage_policy): a tab is stored down
+     at 21+ (under 10 free of its 30) to 15; take-outs never fill a tab past 20; a store standing with a 30-slot tab full
+     (its rows counted) while storage has room is closed, stored, set up again (full_tab, at most every 30 min).

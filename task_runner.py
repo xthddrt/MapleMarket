@@ -527,6 +527,7 @@ try:
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
         RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rule looked at this often: store_policy.sell_only_restart)
         last_trader, next_close = 0.0, 0.0
+        next_full_look = 0.0   # (a full tab while our store stands looked at every 30 s: storage_policy.full_tab)
         import buyer_patrol
         next_patrol = 0.0   # (the buyer's patrol: the server asked for a stop at most every buyer_patrol.ASK_S)
 
@@ -827,6 +828,24 @@ try:
                           "=== no store now: tried again at once", flush=True)
                     if not own_store:
                         next_store = 0.0
+                elif own_store and not money_swap.dual() and time.time() >= next_full_look:
+                    # (owner, 2026-12-10: "counterfeits has 30 slots in use and storage spaces. so why didn't it free up
+                    #  some use slots. as if there is a buy order for use it won't be able to get it": storage runs only
+                    #  with no store up, and a full tab gets no buy order for it to close the store; closed here, the
+                    #  storage step and our store's set-up below run as after a buy trip)
+                    next_full_look = time.time() + 30
+                    import storage_policy
+                    full = storage_policy.full_tab()
+                    if full:
+                        next_full_look = time.time() + storage_policy.FULL_CLOSE_S
+                        print(f"=== our {full} tab is full and storage has room: our store closed for storage, "
+                              f"then set up again", flush=True)
+                        gone = store.close_store(hwnd)
+                        store.close_inventory(hwnd)
+                        own_store = not gone
+                        next_store = 0.0
+                        storage_policy._RETRY_AT[0] = 0.0   # (a failed try before, e.g. one with the store standing at
+                        #                                      a start: not waited out now that it's closed)
                 elif own_store and time.time() - last_sales >= 10:
                     last_sales = time.time()
                     store_policy.record_packet_sales(print)
