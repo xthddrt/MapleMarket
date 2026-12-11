@@ -549,7 +549,7 @@ _tr.STATUS.clear(); _tr.STATUS.update(_saved[4])
 checks.append(("the shifts not switched on (no shifts_on file): no shift, no wind-down, every display left as it is",
                (cs.trade_shift(I), cs.shift_plan(["linux"])["displays"]["linux"]["run"]), (None, None)))
 open(cs.SCRAPER_SHIFTS_ON, "w").close()
-plan = cs.shift_plan(["linux2", "linux7", "linux-home-2-E"], datetime(2026, 12, 7, 9, tzinfo=UTC))["displays"]
+plan = cs.shift_plan(["linux7", "linux2", "linux-home-2-E"], datetime(2026, 12, 7, 9, tzinfo=UTC))["displays"]
 checks.append(("scrapers alone switched on (scraper_shifts_on): the sets swap by the clock, the accounts left as they are",
                [(d["kind"], d["run"]) for d in plan.values()], [("scraper", True), ("scraper", False), (None, None)]))
 os.remove(cs.SCRAPER_SHIFTS_ON)
@@ -560,10 +560,10 @@ C = "Counterfeits"
 checks.append(("scraper sets: 1 from 8 PM Regina, 2 from 8 AM, the next day 1 again",
                [cs.scraper_shift(at(h)) for h in (0, 11.99, 12, 24)],
                [(1, at(12)), (1, at(12)), (2, at(24)), (1, at(36))]))
-checks.append(("each set 15 displays, none in both; HOME-1: B C E / D F G",
+checks.append(("each set 15 displays, none in both; HOME-1: D F G / B C E",
                (len(cs.SCRAPER_SETS[0]), len(cs.SCRAPER_SETS[1]), cs.SCRAPER_SETS[0] & cs.SCRAPER_SETS[1],
                 [cs.scraper_set(m) for m in ("linux", "linux2", "linux-F", "linux7", "linux9", "linux-G", "linux-home-2-E")]),
-               (15, 15, set(), [1, 1, 2, 2, 1, 2, None])))
+               (15, 15, set(), [2, 2, 1, 1, 2, 1, None])))
 checks.append(("every half hour of 3 days: exactly two accounts in",
                {sum(cs.trade_shift(a, at(h / 2))["on"] for a in cs.TRADE_SHIFTS) for h in range(144)}, {2}))
 checks.append(("Illusionists: in 12 h, a seller from 2 h before its logout, sell only from 1 h, then out 6 h",
@@ -574,7 +574,7 @@ checks.append(("Illusionists: in 12 h, a seller from 2 h before its logout, sell
 checks.append(("Counterfeits comes in as Illusionists leaves; Brahma leaves 6 h later; not a shift account: None",
                (cs.trade_shift(C, at(12))["on"], cs.trade_shift(C, at(11.9))["on"], cs.trade_shift(B, at(17.9))["on"],
                 cs.trade_shift(B, at(18))["on"], cs.trade_shift("Thrifty")), (True, False, True, False, None)))
-plan = cs.shift_plan(["linux2", "linux7", "linux-home-2-E", "linux-home-2-D", "new-pc"], at(7))
+plan = cs.shift_plan(["linux7", "linux2", "linux-home-2-E", "linux-home-2-D", "new-pc"], at(7))
 checks.append(("the plan for a PC's displays: its scraper set on, the other off, the accounts by their shifts, an unknown one left",
                ([plan["set"], plan["set_until"]] + [(d["kind"], d["run"], d.get("until")) for d in plan["displays"].values()]),
                [1, "2026-12-07T14:00:00Z", ("scraper", True, "2026-12-07T14:00:00Z"), ("scraper", False, "2026-12-07T14:00:00Z"),

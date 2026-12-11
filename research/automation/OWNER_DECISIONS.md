@@ -1933,3 +1933,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      turns on the scrapers alone; the PCs tab says "swaps by itself: N of M PCs following" per set and marks "auto" each
      display whose PC's timer asked in the last 10 min. Tested on HOME-1 with a test plan: :5 stopped, its Mysterium
      sign-in moved to :7, :7 started (32 s). A PC still needs its timer once (linux/shift_follow.sh GROUPS --install).
+
+182. **All scrapers swapped to the other set now (2026-12-10 ~22:10 CST, linux-home-1).** Owner: "are you ready to make all
+     pc swap to the other set now". SCRAPER_SETS' two lists traded places: the 15 that rested 12-10 are set 1 (8 PM to
+     8 AM, on now, so they run until 08:00), the 15 that crawled 12-10 set 2. Every PC's timer (linux/shift_follow.sh)
+     stops the one and starts the other within 2 minutes of the deploy; a stopped display's tunnel goes down (4b07577).
