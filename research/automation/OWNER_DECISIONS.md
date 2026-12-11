@@ -1960,3 +1960,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      (route_room, _pc_buyers): a live buyer_only account is the buyer and every room it can take goes to it, turns or not;
      one it can't take (mesos, a full tab, tried before) goes to the others; HOT_PROFIT rooms still go to every account; no
      swap moves the buyer off it. With no buyer_only account live, the turns of 12-10 stand.
+
+186. **Room skip tiers: every pass, every 2nd, every 4th, every 12th (2026-12-11 ~08:15 CST, linux-home-2).** Owner: "lets do
+     every pass, 2nd pass, 4th pass and 12 pass now". central_server.SKIP_PASSES ((9, 1), (4, 2), (2, 4), (0, 12)): a room
+     of 9+ points (shops standing + 2 x new shops of the last 30 min) every pass, 4-8 every 2nd, 2-3 every 4th, 0-1 every
+     12th. Was every pass / 3rd / 6th / 24th (2026-12-09). The points, the channels' turns and the rest of decision 97 stand.

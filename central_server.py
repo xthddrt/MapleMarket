@@ -2518,12 +2518,14 @@ def buyer_patrol(body):
 SKIP_NEW_S = 1800           # new shops are counted over this long (owner: "we'll use the 30min")
 SKIP_MEMORY_S = 6 * 3600    # a shop number not listed in the room this long is new again
 SKIP_STALE_S = 2 * 3600     # a room nobody reported this long is not left out
-SKIP_PASSES = ((9, 1), (4, 3), (2, 6), (0, 24))   # (from this many points, every k-th pass); points = the shops
-#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S. (Was every 2nd, 3rd and
-#                             12th. Owner, 2026-12-09: "you need to be very aggressive we are missing alot of trades";
+SKIP_PASSES = ((9, 1), (4, 2), (2, 4), (0, 12))   # (from this many points, every k-th pass); points = the shops
+#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S. Owner, 2026-12-11: "lets do
+#                             every pass, 2nd pass, 4th pass and 12 pass now" (OWNER_DECISIONS 186). (Every 3rd, 6th and
+#                             24th from 2026-12-09, owner: "you need to be very aggressive we are missing alot of trades";
 #                             then "yes make stricter room tier": 19 of the 20 deals sold before we read them from 13:57
 #                             to 14:20 were in rooms with 11-23 shops, every-pass rooms, 14 of them last seen 23-43 min
-#                             before, the packets off and the PCs restarting after the patch)
+#                             before, the packets off and the PCs restarting after the patch. Every 2nd, 3rd and 12th
+#                             before that.)
 # The channels' turns (owner, 2026-12-09: "also weight channel claims as well by their importance"): a channel with 2
 # busy rooms (SKIP_PASSES' every-pass points) or more is handed out every turn of the line, one with a single busy
 # room every 2nd, one with none every 3rd (channel_turns). 14:05-14:24 that day, after the patch: channels 13-40 held
