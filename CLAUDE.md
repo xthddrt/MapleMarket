@@ -27,3 +27,12 @@ data science libraries".
 - A Linux PC without them: install those five pinned lines with what's already there held fixed (the runners share the
   `.venv`): `.venv/bin/pip freeze > /tmp/held.txt && .venv/bin/pip install -c /tmp/held.txt pandas==3.1.2 scipy==1.18.1
   matplotlib==3.11.2 statsmodels==0.15.0 scikit-learn==1.10.0`.
+
+## Displays: one account each, for good
+
+Owner, 2026-12-10: "its for a new account so by the guideline for wayland sanboxes they should all be unique for all
+accounts. or did you forget. if you did put it in the code so you can't forget".
+
+- A new account always gets a new display built from nothing (`linux/new_display.sh N --machine NAME --account EMAIL`),
+  never an idle display another account used. The sandbox refuses it anyway (`linux/sandbox_identity.py`
+  other_accounts).

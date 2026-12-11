@@ -737,6 +737,21 @@ def rehardware(state, account, prefix, force=False, every=False):
     return ensure(state, account, prefix, force_profile=force)
 
 
+def other_accounts(state, account):
+    """The accounts other than `account` whose identity this display's sandbox already holds (STATE/id/<account>; "default",
+    a display built before its account was known, is none). A display is one account's for good: its Wine prefix, Chrome
+    folder, sandbox state and identity are never handed to a second account, which gets a display of its own built from
+    nothing (linux/new_display.sh). Owner, 2026-12-10, when an idle scraper display was offered for a new account: "its for a
+    new account so by the guideline for wayland sanboxes they should all be unique for all accounts. or did you forget. if
+    you did put it in the code so you can't forget". linux/sandbox.sh refuses the start then (this file's command line)."""
+    me = slug(account)
+    try:
+        held = os.listdir(os.path.join(state, "id"))
+    except OSError:
+        return []
+    return sorted(d for d in held if d not in (me, "default") and os.path.isdir(os.path.join(state, "id", d)))
+
+
 def ensure(state, account, prefix, force_profile=False):
     """The account's identity folder (made, or taken over from the identity in use before, the first time), its values
     written into the prefix's registry."""
@@ -892,6 +907,12 @@ if __name__ == "__main__":
         d = os.path.join(sys.argv[2], "id", slug(sys.argv[3]), "identity.json")
         print(", ".join(misfits(json.load(open(d)))) or "nothing: every piece fits this PC")
     elif len(sys.argv) == 4:
+        held = other_accounts(sys.argv[1], sys.argv[2])
+        if held:   # (one account a display, for good: other_accounts)
+            sys.exit(f"sandbox_identity.py: this display's sandbox ({sys.argv[1]}) is {held[0]}'s"
+                     + (f" (and {len(held) - 1} more)" if len(held) > 1 else "")
+                     + f"; {slug(sys.argv[2])} is another account: a new account gets its own display, built from "
+                     "nothing (linux/new_display.sh N --machine NAME --account EMAIL), never one that another account used")
         print(ensure(*sys.argv[1:]))
     else:
         sys.exit("usage: sandbox_identity.py STATE_DIR ACCOUNT PREFIX | sandbox_identity.py region STATE_DIR PREFIX COUNTRY PROVINCE")

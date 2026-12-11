@@ -270,6 +270,23 @@ with tempfile.TemporaryDirectory() as t:
     si.ensure(state2, "second@gmail.com", prefix2)
     checks.append(("marks: a prefix without user.reg (nothing run yet) is no error and makes none", os.path.exists(ureg), False))
 
+# One account a display, for good (owner, 2026-12-10: "they should all be unique for all accounts ... put it in the code so
+# you can't forget"): the sandbox's start (this file's command line, as linux/sandbox.sh calls it) refuses a second account
+import subprocess  # noqa: E402
+one = tempfile.mkdtemp(prefix="mm_one_account_")
+os.makedirs(os.path.join(one, "id", "first@gmail.com"))
+checks.append(("one account: its own display holds no other", si.other_accounts(one, "First@gmail.com"), []))
+checks.append(("one account: another account's display is someone else's", si.other_accounts(one, "new@gmail.com"),
+               ["first@gmail.com"]))
+os.makedirs(os.path.join(one, "id", "default"))
+checks.append(("one account: a 'default' folder (built before its account was known) is nobody's",
+               si.other_accounts(one, "first@gmail.com"), []))
+r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "linux", "sandbox_identity.py"), one, "new@gmail.com",
+                    os.path.join(one, "no-prefix")], capture_output=True, text=True)
+checks.append(("one account: the sandbox's start refuses the new account, says why, and makes no identity for it",
+               (r.returncode, "a new account gets its own display" in r.stderr and "first@gmail.com" in r.stderr,
+                os.path.exists(os.path.join(one, "id", "new@gmail.com"))), (1, True, False)))
+
 bad = 0
 for name, got, want in checks:
     good = got == want
