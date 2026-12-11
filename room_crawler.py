@@ -2261,7 +2261,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                             break
             if visits_known and opened is None:
                 visited = bool(packet_shop.FEED.visit_since(int(t_first * 1e9), 0))
-            via_packets = False
+            via_packets, t_opened = False, 0.0   # (t_opened: set only by the packet-driven open; Mini-1 2026-12-10: a first
+            #                                     shop opened another way met close_read_shop with it unset, room skipped)
             if opened is None and visited and PACKET_DRIVEN and PREMOVE:
                 # (the visit went out: while the server answers, the cursor goes to the next shop's point; owner,
                 #  2026-11-23: "pre-move the mouse to the next shop's box ... when you click esc ... immediately open
