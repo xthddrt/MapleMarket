@@ -99,6 +99,8 @@ try:
         out = str(e)
     checks.append(("mid-map on the owner's way: the owner's keys from there (right at once, the jump left out, Up 0.5 s "
                    "later), no walk to the entry", (out, walks, pressed), ("ARRIVED", [], [("right", 0.0), ("up", 0.5)])))
+    checks.append(("  nearest_way: the owner's nearest ground step at our height, none at another",
+                   (rr.nearest_way(MID[1][2], 250, 200), rr.nearest_way(MID[1][2], 250, 120)), (154, None)))
     checks.append(("  resume_time: off the owner's way (another height, or before its first step) is None",
                    (rr.resume_time(MID[1][2], 100, 120), rr.resume_time(MID[1][2], -50, 200)), (None, None)))
 finally:

@@ -30,6 +30,7 @@ RETRIES = 2          # a map tried again this many times (from where the owner e
 UP_MIN_S = 0.25      # a portal's Up held at least this long: the owner's 64 ms tap on map 10 went unseen by a game drawing
                      # slower than that (work-1 :5, 2026-12-03 14:44, two games and a runner on 4 cores: "map 20 didn't come")
 ARRIVE_S = 6.0       # a map's "set field" must come this long after the last key on the map before
+NEAR_WAY_PX = 400   # off the owner's way at the same height by this much at most: walked onto it, the owner's keys from there
 WALK_PX_S = 154      # walking speed on the ground (the owner's move messages: 77 px each 0.5 s)
 
 
@@ -74,7 +75,22 @@ def resume_time(where, x, y):
     keys can be taken up again from where we stand. None: not on the owner's way. (Owner, 2026-12-10, HOME-2 :12's
     JuniperFinch 7 s behind on map 30, sent back toward the map's entry it couldn't walk to: "i already have a good script
     for you can you not see where it can be applied again")"""
-    return owner_time(where, x, y, -1e9, slack=float("inf"))
+    ground = [(w0, w1) for w0, w1 in zip(where, where[1:]) if abs(w1[2] - w0[2]) <= 64]   # (not a jump or a climb
+    #  between two steps: map 30's 1360 -> (1434, -25) up the rope; joined there, the jump was already "over")
+    t = next((w0[0] + (x - w0[1]) / (w1[1] - w0[1]) * (w1[0] - w0[0]) for w0, w1 in ground
+              if w0[1] != w1[1] and min(w0[1], w1[1]) <= x <= max(w0[1], w1[1])
+              and min(w0[2], w1[2]) - 6 <= y <= max(w0[2], w1[2]) + 6), None)
+    if t is None:   # (a step at either end of the owner's ground there: within a walk's stop, walk_to's near)
+        ends = [w for w in where if abs(w[2] - y) <= 6 and abs(w[1] - x) <= 15]
+        t = min(ends, key=lambda w: abs(w[1] - x))[0] if ends else None
+    return t
+
+
+def nearest_way(where, x, y):
+    """The x of the owner's nearest ground step at our height (y), or None: where a walk puts us on the owner's way (HOME-2
+    :12 on map 30, 2026-12-10: 120 px past the owner's last ground step before the rope)."""
+    xs = [w[1] for w in where if abs(w[2] - y) <= 6]
+    return min(xs, key=lambda wx: abs(wx - x)) if xs else None
 
 
 def walk_to(gio, x, near=10):
@@ -189,6 +205,12 @@ def main():
                 # walk there never came, HOME-2 :12 2026-12-10). Not map 0: the login's spot comes before the owner's way.
                 mv = ps.FEED.moved
                 from_t = resume_time(where, mv[1], mv[2]) if m != maps[0] and mv is not None and GROUND(mv[3]) else None
+                near = nearest_way(where, mv[1], mv[2]) if m != maps[0] and mv is not None and GROUND(mv[3]) else None
+                if from_t is None and near is not None and abs(near - mv[1]) <= NEAR_WAY_PX:   # (just off it: a walk onto it)
+                    got = walk_to(gio, near)
+                    mv = ps.FEED.moved
+                    if got is not None and mv is not None:
+                        from_t = resume_time(where, mv[1], mv[2])
                 if from_t is not None and from_t > keys[0][0] + 0.5:
                     print(f"  map {m}: at {tuple(mv[1:3])}, where the owner was {from_t:.1f} s in: the owner's keys from "
                           f"there", flush=True)
