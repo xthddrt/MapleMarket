@@ -44,3 +44,6 @@ research/**
 room_views.json
 market.db.before-*
 web_lists/
+
+# tools/item_chart.py output (charts and CSVs of market data: not for the public repo)
+research/item_charts/
