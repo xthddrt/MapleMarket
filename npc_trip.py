@@ -23,6 +23,9 @@ import room_mover as rm
 import shop_reader as sr
 
 HENESYS, WEAPON_STORE = 10001040, 10001041
+EXIT_X_TOL = 8              # the Entrance's exit (room_mover.EXIT_PORTAL_X) by our own x: this close (its zone is ~1-2
+                            # minimap px; Brahma's dot walk stopped at x 177, back from a trip, and Up there did nothing
+                            # three times, 2026-12-10 19:55; the owner: "you just werent at portal location")
 DOOR_X = 1884               # Henesys: the Weapon Store's door ('in00'); a ladder stands at ~1770, so Up only here
 SHOPKEEPER = (402, 537)     # the Weapon Store's shopkeeper, double-clicked (window coordinates)
 TABS = {"equip": (709, 302), "use": (754, 302), "setup": (798, 302), "etc": (844, 302)}   # our items' tabs
@@ -97,6 +100,12 @@ def to_store(hwnd, log=print):
         raise Failed("not in the Free Market Entrance")
     if not rm.walk_to_dot(hwnd, rm.EXIT_DOT, log):
         raise Failed("couldn't get to the Entrance's exit")
+    import packet_shop
+    p = packet_shop.position()   # (our own x: the minimap's dot read a pixel off once, and Up there did nothing)
+    if p is not None and abs(p[0] - rm.EXIT_PORTAL_X) > EXIT_X_TOL:
+        log(f"  at x {p[0]} by our own moves, not the exit's {rm.EXIT_PORTAL_X}: walked there by them")
+        if not rm.walk_to_map_x(hwnd, rm.EXIT_PORTAL_X, log, tol=EXIT_X_TOL):
+            raise Failed("couldn't get to the Entrance's exit")
     t0 = time.time()
     sr.press_key("up")
     m = _map_after(t0)
