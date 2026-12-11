@@ -1824,3 +1824,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      (store.cheap_equip, npc_sell, npc_bound); a copy with no price (no table, under 3 sales like it) is not. One-off:
      the first NPC trip after npc_trip.SELL_ALL_FROM (2026-12-11 00:12 UTC) goes whatever it brings (sell_all_due);
      once one is logged in logs/npc_sales.jsonl after it, NPC_TRIP_MIN (25,000) again.
+170. **Before listing, every stored stack of what we list comes out (2026-12-10 ~18:50 CST, linux-home-2).** Owner: "when
+     an account decides to list an item, it makes sure it gets all stacks of that item from the storage so it doesn't
+     just half list". storage_policy.to_take (a seller about to list): first, each stored stack of a stackable (scrolls,
+     Etc, Use, Set-up; not equipment or star and bullet sets, one each) that we also hold and that has a fair is taken
+     out ("rest"); it joins the held stack, so it takes no slot and doesn't count toward the 18 / equipment rules after
+     it. No case of a half listing was found on linux-home-2's three traders before this (160 listed scroll and Etc rows
+     since storage began, 12-09 20:00, checked against the storage steps).

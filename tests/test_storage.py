@@ -220,7 +220,7 @@ checks.append(("a trip of its own: 15 swapped; storage the 15 dearest scrolls, t
                (("swap", 15), list(range(2040010, 2040025)),
                 [2040001 + k for k in range(8)] + [2070900 + k for k in range(7)])))
 checks.append(("15 pieces held, 4 stored and a star set: the 3 cheapest of them out (to 18), nothing else (33 held)",
-               [(x[0], x[2], x[5]) for x in sp.to_take({**eq(15), "use": {k: [2040000 + k, 1] for k in range(18)}}, stg, gfair)],
+               [(x[0], x[2], x[5]) for x in sp.to_take({**eq(15), "use": {k: [2041000 + k, 1] for k in range(18)}}, stg, gfair)],
                [("use", 2070005, "gear"), ("equip", 1000020, "gear"), ("equip", 1000030, "gear")]))
 checks.append(("18 pieces held: no equipment out", sp.to_take({**eq(18), **inv(5)}, stg, gfair), []))
 checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip": {k: [1000000 + k, 1, {"x": k}] for k in range(1, 28)}},
@@ -228,9 +228,20 @@ checks.append(("the Equip tab's copies by their record too", sp.to_store({"equip
 st = {"use": [{"item_id": i, "units": 1} for i in (40, 12, 30, 11, 50, 13, 20, 14, 15, 16, 17)],
       "etc": [{"item_id": 60, "units": 3}]}
 checks.append(("17 held, things stored: the cheapest one out, to 18 (owner, 2026-12-10; was each tab back to 25)",
-               ids(sp.to_take(inv(17), st, fair)), [11]))
-checks.append(("18 held: nothing taken out (enough to list)", sp.to_take(inv(18), st, fair), []))
-checks.append(("20 held, taking out already: nothing more (18 is enough)", sp.to_take(inv(20), st, fair, started=True), []))
+               ids(sp.to_take(inv(17, base=100), st, fair)), [11]))
+checks.append(("18 held: nothing taken out (enough to list)", sp.to_take(inv(18, base=100), st, fair), []))
+checks.append(("20 held, taking out already: nothing more (18 is enough)", sp.to_take(inv(20, base=100), st, fair, started=True), []))
+# every stored stack of a stackable we hold comes out first, so the store lists all of it (owner, 2026-12-10: "when an
+# account decides to list an item, it makes sure it gets all stacks of that item from the storage so it doesn't just half
+# list"); with 18 or more held, nothing else
+checks.append(("18 held (1 of them item 12, 1 of item 60), 12 and 60 stored too: both stacks out, nothing else",
+               [(x[0], x[2], x[3], x[5]) for x in sp.to_take({"use": {k + 1: [100 + k, 1] for k in range(17)} | {18: [12, 1]},
+                                                             "etc": {1: [60, 2]}}, st, fair)],
+               [("use", 12, 1, "rest"), ("etc", 60, 3, "rest")]))
+checks.append(("... 17 held, item 12 among them: its stored stack, then the cheapest other one (11) to 18",
+               ids(sp.to_take({"use": {k + 1: [100 + k, 1] for k in range(16)} | {17: [12, 1]}}, st, fair)), [12, 11]))
+checks.append(("... equipment and star sets aren't stacks: an identical copy stored isn't taken for that",
+               sp.to_take({**eq(18), "use": {1: [2070005, 500]}}, stg, gfair), []))
 # (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until you have enough or even a full
 # scrolls 18. then etc then nx")
 _mix = {"use": [{"item_id": 2430045, "units": 1}] + [{"item_id": 2040300 + k, "units": 1} for k in range(6)],   # NX, 6 scrolls

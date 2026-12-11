@@ -155,6 +155,16 @@ def to_take(inv, stored_tabs, fair, started=False):
     back to UP_TO, the cheapest first, whatever the kind). started: kept for the callers (no longer changes anything)."""
     mine = tab_counts(inv)
     out, picked = [], set()
+    # (first, every stored stack of a stackable we hold, so the store lists all of it, not half; owner, 2026-12-10: "when
+    #  an account decides to list an item, it makes sure it gets all stacks of that item from the storage so it doesn't
+    #  just half list". It joins the held stack: no new slot, so it doesn't count toward the rules below)
+    held_ids = {v[0] for tab in TABS for v in ((inv or {}).get(tab) or {}).values()
+                if v[0] is not None and not is_gear(v[0])}
+    for tab in TABS:
+        for i, it in enumerate(stored_tabs.get(tab) or []):
+            if it["item_id"] in held_ids and fair(it["item_id"], it.get("record")) is not None:
+                out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "rest"))
+                picked.add((tab, i))
     need = GEAR_MIN - gear_count(inv)
     if need > 0:
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or []) if is_gear(it["item_id"])]
@@ -286,7 +296,9 @@ def tick(hwnd, log=print, listing=False, stop=None):
         ", ".join(f"{t} {mine[t]}" for t in TABS) + f" (26 or more: down to {DOWN_TO}" \
         + (f", {LIST_MIN} and {GEAR_MIN} equipment and stars kept for our store" if listing else "") + ")" \
         if kind == "store" else \
-        "; ".join(([f"{gear} equipment and stars held (under {GEAR_MIN}): the cheapest stored out"]
+        "; ".join(([f"the rest of {len([st for st in steps if st[5] == 'rest'])} stacks we list"]
+                   if any(st[5] == "rest" for st in steps) else [])
+                  + ([f"{gear} equipment and stars held (under {GEAR_MIN}): the cheapest stored out"]
                    if any(st[5] == "gear" for st in steps) else [])
                   + ([f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: the "
                       f"scrolls, then Etc, then NX out, the cheapest first, to {LIST_MIN}"] if fill else []))
