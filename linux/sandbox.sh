@@ -286,6 +286,9 @@ if ! up; then
         touch "$MM/logs/sandbox-$N.novpn"   # (login.py: the next round of tries in WAIT_NO_VPN_S, not 5 min)
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
         exit 1; }
+    # This PC's tunnels and the Mysterium plan each is signed in to, to the PCs tab (vpn_plans.py; owner, 2026-12-10: two plans
+    # of 10 lines, "build something that our server or website knows this and its in the pc tab"). In the background: no wait
+    ( cd "$MM" && timeout 90 python3 "$MM/vpn_plans.py" report >> "$MM/logs/vpn_plans.log" 2>&1 & )
     # Where this exit really is (owner, 2026-11-22: "fix the region and time zone to follow the live exit"): asked of the exit itself, from inside
     # mm$N as this user, the way pasta reaches it (the history line is what mystvpn says, not the address the internet sees: it was a
     # day stale). The time zone (TZ, /etc/timezone) and Wine's country (user.reg Geo, NGS geo_id) follow it, and so does the cookie cleaner's

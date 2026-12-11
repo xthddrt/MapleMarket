@@ -38,6 +38,13 @@
   tr.grp td { text-align: left; background: var(--bg); color: var(--muted); font-weight: 600; font-size: 12px; }
   .grp b { color: var(--ok); }
   .err { color: var(--bad); }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 8px; }
+  .plan { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .plan h3 { margin: 0 0 6px; font-size: 14px; } .plan .meter { height: 6px; border-radius: 3px; background: var(--line); margin: 6px 0 8px; }
+  .plan .meter i { display: block; height: 100%; border-radius: 3px; background: var(--ok); } .plan .meter i.full { background: var(--bad); }
+  .plan .meter i.near { background: var(--warn); } .plan ul { margin: 0; padding-left: 16px; } .plan li { margin: 2px 0; }
+  .plan input { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; width: 150px; }
+  .plan button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
   /* the uptime grid: a dot per 2 hours, GitHub's greens (owner, 2026-12-02) */
   .up { overflow-x: auto; }
   .up table { width: auto; font-size: 12px; }
@@ -57,6 +64,7 @@
 <main>
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="card up" id="up"></div>
+  <div class="card" id="vpn"></div>
   <div class="tbl"><table>
     <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">State</th><th>Channel</th><th>Rooms, 1 h</th><th>Last room read</th><th>Last order</th>
       <th>Store up</th><th class="l"></th></tr></thead>
@@ -126,6 +134,40 @@ function render() {
     `A buyer/seller: green while it moves (an order's trip, setting up its store, or a move in the last ${data.idle_s / 60} min), ` +
     `amber when it has sat in its store or the FM longer, grey once it's closed (no word from it for ${data.live_s} s).`;
 }
+// Mysterium plans (owner, 2026-12-10: two plans of 10 lines; "build something that our server or website knows this and its in the
+// pc tab"): every PC's tunnels by the plan each is signed in to (vpn_plans.py), a line per signed-in tunnel, named here once
+let vpn = null, vpnAt = 0;
+function renderVpn() {
+  const el = document.getElementById("vpn");
+  if (!vpn) { el.innerHTML = `<span class="muted">Mysterium plans: loading…</span>`; return; }
+  if (vpn.error) { el.innerHTML = `<span class="err">Mysterium plans couldn't load: ${esc(vpn.error)}</span>`; return; }
+  const L = vpn.lines, since = ts => { const s = Math.max(0, (Date.parse(vpn.now) - Date.parse(ts)) / 1000 + (Date.now() - vpnAt) / 1000);
+    return s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`; };
+  const plan = p => `<div class="plan"><h3>${p.name ? esc(p.name) : `<span class="muted">unnamed plan</span>`} <span class="muted">· ${esc(p.plan)}</span></h3>
+    <div><b>${p.lines}</b> of ${L} lines signed in · ${p.connected} connected now${p.lines >= L ? ` · <span class="err">full</span>` : ` · ${L - p.lines} free`}</div>
+    <div class="meter"><i class="${p.lines >= L ? "full" : p.lines >= L - 2 ? "near" : ""}" style="width:${Math.min(100, 100 * p.lines / L)}%"></i></div>
+    <ul>${p.tunnels.map(t => `<li>${esc(t.pc)} <span class="muted">· ${esc(t.ns)} · ${t.connected ? "connected" : "signed in, not connected"}</span></li>`).join("")}</ul>
+    <div style="margin-top:8px"><input data-plan="${esc(p.plan)}" placeholder="name this plan" value="${esc(p.name || "")}">
+      <button onclick="namePlan('${esc(p.plan)}')">Save</button></div></div>`;
+  el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one tunnel signed in to the plan, connected or not ·
+    the fullest first · a PC reports its tunnels each time a display starts</span></div>` +
+    (vpn.plans.length ? `<div class="plans">${vpn.plans.map(plan).join("")}</div>` : `<div class="muted" style="margin-top:6px">No PC has reported its tunnels yet.</div>`) +
+    `<div class="muted" style="margin-top:8px">Reported: ${vpn.hosts.map(h => `${esc(h.pc || h.host)} ${since(h.at)} ago`).join(" · ") || "none"}` +
+    (vpn.signed_out.length ? ` · signed out (no line): ${vpn.signed_out.map(t => `${esc(t.pc)} ${esc(t.ns)}`).join(", ")}` : "") + `</div>`;
+}
+async function namePlan(plan) {
+  const name = document.querySelector(`input[data-plan="${plan}"]`).value;
+  const r = await fetch("/api/vpn/plan_name", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({plan, name})});
+  if (!r.ok) { alert(`Couldn't save: HTTP ${r.status}`); return; }
+  loadVpn();
+}
+async function loadVpn() {
+  try {
+    const r = await fetch("/api/vpn/plans");
+    vpn = r.ok ? await r.json() : {error: `HTTP ${r.status}`}; vpnAt = Date.now();
+  } catch (e) { vpn = {error: e.message}; }
+  if (!document.activeElement?.dataset?.plan) renderVpn();   // (not while a name is being typed)
+}
 function upLevel(f) { return f <= 0 ? "" : f >= 0.9 ? "g4" : f >= 0.6 ? "g3" : f >= 0.3 ? "g2" : "g1"; }
 function renderUptime() {   // today and the 2 days before, in this browser's time: a dot per 2 hours, its green the share live
   const now = Date.parse(data.now) + (Date.now() - fetchedAt), days = [];
@@ -156,7 +198,7 @@ async function load() {
     document.getElementById("sum").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
   }
 }
-load(); setInterval(load, 120000); setInterval(render, 5000);
+load(); setInterval(load, 120000); setInterval(render, 5000); loadVpn(); setInterval(loadVpn, 120000);
 </script>
 </body>
 </html>

@@ -2581,6 +2581,91 @@ def put_vpn_exits(body):
     return {"ok": True, "events": len(rows)}
 
 
+# ---------- which Mysterium plan each PC's VPN tunnel is signed in to (owner, 2026-12-10: two plans of 10 lines each; "if you
+# can't find from server or logs which is which, then you should build something that our server or website knows this and its
+# in the pc tab"; vpn_plans.py on the PCs). A plan is its account id's fingerprint; the owner names it once on the PCs tab ----------
+VPN_PLAN_LINES = 10   # lines a plan has: a signed-in tunnel holds one, connected or not
+VPN_PLANS_FILE = os.environ.get("MARKET_VPN_PLANS") or os.path.join(os.path.dirname(os.path.abspath(OPS_DB_PATH)), "vpn_plans.json")
+_VPN_PLANS_LOCK = threading.Lock()
+
+
+def _vpn_plans_read():
+    try:
+        with open(VPN_PLANS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    return {"hosts": d.get("hosts") or {}, "names": d.get("names") or {}}
+
+
+def _vpn_plans_write(d):
+    tmp = f"{VPN_PLANS_FILE}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    os.replace(tmp, VPN_PLANS_FILE)
+
+
+def put_vpn_plans(body):
+    """{"host": the PC's host name, "machine": the reporting display's, "tunnels": [{ns: "mm<N>", plan: 8 hex digits | "-"
+    (signed out) | "?", connected, machine: display :N's}]}: the PC's whole list, kept until its next report."""
+    host = str(body.get("host") or "")[:64]
+    if not host or not re.fullmatch(r"[A-Za-z0-9._-]+", host):
+        raise ValueError("needs host")
+    tunnels = []
+    for t in body.get("tunnels") or []:
+        ns, plan = str(t.get("ns") or ""), str(t.get("plan") or "")
+        if re.fullmatch(r"mm\d{1,2}", ns) and re.fullmatch(r"[0-9a-f]{8}|-|\?", plan):
+            tunnels.append({"ns": ns, "plan": plan, "connected": bool(t.get("connected")),
+                            "machine": str(t["machine"])[:64] if t.get("machine") else None})
+    with _VPN_PLANS_LOCK:
+        d = _vpn_plans_read()
+        d["hosts"][host] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "machine": str(body.get("machine") or "")[:64],
+                            "tunnels": tunnels}
+        _vpn_plans_write(d)
+    return {"ok": True, "tunnels": len(tunnels)}
+
+
+def name_vpn_plan(body):
+    """The owner's name for a plan fingerprint (the PCs tab); an empty name removes it."""
+    plan, name = str(body.get("plan") or ""), " ".join(str(body.get("name") or "").split())[:60]
+    if not re.fullmatch(r"[0-9a-f]{8}", plan):
+        raise ValueError("needs plan: 8 hex digits")
+    with _VPN_PLANS_LOCK:
+        d = _vpn_plans_read()
+        if name:
+            d["names"][plan] = name
+        else:
+            d["names"].pop(plan, None)
+        _vpn_plans_write(d)
+    return {"ok": True}
+
+
+def vpn_plans_view():
+    """{"lines": per plan, "plans": [{plan, name, lines (signed-in tunnels), connected, tunnels: [{pc, host, ns, connected,
+    at}]}] fullest first, "signed_out": [...], "hosts": [{host, pc, at, tunnels}], "now"}: every PC's last report."""
+    d = _vpn_plans_read()
+    plans, signed_out, hosts = {}, [], []
+    for host, h in d["hosts"].items():
+        hosts.append({"host": host, "pc": PC_NAMES.get(h.get("machine"), h.get("machine")), "at": h.get("at"),
+                      "tunnels": len(h.get("tunnels") or [])})
+        for t in h.get("tunnels") or []:
+            row = {"pc": PC_NAMES.get(t.get("machine"), t.get("machine")) or "no display", "host": host, "ns": t["ns"],
+                   "connected": t["connected"], "at": h.get("at")}
+            if t["plan"] == "-":
+                signed_out.append(row)
+                continue
+            p = plans.setdefault(t["plan"], {"plan": t["plan"], "name": d["names"].get(t["plan"]), "lines": 0, "connected": 0,
+                                             "tunnels": []})
+            p["lines"] += 1
+            p["connected"] += t["connected"]
+            p["tunnels"].append(row)
+    for p in plans.values():
+        p["tunnels"].sort(key=lambda r: (str(r["pc"]), r["ns"]))
+    return {"lines": VPN_PLAN_LINES, "plans": sorted(plans.values(), key=lambda p: (-p["lines"], p["plan"])),
+            "signed_out": sorted(signed_out, key=lambda r: (str(r["pc"]), r["ns"])), "hosts": sorted(hosts, key=lambda h: str(h["pc"])),
+            "now": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
 def vpn_exits(days=30):
     """{"exits": [{ip, cc, city, sessions, drops, short, longest_min, last_at, bad}], "bad": [{ip, why, at}]}: each exit
     seen in the last `days`, and the unreliable ones: a drop within VPN_SHORT_MIN of its start in the last VPN_BAD_DAYS."""
@@ -4281,12 +4366,20 @@ class Handler(review_server.Handler):
         path = urlparse(self.path).path
         if path not in EARLY:
             READY.wait()
+        if path == "/api/vpn/plan_name":   # (the owner, on the PCs tab: the site's password, not a PC's token)
+            if not self.authorized():
+                return
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                return self.send(name_vpn_plan(body if isinstance(body, dict) else {}))
+            except ValueError as e:
+                return self.send({"error": str(e)}, code=400)
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/traders/spot", "/api/buyers/report",
-                        "/api/lows", "/api/storage"):
+                        "/api/lows", "/api/storage", "/api/vpn/plans"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -4324,6 +4417,8 @@ class Handler(review_server.Handler):
                 self.send(put_room_spots(json.loads(data)))
             elif path == "/api/vpn/exits":
                 self.send(put_vpn_exits(json.loads(data)))
+            elif path == "/api/vpn/plans":
+                self.send(put_vpn_plans(json.loads(data)))
             elif path == "/api/money/beat":
                 self.send(money_beat(json.loads(data)))
             elif path == "/api/money/swap":
@@ -4699,6 +4794,10 @@ class Handler(review_server.Handler):
             return self.send(open(PCS_PAGE, "rb").read(), "text/html; charset=utf-8")
         if url.path == "/api/pcs":
             return self.send(pcs_view())
+        if url.path == "/api/vpn/plans":   # the PCs tab's Mysterium plans (vpn_plans_view; the site's password: the owner's plan names)
+            if not self.authorized():
+                return None
+            return self.send(vpn_plans_view())
         return super().do_GET()
 
 

@@ -25,11 +25,29 @@
 #                                               go back to one of them (linux/new_display.sh at its end)
 #   sudo linux/vpn_netns.sh fetch N URL FILE    download URL through the tunnel, as the user (not root), into FILE: a display's own
 #                                               copy of Nexon's installer (linux/new_display.sh); exit 1 when the tunnel isn't up
+#   sudo linux/vpn_netns.sh plans               every tunnel's Mysterium plan (vpn_plans.py; the PCs tab): mm<N>, its sign-in's
+#                                               fingerprint (- signed out), 1 when connected
 #   sudo linux/vpn_netns.sh take N OLD          move mm<OLD>'s Mysterium sign-in to mm<N> (OLD's tunnel taken down first), its
 #                                               exit-history left behind: a deleted display's sign-in for a new one. Refused when
 #                                               mm<N> is signed in already (one sign-in in two tunnels at once breaks both)
 set -eu
 cmd=${1:-}; N=${2:-}
+# plans: every tunnel's Mysterium plan, "mm<N> <fingerprint|-|?> <connected 1|0>" (vpn_plans.py: the PCs tab counts each plan's
+# lines; the fingerprint is the sign-in's account id hashed, never the token; owner, 2026-12-10: "build something that our server
+# or website knows this and its in the pc tab")
+if [ "$cmd" = plans ]; then
+    for d in /root/mystvpn-mm*; do
+        ns=${d#/root/mystvpn-}
+        case "$ns" in mm[0-9]|mm[0-9][0-9]) ;; *) continue ;; esac
+        plan=-
+        [ -s "$d/mystvpn/credentials/access_token" ] &&
+            plan=$(python3 "$(dirname "$(readlink -f "$0")")/../vpn_plans.py" fingerprint "$d/mystvpn/credentials/access_token" 2>/dev/null || echo "?")
+        up=0
+        [ -e "/run/netns/$ns" ] && ip netns exec "$ns" wg show all fwmark 2>/dev/null | grep -q 0x4d56 && up=1
+        echo "$ns ${plan:-?} $up"
+    done
+    exit 0
+fi
 case "$N" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 up|auth|logout|connect|status|check|down <N: display 5-9, or 1-99 for others> ..." >&2; exit 2 ;; esac
 NS=mm$N; H=mmv${N}h; I=mmv${N}n; NET=10.199.$N; CONF=/root/mystvpn-$NS
 USERID=${SUDO_UID:-1000}
