@@ -2522,9 +2522,14 @@ def buyer_patrol(body):
 SKIP_NEW_S = 1800           # new shops are counted over this long (owner: "we'll use the 30min")
 SKIP_MEMORY_S = 6 * 3600    # a shop number not listed in the room this long is new again
 SKIP_STALE_S = 2 * 3600     # a room nobody reported this long is not left out
-SKIP_PASSES = ((9, 1), (4, 2), (2, 4), (0, 16))   # (from this many points, every k-th pass); points = the shops
-#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S. Owner, 2026-12-11: "lets do
-#                             every pass, 2nd pass, 4th pass and 12 pass now", then "every 2nd 4th and 16th. not 12th" (OWNER_DECISIONS 186). (Every 3rd, 6th and
+SKIP_PASSES = ((5, 1), (3, 2), (1, 4), (0, 16))   # (from this many points, every k-th pass); points = the shops
+#                             standing in the room + 2 x its new shops of the last SKIP_NEW_S. Owner, 2026-12-11 ~17:10:
+#                             "recalibrate a little what is considered tier 1 and tier 2 so all the ones with the biggest
+#                             missed trades is barely considered tier 1", then "Yes, change and deploy" (OWNER_DECISIONS
+#                             192): the 48 h's biggest no-orders in skipped rooms were in rooms of 5, 6 and 8 points (Work
+#                             Gloves, Devil Horns, White Label Ring: 9-18 min between visits); every line lowered, 9/4/2/0
+#                             -> 5/3/1/0, ~8% more room visits a pass (~7 s more a channel). (9/4/2/0 from 2026-12-11 ~08:15,
+#                             owner: "every 2nd 4th and 16th. not 12th", OWNER_DECISIONS 186. Every 3rd, 6th and
 #                             24th from 2026-12-09, owner: "you need to be very aggressive we are missing alot of trades";
 #                             then "yes make stricter room tier": 19 of the 20 deals sold before we read them from 13:57
 #                             to 14:20 were in rooms with 11-23 shops, every-pass rooms, 14 of them last seen 23-43 min

@@ -2008,3 +2008,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      Ring has two). Bought as usual, never listed. The 6 held items now under 1M (Tania Sword, Tania Cloak, Chained
      Princess Chain, Frog Label Ring, Pink Angel Syringe, Pink Rabbit Puppet) stay. A one-time addition, not a standing
      rule: an NX item that later rises past 1M isn't added by itself.
+
+192. **Room skip tiers lowered: 5+ points every pass, 3-4 every 2nd, 1-2 every 4th, 0 every 16th (2026-12-11 ~17:10 CST,
+     linux-home-2).** Owner, after the 48 h's top no-orders by profit and their rooms' tiers: "can we recalibrate a little
+     what is considered tier 1 and tier 2 so all the ones with the biggest missed trades is barely considered tier 1",
+     then (shown the cost, ~7 s more a channel a pass) "Yes, change and deploy". The three big misses in skipped rooms
+     were in rooms of 5 points (Work Gloves, 5.7M, 9 min between visits), 6 (Devil Horns, 2.1M, 18 min) and 8 (White
+     Label Ring, 2.4M, 13 min); the line for every pass goes 9 -> 5, and the lines under it down with it: 4-8 -> 3-4,
+     2-3 -> 1-2, 0-1 -> 0 (an empty room with no new shop). On the last hour's 770 rooms: every pass 506 -> 573 rooms,
+     room visits a pass 573 -> 622 (+8%; a channel ~86 s -> ~93 s at 6 s a room; 8 channels unchanged, the quietest
+     +16-20 s); the channels' turns (CHANNEL_TURNS, by every-pass rooms) unchanged: all 40 every turn. Replaces 186's
+     points; its every pass / 2nd / 4th / 16th stand. central_server.SKIP_PASSES ((5, 1), (3, 2), (1, 4), (0, 16)).
