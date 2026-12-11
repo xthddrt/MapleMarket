@@ -991,7 +991,7 @@ KIND_TIERS = False   # the store's slots by kind first (True: the NX and stat sc
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
 STORE_NAME = "Items"   # our store's name (store_name)
-PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "star", "other") of the last plan made in this runner: the name
+PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "star", "other") of the plan made for the store being named (cleared once it opens): the name
 KIND_NAMES = {"equip": "Equips", "scroll": "Scrolls", "NX": "Nx"}   # a store listing only that kind is called this
 
 
@@ -2591,6 +2591,10 @@ def name_store(hwnd, at, log=print):
         time.sleep(0.01)
         f = sr.grab(hwnd)
         if sr.find_anchor(f) is not None:
+            # (a plan names only the store it was made for: a relist reopened with the last store's plan of 18 equips,
+            #  listed 9 scrolls too and was named "Equips"; Brahma 2026-12-11 08:15, owner: "it had eq and scrolls. it
+            #  should just be named items")
+            PLANNED_KINDS[0] = None
             return "open"
         box = find(f, CANT_OPEN)
         if box is not None:
@@ -2615,6 +2619,7 @@ def set_title(hwnd, anchor, log=print):
     and typing later changed nothing: the title is set when the store is made)."""
     name = store_name()
     type_text(name, NAME_PACE)
+    PLANNED_KINDS[0] = None   # (the plan named this store only: name_store)
     log(f"  the store's title: {name}")
 
 

@@ -214,8 +214,8 @@ if not already_open:
     #  fair; owner, 2026-12-09. No answer: every price at fair, as before. Each set-up's line: logs/list_rule.jsonl)
     _lows = store.list_lows(inventory)
     listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids(), lows=(_lows or {}).get("lows"))
-    store.note_plan(listings)
-    store.note_list_rule(listings, _lows)
+    store.note_list_rule(listings, _lows)   # (no note_plan: the store is named already; a later relist named by this
+    #                                         plan listed what it didn't, owner 2026-12-11: "it should just be named items")
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()

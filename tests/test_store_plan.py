@@ -319,6 +319,17 @@ store.note_plan([_L("scroll", 2040501)])
 checks.append(("... Counterfeits (\"Low\"): a mix Low, only scrolls Scrolls", (_mixed, store.store_name()), ("Low", "Scrolls")))
 store._local_cfg = _cfg
 store.PLANNED_KINDS[0] = None
+# (a plan names only the store it was made for: Brahma's relist 2026-12-11 08:15 reopened with the 07:53 store's plan of
+#  18 equips, listed 9 scrolls too and was named "Equips"; owner: "it had eq and scrolls. it should just be named items")
+_typed, _saved = [], (store.type_text, store.sr.press_key, store.sr.grab, store.sr.find_anchor, store.sr.click, store.time.sleep)
+store.type_text = lambda name, pace: _typed.append(name)
+store.sr.press_key = store.sr.click = lambda *a, **k: None
+store.sr.grab, store.sr.find_anchor, store.time.sleep = (lambda h: "frame"), (lambda f: (0, 0)), (lambda s: None)
+store.note_plan([_L("equip", 1060063), _L("equip", 1040067)])
+_got = [store.name_store(1, (0, 0), log=lambda s: None), store.name_store(1, (0, 0), log=lambda s: None)]
+(store.type_text, store.sr.press_key, store.sr.grab, store.sr.find_anchor, store.sr.click, store.time.sleep) = _saved
+checks.append(("... the plan names one store: a reopen with no new plan (a relist) is Items", (_got, _typed),
+               (["open", "open"], ["Equips", "Items"])))
 
 # 18 slots, the NX and scrolls first; equipment and stars (the most mesos back first) in the slots left, no cap (owner,
 # 2026-11-28: "go back to 18. but again prioritize nx and scrolls items so list all those if you can list them all. and
