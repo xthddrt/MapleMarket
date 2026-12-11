@@ -1946,3 +1946,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      PCS_RETIRED (its name kept in PC_NAMES); mini-5-12, :12 built from nothing (linux/new_display.sh 12 --machine
      mini-5-12 --delete-others 10, :10's Mysterium sign-in moved to mm12), takes its place in SCRAPER_SETS' set 1 as
      mini-5.5. Its Google account is the owner's to add. mini-5's shift timer looks after 11 and 12.
+
+184. **Trader swaps go by the last 12 h in the game (2026-12-11 ~07:18 CST, linux-home-2).** Owner: "it should be based on
+     last 12h who was most logged in longest gets swapped out". At a swap, the live buyer/seller account with the most time
+     in the game over the last 12 hours goes off; the resting one comes in and takes its role. Replaces "the oldest start"
+     (12-08). First use: Counterfeits (8.4 h of 12) off, Brahma in; Illusionists (7.0 h) stayed.
+
+185. **The PC's own role reaches the server; a buyer-only account gets every order it can take (2026-12-11 ~07:50 CST,
+     linux-home-2, 829be64).** Owner: "i thought when there is a buyer only and buyer seller that all order directly just
+     go to the buyer and only the orders thats 250k profit or higher do all accounts go for regardless", "why don't you
+     automatically coordinate what the pc sets and what the server knows ... build that simple communication and implement
+     it". Each trader beat carries its config "role" (traders.role_set; a config change counts at the next beat). The server
+     (route_room, _pc_buyers): a live buyer_only account is the buyer and every room it can take goes to it, turns or not;
+     one it can't take (mesos, a full tab, tried before) goes to the others; HOT_PROFIT rooms still go to every account; no
+     swap moves the buyer off it. With no buyer_only account live, the turns of 12-10 stand.
