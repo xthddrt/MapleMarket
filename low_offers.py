@@ -4,7 +4,7 @@ now, lowest ask in the last 30min and lowest ask in the last 60min. and we can b
 remove the 10min, lets just keep 30min and 60min").
 
   the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most LINE x the
-                  lowest other offer of the last 30 minutes (over_line); none known: bought as now
+                  lowest other offer of the last LINE_WINDOW (60) minutes (over_line); none known: bought as now
   the list price  list_rule.py on the selling PCs, through POST /api/lows
   the fair        an item's credible low of the hour (Store.credible; fair_formula.credible_low): the server's feed
                   lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
@@ -42,8 +42,11 @@ import trade_items
 MIN = 60_000
 KEEP_MS = 60 * MIN
 WINDOWS = (("30", 30), ("60", 60))   # (name, minutes; owner, 2026-12-09: "lets just keep 30min and 60min")
-LINE = 0.875           # the buy line, 12.5% under (owner, 2026-12-09, late: "lets set the discount needed to be at .125 ... push and merge this and take it live"; 15% before: OWNER_DECISIONS 117)
-LINE_WINDOW = "30"     # (owner, 2026-12-09: "ok so lets use plain 30min")
+LINE = 0.80            # the buy line, 20% under (owner, 2026-12-10: "also for the 30min low filter, make it 20% not 12.5%",
+                       # decision 174; 12.5% from 2026-12-09 late, "lets set the discount needed to be at .125"; 15% before:
+                       # OWNER_DECISIONS 117)
+LINE_WINDOW = "60"     # (owner, 2026-12-10: "and extend it to 60min", decision 174; 30 from 2026-12-09, "ok so lets use plain
+                       # 30min")
 SWEEP_EVERY = 500      # scans between two clean-ups of what has aged out
 TAKE_SLACK_MS = 2 * MIN
 
@@ -69,7 +72,7 @@ def key_of(item_id, stats=None, equip=False):
 
 
 def over_line(price, lows, line=LINE):
-    """True when the buy line refuses this price each: over line x the lowest other offer of the last 30 minutes.
+    """True when the buy line refuses this price each: over line x the lowest other offer of the last LINE_WINDOW minutes.
     lows: Store.lows' answer. No such offer: False (bought as now; owner, 2026-12-09: "buy now, when nothing to compare
     against")."""
     low = lows.get(LINE_WINDOW)
@@ -234,5 +237,6 @@ if __name__ == "__main__":
                                      {"item_id": 5, "price": 100, "bundle_size": 1, "sold": 1}])
     assert s.lows("5", T) == {"30": [1000.0, 2], "60": [900.0, 3]}, s.lows("5", T)
     assert s.lows("5", T, seller_id=2)["30"] == [1200.0, 1]
-    assert over_line(900, s.lows("5", T)) and not over_line(850, s.lows("5", T)) and not over_line(9e9, s.lows("6", T))
+    # (the line on the 60 minutes, 900 the lowest of them (A's, 40 minutes old): 0.80 x 900 = 720 the most it buys at)
+    assert over_line(721, s.lows("5", T)) and not over_line(720, s.lows("5", T)) and not over_line(9e9, s.lows("6", T))
     print("ok")

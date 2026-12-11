@@ -1858,3 +1858,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      store.cheap_equip (npc_sell, npc_bound, storage_policy's listable) compares equip_feed.price's "fair_formula" with
      NPC_EQUIP_MAX; the list price and the buy rule still take the credible low. 36 of 9,673 priced groups were over
      60,000 by the formula and under it by the credible low that evening.
+174. **The buy line: 20% under the lowest other offer of the last 60 minutes (2026-12-10 ~21:00 CST, linux-home-2).**
+     Owner: "also for the 30min low filter, make it 20% not 12.5%", then "and extend it to 60min". low_offers.LINE 0.875
+     -> 0.80, LINE_WINDOW "30" -> "60": central_server._judge_order refuses an order (switch file low_line_on, on since
+     12-09) whose price each is over 0.80 x the lowest other seller's offer of the same item (an equipment copy: same stats
+     and slots left) read in the last 60 minutes; nothing to compare against: bought as now; an NPC order not judged. The
+     Buyers tab's low column and section now show the 60-minute low ("Low 60m"). The stores' list price (list_rule,
+     30-minute window, 2.5% / 5%) is unchanged.

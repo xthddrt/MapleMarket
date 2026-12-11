@@ -1171,7 +1171,7 @@ def feed_cl_loop():
 
 def _judge_order(row):
     """A new order beside the lowest other offers: (the numbers kept on it or None, the result that closes it or None).
-    The line (low_offers.over_line: 12.5% under the lowest other offer of the last 30 minutes; owner, 2026-12-09) refuses
+    The line (low_offers.over_line: 20% under the lowest other offer of the last 60 minutes; owner, 2026-12-10) refuses
     only while LOW_LINE_ON exists; without it the verdict is only written ("over"). Not judged: an order bought for an
     NPC; one without a key (_order_key). An order let through takes its offer out of the others' "lowest" (it is ours
     now)."""
@@ -1185,7 +1185,7 @@ def _judge_order(row):
     if over and lows["on"]:
         low = lows[low_offers.LINE_WINDOW][0]
         return lows, (f"skipped: over the line: {each:,.0f} each is {each / low:.2f} of the lowest other offer of the "
-                      f"last 30 min, {low:,.0f}")
+                      f"last {low_offers.LINE_WINDOW} min, {low:,.0f}")
     LOWS.take(now, row["seller_id"], row["seller"], key, each)
     return lows, None
 

@@ -72,13 +72,13 @@
   <div class="card sum" id="sum"></div>
   <details class="card" id="edgeBox"><summary><div class="sum" id="edge"></div></summary>
   <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Our share of profit</th><th>Ours, units</th><th>Ours, profit</th><th>All market, units</th><th>All market, profit</th></tr></thead><tbody id="edgeKinds"></tbody></table></div></details>
-  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what the low line skipped: Low 30m, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
+  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what the low line skipped: Low 60m, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
-  <details class="sec" data-sec="low"><summary>Low 30m <span class="hint">what the low-offer line skipped (another seller offered it for less in the last 30 min): our orders it refused and the no-orders it would have; click a column to sort, a row for its item's 7 days</span></summary>
+  <details class="sec" data-sec="low"><summary>Low 60m <span class="hint">what the low-offer line skipped (another seller offered it for 20% less or under in the last 60 min): our orders it refused and the no-orders it would have; click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="lowHead"></tr></thead><tbody id="lowRows"></tbody></table></div></details>
   <p class="muted" id="note"></p>
 </main>
@@ -106,7 +106,7 @@ let hours = 1, data = null, fetchedAt = 0;
 const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more for the whole lot"],
   shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 100,000 or more"]};
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair"],
-  ["low", "Low 30m", 0, "lowest other offer, last 30 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
+  ["low", "Low 60m", 0, "lowest other offer, last 60 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "order → in shop"],
   ["to_bought", "To buy", 0, "order → bought"],
   ["read", "Last read", 0, "seconds from the read that found the listing back to the end of any scraper's visit to this room before it (6 h+: none in 6 h)"],
@@ -263,25 +263,25 @@ function lotsTitle(r) {
 function lowsTitle(l) {
   const w = (k, t) => `${t} ${l[k] ? `${fmt(l[k][0])} (${l[k][1]} read)` : "none"}`;   // (offers read: one read twice counts twice)
   return `Lowest other offer: ${w("30", "last 30 min")} · ${w("60", "60 min")} · ${fmt(l.scans_30)} shop reads in the 30 min`
-    + (l.over ? ` · our price is ${(l.each / l["30"][0]).toFixed(2)} of it: over the line${l.on ? ", refused" : " (line off: ordered anyway)"}` : "");
+    + (l.over ? ` · our price is ${(l.each / l["60"][0]).toFixed(2)} of it: over the line${l.on ? ", refused" : " (line off: ordered anyway)"}` : "");
 }
 function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
     each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict, purpose: x.purpose,
-    low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
+    low: x.lows && x.lows["60"] ? x.lows["60"][0] : null, lows: x.lows,
     account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
     to_shop: x.to_shop_s, to_bought: x.to_bought_s, read: x.last_read_s}));
   // (a no-order the low line would have refused had we ordered it: "over low line", as an order it refuses)
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
     name: x.name, kind: x.kind || "other", each: x.each, fair: x.fair, units: x.units, profit: x.profit, order: null,
     verdict: x.lows && x.lows.over && x.lows.on ? "over_line" : "no_order",
-    low: x.lows && x.lows["30"] ? x.lows["30"][0] : null, lows: x.lows,
+    low: x.lows && x.lows["60"] ? x.lows["60"][0] : null, lows: x.lows,
     account: "", ch: x.channel, room: x.room, read: x.last_read_s,
     why: `${x.seller || "?"}'s shop: ${x.sold_at && x.sold_at === x.first_seen ? `sold before a scraper saw it listed (seen sold ${when(x.sold_at)})`
       : `${x.why ? `${x.why}; ` : ""}first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));
   return o.concat(m);
 }
-// (the low line's skips in their own table at the bottom, Low 30m, out of Trades: owner, 2026-12-09: "split out the under
+// (the low line's skips in their own table at the bottom, Low 60m (Low 30m till 2026-12-10), out of Trades: owner, 2026-12-09: "split out the under
 //  low 30 filter to a completely new tab and get it outside of the trades tab. just call it low 30m and have it at the
 //  very bottom"); both sorted alike, one row open at a time
 function trades(W) {
