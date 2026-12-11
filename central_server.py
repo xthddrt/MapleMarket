@@ -1499,8 +1499,10 @@ SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina
 SHIFT_H = 6
 SCRAPER_SETS = (
     {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-10", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
-     "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G"},   # set 1: mini-1, mini-2, mini-3.1, mini-4.2,
-    #   mini-5.3, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F, home-1-G
+     "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
+    #   mini-3.1, mini-4.2, mini-5.3, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F,
+    #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
+    #   which hasn't been run yet so set 1")
     {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9"})   # set 2: mini-1.1, mini-2.1,
 #       mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B,
@@ -2964,6 +2966,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #   "move brahma to home-2 pc as home-2.3-buyer", "move home-2-A and B to home-1 pc as home-1 F and G". HOME-1 :10 and
     #   :11, HOME-2 :11, each built from nothing; the old rows (linux4, linux-home-2, linux-home-2-B) stay until the owner
     #   says remove)
+    "linux-home-2-J": "home-2-E", "linux-home-2-K": "home-2-F",   # (HOME-2 :12 and :13, built from nothing 2026-12-10 for two
+    #   new scraper accounts; owner: "add it as a scraper call it home-2-E and the next one home-2-F for pc tab")
     "linux-home-2-F": "home-2-C", "linux-home-2-G": "home-2-D",   # (HOME-2 :7 and :10, built 2026-12-05 for the owner's
     #   6-display plan; scrapers: "both of these accounts are scrapers so get them up and running and make sure pc tab has
     #   them logged as home-2-C and D". The old linux-home-2-C, also "home-2-C", stays hidden below)

@@ -560,10 +560,11 @@ C = "Counterfeits"
 checks.append(("scraper sets: 1 from 8 PM Regina, 2 from 8 AM, the next day 1 again",
                [cs.scraper_shift(at(h)) for h in (0, 11.99, 12, 24)],
                [(1, at(12)), (1, at(12)), (2, at(24)), (1, at(36))]))
-checks.append(("each set 15 displays, none in both; HOME-1: D F G / B C E",
+checks.append(("set 1 16 displays (HOME-2 :12 home-2-E added 12-10), set 2 15, none in both; HOME-1: D F G / B C E",
                (len(cs.SCRAPER_SETS[0]), len(cs.SCRAPER_SETS[1]), cs.SCRAPER_SETS[0] & cs.SCRAPER_SETS[1],
-                [cs.scraper_set(m) for m in ("linux", "linux2", "linux-F", "linux7", "linux9", "linux-G", "linux-home-2-E")]),
-               (15, 15, set(), [2, 2, 1, 1, 2, 1, None])))
+                [cs.scraper_set(m) for m in ("linux", "linux2", "linux-F", "linux7", "linux9", "linux-G", "linux-home-2-E",
+                                             "linux-home-2-J")]),
+               (16, 15, set(), [2, 2, 1, 1, 2, 1, None, 1])))
 checks.append(("every half hour of 3 days: exactly two accounts in",
                {sum(cs.trade_shift(a, at(h / 2))["on"] for a in cs.TRADE_SHIFTS) for h in range(144)}, {2}))
 checks.append(("Illusionists: in 12 h, a seller from 2 h before its logout, sell only from 1 h, then out 6 h",
