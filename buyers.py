@@ -25,6 +25,9 @@ from datetime import datetime, timezone
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS order_verdicts (order_id INTEGER PRIMARY KEY, machine TEXT, verdict TEXT, detail TEXT,
         entered_at TEXT, bought_at TEXT, others TEXT, sold_after_s REAL, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS order_tries (order_id INTEGER NOT NULL, machine TEXT NOT NULL, verdict TEXT, detail TEXT,
+        entered_at TEXT, bought_at TEXT, others TEXT, sold_after_s REAL, at TEXT NOT NULL, PRIMARY KEY (order_id, machine));
+        -- every PC's own judgement of an order it went for, a race's other accounts too (FIRST_TIMES; 2026-12-11)
     CREATE TABLE IF NOT EXISTS buyer_reports (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS storage_state (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, slots INTEGER,
         src TEXT, items TEXT NOT NULL);   -- what each account has in storage, as it last said (storage.py; 2026-12-10)
@@ -159,12 +162,17 @@ def report(db, body):
     now = time.strftime(TS, time.gmtime())
     n = 0
     for v in body.get("verdicts") or []:
-        db.execute("INSERT OR REPLACE INTO order_verdicts (order_id, machine, verdict, detail, entered_at, bought_at, "
-                   "others, sold_after_s, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                   (int(v["id"]), machine, str(v.get("verdict") or "")[:30] or None, (v.get("detail") or None) and
-                    str(v["detail"])[:300], v.get("entered_at"), v.get("bought_at"),
-                    json.dumps(v["others"][:10]) if v.get("others") else None, v.get("sold_after_s"), now))
+        row = (int(v["id"]), machine, str(v.get("verdict") or "")[:30] or None, (v.get("detail") or None) and
+               str(v["detail"])[:300], v.get("entered_at"), v.get("bought_at"),
+               json.dumps(v["others"][:10]) if v.get("others") else None, v.get("sold_after_s"), now)
+        db.execute("INSERT OR REPLACE INTO order_tries (order_id, machine, verdict, detail, entered_at, bought_at, others, "
+                   "sold_after_s, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", row)
         n += 1
+        claimer = db.execute("SELECT claimed_by FROM buy_orders WHERE id = ?", (row[0],)).fetchone()
+        if claimer and claimer[0] not in (None, machine):
+            continue   # (a race's other account: its try only; the order's verdict stays its claimer's, its buyer's)
+        db.execute("INSERT OR REPLACE INTO order_verdicts (order_id, machine, verdict, detail, entered_at, bought_at, "
+                   "others, sold_after_s, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", row)
     keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales", "listed", "listed_since",
                                      "listed_units", "listed_rows")}
     db.execute("INSERT OR REPLACE INTO buyer_reports (account, machine, at, body) VALUES (?, ?, ?, ?)",
@@ -178,11 +186,17 @@ TODO_COLS = ("id", "created_at", "claimed_at", "done_at", "channel", "room", "se
 
 
 def todo(db, machine, hours, every=False):
-    """GET /api/buyers/todo: the orders `machine` finished in the last `hours`, without a verdict yet (every: all)."""
+    """GET /api/buyers/todo: the orders `machine` finished in the last `hours`, without a verdict yet (every: all): the
+    ones it claimed (or bought), and the ones it raced another account for without its own try judged yet (FIRST_TIMES:
+    the first account's times)."""
+    raced = ("o.raced_by IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(o.raced_by) WHERE value = :m)"
+             if "raced_by" in {r[1] for r in db.execute("PRAGMA table_info(buy_orders)")} else "0")
     rows = db.execute(f"SELECT {', '.join('o.' + c for c in TODO_COLS)} FROM buy_orders o LEFT JOIN order_verdicts v "
-                      "ON v.order_id = o.id WHERE o.status = 'done' AND o.claimed_by = ? AND julianday(o.done_at) >= "
-                      "julianday('now') - ? / 24.0 AND (? OR v.order_id IS NULL) ORDER BY o.id",
-                      (machine, float(hours), int(bool(every)))).fetchall()
+                      "ON v.order_id = o.id LEFT JOIN order_tries t ON t.order_id = o.id AND t.machine = :m "
+                      "WHERE o.status = 'done' AND julianday(o.done_at) >= julianday('now') - :h / 24.0 AND "
+                      f"((o.claimed_by = :m AND (:all OR v.order_id IS NULL)) OR (o.claimed_by IS NOT :m AND {raced} "
+                      "AND (:all OR t.order_id IS NULL))) ORDER BY o.id",
+                      {"m": machine, "h": float(hours), "all": int(bool(every))}).fetchall()
     return {"orders": [dict(zip(TODO_COLS, r)) for r in rows]}
 
 
@@ -593,6 +607,14 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
                        "v.bought_at, v.others, v.sold_after_s FROM buy_orders o LEFT JOIN order_verdicts v ON "
                        "v.order_id = o.id WHERE julianday(o.created_at) >= julianday('now') - ? / 24.0 ORDER BY o.id DESC",
                        (hours,)).fetchall()
+    tries = {}   # (every account's own try at an order: the first one in the shop, FIRST_TIMES)
+    try:
+        for oid, m, t_in in ops.execute(
+                "SELECT t.order_id, t.machine, t.entered_at FROM order_tries t JOIN buy_orders o ON o.id = t.order_id "
+                "WHERE t.entered_at IS NOT NULL AND julianday(o.created_at) >= julianday('now') - ? / 24.0", (hours,)):
+            tries.setdefault(oid, []).append((t_in, m))
+    except sqlite3.OperationalError:   # (an ops.db from before order_tries)
+        pass
     orders = []
     for r in rows:
         o = dict(zip(ORDER_COLS + ("purpose", "verdict", "detail", "entered_at", "bought_at", "others", "sold_after_s"), r))
@@ -601,7 +623,17 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         o["kind"] = group_of(o["item_id"])
         made = utc(o["created_at"])
         gap = lambda t: round(utc(t) - made, 1) if t and made else None
-        o.update(to_shop_s=gap(o["entered_at"]), to_bought_s=gap(o["bought_at"]), claim_s=gap(o["claimed_at"]),
+        # FIRST_TIMES (owner, 2026-12-11: "buyers tab should just show the total time from first account that went for
+        # order to when first account see it or buy it"): from the first claim (the first account off; the order's
+        # making before any claim) to the first account in the seller's shop, of every account that went (a race's
+        # too), and to the buy (the buyer's own; a bought order names its buyer, central_server._credit_buyer)
+        first = min([(t, m) for t, m in tries.get(o["id"], []) if utc(t)]
+                     + ([(o["entered_at"], o["claimed_by"])] if o["entered_at"] and utc(o["entered_at"]) else []),
+                     key=lambda x: utc(x[0]), default=(None, None))
+        off = utc(o["claimed_at"]) or made
+        since = lambda t: round(utc(t) - off, 1) if t and off else None
+        o["first_in"] = acct.get(first[1], first[1])
+        o.update(to_shop_s=since(first[0]), to_bought_s=since(o["bought_at"]), claim_s=gap(o["claimed_at"]),
                  done_s=gap(o["done_at"]), delay_s=round(made - utc(o["seen_at"]), 1) if o["seen_at"] and made else None,
                  others=json.loads(o["others"]) if o["others"] else None, lows=json.loads(o["lows"]) if o["lows"] else None)
         orders.append(o)

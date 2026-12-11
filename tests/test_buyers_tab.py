@@ -14,7 +14,7 @@ import sqlite3
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -423,6 +423,33 @@ checks.append(("view: the verdict, the account and the loss by reason",
                (vj["orders"][0]["verdict"], vj["orders"][0]["account"], vj["missed"], vj["accounts"][0]["online_h"],
                 vj["accounts"][0]["status"]),
                ("sold_inside", "Brahma", {"sold_inside": [1, 380]}, 12.0, "in its store")))
+# a race (owner, 2026-12-11: "buyers tab should just show the total time from first account that went for order to when
+# first account see it or buy it"): the racer judges its own try too; the row's times are the first account's in the shop
+# from the first claim, its verdict and account the claimer's
+jd.execute("ALTER TABLE buy_orders ADD COLUMN raced_by TEXT")
+jd.execute("INSERT INTO traders VALUES ('Illusionists', 'pc2', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 5000, 1, 1, 18, 0, 0, "
+           "NULL)")
+jd.execute("INSERT INTO buy_orders (id, created_at, channel, room, seller, item_id, item_name, price, bundle_size, units, "
+           "status, claimed_by, claimed_at, result, done_at, raced_by) VALUES (2, '2026-12-11T13:48:19Z', 13, 13, 'C', 7, "
+           "'Scroll', 149999, 1, 1, 'done', 'pc1', '2026-12-11T13:48:19Z', 'not bought: sold before the click', "
+           "strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '[\"pc2\"]')")
+jd.execute("UPDATE buy_orders SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 minutes'), claimed_at = "
+           "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 minutes') WHERE id = 2")
+t0 = jd.execute("SELECT claimed_at FROM buy_orders WHERE id = 2").fetchone()[0]
+at = lambda s: datetime.fromtimestamp(buyers.utc(t0) + s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # noqa: E731
+checks.append(("todo: the race's claimer and its racer each get it", (
+    [o["id"] for o in buyers.todo(jd, "pc1", 24)["orders"]], [o["id"] for o in buyers.todo(jd, "pc2", 24)["orders"]]),
+    ([2], [2])))
+buyers.report(jd, {"machine": "pc1", "account": "Brahma", "verdicts": [
+    {"id": 2, "verdict": "sold_before", "detail": "in the shop: CreedBratton", "entered_at": at(17.2)}],
+    "online": [], "active": [], "buys": [], "sales": []})
+r = buyers.report(jd, {"machine": "pc2", "account": "Illusionists", "verdicts": [
+    {"id": 2, "verdict": "sold_inside", "detail": "x", "entered_at": at(9.1)}], "online": [], "active": [], "buys": [],
+    "sales": []})
+o2 = next(o for o in buyers.view(jd, 12, lambda i: None, lambda i: "stat scroll")["orders"] if o["id"] == 2)
+checks.append(("a race: the first in the shop (Illusionists, 9.1 s after the first claim) on the claimer's row",
+               (r, o2["to_shop_s"], o2["first_in"], o2["account"], o2["verdict"], buyers.todo(jd, "pc2", 24)["orders"]),
+               ({"verdicts": 1}, 9.1, "Illusionists", "Brahma", "sold_before", [])))
 
 # a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02: "when we are getting new error or missing trades we are
 # taking screenshot for investigation"): the opening frame and the screen now, once an order, as failure shots
