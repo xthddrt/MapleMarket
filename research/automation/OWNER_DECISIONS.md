@@ -1893,3 +1893,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      tools/npc_buyback.py (by hand only; it buys back a copy not bought for the NPC whose formula fair is over its
      price). Also fixed in passing: storage_policy.fair_of priced every equipment copy None (it gave equip_fair the
      copy's stats already read, not its record), so storage used the item's feed fair for every copy.
+178. **Our accounts never set up their stores in the same channel and room at once (2026-12-10 ~20:50 CST, linux-home-2).**
+     Owner: "when there is multiple accounts who are sellers especially all race for a buy order they all end up going to
+     the same spot to try to open shop all together. you need to make it aware and not overlap". Seen that evening: the
+     three live accounts raced for the 20:33 and 20:37 rooms (167's race), then all tried the room they stood in, or all
+     went to channel 30 room 4's door spot; Brahma took it, Illusionists was refused after naming and stood with no store
+     for 5 minutes. Now a seller claims a channel and room from the server before it tries there (central_server.
+     claim_spot, POST /api/traders/spot; store.claim_room in try_here, try_last_spot and open_somewhere's loop): a room
+     another account of ours claimed in the last 2 minutes (SPOT_CLAIM_S 120) is skipped for the next place; one claim
+     an account, dropped when its search ends without a store; the server out of reach: tried as before. Sharing a room
+     with a store of ours that already stands is still allowed (2026-10-16: "you don't have to avoid same channel or
+     same room anymore"); only the setting up at once is kept apart.

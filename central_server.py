@@ -1867,6 +1867,41 @@ def trader_beat(body):
     return state
 
 
+# Store spots (owner, 2026-12-10: "when there is multiple accounts who are sellers especially all race for a buy order
+# they all end up going to the same spot to try to open shop all together. you need to make it aware and not overlap"):
+# a seller claims a channel and room before it tries to set up its store there (store.claim_room); while another account
+# of ours holds a claim on it, made in the last SPOT_CLAIM_S, it isn't tried. One claim an account: a new one replaces
+# its last. In memory only (a restart forgets them: at most one more meeting). 2026-12-10 20:37: Brahma, Counterfeits and
+# Illusionists raced for one Olympus in channel 13 room 15, then all three went to channel 30 room 4's door spot.
+SPOT_CLAIM_S = 120
+_SPOT_CLAIMS = {}   # account -> (channel, room, time.time())
+_spot_lock = threading.Lock()
+
+
+def claim_spot(body, now=None):
+    """{"account", "channel", "room"} -> {"ok": True} when no other account claimed that channel and room in the last
+    SPOT_CLAIM_S (the claim is then this account's), else {"ok": False, "by": that account, "age_s": its claim's age}.
+    "channel" or "room" null: this account's claim dropped (its search over without a store)."""
+    account = str(body.get("account") or "")
+    if not account:
+        raise ValueError("a spot claim needs its account")
+    now = time.time() if now is None else now
+    ch, room = body.get("channel"), body.get("room")
+    with _spot_lock:
+        for a, (_, _, at) in list(_SPOT_CLAIMS.items()):
+            if now - at >= SPOT_CLAIM_S:
+                del _SPOT_CLAIMS[a]
+        if ch is None or room is None:
+            _SPOT_CLAIMS.pop(account, None)
+            return {"ok": True}
+        ch, room = int(ch), int(room)
+        other = next(((a, at) for a, (c, r, at) in _SPOT_CLAIMS.items() if a != account and (c, r) == (ch, room)), None)
+        if other is not None:
+            return {"ok": False, "by": other[0], "age_s": round(now - other[1], 1)}
+        _SPOT_CLAIMS[account] = (ch, room, now)
+        return {"ok": True}
+
+
 def _credit_buyer(db, oid, machine):
     """A "bought" result from `machine`: the order is that machine's (claimed_by), whoever claimed it first. In a race
     the first claim and the purchase can be different accounts, and every reader names the order's account and PC from
@@ -4170,7 +4205,7 @@ def nx_trade_labels(db):
 READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
-         "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
+         "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders/spot", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
          "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
@@ -4211,7 +4246,7 @@ class Handler(review_server.Handler):
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
-                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report",
+                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/traders/spot", "/api/buyers/report",
                         "/api/lows", "/api/storage"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -4277,6 +4312,8 @@ class Handler(review_server.Handler):
                 self.send(post_nx_trade(json.loads(data)))
             elif path == "/api/traders/beat":
                 self.send(trader_beat(json.loads(data)))
+            elif path == "/api/traders/spot":   # (a seller's store spot: claim_spot)
+                self.send(claim_spot(json.loads(data)))
             elif path == "/api/buyers/report":
                 with ops_lock:
                     self.send(buyers.report(ops(), json.loads(data)))

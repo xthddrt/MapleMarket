@@ -3824,6 +3824,8 @@ def try_last_spot(hwnd, ch, log=print):
         log(f"  the last spot wasn't by the door: {len(DOOR_PICKS)} rooms with a free door spot tried first")   # spots")
         return "skip", ch, None
     lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
+    if not claim_room(lc, room, log):
+        return "skip", ch, None
     log(f"Ch {lc} room {room}: the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): trying it first")
     here = rm.where_am_i(hwnd, fresh=True, log=log)
     if not (here == room and ch == lc):
@@ -3943,6 +3945,8 @@ def try_here(hwnd, ch, log=print):
     if not isinstance(here, int):
         return "skip", None
     room = here
+    if not claim_room(ch, room, log):   # (after a race every account stands in the same room: one tries it)
+        return "skip", room
     log(f"Ch {ch} room {room}: where we stand, first")
     m, frame = measure_here(hwnd, None)
     me = name_tag(frame) if frame is not None else None
@@ -4080,7 +4084,58 @@ def open_own(hwnd, log=print):
         return False
 
 
+SPOT_CLAIMS = True   # our accounts never set up in the same channel and room at once (central_server.claim_spot; owner,
+#                      2026-12-10: "you need to make it aware and not overlap"). False: as before, each on its own
+
+
+def claim_room(ch, room, log=print):
+    """True when this account may try channel ch, room `room` for its store: no other account of ours claimed it in the
+    last 2 minutes (the server's spot claims, central_server.claim_spot; the claim is ours then). True too when that
+    isn't known: no trader account, or the server out of reach or older (each on its own, as before)."""
+    import traders
+    a = traders.account()
+    if not SPOT_CLAIMS or a is None or ch is None or room is None:
+        return True
+    try:
+        import sync_client
+        got = sync_client.post(sync_client.load_config(), "/api/traders/spot",
+                               {"account": a, "channel": int(ch), "room": int(room)}, timeout=5)
+    except Exception as e:   # noqa: BLE001  (never in the way of the store)
+        log(f"  spot claim: the server didn't answer ({type(e).__name__}): channel {ch} room {room} tried anyway")
+        return True
+    if not isinstance(got, dict) or got.get("ok", True):
+        return True
+    log(f"Ch {ch} room {room}: {got.get('by')} is setting up its store there (claimed {got.get('age_s')} s ago): "
+        f"not ours to try")
+    return False
+
+
+def release_room(log=print):
+    """This account's spot claim dropped (a search over without a store), so the room is free for the others at once."""
+    import traders
+    a = traders.account()
+    if not SPOT_CLAIMS or a is None:
+        return
+    try:
+        import sync_client
+        sync_client.post(sync_client.load_config(), "/api/traders/spot", {"account": a, "channel": None, "room": None},
+                         timeout=5)
+    except Exception:   # noqa: BLE001  (it ends by itself in 2 minutes)
+        pass
+
+
 def open_somewhere(hwnd, log=print, skip=(), later=None):
+    """_open_somewhere; a search that ends without a store drops our spot claim (claim_room) at once."""
+    up = False
+    try:
+        up = _open_somewhere(hwnd, log, skip, later)
+        return up
+    finally:
+        if not up:
+            release_room(log)
+
+
+def _open_somewhere(hwnd, log=print, skip=(), later=None):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     next channel and room in order (next_place); in each, from its entrance, the free spots on the arrival
     floor (open_at_free_spot); the store named at the first spot the game takes. True when the store window is up."""
@@ -4136,6 +4191,9 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
         if SEARCH_ROOMS is not None and looked >= SEARCH_ROOMS:
             log(f"  the search stopped: no spot in the {looked} rooms looked into")
             return False
+        if isinstance(here, int) and (ch, here) in left and not claim_room(ch, here, log):
+            left.discard((ch, here))   # (another account of ours sets up here: out to the Entrance, the next place)
+            continue
         if isinstance(here, int) and (ch, here) in left:
             room = here
             log(f"Ch {ch} room {room} (we're in it): looking for space")
@@ -4160,6 +4218,9 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
                 return False
             nch, room = (next((p for p in roomy if p in left), None)
                          or next_place(at, ch, left, chances, order, rooms_order))
+            if not claim_room(nch, room, log):   # (another account of ours is on its way there or setting up)
+                left.discard((nch, room))
+                continue
             log(f"Ch {nch} room {room}" + (f": {chances[(nch, room)]:.0%} chance of space" if chances else "")
                 + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
             if nch != ch:
