@@ -1498,9 +1498,9 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-10", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
+    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
      "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
-    #   mini-3.1, mini-4.2, mini-5.3, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F,
+    #   mini-3.1, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
     #   which hasn't been run yet so set 1")
     {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
@@ -3014,6 +3014,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-5-10": "mini-5.3",   # (mini-5 :10, built from nothing 2026-12-05 for a new account after :8's was blocked and deleted;
     #                            owner: "save it as mini-5.3" "to the pc tab")
     "mini-5-11": "mini-5.4",   # (mini-5 :11, built from nothing 2026-12-06 for a second account on mini-5; owner: "call this mini-5.4")
+    "mini-5-12": "mini-5.5",   # (mini-5 :12, built from nothing 2026-12-10 for a new account in place of :10's crestendo168;
+    #                            set 1 as :10 was; its account the owner's to add)
     "linux-B-7": "mini-2.1",   # (linux-B :7, built from nothing 2026-12-05, scraper sharing :6's Mysterium sign-in, the two
     #                            taking 12 h turns; owner: "have this saved in pc tab as mini-2.1")
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
@@ -3029,6 +3031,8 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "linux4", "mini-3-5",   # (home-1.1-buyer, mini-3; owner, 2026-12-07: "i want to remove home-1 buyer, and
                #                         mini-3 as they are no longer used")
                "linux-home-2", "linux-home-2-B",
+               "mini-5-10",   # (mini-5.3, crestendo168: retired 2026-12-10, :10 deleted for :12; owner: "crestendo168 lets
+               #               remove that gmail ... fully deprecate all crestendo168 stuff", "and remove that row from pc tab")
                "mini-8-5"}   # (mini-8, everythingbread168: blocked by Nexon 2026-12-09 13:09, :5 deleted; owner, 2026-12-10:
 #   "the everythingbread is now defunct", mini-8-7 as mini-8.2 in its place)   # (home-2-A and home-2-B, now home-1-F and G; owner, 2026-12-07, asked
 #   whether to remove these two rows too: "Yes, remove both")

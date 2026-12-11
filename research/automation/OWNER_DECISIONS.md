@@ -1938,3 +1938,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      pc swap to the other set now". SCRAPER_SETS' two lists traded places: the 15 that rested 12-10 are set 1 (8 PM to
      8 AM, on now, so they run until 08:00), the 15 that crawled 12-10 set 2. Every PC's timer (linux/shift_follow.sh)
      stops the one and starts the other within 2 minutes of the deploy; a stopped display's tunnel goes down (4b07577).
+
+183. **crestendo168 retired: mini-5.3 off the PCs tab, mini-5 :10 deleted for a new display :12 (2026-12-10 ~23:30 CST,
+     mini-5).** Owner: "crestendo168 lets remove that gmail from the wayland made for it and i'll add another account to it
+     instead. so you can fully deprecate all crestendo168 stuff"; told that a new account gets a new display (the rule above,
+     "Displays: one account each"): "Yes, delete and build"; "and remove that row from pc tab". mini-5-10 (mini-5.3) is in
+     PCS_RETIRED (its name kept in PC_NAMES); mini-5-12, :12 built from nothing (linux/new_display.sh 12 --machine
+     mini-5-12 --delete-others 10, :10's Mysterium sign-in moved to mm12), takes its place in SCRAPER_SETS' set 1 as
+     mini-5.5. Its Google account is the owner's to add. mini-5's shift timer looks after 11 and 12.
