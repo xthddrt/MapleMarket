@@ -772,9 +772,6 @@ try:
                             store.close_inventory(hwnd)
                             trader_tick()
                             traders.beat_now()
-                        import npc_trip
-                        if npc_trip.owner_held():   # (the owner's npc_only copies: to the NPC even with no store of ours)
-                            npc_trip.sell_held(hwnd, print)
                         if traders.no_store() and in_game and not orders.pending():
                             room_mover.to_wait_spot(hwnd, print)
                         next_store = time.time() + 60

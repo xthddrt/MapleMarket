@@ -104,54 +104,20 @@ checks.append(("... no equipment table: the copy bought for the NPC still is, no
                (store.npc_sell("equip", 1050028, {"serial": "aaaaaaaaaa000000"}), store.npc_sell("equip", 1040067, {})),
                (True, False)))
 import sync_client  # noqa: E402
+# only NPC buys ever go to an NPC (owner, 2026-12-10, decision 177: "lets turn this sell to NPC off now ... it was a 1 off.
+# don't have it anywhere near live code except selling what was designated as npc buys"): equipment worth 60,000 or
+# less (decision 169), the owner's npc_only serials and the one-off sell-all trip are gone
 sync_client.load_config = lambda: {"npc_only": ["3cb6049d40d06903"]}
-checks.append(("... a copy whose serial config.local.json's npc_only holds (the owner's one-off): no price to list, "
-               "sold to an NPC", (store.equip_fair(1040067, {"serial": "3cb6049d40d06903"}),
-                                  store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
-checks.append(("... another copy of the item: not", store.npc_only({"serial": "1111111111aaaaaa"}), False))
-# equipment worth 60,000 or less: sold to an NPC, never listed (owner, 2026-12-10: "any equipments worth 60k or less just
-# designate it as npc sell"); a copy with no price (no table, under 3 sales like it) is not
 _ep = store._equip_price
-store._equip_price = lambda iid, copy, ours=(): {"fair": {1: 60_000.0, 2: 60_001.0}[copy["k"]]} if copy.get("k") else None
+store._equip_price = lambda iid, copy, ours=(): {"fair": 30_000.0, "fair_formula": 30_000.0} if copy.get("k") else None
 cheap = {"slot": 0, "name": "Cheap Hat", "count": 1, "item_id": 1040067, "copy": {"k": 1}}
-checks.append(("equipment of fair 60,000 or less: to an NPC (npc_sell, npc_bound); 60,001 or unpriced: not",
-               (store.NPC_EQUIP_MAX, store.npc_sell("equip", 1040067, {"k": 1}), store.npc_sell("equip", 1040067, {"k": 2}),
-                store.npc_sell("equip", 1040067, {"serial": "2222222222bbbbbb"}), store.npc_bound({"equip": [cheap]})),
-               (60_000, True, False, False, [("equip", "Cheap Hat", 1, 7000, 0)])))
-# the formula's fair decides, never the credible low's (owner, 2026-12-10, decision 173: four clean Blue Sauna Robes at
-# formula 115,000 went to an NPC at 5,400 on a credible low of 49,999)
-store._equip_price = lambda iid, copy, ours=(): {1: {"fair": 49_999.0, "fair_formula": 115_000.0},
-                                                 2: {"fair": 30_000.0, "fair_formula": 55_000.0}}[copy["k"]]
-checks.append(("a credible low of 49,999 under a formula fair of 115,000: listed, not an NPC copy; formula 55,000: NPC",
-               (store.cheap_equip(1050010, {"k": 1}), store.cheap_equip(1050010, {"k": 2})), (False, True)))
+checks.append(("equipment worth 30,000, a serial in config's npc_only: not to an NPC (npc_sell, npc_bound)",
+               (store.npc_sell("equip", 1040067, {"k": 1}), store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"}),
+                store.npc_bound({"equip": [cheap]})), (False, False, [])))
+checks.append(("... the rules themselves gone from live code",
+               [hasattr(store, n) for n in ("cheap_equip", "NPC_EQUIP_MAX", "npc_only")]
+               + [hasattr(npc_trip, n) for n in ("sell_all_due", "SELL_ALL_FROM", "owner_held")], [False] * 6))
 store._equip_price = _ep
-# the owner's one-off (2026-12-10: "before next shop list sell all the npc items"): the first trip after SELL_ALL_FROM
-# goes whatever it brings; once a trip is logged after it, NPC_TRIP_MIN again
-_log, npc_trip.SALES_LOG = npc_trip.SALES_LOG, os.path.join(TMP, "npc_sales.jsonl")
-due = [npc_trip.sell_all_due(npc_trip.SELL_ALL_FROM - 60), npc_trip.sell_all_due()]
-import json  # noqa: E402
-from datetime import datetime, timezone  # noqa: E402
-with open(npc_trip.SALES_LOG, "a") as f:
-    f.write(json.dumps({"at": datetime.fromtimestamp(npc_trip.SELL_ALL_FROM - 600, timezone.utc).isoformat()}) + "\n")
-due.append(npc_trip.sell_all_due())
-with open(npc_trip.SALES_LOG, "a") as f:
-    f.write(json.dumps({"at": datetime.fromtimestamp(npc_trip.SELL_ALL_FROM + 600, timezone.utc).isoformat()}) + "\n")
-due.append(npc_trip.sell_all_due())
-npc_trip.SALES_LOG = _log
-checks.append(("sell everything to the NPC once: not before SELL_ALL_FROM, due with no trip or one before it, done after one",
-               due, [False, True, True, False]))
-import npc_trip  # noqa: E402
-_tab = store.server_tab
-store.server_tab = lambda tab: [{"item_id": 1040067, "copy": {"serial": "3cb6049d40d06903"}}] if tab == "equip" else []
-npc_trip._FORCED_AT[0] = 0.0
-held_now = npc_trip.owner_held()
-npc_trip._FORCED_AT[0] = time.time()
-held_again = npc_trip.owner_held()
-store.server_tab = lambda tab: [{"item_id": 1040067, "copy": {"serial": "1111111111aaaaaa"}}] if tab == "equip" else []
-npc_trip._FORCED_AT[0] = 0.0
-checks.append(("an npc_only copy held forces an NPC trip (whatever it brings), not again within 30 min, none without one",
-               (held_now, held_again, npc_trip.owner_held()), (True, False, False)))
-store.server_tab = _tab
 
 # the store's slots: an NPC buy with a market price is listed only in a slot nothing else needs (owner, 2026-11-29: "if it
 # ever gets listed then list it. but it is the bottom of the barrel priority vs nx and scrolls then equipments + stars")

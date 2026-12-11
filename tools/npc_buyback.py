@@ -11,7 +11,7 @@ On a display whose runner AND keeper are stopped (the keeper starts a stopped ru
 
 --look     the Buy Back rows listed with each copy's fair, nothing bought
 serial     only those copies (a row's serial, as --look prints it); none: every row npc_trip.sold_by_mistake takes (an
-           equipment copy whose formula fair is now over the NPC line, store.NPC_EQUIP_MAX)
+           equipment copy not bought to sell to an NPC, its formula fair over what it costs back)
 
 What it bought: logs/npc_buybacks.jsonl. The game keeps a Buy Back list per character across rooms and hours (on
 Illusionists, 2026-12-10, the rows of an 18:17 sale were still there at 19:33).

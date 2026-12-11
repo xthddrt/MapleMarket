@@ -1879,3 +1879,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      walk-through of how a falling run of asks walks the low down (each order the line refuses keeps its offer in the
      low; no floor): "no i like this, but lets set it to .125 instead of .2 and 60 min we'll still keep". low_offers.LINE
      0.875 (was 0.80 from decision 174), LINE_WINDOW "60" kept. The Buyers tab's Low 60m hint says 12.5%.
+
+177. **Only NPC buys go to an NPC; every other NPC sale rule off (2026-12-10 ~20:15 CST, linux-home-2).** Owner, after
+     the buy-back of what the 60k line and the name-picked Black Napoleon had sold: "ok so lets turn this sell to NPC off
+     now. because we likely won't do it again. it was a 1 off. don't have it anywhere near live code except selling what
+     was designated as npc buys". store.npc_sell is true only for a buy made to sell to an NPC (purpose "npc" in
+     logs/buys.jsonl, the copy by its serial): equipment of formula fair 60,000 or less (decision 169, 173:
+     store.cheap_equip, NPC_EQUIP_MAX), the owner's one-off serials (config.local.json's npc_only, store.npc_only, and
+     npc_trip.owner_held's forced trips, also from task_runner), the one-off sell-all trip (npc_trip.sell_all_due,
+     SELL_ALL_FROM) and the not-traded scrolls held (2026-12-06) are removed from the code. Storage's listable no longer
+     has an NPC line (equipment with a fair is listable; decision 172 otherwise stands). A cut scroll held now stays,
+     unlisted. Kept: an NPC buy's trip from NPC_TRIP_MIN, the sale of an equipment copy by its inventory place, and
+     tools/npc_buyback.py (by hand only; it buys back a copy not bought for the NPC whose formula fair is over its
+     price). Also fixed in passing: storage_policy.fair_of priced every equipment copy None (it gave equip_fair the
+     copy's stats already read, not its record), so storage used the item's feed fair for every copy.

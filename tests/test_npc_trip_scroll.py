@@ -148,7 +148,6 @@ store_policy._buys = lambda: []
 store.plan = lambda *a, **k: ([], [])
 store.partner_held_ids = lambda: set()
 store.npc_bound = lambda inv, listing: [("use", "Power Elixir", 15, 2500), ("etc", "Silver Ingot", 25, 400)]
-npc_trip.owner_held = lambda: False
 npc_trip.MISSING.clear()
 checks.append(("sell_held: both (47,500): the trip", (npc_trip.sell_held(None, log=lambda m: None) == 0, len(trips)), (True, 1)))
 npc_trip.MISSING["Power Elixir"] = time.time() + 3600

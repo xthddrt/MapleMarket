@@ -610,43 +610,22 @@ NPC_TRIP_MIN = 25_000   # what we sell to an NPC (npc_sell) is sold there before
                         # atleast 25k of liquidation value or more"; open_own -> npc_trip.sell_held)
 
 
-NPC_EQUIP_MAX = 60_000   # an equipment copy whose formula fair is this or less is sold to an NPC, never listed (owner,
-                         # 2026-12-10: "any equipments worth 60k or less just designate it as npc sell"; decision 169;
-                         # the formula's fair, not the credible low's: decision 173)
-
-
-def cheap_equip(item_id, copy, ours=()):
-    """True for an equipment copy we hold whose fair by the formula (equip_feed.price's "fair_formula", by its stats:
-    _equip_price) is NPC_EQUIP_MAX or less: sold to an NPC (npc_sell). Never the credible low's fair (owner, 2026-12-10:
-    "npc decisions should not take in consideration credible fair", decision 173): it took four clean Blue Sauna Robes
-    (formula 115,000, selling at 110,000-150,000 that evening) and a Black Napoleon (100,000) to an NPC at 5,400-13,200,
-    the credible low at 49,999 / 50,000 from two listings read once 12-18 hours before. False with no price for it (no
-    table, under 3 sales like it)."""
-    try:
-        p = _equip_price(item_id, copy, ours) if copy else None
-    except Exception:   # noqa: BLE001  (no table: not known to be cheap)
-        return False
-    f = None if p is None else p.get("fair_formula", p.get("fair"))   # (a test's dict may hold "fair" alone)
-    return f is not None and f <= NPC_EQUIP_MAX
+# (Equipment worth 60,000 or less sold to an NPC (decision 169, cheap_equip), the owner's one-off serials (config's
+#  npc_only) and the not-traded scrolls sold there: all off, owner 2026-12-10, decision 177: "lets turn this sell to NPC
+#  off now ... it was a 1 off. don't have it anywhere near live code except selling what was designated as npc buys")
 
 
 def npc_sell(tab, item_id, copy=None, ours=()):
     """True only for what the buyer bought to sell to an NPC (an NPC order's buy: purpose "npc" in logs/buys.jsonl; an
-    equipment copy by its serial when both are known) and never bought to list, and the owner's own one-offs (npc_only).
-    Nothing else ever goes to an NPC (owner, 2026-11-29: "make it such that only those ever bought for npc sell can ever
-    be sold to npc. and nothing else"): before, anything we don't trade with an NPC price was, and equipment the table
-    couldn't price; with no table every copy priced None and 8 pieces bought to list went to the NPC trip (11-29)."""
+    equipment copy by its serial when both are known) and never bought to list. Nothing else ever goes to an NPC
+    (owner, 2026-11-29: "make it such that only those ever bought for npc sell can ever be sold to npc. and nothing
+    else"; again 2026-12-10, decision 177: the 60,000 equipment line, the npc_only one-offs and the not-traded scrolls
+    off). Before 11-29 anything we don't trade with an NPC price was, and equipment the table couldn't price; with no
+    table every copy priced None and 8 pieces bought to list went to the NPC trip (11-29)."""
     import buyer
     import equip_feed as EF
-    if tab in ("use", "etc") and trade_items.not_traded(item_id) and (
-            trade_items.STAT_SCROLL_IDS[0] <= int(item_id) <= trade_items.STAT_SCROLL_IDS[1] or item_id in bought_for()[1]):
-        return True   # (on the not-traded list, owner 2026-12-06: NPC-sold, never listed; a stat scroll held, or what we bought)
     if tab in ("deco", "cash") or buyer.npc_price(item_id) <= 1:
         return False
-    if tab == "equip" and npc_only(copy):
-        return True   # (the owner's own one-offs, config.local.json's npc_only)
-    if tab == "equip" and cheap_equip(item_id, copy, ours):
-        return True   # (worth NPC_EQUIP_MAX or less: owner, 2026-12-10)
     npc, listed = bought_for()
     if item_id not in npc:
         return False   # (never bought on an NPC trigger: never sold there)
@@ -702,7 +681,7 @@ def npc_bound(inventory, listing=()):
             for tab in ("equip", "use", "setup", "etc") for s in inventory.get(tab) or []
             if s.get("item_id") is not None and s["item_id"] not in trade_items.HOLD_IDS
             and (tab, s.get("slot")) not in kept
-            and (npc_only(s.get("copy")) or npc_sell(tab, s["item_id"], s.get("copy"), ours))]
+            and npc_sell(tab, s["item_id"], s.get("copy"), ours)]
 
 
 UNSOLD_H = 3   # listed this long unsold: priced down to the cheapest identical offer (equip_fair). Owner, 2026-12-09:
@@ -725,20 +704,6 @@ def listed_hours(since):
         if t is not None and t > f:
             out[iid] = out.get(iid, 0) + (t - f) / 3600
     return out
-
-
-def npc_only(copy):
-    """True for an equipment copy this display sells only to an NPC, never lists: its serial in config.local.json's
-    "npc_only" (a one-off, set by hand; owner, 2026-11-28: a Dark Shadow "just be sold to npc if there is another npc
-    trip", "this is just a one off. so don't make it hardcoded"). It goes with an NPC trip (npc_bound), not one of its
-    own: a trip needs NPC_TRIP_MIN."""
-    import equip_feed
-    import sync_client
-    try:
-        keys = {equip_feed.serial_key(s) for s in sync_client.load_config().get("npc_only") or []}
-    except Exception:   # noqa: BLE001  (no config: nothing set by hand)
-        return False
-    return bool(copy and copy.get("serial") and equip_feed.serial_key(copy["serial"]) in keys)
 
 
 def equip_fair(item_id, copy, listed_h=0.0, ours=()):
@@ -765,10 +730,8 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
 
 
 def _equip_price(item_id, copy, ours=()):
-    """equip_feed.price's answer for a copy we hold (equip_fair), or None: no table, a copy only for an
-    NPC, or under 3 sales of copies like it."""
-    if npc_only(copy):
-        return None   # (npc_sell then: sold to an NPC)
+    """equip_feed.price's answer for a copy we hold (equip_fair), or None: no table, or under 3 sales of copies like
+    it."""
     import buyer
     import equip_feed
     import packet_shop
@@ -1337,12 +1300,6 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
-                if npc_only(s.get("copy")):   # (the owner's one-off: only to an NPC, never listed)
-                    notes.append(f"{s['name']}: sold to an NPC (config.local.json's npc_only)")
-                    continue
-                if cheap_equip(iid, s.get("copy"), ours):   # (worth NPC_EQUIP_MAX or less: to an NPC, never listed)
-                    notes.append(f"{s['name']}: sold to an NPC (formula fair {NPC_EQUIP_MAX:,} or less)")
-                    continue
                 fair_copy = equip_fair(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
                 npc = npc_sell(tab, iid, s.get("copy"), ours)
                 if fair_copy is None:

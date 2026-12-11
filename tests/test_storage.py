@@ -160,8 +160,8 @@ checks.append(("... with 5 equipment held too: the full 13 (33 - 13 = 20 left)",
 # the store's first pick is equipment and stars (owner, 2026-12-09 22:20: "all the equipments (all 18 if you can) pull
 # from storage to get to 18 if you need"; "we try to list the cheapest items first. so we store the most expensive ones")
 eq = lambda n, base=1: {"equip": {k + 1: [1000000 + base + k, 1] for k in range(n)}}   # noqa: E731
-gfair = lambda i, rec=None: 1000 * (i % 1000) + (100_000 if i // 1_000_000 == 1 else 0)   # noqa: E731  (equipment over
-#  store.NPC_EQUIP_MAX: listed, not an NPC copy, decision 172)
+gfair = lambda i, rec=None: 1000 * (i % 1000) + (100_000 if i // 1_000_000 == 1 else 0)   # noqa: E731  (equipment: all
+#  priced, so all listable)
 checks.append(("a seller about to list, Equip 28: the 10 dearest stored, the 18 cheapest kept for its store",
                ids(sp.to_store(eq(28), gfair, keep=18, keep_gear=18)), [1000000 + k for k in range(28, 18, -1)]))
 checks.append(("... the buyer (not listing), Equip 28: down to 15 as before", len(sp.to_store(eq(28), gfair)), 13))
@@ -441,11 +441,11 @@ checks.append(("Use 18, no gear held, 10 star sets and 5 pieces stored: the 5 pi
 # only what our store would list counts toward the 18 and comes out; the rest is stored first to make room (owner,
 # 2026-12-10, decision 172: "its not listing just the 18 equipments but also scrolls"): Counterfeits at 19:00 held 11
 # priced pieces, 4 NPC Blue Sauna Robes and 2 copies without a price (17 "held"), took 1 out and listed 6 scrolls while
-# an 830,000 Sai and a 325,000 Pan Lid stayed stored
+# an 830,000 Sai and a 325,000 Pan Lid stayed stored. (Since decision 177 no copy is an NPC copy: those 4, and the 3
+# stored, are copies without a price here, which the store doesn't list either.)
 _cf = {1000100 + k: 100_000 + 10_000 * k for k in range(11)}                                  # 11 listed pieces
-_cf.update({1000200 + k: 49_999 for k in range(4)})                                           # 4 NPC copies
 _cf.update({1000300 + k: 80_000 + 50_000 * k for k in range(8)})                              # 8 stored, 80k-430k
-_cf.update({**{1000400 + k: 50_000 for k in range(3)}, 2070001: 2_900_000})               # 3 NPC stored; a Tobi
+_cf.update({2070001: 2_900_000})                         # 1000200-03 held, 1000400-02 stored: no price; a Tobi
 _cff = lambda i, r=None: _cf.get(i)   # noqa: E731  (1000500, 1000501: no price)
 _cf_inv = {"equip": {**{k + 1: [1000100 + k, 1] for k in range(11)}, **{k + 12: [1000200 + k, 1] for k in range(4)},
                      16: [1000500, 1], 17: [1000501, 1]},
@@ -456,6 +456,8 @@ checks.append(("listable: a priced piece, a star set; not an NPC copy, one witho
                [sp.listable(i, None, _cff) for i in (1000100, 2070001, 1000200, 1000500)]
                + [sp.listable(next(iter(__import__("trade_items").HOLD_IDS)), None, lambda i, r=None: 10 ** 7)],
                [True, True, False, False, False]))
+checks.append(("... a piece of 49,999 is listable (no NPC line since decision 177)",
+               sp.listable(1000200, None, lambda i, r=None: 49_999.0), True))
 checks.append(("Counterfeits 19:00: 12 listable held (17 pieces + the Tobi), so 6 out, the cheapest listable first: 3 into "
                "Equip 17 -> 20, then each of 3 more after an NPC or unpriced copy stored for room; no NPC copy out",
                [(s[2], s[5]) for s in sp.to_take(_cf_inv, _cf_sto, _cff)],

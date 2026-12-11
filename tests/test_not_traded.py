@@ -1,8 +1,8 @@
 """The not-traded list (owner, 2026-12-06; trade_items.NOT_TRADED, not_traded.json): buy_ids leaves its items out and
 keeps every other Etc and Use item, one never seen included ("items we have never seen before if it is not in our
-not-trade list or is expiry or untradable all are traded"), never a Setup item; tradeable_ids keeps the cut ones (one
-held is sold). A held cut stat scroll, or a cut item we bought, goes to an NPC, never listed (owner, the scrolls: "for the
-existing ones we hold just npc sell them dont even list them"); one we didn't buy stays, unlisted."""
+not-trade list or is expiry or untradable all are traded"), never a Setup item; tradeable_ids keeps the cut ones. A held
+cut item stays, never listed; none goes to an NPC unless bought to sell there (owner, 2026-12-10, decision 177: "except
+selling what was designated as npc buys"; from 12-06 a held cut stat scroll, or a cut item we bought, went there)."""
 import os
 import sqlite3
 import sys
@@ -25,12 +25,13 @@ assert [T.is_etc(i) for i in (spore, sack, unseen, kept, setup, nx, 2070000, 243
 import buyer  # noqa: E402
 import store  # noqa: E402
 buyer._npc.update({cut: 1, kept: 1, ore: 60, None: 0})   # (a stat scroll's NPC price is 1)
-store.npc_only = lambda copy: False   # (no config.local.json here: no one-offs set by hand)
 store.bought_for = lambda: ({}, set())
-assert store.npc_sell("use", cut) and not store.npc_sell("use", kept)
+assert not store.npc_sell("use", cut) and not store.npc_sell("use", kept)   # (a cut stat scroll held: kept, decision 177)
 assert not store.npc_sell("etc", ore)   # (a cut item we never bought: not sold)
 store.bought_for = lambda: ({}, {ore})
-assert store.npc_sell("etc", ore)   # (one we bought to list: to the NPC now)
+assert not store.npc_sell("etc", ore)   # (one we bought to list: kept too, decision 177)
+store.bought_for = lambda: ({ore: set()}, set())
+assert store.npc_sell("etc", ore)   # (one bought to sell to an NPC: there, as ever)
 store.bought_for = lambda: ({}, set())
 store.traded_names = lambda: {"Iron Ore": ore, "Mushmom Spore": spore}
 store._live_factors = lambda: None
@@ -40,8 +41,7 @@ got, notes = store.plan({"etc": [{"slot": 0, "name": "Iron Ore", "count": 5, "it
 assert [e["name"] for e in got] == ["Mushmom Spore"], got   # (the cut one we didn't buy: kept, not listed)
 assert "Iron Ore: on the not-traded list (not_traded.json): not listed" in notes, notes
 inv = {"use": [{"item_id": cut, "name": "cut", "count": 2, "slot": 3}, {"item_id": kept, "name": "kept", "count": 1, "slot": 4}]}
-assert store.npc_bound(inv) == [("use", "cut", 2, 1, 3)], store.npc_bound(inv)   # (its slot last: npc_trip sells
-#  an equipment copy by its place)
+assert store.npc_bound(inv) == [], store.npc_bound(inv)   # (nothing bought to sell to an NPC: no trip, decision 177)
 
 # The Buyers tab's "no order" rows leave the cut scrolls out (owner, 2026-12-06: "update the buyer tab so those ones cut
 # don't show up anymore either")

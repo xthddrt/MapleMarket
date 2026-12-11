@@ -215,10 +215,13 @@ checks.append(("nothing wanted: nothing clicked, not even the tab", (npc_trip.bu
 fairs = {1050010: {"fair": 49_999.0, "fair_formula": 115_000.0}, 1032013: {"fair": 39_998.0, "fair_formula": 40_909.0},
          1102008: {"fair": 270_000.0, "fair_formula": 270_000.0}}
 store._equip_price = lambda iid, copy, ours=(): fairs.get(iid)
-checks.append(("sold_by_mistake: the robes (formula 115,000 over 60,000) and the cape yes; Skull Earrings (40,909), Sai "
-               "(no price), a stack no",
+store.npc_sell = lambda tab, iid, copy=None, ours=(): False
+checks.append(("sold_by_mistake: every copy not bought for the NPC whose formula fair is over what it costs back (the "
+               "robes, Skull Earrings 40,909 > 16,500, the cape); no price (Shoes, Sai, Pow), a stack: no",
                [npc_trip.sold_by_mistake(e) for e in bb] + [npc_trip.sold_by_mistake(dict(bb[0], item={"kind": 2}))],
-               [False, False, True, True, True, True, False, False, True, False]))
+               [True, False, True, True, True, True, False, False, True, False]))
+store.npc_sell = lambda tab, iid, copy=None, ours=(): True
+checks.append(("... a copy bought to sell to the NPC: never", npc_trip.sold_by_mistake(bb[2]), False))
 
 # an equipment copy sold by its place (Illusionists' Equip tab at 19:33, its three Black Napoleons at 10, 12, 14)
 held = {1: (1102004, 1, {}), 2: (1472018, 1, {}), 5: (1092002, 1, {}), 6: (1332016, 1, {}), 8: (1382005, 1, {}),

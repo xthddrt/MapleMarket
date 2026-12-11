@@ -58,23 +58,13 @@ def is_gear(item_id):
 
 def listable(item_id, record, fair):
     """True for equipment or a star or bullet set our store would list (owner, 2026-12-10, decision 172: "counterfeits
-    ... not listing just the 18 equipments but also scrolls"): its fair known, not on the owner's hold list, and a piece
-    of equipment not one for an NPC (store.cheap_equip: worth store.NPC_EQUIP_MAX or less, or config's npc_only; fair.npc
-    when fair_of made it, else its fair against that line). The ones that aren't take a store slot's place in the 18
-    nowhere: GEAR_MIN counts only these, and the others are stored first."""
+    ... not listing just the 18 equipments but also scrolls"): its fair known and not on the owner's hold list (no NPC
+    line any more: decision 177, only NPC buys go to an NPC, and one without a fair isn't listable). The ones that
+    aren't take a store slot's place in the 18 nowhere: GEAR_MIN counts only these, and the others are stored first."""
     import trade_items
     if not is_gear(item_id) or int(item_id) in trade_items.HOLD_IDS:
         return False
-    f = fair(item_id, record)
-    if f is None:
-        return False
-    if int(item_id) // 1_000_000 != 1:
-        return True
-    npc = getattr(fair, "npc", None)
-    if npc is not None:
-        return not npc(item_id, record)
-    import store
-    return f > store.NPC_EQUIP_MAX
+    return fair(item_id, record) is not None
 
 
 def gear_count(inv, fair=None):
@@ -147,9 +137,9 @@ def fair_of(feed=None):
     def fair(item_id, record=None):
         if record is not None and item_id // 1_000_000 == 1:
             try:
-                import packet_shop
                 import store
-                p = store.equip_fair(item_id, packet_shop.copy_stats(record))
+                p = store.equip_fair(item_id, record)   # (the record itself: equip_fair reads its stats; given them
+                                                        #  read already it priced every copy None, so the item's fair)
                 if p:
                     return float(p)
             except Exception:   # noqa: BLE001
@@ -158,18 +148,6 @@ def fair_of(feed=None):
         f = row.get("fair") if isinstance(row, dict) else None
         return float(f) if f else None
 
-    def npc(item_id, record=None):
-        """True for an equipment copy the store sends to an NPC, never lists (store.cheap_equip, store.npc_only)."""
-        if record is None or item_id // 1_000_000 != 1:
-            return False
-        try:
-            import packet_shop
-            import store
-            copy = packet_shop.copy_stats(record)
-            return bool(store.npc_only(copy) or store.cheap_equip(item_id, copy))
-        except Exception:   # noqa: BLE001
-            return False
-    fair.npc = npc
     return fair
 
 
