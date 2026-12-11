@@ -142,7 +142,7 @@ def serial_key(serial):
     return serial[6:] if serial.startswith("000000") else serial[:10]
 
 
-def price(group, seller, serial, now_ms=None, ours=()):
+def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     """{n, na, fair, c1, sell, stood, fair_used, bid, value, N, chance, base, s_med, s_n, q_med, q_n, s_w} of a copy
     of this group (c1: its cheapest live ask; s_med, s_n, q_med, q_n, s_w: the formula's four numbers and the sales
     median's share) (the table's {"s":
@@ -150,14 +150,16 @@ def price(group, seller, serial, now_ms=None, ours=()):
     the same of the copies listed in the last STOOD_D days and not seen sold, each at its latest listing; "s0": its
     sales before those of "s", for the sales median alone (a group whose N asks for more than the last 20); "ns", "nt":
     its sales N and that N's time; "q", "nq", "nqt": its quote median, N and time}) offered by seller, or None under
-    IDENT_MIN sales. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
-    (store.equip_fair: the ones we hold). now_ms: now (a test's)."""
+    min_n sales. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
+    (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: IDENT_MIN to buy (decide); 1 for a copy we
+    hold (store._equip_price: owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you shouldn't
+    use that a filter to not sell an item")."""
     skip = (set(ours) | {serial_key(serial)}) - {None}   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     other = lambda s, c: s != seller and serial_key(c) not in skip   # noqa: E731
     used = [(p, t) for p, s, c, *t in group["s"] if other(s, c)]
     sales = [p for p, _ in used]
     n = len(sales)
-    if n < IDENT_MIN:
+    if n < max(1, min_n):
         return None
     now = time.time() * 1000 if now_ms is None else now_ms
     v, N = value([(p, t[0] if t else None) for p, t in used], now)
@@ -252,6 +254,8 @@ def self_check():
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None   # (3 others' sales: IDENT_MIN 3)
     assert price(g, "a", "03") is None and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 and 1 left: under it)
+    assert price(g, "a", "03", min_n=1)["n"] == 2 and price({"s": g["s"][:1], "a": []}, "a", "01", min_n=1) is None   # (a
+    #  copy we hold: from 1 other sale; none left: no price)
     # the unsold copies of the last days: "stood", for the store's price-down (store.equip_fair), never the bid since
     # 2026-12-09 (the buy line refuses a price over a cheaper offer); the copy's own seller's and its own reading don't count
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],

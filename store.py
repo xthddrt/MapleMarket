@@ -730,8 +730,11 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
 
 
 def _equip_price(item_id, copy, ours=()):
-    """equip_feed.price's answer for a copy we hold (equip_fair), or None: no table, or under 3 sales of copies like
-    it."""
+    """equip_feed.price's answer for a copy we hold (equip_fair), or None: no table, or no sale of a copy like it by
+    another seller. From 1 such sale, not equip_feed.IDENT_MIN's 3: that is the buy trigger's, never a reason not to sell
+    (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you shouldn't use that a filter to not
+    sell an item"; a Black Napoleon of 1,200,000 lay unlisted in Brahma's storage, its group's 3 sales less its own
+    purchase)."""
     import buyer
     import equip_feed
     import packet_shop
@@ -739,7 +742,7 @@ def _equip_price(item_id, copy, ours=()):
     key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
     mine = {equip_feed.serial_key(x) for x in ours if x}   # (price leaves them out of the sales, the asks and the group's N)
-    return equip_feed.price(group, None, copy.get("serial"), ours=mine) if group else None
+    return equip_feed.price(group, None, copy.get("serial"), ours=mine, min_n=1) if group else None
 
 
 def _copy_key(copy):

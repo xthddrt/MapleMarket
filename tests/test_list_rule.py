@@ -207,6 +207,21 @@ key = f"{HAT}|{store._copy_key(COPY)}"
 checks.append(("the store's key for the copy is the server's (low_offers.key_of on the same stats)",
                key, low_offers.key_of(HAT, packet_shop.copy_stats(COPY), True)))
 checks.append(("the made-up copy: fair 1,000,000 by its 3 sales", round(store._equip_price(HAT, COPY)["fair"]), 1_000_000))
+# 3 identical sales are the buy trigger's, never a reason not to sell (owner, 2026-12-10): a copy we hold whose group has
+# 3 sales, one of them its own (our purchase), is priced by the other 2; the buyer still wants 3 by other sellers
+_own = {"serial": "0300000000000000", "stats": {}}
+grp3 = {"s": [[900_000, "a", "0100000000000000"], [1_100_000, "b", "0200000000000000"], [400_000, "c", "0300000000000000"]], "a": []}
+_et = buyer.equip_table
+buyer.equip_table = lambda: {"items": {str(HAT): {EK: grp3}}}
+_p = store._equip_price(HAT, _own)
+checks.append(("a held copy whose own purchase is one of its group's 3 sales: priced by the other 2 (n 2); the buyer: none",
+               (_p and _p["n"], _p is not None and _p["fair"] >= 900_000, equip_feed.price(grp3, None, "0300000000000000")),
+               (2, True, None)))
+buyer.equip_table = lambda: {"items": {str(HAT): {EK: {"s": [[700_000, "a", "0100000000000000"]], "a": []}}}}
+checks.append(("... one identical sale by another seller: priced by it; none: no price",
+               (round(store._equip_price(HAT, _own)["fair_formula"]),
+                store._equip_price(HAT, {"serial": "0100000000000000", "stats": {}})), (700_000, None)))
+buyer.equip_table = _et
 
 
 def eq_case(low):
