@@ -83,6 +83,57 @@ def gear_count(inv, fair=None):
                if is_gear(v[0]) and (fair is None or listable(v[0], v[2] if len(v) > 2 else None, fair)))
 
 
+_TAB_OF = {1: "equip", 2: "use", 3: "setup", 4: "etc"}   # an item id's millions: its inventory tab (NX: none here)
+
+
+def standing(hwnd):
+    """The item ids of the rows our store stands with now, unsold, when our own store's window is up (a runner started
+    while its store stood: the walk to storage closes it, room_mover.clear_leftovers, and they come back to the inventory);
+    None when no store of ours stands. "?": it stands but its rows aren't known. The rows it opened with (store_policy.
+    OPEN_ROWS), less the units sold since (STORE_SALES), row by row. to_take counts them as held, so a restart doesn't walk
+    to storage for nothing (owner, 2026-12-10: "it shouldn't go to storage if it doesn't need to do a storage
+    transaction": Counterfeits at 19:30 planned "take 12" holding 6 pieces with 15 more in its standing store, closed it at
+    the storage, and took 0 out; Brahma the same, "take 2", 0). shortcut: sales made while no runner recorded them aren't
+    subtracted (a store counted fuller than it is: a take put off to the store's next setup)."""
+    import json
+    from datetime import datetime
+    import shop_reader as sr
+    import store
+    import store_policy
+    try:
+        f = sr.grab(hwnd)
+        a = sr.find_anchor(f)
+        if a is None or not store.is_own_store(f, a):
+            return None
+    except Exception:   # noqa: BLE001  (no look at the screen: as before, no store counted)
+        return None
+    try:
+        d = json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))
+        rows = [[r["item_id"], int(r.get("quantity") or 1)] for r in d["rows"] if not r.get("sold")]
+        since = float(d["opened_at"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return "?"
+    sold = {}
+    try:
+        with open(store_policy.STORE_SALES, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    x = json.loads(line)
+                    if datetime.fromisoformat(x["at"]).timestamp() >= since - 1:
+                        sold[x["item_id"]] = sold.get(x["item_id"], 0) + int(x.get("units") or 1)
+                except (ValueError, TypeError, KeyError):
+                    continue
+    except OSError:
+        pass
+    out = []
+    for r in rows:
+        n = min(sold.get(r[0], 0), r[1])
+        sold[r[0]] = sold.get(r[0], 0) - n
+        if r[1] - n > 0:
+            out.append(r[0])
+    return out
+
+
 def fair_of(feed=None):
     """unit fair(item_id, record=None): an equipment copy at its stats' fair (store.equip_fair), else the item's fair by
     the feed; None: not known."""
@@ -194,7 +245,7 @@ def take_kind(item_id):
     return "scroll" if lo <= item_id <= hi else "other"
 
 
-def to_take(inv, stored_tabs, fair, started=False, free=None, skip=()):
+def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()):
     """[(tab, index, item_id, units, fair, why)] to take out before listing, in order (index: in that tab's stored list as
     it stands; why: "rest", "gear" or "tabs", the rule; "room": not a take but a put, index the held slot): holding under
     GEAR_MIN equipment and star and bullet sets our store would list (listable: no NPC copy, no copy without a price, none
@@ -204,8 +255,13 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=()):
     skip: what the game won't store); then, holding under LIST_MIN in the four tabs, the scrolls, then the Etc (and the other Use and
     Set-up items), then the NX, each the cheapest first, until LIST_MIN are held (owner, 2026-12-10: "if all equipments is
     sold out then you take out scrolls until you have enough or even a full scrolls 18. then etc then nx"; was: each tab
-    back to UP_TO, the cheapest first, whatever the kind). started: kept for the callers (no longer changes anything)."""
+    back to UP_TO, the cheapest first, whatever the kind). started: kept for the callers (no longer changes anything).
+    listed: the item ids of our standing store's rows (standing): held for these rules, they come back to their tabs when
+    the store closes."""
     mine = tab_counts(inv)
+    for iid in listed:
+        if _TAB_OF.get(int(iid) // 1_000_000) in mine:
+            mine[_TAB_OF[int(iid) // 1_000_000]] += 1
     out, picked = [], set()
     # (first, every stored stack of a stackable we hold, so the store lists all of it, not half; owner, 2026-12-10: "when
     #  an account decides to list an item, it makes sure it gets all stacks of that item from the storage so it doesn't
@@ -217,7 +273,7 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=()):
             if it["item_id"] in held_ids and fair(it["item_id"], it.get("record")) is not None:
                 out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "rest"))
                 picked.add((tab, i))
-    need = GEAR_MIN - gear_count(inv, fair)
+    need = GEAR_MIN - gear_count(inv, fair) - sum(1 for iid in listed if is_gear(iid))   # (our store listed them)
     if need > 0:
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
                 if is_gear(it["item_id"]) and listable(it["item_id"], it.get("record"), fair)]
@@ -309,9 +365,9 @@ def misplaced(inv, stored_tabs, skip=()):
             and any(not is_gear(v[0]) and v[0] not in skip for v in (inv.get(t) or {}).values())]
 
 
-def plan(listing, inv=None, fair=None, d=None):
+def plan(listing, inv=None, fair=None, d=None, listed=()):
     """("store" | "take" | "swap", [steps]) for now, or (None, []): see to_store / to_take / to_swap (listing: our store
-    is set up next)."""
+    is set up next; listed: our standing store's rows, standing)."""
     import storage
     inv = storage._inventory() if inv is None else inv
     if inv is None:
@@ -324,7 +380,7 @@ def plan(listing, inv=None, fair=None, d=None):
     if puts:
         return "store", puts
     if listing and storage.used(d):
-        takes = to_take(inv, d["tabs"], fair, free=free, skip=storage.refused())
+        takes = to_take(inv, d["tabs"], fair, free=free, skip=storage.refused(), listed=listed)
         if takes:
             return "take", takes
     if storage.used(d) and misplaced(inv, d["tabs"], storage.refused()):
@@ -378,11 +434,20 @@ def tick(hwnd, log=print, listing=False, stop=None):
     if time.time() < _RETRY_AT[0]:
         return None
     kind, steps = plan(listing)
+    listed = ()
+    if kind == "take":   # (our store standing from before this runner: its rows counted, no trip for nothing)
+        listed = standing(hwnd)
+        if listed == "?":
+            log("=== storage: a take planned, but our store stands and its rows aren't known: left till it closes")
+            return None   # (the runner takes the standing store over next, store.open_own; no tick while it stands)
+        listed = listed or ()
+        if listed:
+            kind, steps = plan(listing, listed=listed)
     if not kind:
         return None
     inv0 = storage._inventory()
     fair = fair_of()
-    mine, gear = tab_counts(inv0), gear_count(inv0, fair)
+    mine, gear = tab_counts(inv0), gear_count(inv0, fair) + sum(1 for iid in listed if is_gear(iid))
     room = sum(1 for st in steps if st[5] == "room") if kind == "take" else 0
     fill = kind == "take" and any(st[5] == "tabs" for st in steps)   # (the four tabs' rule, each back to UP_TO)
     why = (f"{', '.join(misplaced(inv0, storage.contents()['tabs'], storage.refused()))}: equipment or star sets stored "
@@ -392,8 +457,9 @@ def tick(hwnd, log=print, listing=False, stop=None):
         if kind == "store" else \
         "; ".join(([f"the rest of {len([st for st in steps if st[5] == 'rest'])} stacks we list"]
                    if any(st[5] == "rest" for st in steps) else [])
-                  + ([f"{gear} equipment and stars held that our store would list (under {GEAR_MIN}): the cheapest stored "
-                      f"out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
+                  + ([f"{gear} equipment and stars held that our store would list"
+                      + (f" ({sum(1 for iid in listed if is_gear(iid))} in our standing store)" if listed else "")
+                      + f" (under {GEAR_MIN}): the cheapest stored out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
                    if any(st[5] == "gear" for st in steps) else [])
                   + ([f"{sum(mine.values())} items in the four tabs (under {LIST_MIN}), {storage.used()} stored: the "
                       f"scrolls, then Etc, then NX out, the cheapest first, to {LIST_MIN}"] if fill else []))

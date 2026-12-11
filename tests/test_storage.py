@@ -497,6 +497,62 @@ traders.STATUS.update(_st)
 checks.append(("full_tab: Use 30 (its store's rows counted) and 15 free in storage: use; Use 29: none; storage full: none",
                _ft, ["use", None, None]))
 
+# our store standing from before the runner started: its rows held for the take rules, so no trip for nothing (owner,
+# 2026-12-10: "it shouldn't go to storage if it doesn't need to do a storage transaction": Counterfeits at 19:30 planned
+# "take 12" holding 6 pieces with 15 in its standing store, closed it at the storage, and took 0 out)
+_sd_held = {"equip": {k + 1: [1000100 + k, 1] for k in range(6)}}                       # 6 pieces held, 100k-105k
+_sd_kept = {"equip": [{"item_id": 1000300 + k, "units": 1} for k in range(12)]}         # 12 stored, 300k-311k
+_sd_store = [1000110 + k for k in range(12)] + [2040001, 2040002, 2040003]               # 12 pieces and 3 scrolls listed
+checks.append(("6 held, 12 pieces in our standing store: nothing taken out",
+               sp.to_take(_sd_held, _sd_kept, gfair, listed=_sd_store), []))
+checks.append(("... the store sold down to 6 pieces: the 6 cheapest stored out",
+               [(s[2], s[5]) for s in sp.to_take(_sd_held, _sd_kept, gfair, listed=_sd_store[6:])],
+               [(1000300 + k, "gear") for k in range(6)]))
+_sd_saved = sp.standing
+_sd_got = []
+for _sd in (None, _sd_store, _sd_store[6:], "?"):
+    sp.standing = lambda hwnd, _v=_sd: _v
+    _got, _logs = _trip(_sd_held, _sd_kept, listing=True)
+    _sd_got.append((_got and _got[0], _logs[0][:21] if _logs else None))   # (the planned count: the trip's own
+    #                                       count differs here, the store's rows don't come back to this fake inventory)
+sp.standing = _sd_saved
+checks.append(("tick, a seller at its start: no store standing: take 12; 12 pieces standing: no trip, nothing logged; "
+               "6 standing: take 6; standing, rows not known: no trip (logged)",
+               _sd_got, [("take", "=== storage: take 12 "), (None, None), ("take", "=== storage: take 6 ("),
+                         (None, "=== storage: a take p")]))
+# standing(): our own store's window up: the rows it opened with, less the units sold since it opened, row by row
+import store as _store  # noqa: E402
+import store_policy as _spol  # noqa: E402
+import types as _types  # noqa: E402
+from datetime import datetime as _dt  # noqa: E402
+_sd_dir = tempfile.mkdtemp(prefix="mm_standing_")
+_sd_saved = (sys.modules.get("shop_reader"), _store.is_own_store, _spol.OPEN_ROWS, _spol.STORE_SALES)
+_spol.OPEN_ROWS, _spol.STORE_SALES = os.path.join(_sd_dir, "rows.json"), os.path.join(_sd_dir, "sales.jsonl")
+_T = 1_800_000_000.0
+json.dump({"opened_at": _T, "rows": [{"item_id": i, "quantity": q, "sold": False}
+                                     for i, q in ((1000100, 1), (1000101, 1), (1000102, 1), (2040001, 5), (2070001, 1))]},
+          open(_spol.OPEN_ROWS, "w"))
+with open(_spol.STORE_SALES, "w") as _f:
+    for _iid, _u, _dt_s in ((2070001, 1, -60), (1000101, 1, 30), (2040001, 3, 40)):   # (the star set's: before it opened)
+        _f.write(json.dumps({"item_id": _iid, "units": _u, "at": _dt.fromtimestamp(_T + _dt_s).astimezone().isoformat()}) + "\n")
+_sd_out = []
+for _anchor, _own in (((10, 10), True), ((10, 10), False), (None, True)):
+    sys.modules["shop_reader"] = _types.SimpleNamespace(grab=lambda h: None, find_anchor=lambda f, _a=_anchor: _a)
+    _store.is_own_store = lambda f, a, _o=_own: _o
+    _sd_out.append(sp.standing(None))
+os.remove(_spol.OPEN_ROWS)
+sys.modules["shop_reader"] = _types.SimpleNamespace(grab=lambda h: None, find_anchor=lambda f: (10, 10))
+_store.is_own_store = lambda f, a: True
+_sd_out.append(sp.standing(None))
+if _sd_saved[0] is None:
+    sys.modules.pop("shop_reader", None)
+else:
+    sys.modules["shop_reader"] = _sd_saved[0]
+_store.is_own_store, _spol.OPEN_ROWS, _spol.STORE_SALES = _sd_saved[1:]
+checks.append(("standing: ours: the rows less the piece sold and 3 of 5 scrolls (the star set sold before it opened "
+               "stands); another's shop window: None; no window: None; ours, no rows file: '?'",
+               _sd_out, [[1000100, 1000102, 2040001, 2070001], None, None, "?"]))
+
 for what, got, want in checks:
     ok = got == want
     fails += not ok

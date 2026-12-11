@@ -1865,3 +1865,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      and slots left) read in the last 60 minutes; nothing to compare against: bought as now; an NPC order not judged. The
      Buyers tab's low column and section now show the 60-minute low ("Low 60m"). The stores' list price (list_rule,
      30-minute window, 2.5% / 5%) is unchanged.
+
+175. **No storage trip while our standing store already holds what the take-out would bring (2026-12-10 ~20:00 CST,
+     linux-home-2).** Owner: "feel like i just saw on restart the account go to storage and then did nothing. it shouldn't
+     go to storage if it doesn't need to do a storage transaction. check that". At the 19:30 restarts Counterfeits
+     planned "take 12" (6 pieces held, 15 more in its store still standing from before) and Brahma "take 2"; the walk
+     closed each store, its rows came back, and both took 0 out, then set the store up again elsewhere. Now a take-out
+     planned while our own store's window is up counts that store's rows as held (storage_policy.standing: the rows it
+     opened with, less the units sold since): no trip unless it is still short; the runner takes the standing store over
+     instead. Rows not known: no trip till the store closes.
