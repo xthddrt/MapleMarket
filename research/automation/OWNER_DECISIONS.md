@@ -1838,3 +1838,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      and a tab was stored down only at 26+, so one order could fill it from 25. Now (storage_policy): a tab is stored down
      at 21+ (under 10 free of its 30) to 15; take-outs never fill a tab past 20; a store standing with a 30-slot tab full
      (its rows counted) while storage has room is closed, stored, set up again (full_tab, at most every 30 min).
+172. **Storage takes out and keeps only equipment our store would list (2026-12-10 ~20:00 CST, linux-home-2).** Owner, on
+     which equipment isn't listed and why: "yes" (to fixing the take-out) "but i see that its not listing just the 18
+     equipments but also scrolls so whats going on there". At 19:00 Counterfeits held 17 pieces, 4 of them NPC Blue Sauna
+     Robes and 2 copies without a price, so storage took 1 out (to "18") and the store listed 6 scrolls while ~2.4M of
+     priced equipment (a 830,000 Sai, a 325,000 Pan Lid, ...) stayed stored; Brahma and Illusionists the same. Now
+     (storage_policy.listable): equipment and star sets count toward GEAR_MIN (18) and are taken out only when our store
+     would list them: a fair known, not on the hold list, equipment not an NPC copy (store.cheap_equip / npc_only); where
+     a tab is at OVER (20) already, a held copy it wouldn't list is stored first to make room ("room"); storing down and
+     the swaps at storage put those in before any listable piece. Kept: the cheapest listable stored out first and the
+     dearest stored first (owner, 2026-12-09: "we try to list the cheapest items first. so we store the most expensive
+     ones"); asked whether equipment should go the other way.

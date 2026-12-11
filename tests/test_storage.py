@@ -160,7 +160,8 @@ checks.append(("... with 5 equipment held too: the full 13 (33 - 13 = 20 left)",
 # the store's first pick is equipment and stars (owner, 2026-12-09 22:20: "all the equipments (all 18 if you can) pull
 # from storage to get to 18 if you need"; "we try to list the cheapest items first. so we store the most expensive ones")
 eq = lambda n, base=1: {"equip": {k + 1: [1000000 + base + k, 1] for k in range(n)}}   # noqa: E731
-gfair = lambda i, rec=None: 1000 * (i % 1000)   # noqa: E731
+gfair = lambda i, rec=None: 1000 * (i % 1000) + (100_000 if i // 1_000_000 == 1 else 0)   # noqa: E731  (equipment over
+#  store.NPC_EQUIP_MAX: listed, not an NPC copy, decision 172)
 checks.append(("a seller about to list, Equip 28: the 10 dearest stored, the 18 cheapest kept for its store",
                ids(sp.to_store(eq(28), gfair, keep=18, keep_gear=18)), [1000000 + k for k in range(28, 18, -1)]))
 checks.append(("... the buyer (not listing), Equip 28: down to 15 as before", len(sp.to_store(eq(28), gfair)), 13))
@@ -434,9 +435,51 @@ fails = 0
 _held = {"use": {k + 1: (2040100 + k, 1) for k in range(18)}, "equip": {}, "setup": {}, "etc": {}}
 _kept = {"use": [{"item_id": 2070000 + k, "units": 500} for k in range(10)],
          "equip": [{"item_id": 1000200 + k, "units": 1} for k in range(5)]}
-_tk = sp.to_take(_held, _kept, lambda i, r=None: 1000)
+_tk = sp.to_take(_held, _kept, lambda i, r=None: 100_000)
 checks.append(("Use 18, no gear held, 10 star sets and 5 pieces stored: the 5 pieces and 2 star sets out (Use to 20, not 28)",
                (sum(1 for s in _tk if s[0] == "equip"), sum(1 for s in _tk if s[0] == "use")), (5, 2)))
+# only what our store would list counts toward the 18 and comes out; the rest is stored first to make room (owner,
+# 2026-12-10, decision 172: "its not listing just the 18 equipments but also scrolls"): Counterfeits at 19:00 held 11
+# priced pieces, 4 NPC Blue Sauna Robes and 2 copies without a price (17 "held"), took 1 out and listed 6 scrolls while
+# an 830,000 Sai and a 325,000 Pan Lid stayed stored
+_cf = {1000100 + k: 100_000 + 10_000 * k for k in range(11)}                                  # 11 listed pieces
+_cf.update({1000200 + k: 49_999 for k in range(4)})                                           # 4 NPC copies
+_cf.update({1000300 + k: 80_000 + 50_000 * k for k in range(8)})                              # 8 stored, 80k-430k
+_cf.update({**{1000400 + k: 50_000 for k in range(3)}, 2070001: 2_900_000})               # 3 NPC stored; a Tobi
+_cff = lambda i, r=None: _cf.get(i)   # noqa: E731  (1000500, 1000501: no price)
+_cf_inv = {"equip": {**{k + 1: [1000100 + k, 1] for k in range(11)}, **{k + 12: [1000200 + k, 1] for k in range(4)},
+                     16: [1000500, 1], 17: [1000501, 1]},
+           "use": {1: [2070001, 1000], **{k + 2: [2040100 + k, 1] for k in range(10)}}}
+_cf_sto = {"equip": [{"item_id": 1000400 + k, "units": 1} for k in range(3)]
+           + [{"item_id": 1000300 + k, "units": 1} for k in range(8)][::-1]}
+checks.append(("listable: a priced piece, a star set; not an NPC copy, one without a price, one on the hold list",
+               [sp.listable(i, None, _cff) for i in (1000100, 2070001, 1000200, 1000500)]
+               + [sp.listable(next(iter(__import__("trade_items").HOLD_IDS)), None, lambda i, r=None: 10 ** 7)],
+               [True, True, False, False, False]))
+checks.append(("Counterfeits 19:00: 12 listable held (17 pieces + the Tobi), so 6 out, the cheapest listable first: 3 into "
+               "Equip 17 -> 20, then each of 3 more after an NPC or unpriced copy stored for room; no NPC copy out",
+               [(s[2], s[5]) for s in sp.to_take(_cf_inv, _cf_sto, _cff)],
+               [(1000300, "gear"), (1000301, "gear"), (1000302, "gear"),
+                (1000200, "room"), (1000303, "gear"), (1000201, "room"), (1000304, "gear"),
+                (1000202, "room"), (1000305, "gear")]))
+checks.append(("... storage full: no room made, only the 3 that fit", [s[5] for s in sp.to_take(_cf_inv, _cf_sto, _cff, free=0)],
+               ["gear"] * 3))
+checks.append(("... the game won't store the NPC copies: the unpriced ones make the room",
+               [s[2] for s in sp.to_take(_cf_inv, _cf_sto, _cff, skip={1000200, 1000201, 1000202, 1000203}) if s[5] == "room"],
+               [1000500, 1000501]))
+checks.append(("gear_count: 18 held, 12 our store would list", (sp.gear_count(_cf_inv), sp.gear_count(_cf_inv, _cff)), (18, 12)))
+checks.append(("at storage: an NPC copy held goes in for a listable one stored, never the other way round",
+               [(x[2], x[5]) for x in sp.to_swap({"equip": {1: [1000200, 1], 2: [1000100, 1]}},
+                                                {"equip": [{"item_id": 1000301, "units": 1}, {"item_id": 1000400, "units": 1}]},
+                                                _cff)],
+               [(1000200, 1000301)]))
+checks.append(("a seller listing, Equip 24 (17 listable, 4 NPC, 2 unpriced, 1 more): the 6 it wouldn't list stored first, "
+               "its 18 listable kept",
+               sorted(x[2] for x in sp.to_store({"equip": {**_cf_inv["equip"], 18: [1000300, 1], 19: [1000301, 1],
+                                                           20: [1000302, 1], 21: [1000303, 1], 22: [1000304, 1],
+                                                           23: [1000305, 1], 24: [1000306, 1]}},
+                                                _cff, keep=18, keep_gear=18)),
+               sorted([1000200, 1000201, 1000202, 1000203, 1000500, 1000501])))
 # a full tab while our store stands: closed for storage (task_runner), not when storage is full or the tab has room
 import traders  # noqa: E402
 _st, _ct = dict(traders.STATUS), storage.contents
