@@ -1920,3 +1920,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      17.0M sets refused by the line even on that night's 21.75M fair), the Gloves Attack Scroll: Intermediate 1 more
      (1.48M, 12-05), 68 equipment items' month none changed, the clean CR2 Work Gloves 3 more (480k-650k, fair a day later
      650k-848k).
+
+180. **mini-5.3 and mini-5.4 swap scraper sets (2026-12-10 night, linux-home-1).** The PCs tab showed mini-5.4 (set 2)
+     crawling since ~10:00 CST and mini-5.3 (set 1) stopped; owner: "the one row swap it you knwo wahts runnign into its
+     acutal runnign set". SCRAPER_SETS: mini-5-11 (mini-5.4) is set 1 (8 PM to 8 AM Regina), mini-5-10 (mini-5.3) set 2.

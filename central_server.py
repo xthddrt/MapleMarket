@@ -1498,15 +1498,17 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-10", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
+    {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9"},   # set 1: mini-1.1, mini-2.1,
-    #   mini-3.2, mini-4.3, mini-5.3, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B, home-1-C,
+    #   mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B, home-1-C,
     #   home-1-E (the ones resting 12-09 noon to midnight)
-    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-11", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
+    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-10", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
      "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G"})   # set 2: mini-1, mini-2, mini-3.1, mini-4.2,
-#       mini-5.4, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F, home-1-G (owner,
+#       mini-5.3, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F, home-1-G (owner,
 #       2026-12-10 00:00 Regina: "everything that was running for last 12 hours is one and the other is the other": the
-#       ones that crawled 12-09 13:10 to midnight, then rest as the others take the night)
+#       ones that crawled 12-09 13:10 to midnight, then rest as the others take the night). mini-5.3 and mini-5.4 swapped
+#       to the sets they run in (owner, 2026-12-10: "the one row swap it you know whats running into its actual running
+#       set": mini-5.4 crawls the night, mini-5.3 the day)
 TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order; Illusionists and Brahma were the two in
 #   on 2026-12-07, so Illusionists leaves first, at 8 AM Regina, and Counterfeits comes in)
 TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", "linux-home-2-D": "Counterfeits"}
