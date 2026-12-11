@@ -2474,9 +2474,18 @@ def clear_leftovers(hwnd, log=print):
     import room_crawler
     if room_crawler.dismiss_popup(hwnd):
         log("  closed a message box left open")
-    if sr.find_anchor(sr.grab(hwnd)) is not None:
-        log("  a shop window was left open: closing it")
-        room_crawler.leave_shop(hwnd)
+    f = sr.grab(hwnd)
+    a = sr.find_anchor(f)
+    if a is not None:
+        import store
+        if store.is_own_store(f, a):   # (our own store: CLOSE STORE and its confirmation, store.close_store; Esc and LEAVE
+            # STORE left its "close the store?" box up and the runner stuck on it: owner, 2026-12-10 18:41, a restart)
+            log("  our store was open: closing it" + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"))
+            if room_crawler.dismiss_popup(hwnd):
+                log("  closed a message box left open")
+        else:
+            log("  a shop window was left open: closing it")
+            room_crawler.leave_shop(hwnd)
     f = sr.grab(hwnd)
     if channel.find_window(f) or channel.menu_open(f):
         log("  the channel window or game menu was left open: closing it")
