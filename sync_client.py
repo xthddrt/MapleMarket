@@ -922,6 +922,9 @@ def run(once=False, accept_deletions=False, parent=None):
             raise _Stopped()
         signal.signal(signal.SIGTERM, _term)
     try:
+        if not once:   # (freed memory handed back every minute: a round's rows and readings, 25 -> 129 MB on :10 after
+            import mem_trim   # 9 h, 2026-12-11; owner, 2026-12-11: "Yes, build them". Inside the try: a stop while
+            mem_trim.start()  # its thread starts still gets the last round)
         return _loop(cfg, once, accept_deletions, parent)
     except _Stopped:
         _last_round(cfg, accept_deletions, "stopped")

@@ -34,6 +34,7 @@ offer is bought whole, every bundle, or as much as our mesos pay for (owner, 202
 when it has one (owner, 2026-10-11: no stock limit, stock_cap None; strategy.CAP_FRAC). With one, "held" is what this
 PC bought of it in the last 12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
 """
+import collections
 import json
 import os
 import queue
@@ -51,6 +52,7 @@ import buy_rule
 import equip_feed
 import equip_value
 import sync_client
+import mem_trim
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DRY_LOG = os.path.join(ROOT, "logs", "would_buy.jsonl")
@@ -332,6 +334,54 @@ def feed():
     return _feed["items"]
 
 
+class TextItems:
+    """The equipment table's items, each kept as its JSON text and parsed when it's looked up (owner, 2026-12-11: "what
+    is using all that memory [in the runner]. and what is actually needed vs we can cut or tighten" / "Yes, build
+    them"): parsed whole, the table took 65-78 MB in every runner for 12 MB of text (860 items, 27,000 stat groups),
+    and every use reads one item: .get(str(item_id)) (equip_feed.decide, store.equip_fair). The last KEEP items looked
+    up stay parsed (a page's offers ask for the same item again). The groups are read, never changed."""
+    KEEP = 64
+
+    def __init__(self, items):
+        self._text = {k: json.dumps(v, separators=(",", ":")).encode() for k, v in items.items()}
+        self._parsed = collections.OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key, default=None):
+        with self._lock:
+            v = self._parsed.get(key)
+            if v is not None:
+                self._parsed.move_to_end(key)
+                return v
+        text = self._text.get(key)
+        if text is None:
+            return default
+        v = json.loads(text)
+        with self._lock:
+            self._parsed[key] = v
+            while len(self._parsed) > self.KEEP:
+                self._parsed.popitem(last=False)
+        return v
+
+    def __getitem__(self, key):
+        v = self.get(key)
+        if v is None:
+            raise KeyError(key)
+        return v
+
+    def __contains__(self, key):
+        return key in self._text
+
+    def __iter__(self):
+        return iter(self._text)
+
+    def __len__(self):
+        return len(self._text)
+
+    def keys(self):
+        return self._text.keys()
+
+
 _EQUIP_LOCK = threading.Lock()   # (one pull at a time; a caller during a pull waits for it: the trip's background pull
                                  # left the table None to the store's NPC check meanwhile, which then took every piece
                                  # of equipment for an NPC sale, 2026-11-29 07:51)
@@ -352,7 +402,9 @@ def _equip_table():
             t, lm = sync_client.get_new(sync_client.load_config(), "/api/equip-feed",
                                         _equip.get("lm") if _equip["table"] else None, timeout=FEED_TIMEOUT_S)
             if t is not None:   # (None: the copy we hold is the server's)
-                _equip["table"], _equip["lm"] = t, lm
+                _equip["table"], _equip["lm"] = dict(t, items=TextItems(t.get("items") or {})), lm
+                del t
+                mem_trim.trim(force=True)   # (the whole table was parsed once to split it: handed back)
         except Exception as e:   # keep the last one (its age decides)
             note(f"couldn't pull the equipment feed ({type(e).__name__}: {e})")
     t = _equip["table"]

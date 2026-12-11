@@ -7,6 +7,7 @@ Usage:
 import argparse
 import bisect
 import concurrent.futures
+import copy
 import difflib
 from collections import Counter
 import hashlib
@@ -189,25 +190,48 @@ def _local_setting(key, default):
 
 OCR_THREADS = {"intra_op_num_threads": int(_local_setting("ocr_threads", 2 if sys.platform == "darwin" else 4)),
                "inter_op_num_threads": 1}
-ocr = CachedOCR("ocr", RapidOCR(use_cls=False, **OCR_THREADS))   # shop text is never rotated, so skip the angle classifier
+# One set of OCR models for every reader (owner, 2026-12-11: "what is using all that memory [in the runner]. and what
+# is actually needed vs we can cut or tighten" / "Yes, build them"): the readers differed only in their detector's size
+# settings, yet each loaded its own copy of the same models (~35 MB a reader, 2 in every runner and 2 more for the
+# tooltip workers when stats are read from the screen). A reader is now _ENGINE's models with its own detector settings
+# and per-read state (TextDetector keeps its preprocessing on itself for each read); onnxruntime runs one session from
+# several threads at once. The angle classifier (use_cls=False: shop text is never rotated) is never called: dropped.
+_ENGINE = RapidOCR(use_cls=False, **OCR_THREADS)
+_ENGINE.text_cls = None
+
+
+def same_models(limit_type=None, limit_side_len=None):
+    """A reader sharing _ENGINE's loaded models, its detector sized by limit_type / limit_side_len (RapidOCR's
+    det_limit_type / det_limit_side_len; None: _ENGINE's)."""
+    e = copy.copy(_ENGINE)
+    e.text_det = copy.copy(_ENGINE.text_det)
+    e.text_det.postprocess_op = copy.copy(_ENGINE.text_det.postprocess_op)   # (a read's box_thresh / unclip_ratio set it)
+    if limit_type is not None:
+        e.text_det.limit_type = limit_type
+    if limit_side_len is not None:
+        e.text_det.limit_side_len = limit_side_len
+    return e
+
+
+ocr = CachedOCR("ocr", same_models())
 # For one small strip of text: by default OCR enlarges every image to at least 736px before
 # looking for text, which costs ~0.7s even for a tiny crop. This instance doesn't (~80ms).
-ocr_small = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max", det_limit_side_len=2000, **OCR_THREADS))
+ocr_small = CachedOCR("ocr_small", same_models("max", 2000))
 # Tooltip stats are read on background threads while the cursor moves on to the next item, each
-# thread with its own engine (same settings and cache name as ocr_small, so results are identical).
+# thread with its own reader (same settings and cache name as ocr_small, so results are identical).
 # Two at once: with one, the tooltips hovered on a page queued up, and the end of the page waited.
 STATS_WORKERS = int(_local_setting("stats_workers", 2))
 
 
 class PerThreadOCR:
-    """A separate OCR engine for each thread that uses it (engines aren't shared between threads)."""
+    """A separate OCR reader for each thread that uses it (a reader's per-read state isn't shared between threads; its
+    models are: same_models)."""
     def __init__(self):
         self.local = threading.local()
 
     def engine(self):
         if getattr(self.local, "ocr", None) is None:
-            self.local.ocr = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max", det_limit_side_len=2000,
-                                                             **OCR_THREADS))
+            self.local.ocr = CachedOCR("ocr_small", same_models("max", 2000))
         return self.local.ocr
 
     def __call__(self, *args, **kwargs):

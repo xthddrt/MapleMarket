@@ -53,7 +53,9 @@ sync_client.configured, sync_client.load_config = (lambda: True), (lambda: {})
 buyer._equip.update(table=None, pulled=0.0)
 threading.Thread(target=buyer.equip_table, daemon=True).start()
 time.sleep(0.05)   # (the pull under way)
-checks.append(("a check during the background pull waits for it: the table, not None", buyer.equip_table() is table, True))
+got = buyer.equip_table()   # (the pulled table, its items kept as text since 2026-12-11: buyer.TextItems; its meta as sent)
+checks.append(("a check during the background pull waits for it: the table, not None",
+               got is not None and got["meta"] is table["meta"], True))
 sync_client.get_new, sync_client.configured, sync_client.load_config = saved
 
 # Time-limited never bought (owner, 2026-11-29: "make the solution very simple"; OWNER_DECISIONS 34): a pet's life in the

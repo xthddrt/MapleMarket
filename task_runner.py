@@ -194,6 +194,8 @@ class HangWatchLog:
 sys.stdout = sys.stderr = HangWatchLog()
 import threading as _threading   # noqa: E402
 _threading.Thread(target=_hang_watch, name="hang watch", daemon=True).start()
+import mem_trim   # noqa: E402  (freed memory handed back to the system every minute: OCR's buffers, the feeds; owner, 2026-12-11)
+mem_trim.start()
 faulthandler.enable(file=log)   # (a real crash, e.g. an access violation, still says where it was)
 print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" (by the {os.environ['MM_STARTED_BY']})"
                                                         if os.environ.get("MM_STARTED_BY") else ""))
