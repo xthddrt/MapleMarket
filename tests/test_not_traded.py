@@ -40,7 +40,8 @@ got, notes = store.plan({"etc": [{"slot": 0, "name": "Iron Ore", "count": 5, "it
 assert [e["name"] for e in got] == ["Mushmom Spore"], got   # (the cut one we didn't buy: kept, not listed)
 assert "Iron Ore: on the not-traded list (not_traded.json): not listed" in notes, notes
 inv = {"use": [{"item_id": cut, "name": "cut", "count": 2, "slot": 3}, {"item_id": kept, "name": "kept", "count": 1, "slot": 4}]}
-assert store.npc_bound(inv) == [("use", "cut", 2, 1)], store.npc_bound(inv)
+assert store.npc_bound(inv) == [("use", "cut", 2, 1, 3)], store.npc_bound(inv)   # (its slot last: npc_trip sells
+#  an equipment copy by its place)
 
 # The Buyers tab's "no order" rows leave the cut scrolls out (owner, 2026-12-06: "update the buyer tab so those ones cut
 # don't show up anymore either")

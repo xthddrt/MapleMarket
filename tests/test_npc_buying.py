@@ -117,7 +117,7 @@ cheap = {"slot": 0, "name": "Cheap Hat", "count": 1, "item_id": 1040067, "copy":
 checks.append(("equipment of fair 60,000 or less: to an NPC (npc_sell, npc_bound); 60,001 or unpriced: not",
                (store.NPC_EQUIP_MAX, store.npc_sell("equip", 1040067, {"k": 1}), store.npc_sell("equip", 1040067, {"k": 2}),
                 store.npc_sell("equip", 1040067, {"serial": "2222222222bbbbbb"}), store.npc_bound({"equip": [cheap]})),
-               (60_000, True, False, False, [("equip", "Cheap Hat", 1, 7000)])))
+               (60_000, True, False, False, [("equip", "Cheap Hat", 1, 7000, 0)])))
 # the formula's fair decides, never the credible low's (owner, 2026-12-10, decision 173: four clean Blue Sauna Robes at
 # formula 115,000 went to an NPC at 5,400 on a credible low of 49,999)
 store._equip_price = lambda iid, copy, ours=(): {1: {"fair": 49_999.0, "fair_formula": 115_000.0},
@@ -188,7 +188,7 @@ checks.append(("249 ores (24,900 at the NPC): no trip", (npc_trip.sell_held(None
                (0, [])))
 store.server_tab = inv(250)
 checks.append(("250 ores (25,000): the trip, every unit", (npc_trip.sell_held(None, log=lambda m: None), trips),
-               (24900, [[("etc", "Orihalcon Ore", 250, 100)]])))
+               (24900, [[("etc", "Orihalcon Ore", 250, 100, 0)]])))
 
 bad = 0
 for name, g, want in checks:

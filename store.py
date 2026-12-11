@@ -691,13 +691,14 @@ def bought_for():
 
 
 def npc_bound(inventory, listing=()):
-    """[(tab, name, units, NPC price each)] of what we hold that we sell to an NPC (npc_sell), from plan()'s inventory:
+    """[(tab, name, units, NPC price each, slot)] of what we hold that we sell to an NPC (npc_sell), from plan()'s inventory
+    (slot: its place there - 1, server_tab's: an equipment copy is sold by its place, npc_trip._equip_row):
     the Equip, Use, Setup and Etc tabs; not what plan()'s listing puts in the store (an NPC buy listed in a slot nothing
     else needed: owner, 2026-11-29, "if it ever gets listed then list it")."""
     import buyer
     kept = {(e["tab"], e["slot"]) for e in listing}
     ours = [s["copy"]["serial"] for s in inventory.get("equip") or [] if (s.get("copy") or {}).get("serial")]
-    return [(tab, s["name"], s.get("count") or 1, buyer.npc_price(s["item_id"]))
+    return [(tab, s["name"], s.get("count") or 1, buyer.npc_price(s["item_id"]), s.get("slot"))
             for tab in ("equip", "use", "setup", "etc") for s in inventory.get(tab) or []
             if s.get("item_id") is not None and s["item_id"] not in trade_items.HOLD_IDS
             and (tab, s.get("slot")) not in kept

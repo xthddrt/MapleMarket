@@ -42,6 +42,20 @@ WHEEL_SETTLE_S = 0.3            # the list redrawn after a notch
 MATCH = 0.8                     # a row's name this alike (difflib) is the item
 MISSING_S = 6 * 3600            # an item the list didn't show even scrolled: no trip for it for this long (it stays
                                 # held; a runner restart tries it again)
+# The shop's Buy Back tab (owner, 2026-12-10: "go back to the npc and buy it back ... double click to get it back"): what
+# we sold this NPC, top to bottom as the game server lists it (packet_shop.parse_npc_shop: each copy's own record), on the
+# NPC's side of the shop. Illusionists' clicks there, 2026-12-10 19:33-19:36: 4 Blue Sauna Robes and a
+# Black Napoleon bought back, each a double-click on its row and Enter on "Are you sure you want to buy it?".
+BUY_BACK_TAB = (543, 302)       # beside "All", over the NPC's own list
+BB_LIST = (456, 318, 656, 558)  # Buy Back's list: LIST's twin on the NPC's side, 6 rows of 40 px
+BB_WHEEL_AT = (BB_LIST[2] - 8, BB_LIST[3] - 8)
+ROWS, ROW_H = 6, 40             # a shop list's rows in view, and their pitch (a name over its price)
+NAME_DY, NAME_DX = 14, 93       # a row's name line from the row's top, and the click's x from the list's left (the rows'
+                                # names at 332, 372, ... on Illusionists' screen; x 549 on Buy Back's)
+NOTCH_ROWS = 1                  # rows one wheel notch moves a shop's list
+ROW_NAME_MIN = 0.6              # a row's name as read, this alike the game server's name for it (or 4 letters of it and
+                                # more, inside it: a highlighted row read "Robe" for Blue Sauna Robe)
+BUYBACK_LOG = os.path.join(sr.ROOT, "logs", "npc_buybacks.jsonl")
 
 
 class Failed(Exception):
@@ -106,8 +120,11 @@ def to_store(hwnd, log=print):
     time.sleep(0.6)
 
 
+_OPENED = [0.0]   # when open_shop double-clicked the shopkeeper (epoch s): his shop's list comes after it
+
+
 def open_shop(hwnd, log=print):
-    t0 = time.time()
+    t0 = _OPENED[0] = time.time()
     sr.click(hwnd, *SHOPKEEPER, double=True, jitter_x=4, jitter_y=4)
     if not _wait_text(hwnd, SHOP_TOP, "sellitem"):
         raise Failed("the shopkeeper's shop didn't open")
@@ -117,12 +134,12 @@ def open_shop(hwnd, log=print):
 _SCROLLED = {}   # (this trip: notches each tab's list was turned down; trip() clears it)
 
 
-def _wheel(hwnd, down, notches=1):
-    """The mouse wheel over our items' list (the cursor moved there first)."""
+def _wheel(hwnd, down, notches=1, at=WHEEL_AT):
+    """The mouse wheel over a list (our items' unless at says another; the cursor moved there first)."""
     left, top, _, _ = sr.client_rect(hwnd)
     cx, cy = sr.gio.cursor_pos()
-    if abs(cx - left - WHEEL_AT[0]) > 4 or abs(cy - top - WHEEL_AT[1]) > 4:
-        sr.move_mouse(left + WHEEL_AT[0], top + WHEEL_AT[1])
+    if abs(cx - left - at[0]) > 4 or abs(cy - top - at[1]) > 4:
+        sr.move_mouse(left + at[0], top + at[1])
         time.sleep(0.15)
     sr.require_game_in_front()
     (sr.gio.wheel_down if down else sr.gio.wheel_up)(notches)
@@ -168,15 +185,96 @@ def _find_row(hwnd, tab, name, log=print):
     return best[1], best[2]
 
 
-def sell(hwnd, tab, name, units, npc_price, log=print):
+def _rows_seen(hwnd, box):
+    """{row in view: (its name's letters as read, its price as read or None)} of a shop list's rows with a word read:
+    the name line's words left to right, the price the price line's first number (its "Mesos" read "0OS" once)."""
+    rows = {}
+    for w, x, y in sorted(_words(hwnd, box), key=lambda t: t[1]):
+        r, dy = divmod(y - box[1], ROW_H)
+        if not 0 <= r < ROWS:
+            continue
+        name, price = rows.get(r, ("", None))
+        if dy < ROW_H // 2 + 3:
+            name += _letters(w)
+        elif price is None and re.search(r"\d", w):
+            price = int(re.sub(r"\D", "", w))
+        rows[r] = (name, price)
+    return rows
+
+
+def _fits(want, seen):
+    """A row read (seen: _rows_seen's) is the row wanted ((name, price)): nothing read in it says otherwise."""
+    (name, price), (read, p) = want, seen
+    if p is not None and price is not None and p != price:
+        return False
+    w = _letters(name or "")
+    return not read or difflib.SequenceMatcher(None, w, read).ratio() >= ROW_NAME_MIN or (len(read) >= 4 and read in w)
+
+
+def _show_row(hwnd, box, at, rows, k, log=print):
+    """(x, y) to double-click row k of a shop list whose rows the game server told (rows: [(name, price)] top to bottom):
+    the list wheeled to its top, then down until k is in view (NOTCH_ROWS a notch), and the rows the screen shows checked
+    against the server's there: the row wanted read and fitting, none read that doesn't. By the place, not the name
+    (owner, 2026-12-10: the trip sold a Black Napoleon of 270,000 for the one of 100,000 by its name: the first row
+    named so). Raises Failed when the screen doesn't fit."""
+    _wheel(hwnd, False, WHEEL_MAX, at=at)
+    top = 0
+    if k >= ROWS:
+        notches = -(-(k - ROWS + 1) // NOTCH_ROWS)
+        _wheel(hwnd, True, notches, at=at)
+        top = min(notches * NOTCH_ROWS, max(0, len(rows) - ROWS))
+    seen = _rows_seen(hwnd, box)
+    bad = sorted(r for r, v in seen.items() if top + r >= len(rows) or not _fits(rows[top + r], v))
+    if bad or k - top not in seen:
+        raise Failed(f"the list's rows {top + 1}-{top + ROWS} don't read as the game server's ("
+                     + (f"row {top + bad[0] + 1} read {seen[bad[0]]}, is {rows[top + bad[0]] if top + bad[0] < len(rows) else 'none'}"
+                        if bad else f"row {k + 1} not read") + ")")
+    if top:
+        log(f"  {rows[k][0]}: {top} rows down the list")
+    return box[0] + NAME_DX, box[1] + (k - top) * ROW_H + NAME_DY
+
+
+def _equip_row(hwnd, slot, name, log=print):
+    """(x, y) of the equipment copy in our inventory's place slot + 1 on the shop's Equip list (our equipment in its
+    places' order: Illusionists' list 2026-12-10 19:33 was places 1, 2, 5, 6, 8, 10, ...), found by its place (_show_row).
+    Raises Failed: the inventory not known, or that place not holding `name`."""
+    import buyer
+    import packet_shop
+    inv = (packet_shop.inventory_now() or {}).get("equip")
+    if not inv:
+        raise Failed(f"{name}: our inventory isn't known from the game server")
+    held = sorted(p for p in inv if 0 < p < 0x8000)
+    if slot + 1 not in held or packet_shop.item_name(inv[slot + 1][0]) != name:
+        raise Failed(f"{name}: not in inventory place {slot + 1} by the game server")
+    _SCROLLED["equip"] = WHEEL_MAX - 1   # (moved here: _find_row turns it back to the top first)
+    return _show_row(hwnd, LIST, WHEEL_AT, [(packet_shop.item_name(inv[p][0]) or "", buyer.npc_price(inv[p][0]))
+                                            for p in held], held.index(slot + 1), log)
+
+
+def _sold_place(t0_ns):
+    """The inventory place our latest sale to the NPC since t0_ns was of, by our request to the shop, else None (not
+    recorded: a proxy started before its number was named, and client-server not recording)."""
+    got = None
+    import packet_shop
+    f = packet_shop.npc_shop_since(int((_OPENED[0] - 2) * 1e9))
+    if f is not None:
+        got = next((q.get("position") for t, q in reversed(f[0].npc_requests) if t >= t0_ns and q.get("mode") == "sell"),
+                   None)
+    return got
+
+
+def sell(hwnd, tab, name, units, npc_price, slot=None, log=print):
     """Sell every unit of `name` from `tab`: its row found by name (the list turned down while it isn't in view:
-    _find_row), double-clicked, the box's OK (Enter); checked by our mesos on the game server's messages. Returns the
-    mesos it brought."""
+    _find_row), an equipment copy by its place (slot: server_tab's, the inventory's place - 1; _equip_row: copies of one
+    item differ), double-clicked, the box's OK (Enter); checked by our mesos on the game server's messages, and an
+    equipment copy by the place our request named (another copy sold: Failed, the trip stops). Returns the mesos it
+    brought."""
     import packet_shop
     sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
     time.sleep(0.3)
-    x, y = _find_row(hwnd, tab, name, log)
-    before = packet_shop.mesos_now()
+    by_place = tab == "equip" and slot is not None
+    x, y = _equip_row(hwnd, slot, name, log) if by_place else _find_row(hwnd, tab, name, log)
+    before, t0_ns = packet_shop.mesos_now(), time.time_ns()
     sr.click(hwnd, x, y, double=True, jitter_x=3, jitter_y=2)
     if not _wait_text(hwnd, BOX, "sell", timeout=3.0):
         raise Failed(f"no box after double-clicking {name}")
@@ -188,9 +286,107 @@ def sell(hwnd, tab, name, units, npc_price, log=print):
             got = now[1] - before[1]
             ok = got == npc_price * units
             log(f"  sold {units} x {name}: +{got:,} mesos" + ("" if ok else f" (expected {npc_price * units:,})"))
+            place = _sold_place(t0_ns) if by_place else None
+            if place is not None and place != slot + 1:
+                raise Failed(f"sold the copy in inventory place {place}, not {name} in place {slot + 1} (its Buy Back "
+                             "row: tools/npc_buyback.py)")
             return got
         time.sleep(0.1)
     raise Failed(f"no mesos came for {name}")
+
+
+def _mesos(feed, before, timeout):
+    """Our mesos once the game server tells them changed since before ((time_ns, mesos)), else None."""
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            feed.poll()
+        except OSError:
+            pass
+        now = feed.mesos
+        if now and before and now[0] > before[0]:
+            return now[1]
+        time.sleep(0.1)
+    return None
+
+
+def buy_back(hwnd, want, log=print):
+    """In the NPC's shop (open_shop): each Buy Back row want(row) takes (row: packet_shop.parse_npc_shop's, "item" the
+    copy we sold him, with its stats and serial) bought back: the Buy Back tab, its row found by its place in the game
+    server's list (_show_row), double-clicked, the box's OK (Enter); checked by our mesos (down by its price) and our
+    request (that row's index and item). Returns the rows bought. Raises Failed where it stopped (what it bought stays
+    bought)."""
+    import packet_shop
+    got = packet_shop.npc_shop_since(int((_OPENED[0] - 2) * 1e9))
+    if got is None:
+        raise Failed("the shop's list isn't in the game server's messages")
+    feed, _, shop = got
+    own = sum(1 for e in shop if e["item"] is None)
+    rows = [e for e in shop if e["item"] is not None]
+    todo = [e for e in rows if want(e)]
+    if not todo:
+        return []
+    sr.click(hwnd, *BUY_BACK_TAB, jitter_x=3, jitter_y=1)
+    time.sleep(0.4)
+    done = []
+    for e in todo:
+        k = next(i for i, r in enumerate(rows) if r is e)
+        name = packet_shop.item_name(e["item_id"]) or str(e["item_id"])
+        x, y = _show_row(hwnd, BB_LIST, BB_WHEEL_AT, [(packet_shop.item_name(r["item_id"]) or "", r["price"]) for r in rows],
+                         k, log)
+        before, t0_ns = feed.mesos, time.time_ns()
+        sr.click(hwnd, x, y, double=True, jitter_x=3, jitter_y=2)
+        if not _wait_text(hwnd, BOX, "buyit", timeout=3.0):
+            raise Failed(f"no box after double-clicking {name} in Buy Back")
+        sr.press_key("enter")
+        now = _mesos(feed, before, 4.0)
+        if now is None:
+            raise Failed(f"no mesos went for {name}")
+        req = next((q for t, q in feed.npc_requests if t >= t0_ns and q.get("mode") == "buy"), None)
+        if req is not None and (req["index"] != own + k or req["item_id"] != e["item_id"]):
+            raise Failed(f"bought Buy Back row {req['index'] - own + 1} (item {req['item_id']}), not row {k + 1} ({name})")
+        del rows[k]
+        done.append(e)
+        paid = before[1] - now
+        log(f"  bought back {name} {_copy_text(e['item'])}: -{paid:,} mesos"
+            + ("" if paid == e["price"] else f" (its price {e['price']:,})"))
+    return done
+
+
+def _copy_text(item):
+    """A copy's stats and slots, short: "LUK 3, Weapon Def. 23, Accuracy 4, 5 slots"."""
+    return ", ".join(f"{k} {v}" for k, v in (item.get("stats") or {}).items()) + f", {item.get('slots_left', 0)} slots"
+
+
+def sold_by_mistake(row):
+    """True for a Buy Back row (parse_npc_shop's) that is an equipment copy the NPC line no longer sends there: its fair
+    by the formula, by its own stats (store._equip_price's "fair_formula"), over store.NPC_EQUIP_MAX and over what it
+    costs back. (Owner, 2026-12-10: Blue Sauna Robes of 115,000 went to the NPC at 5,400 on a credible low of 49,999,
+    decision 173; a Black Napoleon of 270,000 went for the one of 100,000 meant.)"""
+    import store
+    it = row.get("item") or {}
+    if it.get("kind") != 1:
+        return False
+    try:
+        p = store._equip_price(row["item_id"], it)
+    except Exception:   # noqa: BLE001  (no table: not known)
+        return False
+    f = None if p is None else p.get("fair_formula", p.get("fair"))
+    return f is not None and f > store.NPC_EQUIP_MAX and f > row["price"]
+
+
+def log_buybacks(rows, paid):
+    """One line in BUYBACK_LOG (logs/npc_buybacks.jsonl, kept here: not in git) for a visit that bought rows back."""
+    import packet_shop
+    try:
+        os.makedirs(os.path.dirname(BUYBACK_LOG), exist_ok=True)
+        with open(BUYBACK_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "mesos": -paid,
+                                "items": [{"item_id": r["item_id"], "name": packet_shop.item_name(r["item_id"]),
+                                           "price": r["price"], "serial": r["item"].get("serial"),
+                                           "copy": _copy_text(r["item"])} for r in rows]}) + "\n")
+    except OSError:
+        pass
 
 
 def back_to_market(hwnd, log=print):
@@ -210,7 +406,7 @@ MISSING = {}   # {item name: until (epoch s)}: not on the NPC's list even scroll
 
 
 def trip(hwnd, items, log=print):
-    """items: [(tab, name, units, npc_price)]. The mesos the NPC paid. Raises Failed with where it stopped. An item the
+    """items: [(tab, name, units, npc_price[, inventory slot])]. The mesos the NPC paid. Raises Failed with where it stopped. An item the
     list doesn't show, scrolled to its end (NotListed), is left (MISSING, no trip for it for MISSING_S) and the others
     are still sold (it stopped the whole trip before, every time)."""
     t0 = time.time()
@@ -309,10 +505,10 @@ def sell_held(hwnd, log=print):
         log(f"  the NPC trip waits: no store plan ({type(e).__name__}: {e})")
         return 0
     items = store.npc_bound(inv, listing)
-    left = [n for _, n, _, _ in items if missing(n)]   # (not on the NPC's list last trip: no trip for it yet)
+    left = [it[1] for it in items if missing(it[1])]   # (not on the NPC's list last trip: no trip for it yet)
     if left:
         items = [it for it in items if it[1] not in left]
-    value = sum(units * npc for _, _, units, npc in items)
+    value = sum(it[2] * it[3] for it in items)
     forced = bool(items) and (owner_held() or sell_all_due())   # (nothing the NPC would take: no trip, forced or not)
     if value < store.NPC_TRIP_MIN and not forced:
         if items:
@@ -321,7 +517,7 @@ def sell_held(hwnd, log=print):
     if forced:
         _FORCED_AT[0] = time.time()
     log(f"=== to the NPC first{' (forced: whatever it brings)' if forced and value < store.NPC_TRIP_MIN else ''}: "
-        f"{len(items)} items, {value:,} there: " + ", ".join(f"{u} x {n}" for _, n, u, _ in items))
+        f"{len(items)} items, {value:,} there: " + ", ".join(f"{it[2]} x {it[1]}" for it in items))
     try:
         got = trip(hwnd, items, log)
     except Failed as e:
@@ -332,7 +528,8 @@ def sell_held(hwnd, log=print):
         os.makedirs(os.path.dirname(SALES_LOG), exist_ok=True)
         with open(SALES_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "mesos": got,
-                                "items": [{"tab": t, "name": n, "units": u, "npc_each": p} for t, n, u, p in items]}) + "\n")
+                                "items": [{"tab": t, "name": n, "units": u, "npc_each": p} for t, n, u, p, *_ in items]})
+                    + "\n")
     except OSError:
         pass
     return got

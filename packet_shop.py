@@ -622,6 +622,58 @@ def parse_storage_request(b):
         return {"mode": "close"}
     return {"mode": mode}
 
+
+# ---------- an NPC's shop (npc_trip.py: Henesys's Weapon Store). Read on Illusionists' buy-back, :9 2026-12-10
+# 19:33-19:36 (client-server's full recording): its opening (the shop's 24 items, then 9 Buy Back rows: what we had sold
+# it at 18:17 and 19:17) to its last byte, and 5 buys with their answers (tests/fixtures/npc_buyback_20261210.json).
+NPC_SHOP_COUNT_AT = 21   # u16: the entries, the shop's own items first, then its Buy Back rows (the client's index order)
+NPC_SHOP_ID_AT = 8       # an entry: u32 u32, the item id (u32), ...
+NPC_SHOP_PRICE_AT = 36   # ... its price (u32), ...
+NPC_SHOP_FLAG_AT = 156   # ... u8 1 when the item's own record follows (a Buy Back row: the copy we sold), else 0; stars
+                         # and bullets (RECHARGEABLE) carry a unit price (f64) for the u16 quantity: 6 bytes later
+
+
+def parse_npc_shop(b):
+    """S npc_shop, an NPC's shop as it opens: [{"index": the client's number for it (a buy's request names it),
+    "item_id", "price", "item": the copy's own record as _item reads it (a Buy Back row: what we sold the NPC), None for
+    the shop's own items}], in the client's order: the shop's own items, then the Buy Back rows top to bottom. Raises
+    Unknown on bytes that don't fit or don't end after the last entry."""
+    if len(b) < NPC_SHOP_COUNT_AT + 2 or struct.unpack_from("<H", b, 0)[0] not in packet_numbers.numbers("npc_shop"):
+        raise Unknown("not an NPC shop")
+    n = struct.unpack_from("<H", b, NPC_SHOP_COUNT_AT)[0]
+    off, out = NPC_SHOP_COUNT_AT + 2, []
+    try:
+        for i in range(n):
+            item_id = struct.unpack_from("<I", b, off + NPC_SHOP_ID_AT)[0]
+            price = struct.unpack_from("<I", b, off + NPC_SHOP_PRICE_AT)[0]
+            flag = off + NPC_SHOP_FLAG_AT + (6 if item_id // 10000 in RECHARGEABLE else 0)
+            off, item = flag + 1, None
+            if b[flag] == 1:
+                item, off = _item(b, off)
+                if item["item_id"] != item_id:
+                    raise Unknown(f"entry {i}: its record is item {item['item_id']}, not {item_id}")
+            elif b[flag] != 0:
+                raise Unknown(f"entry {i}: {b[flag]} where a record's flag is")
+            out.append({"index": i, "item_id": item_id, "price": price, "item": item})
+    except (struct.error, IndexError) as e:
+        raise Unknown(f"NPC shop cut short: {e}") from None
+    if off != len(b):
+        raise Unknown(f"{len(b) - off} bytes left after the NPC shop's {n} entries")
+    return out
+
+
+def parse_npc_shop_request(b):
+    """Ours to an NPC's shop (C npc_shop_request): {"mode": "buy", "index" (parse_npc_shop's), "item_id", "units"},
+    {"mode": "sell", "position" (the inventory's, from 1), "item_id", "units"}, {"mode": "leave"}, or {"mode": n}."""
+    mode = b[2] if len(b) > 2 else None
+    if mode in (0, 1) and len(b) >= 11:
+        at, item_id, units = struct.unpack_from("<HIH", b, 3)
+        return {"mode": "buy" if mode == 0 else "sell", "index" if mode == 0 else "position": at, "item_id": item_id,
+                "units": units}
+    if mode == 3:
+        return {"mode": "leave"}
+    return {"mode": mode}
+
 def apply_inventory_ops(inv, b):
     """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
     count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash, 6 Deco), u16 position, then: type 0 (a
@@ -773,6 +825,9 @@ class Feed:
                                    # "opened_at", "at"} (time_ns; an answer replaces its tab's list); None: not told
         self.storage_msgs = []     # his messages (parse_storage): (time_ns, message), oldest first
         self.storage_requests = [] # ours to him (parse_storage_request): (time_ns, request), oldest first
+        self.npc_shop = None       # (time_ns, parse_npc_shop) of the last NPC shop opened; None: none read
+        self.npc_requests = []     # ours to an NPC's shop (parse_npc_shop_request): (time_ns, request), oldest first
+        self.npc_results = []      # its answers (S npc_shop_result): (time_ns, the body after the number, hex)
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -890,6 +945,10 @@ class Feed:
                 self.storage_requests.append((t, parse_storage_request(bytes.fromhex(r["body_hex"]))))
                 del self.storage_requests[:-100]
                 return
+            if cname == "npc_shop_request":
+                self.npc_requests.append((t, parse_npc_shop_request(bytes.fromhex(r["body_hex"]))))
+                del self.npc_requests[:-100]
+                return
             if cname == "move":
                 b = bytes.fromhex(r["body_hex"])
                 if len(b) >= 26 and (self.room_at is None or t > self.room_at):
@@ -904,6 +963,16 @@ class Feed:
             return
         body, op, conn = bytes.fromhex(r["body_hex"]), server_names.get(int(r["opcode"], 16)), (path, r.get("conn"))
         layout = (self.numbers or packet_numbers.for_time(t))["layout"]
+        if op == "npc_shop":
+            try:
+                self.npc_shop = (t, parse_npc_shop(body))
+            except Unknown:
+                pass
+            return
+        if op == "npc_shop_result":
+            self.npc_results.append((t, body[2:].hex()))
+            del self.npc_results[:-100]
+            return
         if op == "storage":
             try:
                 m = parse_storage(body)
@@ -1158,6 +1227,26 @@ def display_feed():
         return None
     f = _display_feed.get(d) or _display_feed.setdefault(d, DisplayFeed(d))
     return f if f.newest() else None
+
+def npc_shop_since(since_ns):
+    """(feed, time_ns, parse_npc_shop) of the NPC shop opened at or after since_ns, from MapleMarket's recording or
+    client-server's full one of this display (a proxy keeps the numbers it started with: one from before they were named
+    has none of it), the newest; None: none read. Its feed then has our requests to it and its answers."""
+    if FEED is None:
+        start(lambda *_: None)
+    best = None
+    for f in (FEED, display_feed()):
+        if f is None:
+            continue
+        try:
+            if f.fresh():
+                f.poll()
+        except OSError:
+            continue
+        if f.npc_shop and f.npc_shop[0] >= since_ns and (best is None or f.npc_shop[0] > best[1]):
+            best = (f, f.npc_shop[0], f.npc_shop[1])
+    return best
+
 
 def mesos_now():
     """(time_ns, our mesos) as the game server last told them (the character's data at a login or channel change, and

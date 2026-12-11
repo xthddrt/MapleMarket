@@ -55,10 +55,18 @@ SETS = [
                 "mob_move": 0x3CF,   # (another player's mob: not seen, no one else there; by its run, -8)
                 # (Shanks's dialog page, "Take this ship and you'll head off to a bigger continent. For 150 Mesos":
                 #  :7's run on, 00:42:52, 269 bytes; 11-24's 0x55b -10, the shop's run)
-                "npc_talk": 0x551},
+                "npc_talk": 0x551,
+                # (an NPC's shop, packet_shop.parse_npc_shop: as it opens, the shop's own items, then its Buy Back rows
+                #  with each copy's own record; then a short answer to each buy or sale. Illusionists :9 in Henesys's
+                #  Weapon Store, 2026-12-10 19:33-19:36, client-server's full recording: one opening, 5 buys back,
+                #  tests/test_npc_buyback.py)
+                "npc_shop": 0x553, "npc_shop_result": 0x554},
                 # (not placed yet: quest (11-24 0x2dc): no quest message in that recording; between runs of -2 and -8)
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x17C,
                 "storage_request": 0xF7,   # (ours to the Storage Keeper: 5 put a slot in, 4 take out, 8 close; the same 52)
+                "npc_shop_request": 0xF6,   # (ours to an NPC's shop: u8 0 buy (u16 the list's index), 1 sell (u16 the
+                                            #  inventory position), 3 leave; the same :9 recording, 12 sales at 18:17 and
+                                            #  19:17, 5 buys back at 19:33-19:36)
                 "shop_buy": 0x17D,   # (its run 0x161..0x1a5 is -5; seen as our store's puts, action 2: Brahma's 16
                                      #  listings at 13:21, each tab, place, bundles and price as listed,
                                      #  tests/test_opcodes_20261209.py; a buy, action 3, not seen yet)
