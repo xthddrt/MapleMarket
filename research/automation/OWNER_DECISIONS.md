@@ -2071,3 +2071,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      stacks come out sacks first, then the cheapest scrolls. The store's display order (store.plan's last sort):
      equipment and stars, NX, then the sacks, then the scrolls, then the rest (Brahma's 23:36 store showed its Black
      Sacks: Mano and Stumpy under its 15 scrolls). Not restarted: on each trader at its next start.
+
+198. **The inventory tab back to its top, looked at and humanized (2026-12-12 ~06:10 CST, linux-home-2).** Owner, Counterfeits'
+     store at 9 of 18 rows: "how come counterfeits in its store is not listing more items like nx", then "ok im ok with
+     the fix now the only consideraiton is the scrolling in put has to be humanized. fast but humanized". Its Deco tab
+     holds 150-161 NX, so its listings left the tab 23+ rows down; the switch back to a tab wheeled 15 notches up,
+     never looked at, which stopped 8+ rows short while the code took it as the top, and every NX pick from 04:23 missed
+     (9 NX x 2 tries; failed clicks also pulled 3 listed items out). store.wheel_to_top: the cursor glides onto the
+     tab's scrollbar, a flick up as far as the tab was left down (store.TAB_ROWS, kept by click_tab) and 4-7 more, or
+     10-16 when that isn't known; a glance at the scrollbar after each flick and another flick till it shows the top
+     (80 notches at most), then a nudge of 3-5 when a glance ended it; each flick a burst at game_io's 0.05-0.09 s a
+     notch, flicks at least game_io's 1.2 s apart. A missed pick (not a buy order's stop) forgets the tab and its rows,
+     so the next pick clicks its tab and wheels it to the top. The scroll down to a slot (show_slot) is as before.
+     On a trader at its next start.

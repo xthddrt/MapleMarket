@@ -212,8 +212,11 @@ def close_inventory(hwnd):
 
 
 def click_tab(hwnd, anchor, tab):
+    if LAST_TAB[0] is not None and LAST_TAB[0] != tab:
+        TAB_ROWS[LAST_TAB[0]] = TAB_ROW[0]   # (the tab left: the game keeps its scroll, mostly; wheel_to_top's first flick)
     dx, dy = TABS[tab]
     sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=TAB_JITTER[0], jitter_y=TAB_JITTER[1])
+    LAST_TAB[0] = tab   # (any tab clicked, the permit's Cash tab too: the next listing's tab clicked again if another)
     TAB_ROW[0] = 0   # (a tab clicked opens at its top: :8, 2026-12-03, Deco scrolled 2 rows, Use, Deco again; not always:
                      #  2026-12-06 one row down, so a listing wheels it to the top too)
     time.sleep(0.3)
@@ -246,27 +249,58 @@ def show_slot(hwnd, anchor, slot):
     return slot - want * COLS
 
 
-TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the first page
+TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the first page (till 2026-12-12: no longer, below)
+TAB_ROWS = {}          # {tab: its row as last left here} (click_tab; forgotten after a missed listing: add_listing)
+TOP_MARGIN = (4, 7)    # notches over the rows a tab was left down: wheel_to_top's first flick
+TOP_FLICK = (10, 16)   # a flick's notches when how far down isn't known, or after a look that saw it short of the top
+TOP_NUDGE = (3, 5)     # one more short flick when the look ended it (a row or three down a long tab reads as the top)
+TOP_MAX_NOTCHES = 80   # past every row of a 300-slot tab (Counterfeits' Deco tab: 161 items, 2026-12-12)
+
+
+def wheel_to_top(hwnd, anchor, rows=None):
+    """The shown tab back to its first rows, looked at (owner, 2026-12-12: Counterfeits' NX not listed; "ok im ok with the
+    fix now the only consideraiton is the scrolling in put has to be humanized. fast but humanized"): the cursor glides
+    onto its scrollbar (BAR_POINT, its place varied), then flicks of the wheel up as a person's: the first as far as the
+    tab was left down (rows, TAB_ROWS) and a few more, or TOP_FLICK when that isn't known; after each a glance at the
+    scrollbar (tab_at_top) and, short of the top, another flick, its notches varied, up to TOP_MAX_NOTCHES; ended by a
+    glance rather than by the rows known, a short nudge more. Each flick a burst (game_io: a notch 0.05-0.09 s after the
+    last), the next not sooner than game_io's gap between bursts (WHEEL_MIN_GAP_S 1.2 s: a notch sooner was lost under
+    Wine). Off Wine (no glance): the rows known and a few more, or TOP_MAX_NOTCHES. Until 2026-12-12 one burst of
+    TAB_TOP_NOTCHES up, never looked at: Counterfeits' Deco tab of 150+ NX, left 23 rows down by its listings, stayed 8
+    down while TAB_ROW said 0, and every NX pick 04:23-05:21 missed (its store opened with 9 of 18)."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + anchor[0] + BAR_POINT[0] + random.randint(-2, 2),
+                  top + anchor[1] + BAR_POINT[1] + random.randint(-15, 15))
+    time.sleep(random.uniform(0.12, 0.25))
+    known = rows is not None
+    n, done, flicks = (rows + random.randint(*TOP_MARGIN)) if known else random.randint(*TOP_FLICK), 0, 0
+    while done < TOP_MAX_NOTCHES:
+        n = min(n, TOP_MAX_NOTCHES - done)
+        sr.gio.wheel_up(n)
+        done, flicks = done + n, flicks + 1
+        if not sr.gio.WINE:
+            if known:
+                break
+        else:
+            time.sleep(random.uniform(0.08, 0.2))   # (the glance)
+            if tab_at_top(hwnd, anchor):
+                if flicks > 1 or not known:
+                    sr.gio.wheel_up(random.randint(*TOP_NUDGE))
+                break
+        n = random.randint(*TOP_FLICK)
+    TAB_ROW[0] = 0
+    time.sleep(random.uniform(0.15, 0.3))
 
 
 def tab_to_top(hwnd, anchor):
     """Scroll the open tab to its first rows (the wheel over its slots): a tab left scrolled down hid the permit's row
     (owner, 2026-10-12 01:08: "the tab was scrolled to the bottom so you had to scroll up to find it")."""
-    if TAB_ROW[0]:   # (scrolled down here: as many rows back up; tab_at_top can't tell a row or two down a long tab)
-        wheel_rows(hwnd, anchor, -TAB_ROW[0])
-        TAB_ROW[0] = 0
+    if TAB_ROW[0]:   # (scrolled down here: that far back up and looked at, wheel_to_top)
+        wheel_to_top(hwnd, anchor, TAB_ROW[0])
         return
     if sr.gio.WINE and tab_at_top(hwnd, anchor):
         return   # (at its top already: no move over the slots, no wheel; owner, 2026-11-27: "useless ... moving mouse")
-    left, top, _, _ = sr.client_rect(hwnd)
-    sr.move_mouse(left + anchor[0] + BAR_POINT[0], top + anchor[1] + BAR_POINT[1])   # (on the scrollbar: BAR_POINT)
-    time.sleep(0.25)   # (the game sees the cursor over the tab before the wheel turns)
-    for _ in range(TAB_TOP_NOTCHES):
-        if sr.gio.WINE and tab_at_top(hwnd, anchor):
-            break   # (the Mac's and Linux's wheel: 1.2 s a notch, so 15 took 17.5 s a tab, 2026-10-16: stopped once at the top)
-        sr.gio.wheel_up()
-        time.sleep(0.04)
-    time.sleep(0.25)
+    wheel_to_top(hwnd, anchor)   # (until 2026-12-12 a notch at a time, 15 at most, each 1.2 s apart)
 
 
 THUMB_AT_TOP = (190, 64)   # (from the inventory's anchor) the scrollbar's blue thumb when the tab shows its first rows
@@ -1813,7 +1847,11 @@ def add_listing(hwnd, e):
     item. just one check at end"). At LIST_PACE of a person's pace."""
     sr.HUMAN_PACE[0] = LIST_PACE
     try:
-        return _add_listing(hwnd, e)
+        ok, why = _add_listing(hwnd, e)
+        if not ok and why != STOPPED:   # (a missed pick: where its tab is scrolled is no longer known, so the next one
+            LAST_TAB[0] = None          #  clicks its tab and wheels it to the top, looked at, wheel_to_top; until
+            TAB_ROWS.clear()            #  2026-12-12 one slip spoiled every later pick of the tab: Counterfeits' 9 NX x 2)
+        return ok, why
     finally:
         sr.HUMAN_PACE[0] = 1.0
 
@@ -1858,10 +1896,10 @@ def _add_listing(hwnd, e):
         time.sleep(sr.human_s(*LIST_PAUSE_S))
     if LAST_TAB[0] != e["tab"]:
         click_tab(hwnd, inv, e["tab"])
-        LAST_TAB[0] = e["tab"]
         # (always wheeled to its top: the scroll is in no packet, and a click doesn't always show the top (:8, 2026-12-06:
-        #  Deco one row down, every drag 5 slots off); owner, 2026-12-06: "Always scroll to top")
-        wheel_rows(hwnd, inv, -TAB_TOP_NOTCHES)
+        #  Deco one row down, every drag 5 slots off); owner, 2026-12-06: "Always scroll to top"; looked at since
+        #  2026-12-12, wheel_to_top: the first flick as far as the tab was left down)
+        wheel_to_top(hwnd, inv, TAB_ROWS.pop(e["tab"], None))
         if held is None:
             park(hwnd)
             time.sleep(0.2)
