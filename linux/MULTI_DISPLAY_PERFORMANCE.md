@@ -51,6 +51,38 @@ which is the lag the owner saw. The Claude desktop app stalled on swap the same 
 6. **One new-to-fm run a display** (9115420): a run stopped by its PID used to leave its stage playing, and the next
    run's stage joined it: two fights pressing keys over each other and twice the CPU.
 
+7. **Nexon's overlay closed once the game is in** (~0.55 GB a game; owner, 2026-12-10): `overlay.py`, called by the
+   login each time it finds the game in. (Before 12-10 it was left: see "What did not".)
+
+## mini-1 (Linux-A), 2026-12-12: toward two scrapers on 8 GB
+
+Owner: "if i were to cut everything that currently uses memory that doesn't need to run and minimize the memory use of
+each wayland, i know i can have two scrapers running in parallel"; each step tested on its own, scraping checked after it.
+Core i5-6500T (4 cores), 7.8 GB RAM, Intel HD 530 (no memory of its own: the game's textures are in the 7.8 GB), a 4 GB
+swap file, no zram. One display (:5) scraping throughout.
+
+One scraper display, measured (cgroup `mm5-runner-*` and the processes in it):
+
+| what                                    | memory                                      |
+|-----------------------------------------|---------------------------------------------|
+| the game (MapleStory.exe), its own      | 1.75 GB                                     |
+| the game's textures (GPU, `/proc/<pid>/fdinfo` drm-resident) | 0.82 GB                |
+| the game's data files mapped (.wz)      | 0.8 GB (cache: the kernel can drop it)      |
+| runner + uploader + packet proxy        | 0.26 + 0.20 + 0.01 GB                       |
+| anti-cheat, Wine's helpers, Xwayland    | ~0.25 GB                                    |
+| **a display, all of it**                | **~3.7 GB** (two: ~7.4 GB)                  |
+
+Inside a display nothing else runs once the game is in: no launcher, no sign-in Chrome, no overlay.
+
+| step | what | free RAM (MemAvailable) | swap used |
+|------|------|-------------------------|-----------|
+| 0 | baseline | 2,237 MB | 3,039 MB |
+| 1+2 | desktop extras off and the desktop's Chrome closed (`linux/memtrim.sh --apply --close-chrome`) | 2,811 MB (+574) | 2,321 MB (-718) |
+
+Step 1+2: the desktop Chrome (open since 12-05) held 0.89 GB in RAM and 0.47 GB in swap; the rest (calendar and
+address services, file indexer, update pop-ups, desktop icons, device watchers) 0.1-0.3 GB. Scraping went on
+unbroken ("(server data)" reads the minute after).
+
 ## What did not
 
 - **A frame-rate cap** (`DXVK_FRAME_RATE=30` in the sandbox): the game at its login screen went from 39% to 37% of a
@@ -58,8 +90,8 @@ which is the lag the owner saw. The Claude desktop app stalled on swap the same 
   (~6%), not drawing. Reverted.
 - **Capping Claude's memory** (a cgroup `MemoryHigh`): not applied. It would push Claude into swap, which is what
   made it stall and restart.
-- **Turning the Nexon overlay off** (~0.55 GB a game): no setting for it in the launcher's or the game's files, and
-  changing the game's files risks its anti-cheat. Left.
+- **Turning the Nexon overlay off by a setting** (~0.55 GB a game): no setting for it in the launcher's or the game's
+  files, and changing the game's files risks its anti-cheat. Closed after each game start instead (worked, 7).
 
 ## Not tried yet
 
@@ -71,3 +103,4 @@ which is the lag the owner saw. The Claude desktop app stalled on swap the same 
     free -h; swapon --show; cat /proc/pressure/memory    # memory "full" over ~5% (avg300): swapping hard
     grep PERCENT /etc/default/zramswap                    # compressed swap size
     grep -H ocr_threads ~/MapleMarket*/config.local.json  # 2 on a 4-thread CPU with two games
+    linux/memtrim.sh                                      # the desktop's extras: each one off
