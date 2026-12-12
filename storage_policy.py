@@ -313,7 +313,10 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
             break
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
                 if (tab, i) not in picked and take_kind(it["item_id"]) == kind]
-        rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (TABS.index(x[0]), x[1]))
+        # (the summoning sacks ahead of the scrolls, as in store.list_order: owner, 2026-12-11, decision 197)
+        import trade_items
+        rows.sort(key=lambda x: (not trade_items.is_sack(x[2]["item_id"]),) + _cheapest(fair(x[2]["item_id"], x[2].get("record")))
+                  + (TABS.index(x[0]), x[1]))
         for tab, i, it in rows:
             if ahead >= LIST_MIN:
                 break

@@ -402,6 +402,14 @@ checks.append(("a Use item that isn't a stat scroll (2100010) before a cheaper E
                (store.list_order(dict(_e("other", 2100010, 500_000), tab="use")) < store.list_order(_e("other", 4000000, 1_000)),
                 store.list_order(_e("other", 2070006, 900_000)) < store.list_order(dict(_e("other", 2100010, 1_000), tab="use"))),
                (True, True)))
+checks.append(("a summoning sack (Black Sack: Stumpy 2100011, Mano 2100010) before a cheaper stat scroll, the sacks the cheapest "
+               "first, after a dearer star set; another Use item still with the scrolls (owner, 2026-12-11: \"the sacks like "
+               "stumpy or whatever sacks go above scrolls. not under it\")",
+               (store.list_order(dict(_e("other", 2100011, 900_000), tab="use")) < store.list_order(dict(_e("other", 2040001, 1_000), tab="use")),
+                store.list_order(dict(_e("other", 2100010, 100_000), tab="use")) < store.list_order(dict(_e("other", 2100011, 900_000), tab="use")),
+                store.list_order(_e("other", 2070006, 950_000)) < store.list_order(dict(_e("other", 2100011, 900_000), tab="use")),
+                store.list_order(dict(_e("other", 2040001, 1_000), tab="use")) < store.list_order(dict(_e("other", 2000000, 2_000), tab="use"))),
+               (True, True, True, True)))
 _nx40 = {"deco": [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(40)],
          "use": _two["use"][:5]}
 _f40 = {**_fs, **{5000000 + k: {"item_id": 5000000 + k, "fair": 3_000} for k in range(40)}}

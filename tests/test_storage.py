@@ -560,6 +560,12 @@ sp.standing = _sd_saved
 _nx = set()
 checks.append(("tick, a seller at its start, 12 NX pieces in our standing store: they aren't equipment, take 12 as with none",
                (_got and _got[0], _logs[0][:21] if _logs else None), ("take", "=== storage: take 12 ")))
+# the summoning sacks out ahead of the scrolls (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above
+# scrolls. not under it"; decision 197): 16 pieces held, room for 2 more: the 11k sack, then the 1k scroll
+_sk_held = {"equip": {k + 1: [1000100 + k, 1] for k in range(16)}}
+_sk_kept = {"use": [{"item_id": 2040001 + k, "units": 1} for k in range(5)] + [{"item_id": 2100011, "units": 1}]}
+checks.append(("to_take, 16 pieces held, 5 scrolls (1k-5k) and a sack (11k) stored: the sack, then the cheapest scroll",
+               [(x[2], x[5]) for x in sp.to_take(_sk_held, _sk_kept, gfair)], [(2100011, "tabs"), (2040001, "tabs")]))
 checks.append(("nx_ids: the feed's NX pieces and NX stackables; not equipment, stars or scrolls",
                sorted(sp.nx_ids({1057295: {"kind": "NX piece", "group": "NX"}, 1472018: {"kind": "equip piece", "group": "Equipment"},
                                  2070006: {"kind": "NX piece", "group": "Throwing Stars"}, 5390000: {"kind": "stackable", "group": "NX"},

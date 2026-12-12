@@ -1464,10 +1464,12 @@ def list_order(e, nx_tier=3):
     first. so we store the most expensive ones"; storage_policy stores the dearest), then the most mesos back. Owner,
     2026-12-11: "for all trader accounts the priority is equipments tab, use tab, then etc tab, then NX for sales. And it
     goes equips + stars then scrolls and all other use tabs stuff then etc then nx" (was: only the stat scrolls in 1, the
-    Use tab's other items with the Etc)."""
+    Use tab's other items with the Etc). In the Use tab the summoning sacks first (trade_items.is_sack; owner,
+    2026-12-11: "i want to have the logic the sacks like stumpy or whatever sacks go above scrolls. not under it")."""
     use = e.get("tab") == "use" or e["item_id"] // 1_000_000 == 2
     kind = 0 if is_gear(e) else nx_tier if e["kind"] == "NX" else 1 if use else 2
-    return kind, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
+    sack = kind == 1 and trade_items.is_sack(e["item_id"])
+    return kind, not sack, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
 
 
 def is_gear(e):

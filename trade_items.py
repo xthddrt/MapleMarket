@@ -28,6 +28,18 @@ OUR_SELLERS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits", "Illusioni
 # (moobz 2026-12-02; Unpurrbanger 2026-12-04, order 1198: a Gloves Attack Scroll swapped for a Magic Attack one).
 BLOCKED_SELLER_IDS = (198114893,)
 STAT_SCROLL_IDS = (2040000, 2049999)
+# The summoning sacks (Black Sack: Mano, Stumpy, Mushmom, ...; the game's 2100xxx): Use items listed ahead of the scrolls
+# (owner, 2026-12-11: "i want to have the logic the sacks like stumpy or whatever sacks go above scrolls. not under it";
+# OWNER_DECISIONS 197): store.list_order and storage_policy.to_take.
+SACK_IDS = (2100000, 2109999)
+
+
+def is_sack(item_id):
+    """A summoning sack (SACK_IDS)."""
+    try:
+        return SACK_IDS[0] <= int(item_id) <= SACK_IDS[1]
+    except (TypeError, ValueError):
+        return False
 # 3. throwing stars and bullets (owner, 2026-11-19: "add stars and bullets to buying list with nx and scrolls for now"):
 #    item_id // 10000 in RECHARGE; a set is one item at its price (sales.one_set), bought and sold as a piece
 # The not-traded list (owner, 2026-12-06): the items seen sold since 11-09 that fail the owner's rules ("1. We trade all NX

@@ -2062,3 +2062,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      counted as equipment (an NX piece's id is 1xxxxxx), 13 of them, so 6 stacks were planned out, not 16:
      storage_policy.nx_ids (the feed's NX by buy_rule.is_nx) leaves them out of tick's listed. Storage holds no
      equipment of Brahma's (its Equip tab there is empty). On a trader at its next start.
+
+197. **The summoning sacks ahead of the scrolls (2026-12-11 ~23:45 CST, linux-home-2).** Owner: "also i want to have the
+     logic the sacks like stumpy or whatever sacks go above scrolls. not under it. implement and push but don't restart".
+     trade_items.SACK_IDS (2100000-2109999: Black Sack: Mano, Stumpy, Mushmom, Shade, ...) and is_sack;
+     store.list_order: in the Use tier (1) the sacks first, the cheapest first, then the scrolls and the Use tab's other
+     items as before; equipment and stars still ahead of them, Etc and NX after. storage_policy.to_take: the stored Use
+     stacks come out sacks first, then the cheapest scrolls. The store's display order is unchanged. Not restarted: on
+     each trader at its next start.
