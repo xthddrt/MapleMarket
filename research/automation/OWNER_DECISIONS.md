@@ -2052,8 +2052,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      rule with scrolls and equipment. The lowest offers are still asked and logged (logs/list_rule.jsonl's step says
      "NX lists at fair"). On a trader at its next start (linux/pull_main.sh).
 
-196. **Storage take-outs fixed: the count box with its first word dropped, and a standing store's NX rows (2026-12-12
-     ~00:00 CST, linux-home-2).** Owner, Brahma's store mostly NX after its 23:26 full relist: "i don't understand the
+196. **Storage take-outs fixed: the count box with its first word dropped, and a standing store's NX rows (2026-12-11
+     ~23:30 CST, linux-home-2).** Owner, Brahma's store mostly NX after its 23:26 full relist: "i don't understand the
      shop listing logic. i feel like we never check the storage and take out all the scrolls there or equip? ... i
      thought it was equip star, then scrolls use then etc then nx. how come we are just directly selling nx". Decision
      189's order held; two bugs kept the 23 stored scroll stacks (123k-850k) in storage: (1) every take-out since 22:23
