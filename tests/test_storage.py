@@ -41,6 +41,13 @@ checks.append(("the take-out box as the OCR misreads it (12-10: 4 take-outs miss
                                              "Are you sure you vant to rRcover the item(s) from storage? OK CANCEL",
                                              "Are you sure you vant to rxxxver the item(s) from stor age? OK CANCEL")],
                ["recover", "recover", "recover", "recover"]))
+checks.append(("the take-out count box with its first word dropped (Brahma 2026-12-11 22:23-23:27, 0 taken out): still the "
+               "count box; the fee and take-out boxes aren't",
+               [storage.box_kind(t) for t in ("many do you want to take out? 寸 OK CANCEL", "How many do you want to take out? OK CANCEL",
+                                             "many will you store? OK CANCEL",
+                                             "Are you sure you want to recover the item(s) from storage? OK CANCEL",
+                                             "It costs 100 mesos to store the item(s). Are you sure you want to store the items(s)? OK CANCEL")],
+               ["count", "count", "count", "recover", "fee"]))
 checks.append(("tooltip names: OCR's slips allowed, another scroll not",
                (storage.same_name("Earring LUK Scroll: Greater", "Earring LUK Scroll: Greater"),
                 storage.same_name("Earring LUK Scroll:Greater", "Earring LUK Scroll: Greater"),
@@ -288,7 +295,8 @@ def _trip(held, kept, listing=False):
     global _inv, _sto
     _inv, _sto = _copy.deepcopy(held), _copy.deepcopy(kept)
     saved = {k: getattr(_stg, k) for k in _saved_stg}
-    saved_fair, saved_retry = sp.fair_of, sp._RETRY_AT[0]
+    saved_fair, saved_retry, saved_nx = sp.fair_of, sp._RETRY_AT[0], sp.nx_ids
+    sp.nx_ids = lambda feed=None: set(_nx)   # (the feed's NX ids: none unless a check sets _nx; no feed pulled)
     _stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots": 50, "tabs": _copy.deepcopy(_sto), "from": "packets"}
     _stg.put_slot, _stg.take_at, _stg.refused = _put, _take, lambda: set()
     _stg.open_window = _stg.close_window = lambda *a, **k: None
@@ -300,8 +308,11 @@ def _trip(held, kept, listing=False):
     finally:
         for k, v in saved.items():
             setattr(_stg, k, v)
-        sp.fair_of, sp._RETRY_AT[0] = saved_fair, saved_retry
+        sp.fair_of, sp._RETRY_AT[0], sp.nx_ids = saved_fair, saved_retry, saved_nx
     return got, logs
+
+
+_nx = set()
 
 
 _cf_held = {"equip": {k + 1: [1000100 + k, 1] for k in range(26)},                    # Equip 26: 100k-125k
@@ -540,6 +551,19 @@ checks.append(("tick, a seller at its start: no store standing: take 12; 12 piec
                "6 standing: take 6; standing, rows not known: no trip (logged)",
                _sd_got, [("take", "=== storage: take 12 "), (None, None), ("take", "=== storage: take 6 ("),
                          (None, "=== storage: a take p")]))
+# a standing store of NX pieces: their ids look like equipment's (1xxxxxx) but they aren't (owner, 2026-12-11: "how come
+# we are just directly selling nx": Brahma's 13 standing NX rows counted as equipment, 6 of 23 stored scroll stacks out)
+_nx = set(_sd_store[:12])
+sp.standing = lambda hwnd: list(_sd_store[:12])
+_got, _logs = _trip(_sd_held, _sd_kept, listing=True)
+sp.standing = _sd_saved
+_nx = set()
+checks.append(("tick, a seller at its start, 12 NX pieces in our standing store: they aren't equipment, take 12 as with none",
+               (_got and _got[0], _logs[0][:21] if _logs else None), ("take", "=== storage: take 12 ")))
+checks.append(("nx_ids: the feed's NX pieces and NX stackables; not equipment, stars or scrolls",
+               sorted(sp.nx_ids({1057295: {"kind": "NX piece", "group": "NX"}, 1472018: {"kind": "equip piece", "group": "Equipment"},
+                                 2070006: {"kind": "NX piece", "group": "Throwing Stars"}, 5390000: {"kind": "stackable", "group": "NX"},
+                                 2040804: {"kind": "stackable", "group": "Scroll"}})), [1057295, 5390000]))
 # standing(): our own store's window up: the rows it opened with, less the units sold since it opened, row by row
 import store as _store  # noqa: E402
 import store_policy as _spol  # noqa: E402

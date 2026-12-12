@@ -124,6 +124,22 @@ def standing(hwnd):
     return out
 
 
+def nx_ids(feed=None):
+    """The NX items' ids by the feed (buy_rule.is_nx): an NX piece's id looks like equipment's (1xxxxxx), so a standing
+    store's NX rows are left out of to_take's listed, never counted as equipment our store lists (owner, 2026-12-11: "i
+    feel like we never check the storage and take out all the scrolls there or equip? ... how come we are just directly
+    selling nx": Brahma's standing store of 13 NX pieces counted as 13 equipment, and it planned 6 of its 23 stored
+    scroll stacks out, not 16)."""
+    if feed is None:
+        try:
+            import buyer
+            feed = buyer.feed() or {}
+        except Exception:   # noqa: BLE001
+            feed = {}
+    import buy_rule
+    return {int(i) for i, r in feed.items() if isinstance(r, dict) and buy_rule.is_nx(r)}
+
+
 def fair_of(feed=None):
     """unit fair(item_id, record=None): an equipment copy at its stats' fair (store.equip_fair), else the item's fair by
     the feed; None: not known."""
@@ -433,6 +449,9 @@ def tick(hwnd, log=print, listing=False, stop=None):
             log("=== storage: a take planned, but our store stands and its rows aren't known: left till it closes")
             return None   # (the runner takes the standing store over next, store.open_own; no tick while it stands)
         listed = listed or ()
+        if listed:
+            nx = nx_ids()   # (its NX rows no equipment: nx_ids)
+            listed = [i for i in listed if int(i) not in nx]
         if listed:
             kind, steps = plan(listing, listed=listed)
     if not kind:

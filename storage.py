@@ -155,8 +155,8 @@ def box_kind(text):
     t = _letters(text)
     if "cannot" in t or "isfull" in t or "notenough" in t:
         return "refused"
-    if "howmany" in t:
-        return "count"
+    if "howmany" in t or re.search(r"many(willyou|doyou)", t) or "totakeout" in t:   # (the OCR dropped "How": Brahma,
+        return "count"                                                                  #  2026-12-11 22:23-23:27, 0 out)
     if "costs" in t or "storetheitem" in t:
         return "fee"
     if "recover" in t or "fromstorage" in t or re.search(r"re[a-z]{1,2}over", t):   # (the OCR's "resover", "reaover",
