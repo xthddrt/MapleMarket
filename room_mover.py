@@ -1049,6 +1049,19 @@ RUSH_UP_GAP_S = (0.06, 0.10)   # between two Ups of a rush: a quick person's tap
 ROOM_MINIMAP_COVER = (165, 125)   # a room's compact minimap panel covers x < 165, y < 125: a sign there needs it collapsed
 SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around the order's sign to stop moving
 SETTLE_DIFF = 4.0       # mean grey difference between two looks under which the view is still
+SETTLE_BOX = (70, 70, 50, 30)   # the looked-at box around the sign: px left, right, above, below
+
+
+def settle_box(frame, sign):
+    """The grey box around the order's sign that the view-still check compares, always whole and on the screen: a sign
+    past an edge gets the box along that edge nearest it. (Order 4535, 2026-12-12: a sign at x -70 made the box
+    columns 0 to 0, 0 px wide, and cvtColor's error ended all 5 trips into the room; a sign further left made it
+    nearly the whole screen, Python reading the negative end from the right.)"""
+    left, right, up, down = SETTLE_BOX
+    h, w = frame.shape[:2]
+    x = min(max(int(sign[0]), left), w - right)
+    y = min(max(int(sign[1]), up), h - down)
+    return cv2.cvtColor(frame[y - up:y + down, x - left:x + right], cv2.COLOR_BGR2GRAY).astype(np.int16)
 
 
 def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=None, on_floor=None, packets=False):
@@ -1313,16 +1326,11 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
         if not set_minimap(hwnd, "collapsed"):   # (pinned bottom right, the panel covers no sign there)
             log("  couldn't collapse the minimap")
             return False
-    if sign is not None:   # still: two looks in a row alike around the sign
-        x, y = sign
-
-        def box(f):
-            return cv2.cvtColor(f[max(0, y - 50):y + 30, max(0, x - 70):x + 70], cv2.COLOR_BGR2GRAY).astype(np.int16)
-
-        prev, end = box(sr.grab(hwnd)), time.time() + SETTLE_MAX_S
+    if sign is not None:   # still: two looks in a row alike around the sign (settle_box: kept on the screen)
+        prev, end = settle_box(sr.grab(hwnd), sign), time.time() + SETTLE_MAX_S
         while time.time() < end:
             time.sleep(0.05)
-            cur = box(sr.grab(hwnd))
+            cur = settle_box(sr.grab(hwnd), sign)
             if cur.shape == prev.shape and float(np.abs(cur - prev).mean()) < SETTLE_DIFF:
                 break
             prev = cur

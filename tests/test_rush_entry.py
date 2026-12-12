@@ -228,6 +228,18 @@ finally:
     rm.PRE_AIM[0] = None
 check("pre-aim during the channel load: once per sign, never over the pinned minimap", aimed, [(834, 198)])
 
+# The view-still box around the order's sign, kept whole on the screen (order 4535, 2026-12-12: its sign at x -70 made
+# the box 0 px wide and every trip crashed in cvtColor; -76 made it 1,360 px wide)
+frame = np.zeros((768, 1366, 3), np.uint8)
+frame[:, :5] = 200   # the left edge's 5 columns light
+check("settle_box: 140 x 80 for signs in view, past the left edge (-70, -76, -400), past the right, above the top",
+      [rm.settle_box(frame, s).shape for s in ((248, 487), (-70, 482), (-76, 531), (-400, 480), (1400, 300), (600, -20))],
+      [(80, 140)] * 6)
+check("... a sign past the left edge: the box along that edge (its light columns in it), as for one just inside",
+      [int(rm.settle_box(frame, s)[:, :5].mean()) for s in ((-70, 482), (-76, 531), (30, 482))], [200, 200, 200])
+check("... a sign in view: centred on it, as before (columns x-70 to x+70, rows y-50 to y+30)",
+      bool((rm.settle_box(frame, (248, 487)) == 0).all()), True)
+
 bad = 0
 for name, got, want in checks:
     good = got == want
