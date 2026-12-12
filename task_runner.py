@@ -528,6 +528,7 @@ try:
         store.SLOTS = store_policy.SLOTS = traders.slots()
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
         RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rule looked at this often: store_policy.sell_only_restart)
+        RELIST_FULL = "store_relist_full.txt"   # (a full relist asked for: tools/relist.py N --full)
         last_trader, next_close = 0.0, 0.0
         next_full_look = 0.0   # (a full tab while our store stands looked at every 30 s: storage_policy.full_tab)
         import buyer_patrol
@@ -722,6 +723,36 @@ try:
                     next_store = 0.0   # (made the seller again, its store opens at once, not STORE_RETRY_S after the last
                     #                    opening: Brahma 2026-12-07 00:07 UTC, closed as the buyer a minute after its store
                     #                    stood, the seller again at once, and no store for 10 min)
+                    if traders.account():
+                        trader_tick()
+                        traders.beat_now()
+                elif not money_swap.dual() and os.path.exists(os.path.join(ROOT, RELIST_FULL)):
+                    # (a full relist asked for, tools/relist.py N --full; owner, 2026-12-11: "lets do a reslist fully
+                    #  which is like consider everything in inventory and storage. choose what it needs the relist", then
+                    #  "check same spot first before looking for new fresh spot"): our store closed, then as after a buy
+                    #  trip: the storage step and a new store's plan from what's held (the branch below), the spot just
+                    #  left tried first (store.keep_last_spot, try_last_spot), else the usual search. The quick relist,
+                    #  on the spot with the inventory only, is store_reprice.txt. No store up: set up at once all the
+                    #  same. The file taken either way (here, before the set-up branch: never a store set up, then closed)
+                    try:
+                        os.remove(os.path.join(ROOT, RELIST_FULL))
+                    except OSError:
+                        pass
+                    if own_store:
+                        gone = store.close_store(hwnd)
+                        kept = gone and store.keep_last_spot(print)
+                        print("=== a full relist asked for (store_relist_full.txt): our store closed" +
+                              ((": the storage step, then a new store, its spot tried first" if kept else
+                                ": the storage step, then a new store (the usual search)") if gone else
+                               ": IT DIDN'T CLOSE (it stands as it was)"), flush=True)
+                        store.close_inventory(hwnd)
+                        own_store = not gone
+                    else:
+                        print("=== a full relist asked for (store_relist_full.txt): no store up: the storage step, then a "
+                              "store set up now", flush=True)
+                    next_store = 0.0
+                    import storage_policy
+                    storage_policy._RETRY_AT[0] = 0.0   # (a failed try before: not waited out)
                     if traders.account():
                         trader_tick()
                         traders.beat_now()

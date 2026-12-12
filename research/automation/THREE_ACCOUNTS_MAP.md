@@ -114,7 +114,8 @@ Server (central_server.py):
   `buy_keep_trying`, `accept_test_orders`, `trading_mesos`, `order_max_age_min`, `money_channel_retry_min`,
   `google_account`, `server`/`token`. The Mac today: machine mac, send_buy_orders, buy_live false, no account.
 - Per-PC logs the money code reads (none on the Mac yet): logs/buys.jsonl, inventory.json, store_location.json,
-  store_last_spot.json, store_open_rows.json, trade_names/, store_here_only.txt, store_reprice.txt, client_restart.json.
+  store_last_spot.json, store_open_rows.json, trade_names/, store_here_only.txt, store_reprice.txt,
+  store_relist_full.txt (tools/relist.py: the quick relist and the full one), client_restart.json.
 - Server: money.db (money_accounts, money_shop, swaps), ops.db (buy_orders, channel_claims, inventory); endpoints
   /api/money, /api/money/{beat,swap,step,shop}, /api/orders*, /api/inventory. A first Brahma heartbeat creates its row.
 

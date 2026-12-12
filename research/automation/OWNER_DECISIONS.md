@@ -2019,3 +2019,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      room visits a pass 573 -> 622 (+8%; a channel ~86 s -> ~93 s at 6 s a room; 8 channels unchanged, the quietest
      +16-20 s); the channels' turns (CHANNEL_TURNS, by every-pass rooms) unchanged: all 40 every turn. Replaces 186's
      points; its every pass / 2nd / 4th / 16th stand. central_server.SKIP_PASSES ((5, 1), (3, 2), (1, 4), (0, 16)).
+     (Later, ~17:20: that cost was overstated: the snapshot counted more new shops than the server does (it counts a
+     shop number unseen 6 h); by the server's own points fewer rooms moved, and the first 12 min after the deploy
+     showed 14.2 rooms a channel pass against 14.4 before.)
+
+193. **A full relist on call: tools/relist.py N --full (2026-12-11 ~20:40 CST, linux-home-2).** Owner: "lets do a reslist
+     fully which is like consider everything in inventory and storage. choose what it needs the relist. do we have that
+     built i can call for", then "Yes, build it" and "in the full relist can you see if you can make it check same spot
+     first before looking for new fresh spot". store_relist_full.txt in a trader's checkout: its runner closes the store
+     and goes the after-a-buy-trip way (the storage step: take-outs and stores by the store tiers; a new plan of the 18
+     from all that's held), the spot just closed tried first, once, whatever its age or the door rooms
+     (store.keep_last_spot, try_last_spot; only when the saved spot is where the store stood), else the usual search.
+     Without --full, tools/relist.py writes store_reprice.txt as before (same spot, the inventory only). (The same
+     evening, 6 days of captures found the automatic relist rule, 5+ slots sold out then 60 s empty, selling more than
+     1 s empty, a 5-min cap, or 8 or 12 sold at once; no change to it was asked for.)

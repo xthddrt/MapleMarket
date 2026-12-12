@@ -3820,23 +3820,55 @@ def save_last_spot(room, fy, dot, door=None):
         pass
 
 
+FIRST_MAX_S = 30 * 60   # a full relist's spot (keep_last_spot) is tried first at an opening this soon after its close
+
+
+def keep_last_spot(log=print):
+    """A full relist (task_runner, store_relist_full.txt; owner, 2026-12-11: "in the full relist can you see if you can
+    make it check same spot first before looking for new fresh spot"): the spot of the store just closed, LAST_SPOT,
+    marked to be tried first at the next opening (try_last_spot: once, whatever its age or the door rooms, within
+    FIRST_MAX_S of now). Only when LAST_SPOT is where our store stood (STORE_LOCATION's channel and room): True if marked."""
+    try:
+        last = json.load(open(LAST_SPOT, encoding="utf-8"))
+        where = json.load(open(STORE_LOCATION, encoding="utf-8"))
+    except (OSError, ValueError):
+        log("  our store's spot isn't known: the usual search after the storage step")
+        return False
+    if (last.get("channel"), last.get("room")) != (where.get("channel"), where.get("room")):
+        log(f"  our store's spot isn't known (the last spot saved, ch {last.get('channel')} room {last.get('room')}, isn't "
+            f"where it stood, ch {where.get('channel')} room {where.get('room')}): the usual search after the storage step")
+        return False
+    last.update(at=time.time(), first=True)
+    with open(LAST_SPOT, "w", encoding="utf-8") as f:
+        json.dump(last, f)
+    return True
+
+
 def try_last_spot(hwnd, ch, log=print):
     """Go back to the last spot our store opened at (LAST_SPOT, under LAST_SPOT_MAX_S old) and open there:
-    ("named" | "refused" | "skip", channel now, room or None)."""
+    ("named" | "refused" | "skip", channel now, room or None). A full relist's spot (keep_last_spot's mark) is tried
+    whatever its age or the door rooms, once: the mark is dropped here."""
     import room_mover as rm
     try:
         last = json.load(open(LAST_SPOT, encoding="utf-8"))
     except (OSError, ValueError):
         return "skip", ch, None
-    if time.time() - last["at"] > LAST_SPOT_MAX_S:
+    marked = last.pop("first", False)
+    if marked:   # (once: a later opening goes by the usual rules)
+        with open(LAST_SPOT, "w", encoding="utf-8") as f:
+            json.dump(last, f)
+    first = marked and time.time() - last["at"] <= FIRST_MAX_S
+    if not first and time.time() - last["at"] > LAST_SPOT_MAX_S:
         return "skip", ch, None
-    if last.get("door") is False and DOOR_PICKS:   # (owner, 2026-11-27: "a higher priority for closer to portal
-        log(f"  the last spot wasn't by the door: {len(DOOR_PICKS)} rooms with a free door spot tried first")   # spots")
+    if not first and last.get("door") is False and DOOR_PICKS:   # (owner, 2026-11-27: "a higher priority for closer
+        log(f"  the last spot wasn't by the door: {len(DOOR_PICKS)} rooms with a free door spot tried first")   # to portal spots")
         return "skip", ch, None
     lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
     if not claim_room(lc, room, log):
         return "skip", ch, None
-    log(f"Ch {lc} room {room}: the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): trying it first")
+    log(f"Ch {lc} room {room}: " + ("the spot our store was just closed on (a full relist): trying it first" if first else
+                                    f"the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): "
+                                    "trying it first"))
     here = rm.where_am_i(hwnd, fresh=True, log=log)
     if not (here == room and ch == lc):
         if here != "entrance" and not rm.back_to_entrance(hwnd, log):
