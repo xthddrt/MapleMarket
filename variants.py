@@ -30,18 +30,23 @@ def label(vkey):
 def index(table, names):
     """Every variant of the buyers' table (equip_feed.json: the ones with a sale): [{key, item, name, variant, left,
     fair (what we'd list a copy at now), sales, last_sale, last_price, q_med (quote median), low (its cheapest live
-    offer)}]."""
+    offer), s_n, s_med, q_n (the fair's sales N, sales median and quotes N, its own group's: equip_feed.price's, as the
+    Fair tab shows them; None when its fair is a nearer variant's)}] (owner, 2026-12-12: "can you on variants tab include
+    sales N, sales median, quotes N, quotes median")."""
     rows = []
     for iid, groups in ((table or {}).get("items") or {}).items():
         for vk, g in groups.items():
             p = EF.price_held(groups, vk, None, None)
             s = g.get("s") or []
             key = f"{iid}|{vk}"
+            own = p if p and not p.get("near") else None   # (a nearer variant's fair: its N and medians aren't this one's)
             rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk),
                          "left": json.loads(vk)[1], "fair": round(p["sell"]) if p and p.get("sell") else None,
                          "sales": len(s), "last_sale": s[-1][3] if s else None,
                          "last_price": s[-1][0] if s else None, "q_med": g.get("q"),
-                         "low": min((a[0] for a in g.get("a") or ()), default=None)})
+                         "low": min((a[0] for a in g.get("a") or ()), default=None),
+                         "s_n": own and round(own["s_n"], 2), "s_med": own and round(own["s_med"]),
+                         "q_n": own and own["q_n"] and round(own["q_n"], 2)})
     return rows
 
 
@@ -116,10 +121,11 @@ def selfcheck():
     assert all(f > 0 for _, f in line) and len(line) == 4, line
     T = time.time() * 1000
     tab = {"items": {"1002128": {'[[["INT", 3]], 7]': {"s": [[4000, "a", "x", T - 2e8], [5000, "b", "y", T - 1e8]], "a": [[4500, "c", "z"]],
-                                                     "w": [], "q": 4800, "nq": 2.0}}}}
+                                                     "w": [], "q": 4800, "nq": 2.0, "nqt": T - 1e8}}}}
     (r,) = index(tab, {1002128: "Hat"})
     assert r["name"] == "Hat" and r["variant"] == "INT 3" and r["left"] == 7 and r["sales"] == 2 and r["low"] == 4500, r
     assert r["fair"] and r["last_price"] == 5000, r
+    assert 1 < r["s_n"] <= 2 and 4000 <= r["s_med"] <= 5000 and 0 < r["q_n"] <= 2 and r["q_med"] == 4800, r
     return True
 
 
