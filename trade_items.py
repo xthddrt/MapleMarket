@@ -63,18 +63,15 @@ HOLD_IDS = {
             1702326: 'Cat Soul',
             1702325: 'Evil Skull',
             1007525: 'Devil Horns',
-            1702017: 'Pink Rabbit Puppet',
-            1702146: 'Tania Sword',
-            1107063: 'Tania Cloak',
             1107024: 'Dark Musician Scarf',
-            1107025: 'Chained Princess Chain',
-            1112144: 'Frog Label Ring',
-            1702260: 'Pink Angel Syringe',
             1702048: 'Soft Chocolate Fondue Scepter',
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702046: 'Starlight Heart Scepter',
             1112227: 'Ink-and-Wash Thought Bubble Ring',
             # (owner, 2026-12-11: every NX item at a fair of 1M or more held too: "Add all 7")
+            # (owner, 2026-12-11 ~22:50 CST: "held list is just the nx items thats 1mil or higher in fair right now":
+            #  the 6 under 1M taken off, Tania Sword, Tania Cloak, Chained Princess Chain, Frog Label Ring, Pink
+            #  Angel Syringe, Pink Rabbit Puppet; OWNER_DECISIONS 194)
             1007144: 'White Choco Bunny',
             1067047: 'Torn-Up Jeans',
             1017021: 'Mummy Mask',

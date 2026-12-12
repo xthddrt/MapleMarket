@@ -2033,3 +2033,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      Without --full, tools/relist.py writes store_reprice.txt as before (same spot, the inventory only). (The same
      evening, 6 days of captures found the automatic relist rule, 5+ slots sold out then 60 s empty, selling more than
      1 s empty, a 5-min cap, or 8 or 12 sold at once; no change to it was asked for.)
+
+194. **The buy and hold list is only NX at a fair of 1M or more: the 6 under 1M taken off (2026-12-11 ~22:50 CST,
+     linux-home-2).** Owner, after the NX hold research (our own sales Nov 10 to Dec 11: a crate's top pieces fell 26-62%
+     against the floor in the 1-3 weeks after it ended, Nov 4, Nov 18 and Black Friday alike): "ok lets just keep it simple
+     then, held list is just the nx items thats 1mil or higher in fair right now". Taken off: Tania Cloak (955k), Chained
+     Princess Chain (941k), Tania Sword (925k), Frog Label Ring (843k), Pink Angel Syringe (559k), Pink Rabbit Puppet
+     (368k); they are bought and sold like any NX again. trade_items.HOLD_IDS and central_server.HOLD_IDS: 20 ids (19
+     items; White Label Ring has two), every NX item at a fair of 1M+ in the feed at 22:45 CST. A fixed list, as in 191:
+     an item that later crosses 1M either way isn't added or dropped by itself (Heart Balloon, 979k, is the nearest).
