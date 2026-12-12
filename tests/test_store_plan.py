@@ -78,7 +78,17 @@ chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory
                        buys)
 checks.append(("store order: the Etc items last, after the scrolls (equip+stars, NX, scrolls, Etc)", [e["name"] for e in chosen],
                ["Subi Throwing-Stars", "Hat NX", "Dear Single", "Cheap Bulk", "Mushmom Spore"]))
-del NAMES["Mushmom Spore"]
+# (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above scrolls. not under it"): a sack cheaper than
+#  every scroll shown after the NX, before the scrolls; the Etc item still last
+NAMES["Black Sack: Stumpy"] = 2100011
+store.SLOTS = 7
+chosen, _ = store.plan({"use": inventory["use"][:2] + [_star, {"slot": 5, "name": "Black Sack: Stumpy", "count": 1, "why": "ok"}],
+                        "deco": inventory["deco"], "etc": [{"slot": 0, "name": "Mushmom Spore", "count": 1, "why": "ok"}]},
+                       {**feed, 2070006: {"item_id": 2070006, "fair": 90_000}, 4000048: {"item_id": 4000048, "fair": 40_000},
+                        2100011: {"item_id": 2100011, "fair": 5_000}}, buys)
+checks.append(("store order: a summoning sack above the scrolls (equip+stars, NX, sacks, scrolls, Etc)", [e["name"] for e in chosen],
+               ["Subi Throwing-Stars", "Hat NX", "Black Sack: Stumpy", "Dear Single", "Cheap Bulk", "Mushmom Spore"]))
+del NAMES["Mushmom Spore"], NAMES["Black Sack: Stumpy"]
 store.SLOTS = 4
 # One of each non-stackable item until it sells (owner, 2026-11-27, after two identical Rowers listed side by side): two
 # identical equipment copies -> one listed; a copy of the item with other stats -> listed too

@@ -2068,5 +2068,6 @@ this file behind the live code); each cites the commit that carries the owner's 
      trade_items.SACK_IDS (2100000-2109999: Black Sack: Mano, Stumpy, Mushmom, Shade, ...) and is_sack;
      store.list_order: in the Use tier (1) the sacks first, the cheapest first, then the scrolls and the Use tab's other
      items as before; equipment and stars still ahead of them, Etc and NX after. storage_policy.to_take: the stored Use
-     stacks come out sacks first, then the cheapest scrolls. The store's display order is unchanged. Not restarted: on
-     each trader at its next start.
+     stacks come out sacks first, then the cheapest scrolls. The store's display order (store.plan's last sort):
+     equipment and stars, NX, then the sacks, then the scrolls, then the rest (Brahma's 23:36 store showed its Black
+     Sacks: Mano and Stumpy under its 15 scrolls). Not restarted: on each trader at its next start.

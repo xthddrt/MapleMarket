@@ -1450,10 +1450,12 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
     # the slots above is unchanged; throwing stars with the equipment, owner, 2026-11-27: "the throwing stars group it
     # with equips"); the Etc items and other stackables after the scrolls, not among them (owner, 2026-12-01: "stackables
-    # should all just get listed at the very bottom and end. so it goes equip+stars, nx, scrolls, etc")
+    # should all just get listed at the very bottom and end. so it goes equip+stars, nx, scrolls, etc"); the summoning
+    # sacks just above the scrolls (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above scrolls. not under
+    # it": Brahma's Black Sacks: Mano and Stumpy were shown under its 15 scrolls; OWNER_DECISIONS 197)
     lo, hi = trade_items.STAT_SCROLL_IDS
-    chosen.sort(key=lambda e: (0 if is_gear(e) else 1 if e["kind"] == "NX" else 2 if lo <= e["item_id"] <= hi else 3,
-                               -e["price"], -e["proceeds"]))
+    chosen.sort(key=lambda e: (0 if is_gear(e) else 1 if e["kind"] == "NX" else 2 if trade_items.is_sack(e["item_id"])
+                               else 3 if lo <= e["item_id"] <= hi else 4, -e["price"], -e["proceeds"]))
     return chosen, notes
 
 
