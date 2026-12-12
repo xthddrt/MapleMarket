@@ -404,8 +404,22 @@ def _client_offset(w, h):
     return 0, 0
 
 
+def _place(hwnd):
+    """window_info's x, y, w, h alone, or None if it's gone: 2 requests where window_info makes ~7 and reads /proc
+    (its title, owner, pid, minimised), which client_rect never uses. client_rect runs twice a screenshot (grab: before
+    and after it, to see the window move): ~6% of the runner's CPU went to those other requests (2026-12-12, py-spy on
+    linux-B's :7; owner: "make it less cpu draining but the exact same scraper outcome")."""
+    w = _win(hwnd)
+    try:
+        g = w.get_geometry()
+        at = _root().translate_coords(w, 0, 0)
+    except error.XError:
+        return None
+    return {"x": at.x, "y": at.y, "w": g.width, "h": g.height}
+
+
 def client_rect(hwnd):
-    info = window_info(hwnd)
+    info = _place(hwnd)
     if info is None:
         raise RuntimeError(f"The game window ({hwnd}) is gone")
     ox, oy = _client_offset(info["w"], info["h"])
@@ -438,7 +452,8 @@ def capture(hwnd, rect):
     left, top, w, h = rect
     # (X takes no picture of a window's part off the screen: a window sticking out of it, e.g. Chrome's cascaded windows on
     # a display of the game's own (MM_NESTED), gets its on-screen part, black elsewhere)
-    sw, sh = _root().get_geometry().width, _root().get_geometry().height
+    root = _root().get_geometry()   # (one request, not two)
+    sw, sh = root.width, root.height
     l, t, r, b = max(left, 0), max(top, 0), min(left + w, sw), min(top + h, sh)
     if NESTED and (l, t, r, b) != (left, top, left + w, top + h) and r > l and b > t:
         out = np.zeros((h, w, 3), np.uint8)
