@@ -382,7 +382,8 @@ def parse_shop(b):
 # The store permit (the item id right after the sign's title) decides how the shop looks (2026-11-23's 862 signs found
 # on screen, a booth's counter seen under 11 of 608 Regular ones and 223 of 254 of the others, the rest hidden):
 BALLOON_PERMITS = (5140000, 5140006)            # Regular Store Permit: a speech balloon over its owner
-BOOTH_PERMITS = (5140002, 5140003, 5140005)     # Pink, Fall, Special: a booth (pink, wooden, yellow) with a counter
+BOOTH_PERMITS = (5140002, 5140003, 5140005,     # Pink, Fall, Special: a booth (pink, wooden, yellow) with a counter
+                 5140007)                       # Holiday (since the 2026-12-09 update): a red booth, candy-cane posts
 
 
 def sign_kind(shop):

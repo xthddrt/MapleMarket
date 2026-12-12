@@ -18,8 +18,11 @@ import login
 import shop_reader as sr
 
 # Every shop sign has gold coins in its bottom-left corner: two coins on booths, one on signs
-# held by characters. Templates are taken from a live 1366x768 capture.
-COINS = [cv2.imread(os.path.join(sr.ROOT, "templates", name)) for name in ("coin_double.png", "coin_single.png")]
+# held by characters. Templates are taken from a live 1366x768 capture. coin_red: the coin on the Holiday Store Permit's
+# red booth (5140007, since the 2026-12-09 update), which the others score at most 0.50 (from 117 room shots of 12-09
+# to 12-12; owner, 2026-12-12: "there is a red shop now and i don't see you circle the coin ... investigate and fix").
+COINS = [cv2.imread(os.path.join(sr.ROOT, "templates", name)) for name in ("coin_double.png", "coin_single.png",
+                                                                            "coin_red.png")]
 COIN_MIN_MATCH = 0.75
 EDGE_CUT = 6          # signs cut off at the top edge: match only the coin's lower part (rows 6+)
 EDGE_MIN_MATCH = 0.8
@@ -42,15 +45,18 @@ SLOT_COIN_DX = [60, 80, 80]   # how far right of its sign's coins each icon sits
 BALLOON_END = cv2.imread(os.path.join(sr.ROOT, "templates", "balloon_right_end.png"))   # right end of a balloon sign
 BALLOON_COIN_ROW = 37   # row of BALLOON_END level with the sign's coins
 LEFT_EDGE_MIN_MATCH = 0.9
-# A booth's counter (yellow, wooden or pink), and where its sign's coins are from the counter's top-left.
-BOOTH_COUNTERS = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_counter_{c}.png")) for c in ("yellow", "wood", "pink")]
+# A booth's counter (yellow, wooden, pink or the Holiday permit's red brick), and where its sign's coins are from the
+# counter's top-left (the red one cut where the wooden one sits from its coins: the same booth, 12-12).
+BOOTH_COUNTERS = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_counter_{c}.png"))
+                  for c in ("yellow", "wood", "pink", "red")]
 BOOTH_MIN_MATCH = 0.85
 COUNTER_TO_SIGN = (14, -66)
 SAME_BOOTH_PX = 25
 # A sign's right end, for signs cut off at the left edge: the template, where its coins are from the
 # template's top-left, and where to click on the part that shows.
 BALLOON_END_TO_COIN, BALLOON_END_CLICK = (-80, 46), (-3, 25)
-BOOTH_SIDES = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_side_{c}.png")) for c in ("yellow", "wood", "pink")]
+BOOTH_SIDES = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_side_{c}.png"))
+               for c in ("yellow", "wood", "pink", "red")]
 BOOTH_SIDE_TO_COIN, BOOTH_SIDE_CLICK = (-90, 45), (8, 25)
 BOOTH_SIDE_MIN_COLS = 14   # fewest of the side template's columns on screen to still find a booth by them
 EDGE_SIGN_SEARCH_X = 100   # how far in from the left edge a cut-off sign's end can be

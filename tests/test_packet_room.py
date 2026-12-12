@@ -194,6 +194,23 @@ put_coin(top, (243, 15))
 checks.append(("... at the top edge (ch13 FM6: the box would start above the screen): the coins at (243, 15) found from "
                "(245, 35)", rc.coin_near(top, (245, 35)), (243, 15)))
 
+# The Holiday Store Permit's red booth (5140007, since the 2026-12-09 update; owner, 2026-12-12: "there is a red shop now
+# and i don't see you circle the coin"): its coin on the red bar, cut off at the top edge, and a top-row booth that shows
+# only its red brick counter (the crawls' "top row, not seen" for 11 of 233 of them on 12-12 morning)
+red = np.full((768, 1366, 3), 60, np.uint8)
+red_coin = rc.COINS[2]
+red[300:315, 500:515] = red_coin
+red[0:red_coin.shape[0] - rc.EDGE_CUT, 200:215] = red_coin[rc.EDGE_CUT:]
+counter = rc.BOOTH_COUNTERS[3]
+red[60:60 + counter.shape[0], 800:800 + counter.shape[1]] = counter
+pts = rc.find_shops(red)
+checks.append(("red booth: its coin in view and its coin cut off at the top found (point = coins' top-left + (10, 7))",
+               sorted(p for p in pts if p in ((510, 307), (210, 3))), [(210, 3), (510, 307)]))
+checks.append(("... a top-row red booth by its counter: its sign's point 66 px above, at the top edge (y 3)",
+               [(t[1], t[4]) for t in rc.top_signs(red) if t[4] == "counter"], [((814, 3), "counter")]))
+checks.append(("... and its permit is a booth's (a booth's clicks and its counter, not a balloon's)",
+               ps.sign_kind({"permit": 5140007}), "booth"))
+
 view2 = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": p[0] + OFF[0], "y": p[1] + OFF[1] + 4}
          for oid, p in exact.items()}
 view2[4] = {"title": "t4", "shop_id": 104, "users": 0, "x": 50 + OFF[0], "y": -500}   # read before; off screen
@@ -331,8 +348,16 @@ import cv2  # noqa: E402
 
 booth_frame = cv2.imread(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures",
                                       "yellow_booth_20261209.png"))   # (:6, 14:40, its top-left 130, 0)
-checks.append(("a yellow booth: one shop, found by its counter", rc.find_shops(booth_frame), [(115, 118)]))
-checks.append(("... standing for its coins' point (77, 43), within a pixel", rc.STANDS_FOR.get((115, 118)), (77, 44)))
+saved_coins = list(rc.COINS)
+rc.COINS[:] = saved_coins[:2]   # (without the red booth's coin: below)
+try:
+    checks.append(("a yellow booth: one shop, found by its counter", rc.find_shops(booth_frame), [(115, 118)]))
+    checks.append(("... standing for its coins' point (77, 43), within a pixel", rc.STANDS_FOR.get((115, 118)), (77, 44)))
+finally:
+    rc.COINS[:] = saved_coins
+# (since 2026-12-12 the red booth's coin, on its red bar, also finds the yellow booth's coins on their orange bar (0.79;
+#  the others 0.65 and 0.56): still one shop, at its coins' point, its counter not counted again)
+checks.append(("... with the red booth's coin: one shop, at its coins' point (77, 43)", rc.find_shops(booth_frame), [(77, 43)]))
 
 
 # room_crawler.same_shop: two shops read from the game server's data are the same only by the seller's id (2026-11-17
