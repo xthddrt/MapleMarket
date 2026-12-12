@@ -79,6 +79,12 @@ Inside a display nothing else runs once the game is in: no launcher, no sign-in 
 | 0 | baseline | 2,237 MB | 3,039 MB |
 | 1+2 | desktop extras off and the desktop's Chrome closed (`linux/memtrim.sh --apply --close-chrome`) | 2,811 MB (+574) | 2,321 MB (-718) |
 
+| 3 | the Claude desktop app replaced by Claude Code under Remote Control (`linux/claude-remote-control.service`) | the app: ~1.3 GB RAM + 0.6 GB swap (its chat window alone 0.68 GB after 15 days up); the service: 0.2 GB (cgroup), its two processes 0.11 + 0.21 GB | |
+
+Step 3: the app's window grows with a long conversation; what does the work is the same Claude Code either way. Tested
+2026-12-12: the service's session got a message from another session and replied, and shows in the phone app. Lost
+without the app: its windows, the browser pane, the Terminal panel, inline charts, side-session tools.
+
 Step 1+2: the desktop Chrome (open since 12-05) held 0.89 GB in RAM and 0.47 GB in swap; the rest (calendar and
 address services, file indexer, update pop-ups, desktop icons, device watchers) 0.1-0.3 GB. Scraping went on
 unbroken ("(server data)" reads the minute after).
