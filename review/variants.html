@@ -88,6 +88,7 @@ const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", view: []
            quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
 KIND.s = "sold"; KIND.ours = "our sale";
 const n1 = v => v == null ? "–" : v.toLocaleString(undefined, {maximumFractionDigits: 1});
+const used = (n, h) => n == null ? (h == null ? "–" : `? <span class="muted">half ${n1(h)}</span>`) : h == null ? fmt(n) : `${fmt(n)} <span class="muted">half ${n1(h)}</span>`;
 const COLS = [   // [key, label, cell, class, first-click direction]
   ["name", "Item", r => esc(r.name), "wrap", 1],
   ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
@@ -96,9 +97,14 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   ["low", "Cheapest offer", r => each(r.low), "num", 1],
   // the fair's numbers, as the Fair tab shows them (owner, 2026-12-12: "can you on variants tab include sales N, sales
   // median, quotes N, quotes median"): each N counts a newer point more (fair_formula's half-life), so it isn't "Sales"
+  // and the points each median read: the newest 6 x half (20 at least), each counting half as much as the one `half`
+  // newer, half an eighth of the N at the side's newest point, 3 to 20 for sales and 3 to 50 for quotes (owner,
+  // 2026-12-12: "the number of data points used, so the min 3, max 20 and 50. what exactly is the number used")
   ["s_n", "Sales N", r => n1(r.s_n), "num", -1],
+  ["s_used", "Sales used", r => used(r.s_used, r.s_half), "num", -1],
   ["s_med", "Sales median", r => each(r.s_med), "num", -1],
   ["q_n", "Quotes N", r => n1(r.q_n), "num", -1],
+  ["q_used", "Quotes used", r => used(r.q_used, r.q_half), "num", -1],
   ["q_med", "Quotes median", r => each(r.q_med), "num", -1],
   ["sales", "Sales", r => fmt(r.sales), "num", -1],
   ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
@@ -180,7 +186,7 @@ async function showItem(key) {
       <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>
     <div class="stats">
-      ${st("Fair now", each(d.fair_now))}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)}`)}
+      ${st("Fair now", each(d.fair_now))}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
       ${st("Sales", `${fmt(d.sales.length)}${ours ? ` · ${fmt(ours)} ours` : ""}`)}${st("Offers", fmt(d.q.length))}
       ${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}
     </div>

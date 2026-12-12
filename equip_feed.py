@@ -175,7 +175,10 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     if nt is None:
         nt = max((t[0] for _, t in used if t), default=None)
     n_new = ns if nt is None else ns * 2 ** (max(0.0, now - nt) / F.HALF_MS)
-    s_med = F.wmedian(older + [math.log10(p) for p in sales], F.half_n(n_new, F.SALES))
+    s_half = F.half_n(n_new, F.SALES)
+    s_med = F.wmedian(older + [math.log10(p) for p in sales], s_half)
+    s_used = min(len(older) + n, max(int(6 * s_half), 20))   # (the sales the median read: F.wmedian's window; the
+    #                                                          Variants tab shows them, owner 2026-12-12)
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
     fair = F.fair_min(s_med, math.log10(q) if q else None, F.PREMIUM["equipment"])   # (every kind but NX: the lower of
     #                                                                                     the two, owner 2026-12-10)
@@ -215,7 +218,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "c1b": c1b, "stoodb": stoodb,
             "fair_formula": fair_formula, "cl": cl,
             "value": v, "N": ns, "chance": chance, "base": base, "fair_used": base, "bid": bid,
-            "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0}
+            "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
+            "s_half": s_half, "s_used": s_used}
 
 
 def price_held(item_groups, key, seller, serial, now_ms=None, ours=()):

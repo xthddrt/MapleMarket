@@ -4935,7 +4935,21 @@ def variants_list():
     if table is None:
         return None
     if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
-        rows = variants.index(table, _item_names())
+        kept = {}   # (the quotes kept of the groups under a quote N of 20: what their median read, variants.q_used; ~0.5 s)
+        try:
+            st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
+            try:
+                for iid, groups in (table.get("items") or {}).items():
+                    for vk, g in groups.items():
+                        if g.get("q") and (g.get("nq") or 0) < 20:
+                            r = st.execute("SELECT json_array_length(pts) FROM quote WHERE key = ?", (f"{iid}|{vk}",)).fetchone()
+                            if r:
+                                kept[f"{iid}|{vk}"] = r[0]
+            finally:
+                st.close()
+        except sqlite3.Error:
+            kept = None   # (no state: those groups' count shown as not known)
+        rows = variants.index(table, _item_names(), kept)
         cols = list(rows[0]) if rows else []
         body = {"generated_ms": int(_EQUIP_TABLE["mtime"] * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
         _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=_EQUIP_TABLE["mtime"])
