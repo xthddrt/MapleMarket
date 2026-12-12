@@ -1,7 +1,10 @@
 """A buyer account's report for the website's Buyers tab (owner, 2026-12-02: "read the actual packets of all buy orders
 and come up with something accurate for me"): every buy order this PC took, judged from its own packet recording, with
 its times, and the account's hours logged in and with real keyboard or mouse input. Posted to the server (POST
-/api/buyers/report); run every 2 minutes by a timer (5 till 2026-12-08: owner, the store's sales on the tab sooner). The first run judges the last 7 days.
+/api/buyers/report); run every 2 minutes by a timer (5 till 2026-12-08: owner, the store's sales on the tab sooner), and
+at once when the runner logs a sale or a buy (a path unit on logs/store_sales.jsonl and logs/buys.jsonl; owner, 2026-12-12:
+"have that update in a faster way": a sale on the server ~10 s after it, not up to 2 min). The first run judges the last 7
+days. An order is judged only 60 s after its result (its last messages on disk first), so a run that early is no harm.
 
 The verdict of an order, from the messages between its claim and its result:
   bought / bought_part   our buy went through (all of the order's units or some)
@@ -21,6 +24,9 @@ The verdict of an order, from the messages between its claim and its result:
 On a buyer PC, from its runner's folder (a timer of its own, in its own cgroup; gone at a reboot, like the runners):
     systemd-run --user --unit=mm-buyer-report-8 --on-calendar='*:0/2' -p MemoryMax=800M \
         --working-directory=$PWD $PWD/.venv/bin/python buyer_report.py
+    systemd-run --user --unit=mm-buyer-kick-8 --path-property=PathModified=$PWD/logs/store_sales.jsonl \
+        --path-property=PathModified=$PWD/logs/buys.jsonl /usr/bin/systemctl --user start mm-buyer-report-8.service
+(the second, the run at once: it starts the first's service, so a run never overlaps another; gone at a reboot too)
 """
 import argparse
 import bisect

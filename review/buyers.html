@@ -176,7 +176,7 @@ function windows() {
 function render() {
   if (!data) return;
   const H = data.hours ?? hours, W = WINDOWS.find(w => w[0] === H)?.[1] || `${H} h`;   // (the window the data is for)
-  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 2 min`;
+  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 1 min`;
   $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
     const h = a.holdings;
     // (green: takes buy orders; amber: up but not taking them, e.g. shop sell only mode; red: down)
@@ -381,12 +381,14 @@ $("again").onclick = load;
 //  so a store's sales showed in Realized profit up to 35 min late; owner: "how come realized profit is not showing the
 //  sales that happened in counterfeit's store", then "just do every 5 min like for everything else". The buyer PCs
 //  report every 5 min too: buyer_report.py). Every 2 min since 2026-12-08, the buyer reports too (owner: "if that is
-//  related to the buyer status, then maybe we can shorten the update from 5min to 2min"; a load costs the server ~0.6 s)
-const REFRESH_MS = 2 * 60 * 1000;
+//  related to the buyer status, then maybe we can shorten the update from 5min to 2min"; a load costs the server ~0.6 s).
+//  Every 1 min since 2026-12-12, the buyer PCs' reports sent at once when a sale or buy is logged (owner: "can you look
+//  at realized trades ... have that update in a faster way", then "do both except the reload buyer tab every 1min")
+const REFRESH_MS = 60 * 1000;
 load();
 setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && Date.now() - fetchedAt > REFRESH_MS && load());
-setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 2 min`), 30000);
+setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 1 min`), 30000);
 </script>
 </body>
 </html>
