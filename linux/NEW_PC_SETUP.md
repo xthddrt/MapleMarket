@@ -120,6 +120,8 @@ agent never types a password or a verification code, never accepts terms for the
    `linux/new_display.sh` (part 4) also runs it each time it builds a display, and `linux/setup_own_display.sh` shows a
    TODO while any of them is on. Optional, each PC's own choice: `--close-chrome` also closes the desktop's own Chrome
    (never a display's), on a PC where nobody browses on the desktop or uses Claude in Chrome there (~0.9 GB with its swap).
+   **A Mini (8 GB):** the agreed setup also closes it, adds compressed swap (zram) and replaces the Claude app, in that
+   file's order: `linux/MINI_PC_MEMORY.md`.
    And the system services the game PC doesn't use (owner's sudo):
    ```bash
    sudo systemctl disable --now cups cups-browsed ModemManager avahi-daemon fwupd kerneloops
@@ -156,27 +158,8 @@ display gets a checkout of its own, `~/MapleMarket-N`, made by part 4's builder.
 Then part 1.5's GPU service and part 1.6's check.
 
 **This PC's Claude without the desktop app** (owner, 2026-12-12, mini-1: the app held ~1.3 GB RAM + 0.6 GB swap; Claude
-Code under Remote Control ~0.3 GB, reachable from the phone and by the other sessions the same way). Once Claude Code is
-on the PC (from the desktop app's copy, `~/.config/Claude/claude-code/<version>/<hash>/claude`, or `claude install`):
-```bash
-install -m 755 "$(ls -d ~/.config/Claude/claude-code/*/*/claude | sort -V | tail -1)" ~/.local/bin/claude
-```
-The **owner** signs it in once (a browser opens on the desktop; from the desktop app's Terminal panel, prefix
-`DISPLAY=:0 WAYLAND_DISPLAY=wayland-0 BROWSER=/usr/bin/google-chrome` or the browser opens nowhere):
-```bash
-claude auth login --claudeai
-```
-and answers Remote Control's two questions once, at a terminal: `y`, then `1` (same-dir), then Ctrl+C:
-```bash
-cd ~/MapleMarket && claude remote-control
-```
-Then it runs as a user service, from every login (the name is the one the other sessions use for this PC, e.g. Mini-1):
-```bash
-cp ~/MapleMarket/linux/claude-remote-control.service ~/.config/systemd/user/ && mkdir -p ~/.config/systemd/user/claude-remote-control.service.d && printf '[Service]\nEnvironment=MM_CLAUDE_NAME=Mini-1\n' > ~/.config/systemd/user/claude-remote-control.service.d/name.conf && systemctl --user daemon-reload && systemctl --user enable --now claude-remote-control.service
-```
-Check: from another session, ListAgents shows it and a message gets a reply; in the phone app it is under Code. If it
-shows an automatic name (maplemarket-NN), rename the session there. Then quit the desktop app. Update Claude Code with
-`claude update`.
+Code under Remote Control ~0.3 GB, reachable from the phone and by the other sessions the same way): the steps, the
+owner's parts and what changes, in `linux/MINI_PC_MEMORY.md`, step 3.
 
 ## 3. The PC's config and the server token (once)
 

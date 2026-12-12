@@ -136,6 +136,14 @@ if [ ! -x "$TRIM" ]; then todo "no linux/memtrim.sh in $HERE or $MAIN: git pull 
 elif left=$("$TRIM" --check); then ok "the desktop's extras off"
 else todo "the desktop's extras are on ($(echo "$left" | tr '\n' ',' | sed 's/,$//; s/,/, /g')): linux/memtrim.sh --apply (no sudo; part 1, step 7)"
 fi
+# (a PC of 8 GB, the Minis, runs compressed swap: owner, 2026-12-12; linux/MINI_PC_MEMORY.md, step 2)
+if [ "$(awk '/^MemTotal:/ {print int($2 / 1048576)}' /proc/meminfo)" -lt 12 ]; then
+    ZRAM=$HERE/linux/zram.sh; [ -x "$ZRAM" ] || ZRAM=$MAIN/linux/zram.sh
+    if [ ! -x "$ZRAM" ]; then todo "no linux/zram.sh in $HERE or $MAIN: git pull there"
+    elif left=$("$ZRAM" --check); then ok "compressed swap (zram) set"
+    else todo "compressed swap (zram) not set ($(echo "$left" | head -2 | tr '\n' ';' | sed 's/;$//; s/;/; /g')): the owner, sudo linux/zram.sh --apply (linux/MINI_PC_MEMORY.md, step 2)"
+    fi
+fi
 
 echo
 if [ "$TODO" -eq 0 ]; then

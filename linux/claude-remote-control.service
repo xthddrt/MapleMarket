@@ -3,11 +3,11 @@
 # messaging claude code with it is just under remote control without the app"). `claude remote-control` keeps a session
 # in ~/MapleMarket reachable from the Claude mobile app and claude.ai/code, and other sessions (HOME-1, HOME-2, ...)
 # message it as before; ~0.3 GB against the app's ~1.3 GB (linux/MULTI_DISPLAY_PERFORMANCE.md, "mini-1").
-# Install (linux/NEW_PC_SETUP.md part 2): the owner signs Claude Code in once (`claude auth login`) and answers its
-# "Enable Remote Control?" once at a terminal (`claude remote-control`, y, then 1 same-dir, then Ctrl+C); then
-#   cp ~/MapleMarket/linux/claude-remote-control.service ~/.config/systemd/user/ && systemctl --user daemon-reload \
-#     && systemctl --user enable --now claude-remote-control.service
-# MM_CLAUDE_NAME (systemctl --user edit claude-remote-control) is the name the other sessions use: this PC's own (Mini-1).
+# Install: linux/MINI_PC_MEMORY.md, step 3 (the owner signs Claude Code in once and answers Remote Control's two
+# questions once; then this unit, named by a drop-in; then the owner quits the app). A unit installed before /usr/sbin
+# was in its PATH: copy it again, `systemctl --user daemon-reload && systemctl --user restart claude-remote-control`
+# (the restart ends the running session; a new one starts). MM_CLAUDE_NAME, in
+# ~/.config/systemd/user/claude-remote-control.service.d/name.conf, is the name the other sessions use (Mini-1-NA).
 [Unit]
 Description=Claude Code Remote Control in ~/MapleMarket (this PC's Claude, without the desktop app)
 After=network-online.target
@@ -15,7 +15,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/MapleMarket
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=MM_CLAUDE_NAME=%H
 ExecStart=/bin/sh -c 'exec "$HOME/.local/bin/claude" remote-control --spawn same-dir --name "$MM_CLAUDE_NAME"'
 Restart=always

@@ -95,6 +95,13 @@ RAM + 0.26 swap) and the desktop Chrome (0.59 + 0.30), plus GPU buffers: the i91
 counted in "cache" but not droppable) were 1.21 GB there against 0.96 GB on mini-1 without both, and gnome-shell's own
 780 MB against 86 MB (drm-resident in /proc/PID/fdinfo; buffers shared between processes count in each).
 
+linux-B, 2026-12-12 09:26, compressed swap (`sudo linux/zram.sh --apply`: zstd, 50%, priority 100 over the 4 GB swap
+file, swappiness 100, page-cluster 0; it had none). With one game scraping nothing moves: swapping was ~0 before and
+after, and the 1.8 GB already in the swap file stays there until used. The test came at 09:36, a game restart after a
+GPU hang (the launcher, the sign-in's Chrome and the game loading at once): zram took 1.74 GB of pages in 0.81 GB of
+RAM (2.2:1, 4:1 once settled) and the swap file went from 1.83 to 1.35 GB; the CPU was 85% busy for about two minutes,
+the restart's own load. Rooms read again at 09:39, the same pace as before (`linux/MINI_PC_MEMORY.md`, step 2).
+
 ## What did not
 
 - **A frame-rate cap** (`DXVK_FRAME_RATE=30` in the sandbox): the game at its login screen went from 39% to 37% of a
@@ -113,6 +120,6 @@ counted in "cache" but not droppable) were 1.21 GB there against 0.96 GB on mini
 ## Checking a PC
 
     free -h; swapon --show; cat /proc/pressure/memory    # memory "full" over ~5% (avg300): swapping hard
-    grep PERCENT /etc/default/zramswap                    # compressed swap size
+    linux/zram.sh                                         # compressed swap: its setting and how much it holds
     grep -H ocr_threads ~/MapleMarket*/config.local.json  # 2 on a 4-thread CPU with two games
     linux/memtrim.sh                                      # the desktop's extras: each one off
