@@ -128,6 +128,15 @@ print("        launcher's first \"Continue with Google\" (part 4, step 4.4). Nev
 sys.exit(1)
 EOF
 
+# (every game PC runs the desktop's extras off: owner, 2026-12-12, linux-B: "switch off all the gnome extras and have that as
+#  a default setting of todo in the set up guide"; linux/NEW_PC_SETUP.md part 1, step 7)
+echo "-- this PC's memory (linux/memtrim.sh)"
+TRIM=$HERE/linux/memtrim.sh; [ -x "$TRIM" ] || TRIM=$MAIN/linux/memtrim.sh
+if [ ! -x "$TRIM" ]; then todo "no linux/memtrim.sh in $HERE or $MAIN: git pull there"
+elif left=$("$TRIM" --check); then ok "the desktop's extras off"
+else todo "the desktop's extras are on ($(echo "$left" | tr '\n' ',' | sed 's/,$//; s/,/, /g')): linux/memtrim.sh --apply (no sudo; part 1, step 7)"
+fi
+
 echo
 if [ "$TODO" -eq 0 ]; then
     echo "== ready. The runner through its keeper (part 4, step 4.7):"

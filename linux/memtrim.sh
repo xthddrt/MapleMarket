@@ -11,7 +11,11 @@
 #   linux/memtrim.sh --apply --close-chrome   also the desktop's own Chrome closed (never a display's sandboxed one); only
 #                                         on a PC where nobody browses on the desktop
 #   linux/memtrim.sh --undo               everything --apply did, back on
+#   linux/memtrim.sh --check              exit 0 when every extra is off, else each one still on and exit 1 (read-only)
 #
+# The default on every game PC (owner, 2026-12-12, linux-B: "switch off all the gnome extras and have that as a default
+# setting of todo in the set up guide. as well as codify it"): linux/new_display.sh runs --apply when it builds a display,
+# and linux/setup_own_display.sh shows a TODO while any extra is on. The desktop's Chrome stays each PC's own choice.
 # System services (printing, modem, network discovery, firmware updates, crash reports; ~50 MB) need the owner's sudo:
 #   sudo systemctl disable --now cups cups-browsed ModemManager avahi-daemon fwupd kerneloops
 # Inside a display the runner already closes what the game doesn't need once it is in: the Nexon launcher, the sign-in's
@@ -20,7 +24,7 @@ set -u
 MODE=status CHROME=
 for a in "$@"; do
     case "$a" in
-        --apply) MODE=apply ;; --undo) MODE=undo ;; --close-chrome) CHROME=1 ;;
+        --apply) MODE=apply ;; --undo) MODE=undo ;; --check) MODE=check ;; --close-chrome) CHROME=1 ;;
         *) sed -n '9,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
     esac
 done
@@ -51,6 +55,18 @@ if [ "$MODE" = status ]; then
     printf '%-42s %s\n' "desktop Chrome" "$( [ -n "$(desktop_chrome)" ] && echo "open (pid $(desktop_chrome | tr '\n' ' '))" || echo closed)"
     printf '%-42s %s\n' "pop-up processes" "$(pgrep -fc -- "$PROCS" || true)"
     exit 0
+fi
+
+if [ "$MODE" = check ]; then   # (linux/setup_own_display.sh's TODO; what --apply would turn off, and only what is there)
+    on=()
+    for f in "${AUTOSTART[@]}"; do
+        [ -e "/etc/xdg/autostart/$f.desktop" ] && ! grep -qs "^Hidden=true" "$A/$f.desktop" && on+=("autostart $f"); done
+    for u in "${SERVICES[@]}"; do
+        [ "$(systemctl --user show "$u.service" -p LoadState --value 2>/dev/null)" = loaded ] && on+=("$u"); done
+    for e in "${EXTENSIONS[@]}"; do
+        gnome-extensions list --enabled 2>/dev/null | grep -qx "$e" && on+=("extension $e"); done
+    [ ${#on[@]} -eq 0 ] && exit 0
+    printf '%s\n' "${on[@]}"; exit 1
 fi
 
 if [ "$MODE" = undo ]; then

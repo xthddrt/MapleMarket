@@ -394,6 +394,10 @@ python3 "$WALLS" check "$N" "$PREFIX" | while read -r l; do say "$l"; done
 if [ "$MODE" = new ] && [ ! -f "$CHECKOUT/market.db" ]; then
     (cd "$CHECKOUT" && .venv/bin/python sync_client.py --bootstrap 2>&1 | tail -1) | while read -r l; do say "database: $l"; done
 fi
+# (every game PC runs the desktop's extras off: owner, 2026-12-12, linux-B: "switch off all the gnome extras and have that as
+#  a default setting"; user-level, no sudo; never the desktop's Chrome; linux/memtrim.sh --undo puts them back)
+"$HERE/memtrim.sh" --apply 2>&1 | while read -r l; do say "memory: $l"; done
+"$HERE/memtrim.sh" --check >/dev/null && say "memory: the desktop's extras off (linux/memtrim.sh)"
 aside=$(ls -d "$PREFIX".set-aside-* "$CHROME".set-aside-* 2>/dev/null | tr '\n' ' ')
 [ -z "$aside" ] || say "set aside, kept for now: $aside($(du -sch $aside 2>/dev/null | tail -1 | cut -f1)). Once :$N runs again, the owner decides: linux/remove_display.sh $N --set-asides --yes"
 cat <<EOF

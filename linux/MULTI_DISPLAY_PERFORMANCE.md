@@ -89,6 +89,12 @@ Step 1+2: the desktop Chrome (open since 12-05) held 0.89 GB in RAM and 0.47 GB 
 address services, file indexer, update pop-ups, desktop icons, device watchers) 0.1-0.3 GB. Scraping went on
 unbroken ("(server data)" reads the minute after).
 
+linux-B, 2026-12-12 09:00, the extras alone (`memtrim.sh --apply`; the Claude app and the desktop Chrome still open):
++31 MB free RAM, -82 MB swap; they were mostly in swap already. Most of a desktop's memory is the Claude app (0.76 GB
+RAM + 0.26 swap) and the desktop Chrome (0.59 + 0.30), plus GPU buffers: the i915 buffers (`Shmem` in /proc/meminfo,
+counted in "cache" but not droppable) were 1.21 GB there against 0.96 GB on mini-1 without both, and gnome-shell's own
+780 MB against 86 MB (drm-resident in /proc/PID/fdinfo; buffers shared between processes count in each).
+
 ## What did not
 
 - **A frame-rate cap** (`DXVK_FRAME_RATE=30` in the sandbox): the game at its login screen went from 39% to 37% of a

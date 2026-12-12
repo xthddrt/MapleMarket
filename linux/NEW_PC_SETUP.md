@@ -110,19 +110,22 @@ agent never types a password or a verification code, never accepts terms for the
    - **Check it** after part 2 (read-only): `linux/latency_check.sh`. Good: Wi-Fi power saving off, power profile
      performance, the router under 5 ms with none over 15, AWS Oregon 35-45 ms without a VPN. It times a neutral AWS server,
      never the game's own, so this PC's own address is never paired with the accounts' VPN exits.
-7. **Memory: the desktop's extras off** (owner, 2026-12-12: every PC runs as many game displays as its memory allows).
-   After part 2, no sudo: the calendar and address services, the file indexer, update pop-ups, desktop icons and the
-   phone/camera watchers off, now and at every login; `--close-chrome` also closes the desktop's own Chrome (never a
-   display's), on a PC where nobody browses on the desktop:
+7. **Memory: the desktop's extras off. The default on every game PC** (owner, 2026-12-12: every PC runs as many game
+   displays as its memory allows; linux-B: "switch off all the gnome extras and have that as a default setting of todo in
+   the set up guide"). After part 2, no sudo: the calendar and address services, the file indexer, update pop-ups, desktop
+   icons and the phone/camera watchers off, now and at every login:
    ```bash
-   ~/MapleMarket/linux/memtrim.sh --apply --close-chrome
+   ~/MapleMarket/linux/memtrim.sh --apply
    ```
+   `linux/new_display.sh` (part 4) also runs it each time it builds a display, and `linux/setup_own_display.sh` shows a
+   TODO while any of them is on. Optional, each PC's own choice: `--close-chrome` also closes the desktop's own Chrome
+   (never a display's), on a PC where nobody browses on the desktop or uses Claude in Chrome there (~0.9 GB with its swap).
    And the system services the game PC doesn't use (owner's sudo):
    ```bash
    sudo systemctl disable --now cups cups-browsed ModemManager avahi-daemon fwupd kerneloops
    ```
-   Check: `linux/memtrim.sh` shows each one off. Undo: `linux/memtrim.sh --undo`. What each step saved:
-   `linux/MULTI_DISPLAY_PERFORMANCE.md`.
+   Check: `linux/memtrim.sh --check` prints nothing (or `linux/memtrim.sh` shows each one off). Undo:
+   `linux/memtrim.sh --undo`. What each step saved: `linux/MULTI_DISPLAY_PERFORMANCE.md`.
 
 ## 2. The code (once)
 
