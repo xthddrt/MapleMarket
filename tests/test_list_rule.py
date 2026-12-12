@@ -107,6 +107,28 @@ e = next(x for x in chosen if x["item_id"] == SCROLL)
 checks.append(("on: mesos back and profit are counted on the price listed", (e["proceeds"], e["profit"]),
                (round(2 * 474_999 * 0.97), round(2 * (474_999 * 0.97 - 100_000)))))
 
+# ---- NX always at fair, whatever another seller offers (owner, 2026-12-11: "ok for nx lets remove that 2.5% discount
+#      thing if there is a lower offer"; OWNER_DECISIONS 195); stars (Steely, above) keep the rule
+checks.append(("NX: at fair with an offer 2.5% under, 4% under or 24% under fair (the step says why)",
+               [list_rule.quote(85_524, {"30": [lo, 9]}, r3, nx=True)["rule"] for lo in (84_999.0, 82_000.0, 65_000.0)]
+               + [list_rule.target(85_524, 65_000.0, nx=True)[1]],
+               [85_499, 85_499, 85_499, "fair: NX lists at fair, whatever another seller offers"]))
+JACKET, COUPON = 1047138, 2430045
+store.traded_names = lambda: {"Steely Throwing Knives": STEELY, "Dear Scroll": SCROLL, "Cheap Scroll": CHEAP,
+                              "Pink Wool Jacket": JACKET, "Mystery Palette Exchange Coupon": COUPON}
+nxfeed = {**feed, JACKET: {"item_id": JACKET, "fair": 85_524}, COUPON: {"item_id": COUPON, "fair": 428_570}}
+nxinv = dict(inv, deco=[{"slot": 0, "name": "Pink Wool Jacket", "count": 1, "why": "ok", "item_id": JACKET}])
+nxinv["use"] = inv["use"] + [{"slot": 3, "name": "Mystery Palette Exchange Coupon", "count": 1, "why": "ok", "item_id": COUPON}]
+nxunder = {**under, str(JACKET): {"30": [65_000.0, 14]}, str(COUPON): {"30": [400_000.0, 3]}}
+real, list_rule.MODE = list_rule.MODE, "on"
+chosen, _ = store.plan(nxinv, nxfeed, buys, lows=nxunder)
+list_rule.MODE = real
+got = {e["item_id"]: e["price"] for e in chosen}
+checks.append(("the plan, on, offers 5%+ under fair: the NX piece and the palette coupon at fair, Steely and the scroll 0.95 x fair",
+               {i: got.get(i) for i in (JACKET, COUPON, STEELY, SCROLL)},
+               {JACKET: 85_499, COUPON: 427_999, STEELY: 14_199_999, SCROLL: 474_999}))
+store.traded_names = lambda: {"Steely Throwing Knives": STEELY, "Dear Scroll": SCROLL, "Cheap Scroll": CHEAP}
+
 # ---- equipment: the copy's own price as fair, identical copies only
 _real_equip = (store.equip_fair, store._copy_key)   # (the real ones: checked on a real table below)
 store.equip_fair = lambda item_id, copy, *_: {"a": 1_000_000.0, "b": 400_000.0}.get((copy or {}).get("is"))

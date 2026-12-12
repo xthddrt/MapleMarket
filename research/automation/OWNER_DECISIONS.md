@@ -2042,3 +2042,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      (368k); they are bought and sold like any NX again. trade_items.HOLD_IDS and central_server.HOLD_IDS: 20 ids (19
      items; White Label Ring has two), every NX item at a fair of 1M+ in the feed at 22:45 CST. A fixed list, as in 191:
      an item that later crosses 1M either way isn't added or dropped by itself (Heart Balloon, 979k, is the nearest).
+
+195. **NX lists at fair, no discount for another seller's lower offer (2026-12-11 ~23:40 CST, linux-home-2).** Brahma's
+     23:21 store had 4 junk NX pieces under the 85,524 fair (83,299, 81,999, 81,199) by decision 135's 2.5%-5% cut,
+     one of them after another seller's 65,000 offer; owner: "brahma just listed some nx and i see it is lower than the
+     85k. whats going on", then "ok for nx lets remove that 2.5% discount thing if there is a lower offer".
+     list_rule.target/quote take nx: an NX piece (the game's cash items and NX_LIKE's palette coupon) lists at fair
+     whatever the 30-minute lowest offer; store.plan passes it for kind "NX" less stars and bullets, which keep the
+     rule with scrolls and equipment. The lowest offers are still asked and logged (logs/list_rule.jsonl's step says
+     "NX lists at fair"). On a trader at its next start (linux/pull_main.sh).

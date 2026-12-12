@@ -12,6 +12,9 @@ ago was lower. and up to 5% discount if the lowest was 5% lower than fair or mor
   an offer 2.5% to 5% under fair               at that offer
   an offer 5% or more under fair               MOST_UNDER x fair (5% under, never lower)
   otherwise             fair (no offer read in the 30 minutes, none under fair, or no answer from the server)
+  NX                    always fair, whatever another seller offers (owner, 2026-12-11: "ok for nx lets remove that 2.5%
+                        discount thing if there is a lower offer"; OWNER_DECISIONS 195): the store passes nx=True for an
+                        NX piece (the game's cash items and NX_LIKE's coupon; stars and bullets are no NX and keep the rule)
 then the store's rounding (buy_rule.store_price: 3 leading digits, then 9s, down), which the caller passes in.
 MODE: "off" the stores ask nothing and list at fair; "log" they ask, list at fair, and every set-up records what the
 rule would have listed (logs/list_rule.jsonl); "on" they list at the rule's price (and record it). "on" since the
@@ -26,11 +29,13 @@ UNDER_FAIR = 0.975       # the least cut under an offer below fair (owner, 2026-
 MOST_UNDER = 0.95        # the most (owner, 2026-12-10: "up to 5% discount if the lowest was 5% lower than fair or more")
 
 
-def target(fair, low):
+def target(fair, low, nx=False):
     """(the price before rounding, the step taken in words) for something of this fair whose lowest other offer of the
-    last 30 minutes is low (None: none read)."""
+    last 30 minutes is low (None: none read). nx: an NX piece, always at fair (OWNER_DECISIONS 195)."""
     if not fair or fair <= 0:
         return fair, "no fair"
+    if nx:
+        return fair, "fair: NX lists at fair, whatever another seller offers"
     if not low:
         return fair, "fair: no other offer read in the 30 minutes"
     if low < fair:
@@ -42,14 +47,14 @@ def target(fair, low):
     return fair, "fair: no other offer under it"
 
 
-def quote(fair, lows, round_price):
+def quote(fair, lows, round_price, nx=False):
     """What the rule says for one listing: {"at_fair": the price at fair, "rule": the rule's price, "step": why, "low":
     the lowest other offer it used or None, "lows": the server's numbers as they came}. lows: the server's answer for
     this key ({"30": [price each, offers read] or None, "60": ...}) or None (no answer). round_price: fair -> the
-    store's price (store.sell_price)."""
+    store's price (store.sell_price). nx: an NX piece (target's)."""
     low = (lows or {}).get(WINDOW)
     low = low[0] if low else None
-    t, step = target(fair, low)
+    t, step = target(fair, low, nx)
     return {"at_fair": round_price(fair), "rule": round_price(t), "step": step, "low": low, "lows": lows or None}
 
 
@@ -88,5 +93,6 @@ if __name__ == "__main__":
     assert target(1_000_000, 1)[0] == 950_000 and target(1_000_000, 975_000)[0] == 975_000
     assert quote(1_000_000, {"30": [900_000, 2], "60": [800_000, 3]}, r)["rule"] == 950_000
     assert quote(1_000_000, {"30": None, "60": [800_000, 3]}, r)["rule"] == 1_000_000   # (the 60-minute number is not used)
+    assert target(85_524, 65_000, nx=True)[0] == 85_524 and quote(85_524, {"30": [84_999, 10]}, r, nx=True)["rule"] == 85_524
     assert quote(1_000_000, None, r)["rule"] == 1_000_000
     print("ok")

@@ -1339,13 +1339,16 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
             #  minutes (list_rule.py; owner, 2026-12-09, 5%: 12-10), when the caller brought the server's numbers (lows:
             #  store.list_lows, the store's set-up) and list_rule.MODE is "on"; "log": the rule's price is only kept on
             #  the listing (e["rule"]))
+            #  NX always at fair, whatever another seller offers (owner, 2026-12-11: "ok for nx lets remove that 2.5%
+            #  discount thing if there is a lower offer"; OWNER_DECISIONS 195): kind "NX" less stars and bullets
             low_key = lows_key(tab, iid, s)
             at_fair = sell_price(row["fair"], kind=kind)
             rule = None
             if lows is not None and list_rule.MODE != "off":
                 try:
                     rule = list_rule.quote(row["fair"], lows.get(low_key) if low_key else None,
-                                           lambda f: sell_price(f, kind=kind))
+                                           lambda f: sell_price(f, kind=kind),
+                                           nx=kind == "NX" and iid // 10000 not in trade_items.RECHARGE)
                 except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
                     notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
             price = list_rule.listed(rule, at_fair)
