@@ -272,6 +272,11 @@ def connection_lost(words_text):
     return any(k in t for k in LOST_BOX)
 
 
+def new_account_after_s():
+    import new_account
+    return new_account.NEW_ACCOUNT_AFTER_S
+
+
 class GameRestarted(Exception):
     """The game was closed and started again (account_recover) and we're back in it: its window is new, so the runner
     starts its next turn (task_runner) instead of going on with the old window."""
@@ -500,6 +505,7 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     new-to-fm/to_character_select.py)."""
     deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
     lost, clicked, box, login_at = 0, {}, False, LOGIN_BUTTON
+    char_at = None   # (character select since, its Select a character unanswered: a new account's, new_account.py)
 
     def may_click(what):   # (the same button not again within CLICK_AGAIN_S)
         if time.time() - clicked.get(what, 0.0) < CLICK_AGAIN_S:
@@ -563,6 +569,8 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
                 quick_slots.keep_hidden(hwnd, log, wait_s=3)   # (a login shows them; owner, 2026-12-01: "just like
                 #                                                 closing the chatbox you should close this too")
                 _close_launcher(log)
+                import new_account
+                new_account.mark_in_game()   # (a character here: never a new-to-fm run on this display)
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")
                 return True
@@ -606,10 +614,12 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
             # to server" for 15 s+ after a game was ended outright, 2026-11-13 03:08-03:10)
             if not connecting:
                 log("  login: connecting to the server; waiting")
-            connecting = True
+            connecting, char_at = True, None
             time.sleep(1.0)
             continue
         connecting = False
+        if now != "character":
+            char_at = None
         if now == "channels":
             if find(ws, lambda t: "connecting" in t):
                 # (a channel picked already, the server answering: no more clicks. A double-click on another channel
@@ -650,6 +660,19 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
         elif now == "character":
             if stop_at == "character":
                 return True
+            if char_at is None:
+                char_at = time.time()
+                deadline = max(deadline, char_at + new_account_after_s() + 15)
+            elif time.time() - char_at >= new_account_after_s():
+                # (Select a character unanswered: an account with no character yet. Its character made and walked to
+                #  the FM here, once, then the runner's next turn; owner, 2026-12-12: "automatically point it to new to
+                #  fm logic if it doesn't see a character created ... so i can just say run scraper and it gets it done
+                #  end to end")
+                import new_account
+                if new_account.wanted():
+                    new_account.make(log)
+                    raise GameRestarted("a new character was made and walked to the Free Market (new_account.py)")
+                char_at = time.time()   # (this display has had one: Select a character again, as before)
             w = find(ws, lambda t: t.startswith("select"), right_of=700)
             if may_click(now):
                 sr.click(hwnd, w[1], w[2] + 8)   # the sign's middle ("Select a / character")

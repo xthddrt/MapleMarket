@@ -377,6 +377,12 @@ def run(a, cmds, t_all):
                 sys.exit(f"stopped at {stage}; once the game is back: --from {stage}")
     log(f"IN THE FREE MARKET: {a.name or 'the name CREATED above'}, {(time.time() - t_all) / 60:.1f} min" +
         (f" ({restarts} restart{'s' if restarts > 1 else ''} for a moved VPN exit)" if restarts else ""))
+    try:   # (the runner that started this run, or waits for it after a stop, goes on: new_account.py)
+        os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+        with open(os.path.join(ROOT, "logs", "new_to_fm.done"), "w") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + "\n")
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

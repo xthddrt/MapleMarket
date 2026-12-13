@@ -69,6 +69,22 @@ name tag on its own (`data/templates/tag_<name>.png`, not in git). `MM_TRACE=1` 
 The message numbers are the game build of 2026-11-24's: after a game update that renumbers them, nothing is recorded
 for the new build and the route stage stops.
 
+## From the runner: end to end
+
+Owner, 2026-12-12: "can you automatically point it to new to fm logic if it doesn't see a character created? so i can just
+say run scraper and it gets it done end to end". The runner (through the keeper, as for any display) does it all: the
+launcher, the game's first download, the login to character select, and there, on an account with no character, this
+run (`new_account.py`): `new_to_fm.py --slot 1 --from create`, its lines in the runner's crawl log as `new-to-fm: ...`,
+then the runner's next turn scrapes from the FM. Only the owner's sign-ins come before it (Google, Nexon's pages).
+
+- **When:** Select a character clicked for 45 s with nothing happening (an account with a character goes in at once), on a
+  display that never had a character: no crawl log with a room read, no `logs/had_character` (written at every login
+  that gets in), no `logs/new_to_fm.done` (written on reaching the FM).
+- **Once:** a run that stopped (or was cut off) isn't started again by itself (`logs/new_to_fm.started` without `.done`):
+  the runner waits, its log saying so every 5 min and an alert `new_to_fm_stopped`, while the game is left as it is.
+  Look as below, then `--from STAGE` by hand; on reaching the FM it writes `logs/new_to_fm.done` and the waiting runner
+  goes on. The keeper leaves a runner at this alone (`waits_on_purpose`: `new-to-fm: `).
+
 ## When a stage stops
 
 Every stop presses nothing more, and the game stays where it was. From the log line:

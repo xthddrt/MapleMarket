@@ -405,7 +405,8 @@ cat <<EOF
    - start it with the launcher:
        cd $CHECKOUT && MM_DISPLAY=:$N systemd-run --user --scope --quiet --unit=mm$N-launcher-\$(date +%H%M%S) linux/own_display.sh linux/nexon-launcher
    - the owner, in its window: Chrome's first-run terms, the Google sign-in ($(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('google_account') or 'its account')" "$CHECKOUT/config.local.json")), Nexon's account pages (MapleStory itself: the runner's first start downloads it)
-   - a new account to the FM (new-to-fm/README.md), then the runner through the keeper with MM_DISPLAY=:$N
+   - the runner through the keeper with MM_DISPLAY=:$N: on an account with no character it makes one and walks it to the FM
+     itself (new_account.py, new-to-fm/new_to_fm.py), then scrapes
    - check it: MM_DISPLAY=:$N linux/setup_own_display.sh (in $CHECKOUT); once its sandbox runs, python3 linux/sandbox_audit.py :$N
      there: its own Windows user, LAN address, board of this CPU's era and the card's own name (winuser, lan, board, gpu),
      all made for a new account at its first start
