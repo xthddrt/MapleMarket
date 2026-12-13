@@ -158,23 +158,36 @@ function renderVpn() {
   const el = document.getElementById("vpn");
   if (!vpn) { el.innerHTML = `<span class="muted">Mysterium plans: loading…</span>`; return; }
   if (vpn.error) { el.innerHTML = `<span class="err">Mysterium plans couldn't load: ${esc(vpn.error)}</span>`; return; }
-  const L = vpn.lines, since = ts => { const s = Math.max(0, (Date.parse(vpn.now) - Date.parse(ts)) / 1000 + (Date.now() - vpnAt) / 1000);
+  const since = ts => { const s = Math.max(0, (Date.parse(vpn.now) - Date.parse(ts)) / 1000 + (Date.now() - vpnAt) / 1000);
     return s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`; };
-  const plan = p => `<div class="plan"><h3>${p.name ? esc(p.name) : `<span class="muted">unnamed plan</span>`} <span class="muted">· ${esc(p.plan)}</span></h3>
-    <div><b>${p.connected}</b> of ${L} connected now${p.connected > L ? ` · <span class="err">${p.connected - L} over</span>` : p.connected === L ? ` · <span class="err">full</span>` : ` · ${L - p.connected} free`}${p.lines > p.connected ? ` <span class="muted">· ${p.lines - p.connected} more signed in, not connected</span>` : ""}</div>
+  // (owner, 2026-12-12: "sallyliu is 15 limit and richardzhangg is 10 limit ... the 25 limit is split between the 20 running
+  //  mini-pc waylands and 5 for the two home scrapers. the work pc will run without vpn ip address for now"): each account's
+  //  connected tunnels against its own limit, the split by kind of PC, and what's left to put it right
+  const plan = p => { const L = p.limit, idle = p.lines - p.connected;
+    return `<div class="plan"><h3>${p.name ? esc(p.name) : `<span class="muted">unnamed plan</span>`} <span class="muted">· ${esc(p.plan)}</span></h3>
+    <div><b>${p.connected}</b> of ${L} connected now${p.connected > L ? ` · <span class="err">${p.connected - L} over</span>` : p.connected === L ? ` · <span class="err">full</span>` : ` · ${L - p.connected} free`}${idle ? ` <span class="muted">· ${idle} more signed in, idle</span>` : ""}</div>
+    <div class="muted">with every Mini on two live displays: ${p.at_plan > L ? `<span class="err">${p.at_plan} of ${L}</span>` : `${p.at_plan} of ${L}`}</div>
     <div class="meter"><i class="${p.connected >= L ? "full" : p.connected >= L - 2 ? "near" : ""}" style="width:${Math.min(100, 100 * p.connected / L)}%"></i></div>
-    <ul>${p.tunnels.filter(t => t.connected).map(t => `<li>${esc(t.pc)} <span class="muted">· ${esc(t.ns)}</span></li>`).join("") || `<li class="muted">none connected</li>`}</ul>
+    <ul>${p.tunnels.filter(t => t.connected).map(t => `<li>${esc(t.pc)} <span class="muted">· ${esc(t.ns)}${t.group !== "minis" ? ` · ${esc(t.group)}` : ""}</span></li>`).join("") || `<li class="muted">none connected</li>`}</ul>
     <div style="margin-top:8px"><input data-plan="${esc(p.plan)}" placeholder="name this plan" value="${esc(p.name || "")}">
-      <button onclick="namePlan('${esc(p.plan)}')">Save</button></div></div>`;
-  el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel (owner, 2026-12-11: "can we just show whats active on that plan? because we should only have 10") ·
-    the fullest first · a PC reports its tunnels each time a display starts</span></div>` +
+      <input data-plan-limit="${esc(p.plan)}" type="number" min="1" max="100" style="width:4.5em" title="connections the account allows at once" value="${L}">
+      <button onclick="namePlan('${esc(p.plan)}')">Save</button></div></div>`; };
+  const B = vpn.budget || [], total = vpn.plans.reduce((n, p) => n + p.limit, 0);
+  const split = B.filter(b => b.share || b.connected).map(b => `${esc(b.label)} <b${b.connected > b.share ? ' class="err"' : ""}>${b.connected}</b> of ${b.share}`).join(" · ");
+  const minis = (vpn.minis || []).map(m => `<span${m.signins < vpn.mini_live ? ' class="err"' : ""} title="${esc(m.plans.join(", "))}">${esc(m.mini)} ${m.signins}</span>`).join(" · ");
+  el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel · each account allows so many at once ·
+    a PC reports its tunnels when a display starts and when its shift timer stops or starts one</span></div>` +
+    `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` +
+    (minis ? `<div class="muted" style="margin-top:4px">Sign-ins a Mini (it needs ${vpn.mini_live}, one for each live display, best one on each account; hover for which): ${minis}</div>` : "") +
+    ((vpn.todo || []).length ? `<ul class="todo" style="margin:6px 0 0 1.2em">${vpn.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="muted" style="margin-top:6px">Nothing to fix.</div>`) +
     (vpn.plans.length ? `<div class="plans">${vpn.plans.map(plan).join("")}</div>` : `<div class="muted" style="margin-top:6px">No PC has reported its tunnels yet.</div>`) +
     `<div class="muted" style="margin-top:8px">Reported: ${vpn.hosts.map(h => `${esc(h.pc || h.host)} ${since(h.at)} ago`).join(" · ") || "none"}` +
     (vpn.signed_out.length ? ` · signed out (no line): ${vpn.signed_out.map(t => `${esc(t.pc)} ${esc(t.ns)}`).join(", ")}` : "") + `</div>`;
 }
 async function namePlan(plan) {
   const name = document.querySelector(`input[data-plan="${plan}"]`).value;
-  const r = await fetch("/api/vpn/plan_name", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({plan, name})});
+  const limit = document.querySelector(`input[data-plan-limit="${plan}"]`).value;
+  const r = await fetch("/api/vpn/plan_name", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({plan, name, limit})});
   if (!r.ok) { alert(`Couldn't save: HTTP ${r.status}`); return; }
   loadVpn();
 }
@@ -183,7 +196,8 @@ async function loadVpn() {
     const r = await fetch("/api/vpn/plans");
     vpn = r.ok ? await r.json() : {error: `HTTP ${r.status}`}; vpnAt = Date.now();
   } catch (e) { vpn = {error: e.message}; }
-  if (!document.activeElement?.dataset?.plan) renderVpn();   // (not while a name is being typed)
+  const typing = document.activeElement?.dataset || {};
+  if (!typing.plan && !typing.planLimit) renderVpn();   // (not while a name or limit is being typed)
 }
 function upLevel(f) { return f <= 0 ? "" : f >= 0.9 ? "g4" : f >= 0.6 ? "g3" : f >= 0.3 ? "g2" : "g1"; }
 function renderUptime() {   // today and the 2 days before, in this browser's time: a dot per 2 hours, its green the share live

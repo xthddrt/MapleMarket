@@ -103,7 +103,55 @@ checks.append(("HTTP: the view, with the plan's name", (st, {p["plan"]: p["name"
 checks.append(("HTTP: the view needs the site's password", call("GET", "/api/vpn/plans")[0], 401))
 call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "name": ""}, {"Authorization": auth})
 checks.append(("an empty name removes it", {p["plan"]: p["name"] for p in cs.vpn_plans_view()["plans"]}.get("aaaaaaaa"), None))
+# each account's own limit (owner, 2026-12-12: "sallyliu is 15 limit and richardzhangg is 10 limit ... i will increase the 10
+# limit to 15 soon"): set on the tab, a name left as it is; a bad one refused
+lim = lambda: {p["plan"]: (p["name"], p["limit"]) for p in cs.vpn_plans_view()["plans"]}   # noqa: E731
+call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "name": "Plan one"}, {"Authorization": auth})
+checks.append(("HTTP: a plan's limit set on the tab, its name kept; not a number, 0 or over 100: refused",
+               ([call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "limit": v}, {"Authorization": auth})[0]
+                 for v in ("15", "x", 0, 101)], lim()["aaaaaaaa"], lim()["bbbbbbbb"]),
+               ([200, 400, 400, 400], ("Plan one", 15), (None, 10))))
+call("POST", "/api/vpn/plan_name", {"plan": "aaaaaaaa", "limit": ""}, {"Authorization": auth})
+checks.append(("... an empty limit: back to the default", lim()["aaaaaaaa"], ("Plan one", 10)))
 srv.shutdown()
+
+# the two accounts by their fingerprints, and the split: 20 to the Minis (two sign-ins a Mini), 5 to the HOME PCs, none
+# to WORK ("the 25 limit is split between the 20 running mini-pc waylands and 5 for the two home scrapers. the work pc will
+# run without vpn ip address for now")
+R, S = "1f0ba701", "0326ac65"
+cs._vpn_plans_write({"hosts": {}, "names": {}, "limits": {}})
+cs.PC_NAMES.update({"t-m1a": "mini-1", "t-m1b": "mini-1.1", "t-m3a": "mini-3.1", "t-m3b": "mini-3.2", "t-h": "home-1-D",
+                    "t-w": "work-1.1"})
+cs.put_vpn_plans({"host": "m1", "machine": "t-m1a", "tunnels": [{"ns": "mm5", "plan": R, "connected": True, "machine": "t-m1a"},
+                                                                  {"ns": "mm6", "plan": R, "connected": False, "machine": "t-m1b"}]})
+cs.put_vpn_plans({"host": "m3", "machine": "t-m3a", "tunnels": [{"ns": "mm6", "plan": R, "connected": True, "machine": "t-m3a"},
+                                                                  {"ns": "mm7", "plan": "-", "connected": False, "machine": "t-m3b"}]})
+cs.put_vpn_plans({"host": "h1", "machine": "t-h", "tunnels": [{"ns": "mm7", "plan": R, "connected": True, "machine": "t-h"},
+                                                                {"ns": "mm9", "plan": S, "connected": False, "machine": "t-h"}]})
+cs.put_vpn_plans({"host": "w1", "machine": "t-w", "tunnels": [{"ns": "mm5", "plan": R, "connected": True, "machine": "t-w"}]})
+checks.append(("the accounts by fingerprint: richardzhangg 10, sallyliu 15", lim(), {R: ("richardzhangg", 10), S: ("sallyliu", 15)}))
+cs.name_vpn_plan({"plan": R, "limit": 4})
+v = cs.vpn_plans_view()
+P = {p["plan"]: p for p in v["plans"]}
+checks.append(("connected now, and with every Mini's sign-ins connected (its two live displays) the rest as now",
+               (P[R]["connected"], P[R]["limit"], P[R]["at_plan"], P[S]["connected"], P[S]["at_plan"]), (4, 4, 5, 0, 0)))
+checks.append(("the split: Minis, HOME, WORK connected against their shares",
+               [(b["key"], b["connected"], b["share"]) for b in v["budget"]],
+               [("minis", 2, 20), ("home", 1, 5), ("work", 1, 0), ("other", 0, 0)]))
+checks.append(("a Mini's sign-ins and their accounts, a signed-out tunnel not one", [(m["mini"], m["signins"], m["plans"]) for m in v["minis"]],
+               [("mini-1", 2, ["richardzhangg", "richardzhangg"]), ("mini-3", 1, ["richardzhangg"])]))
+checks.append(("what's left: the account that can't hold the Minis' second displays and what to move off it, WORK over its "
+               "share, the Minis short of a sign-in", v["todo"],
+               ["richardzhangg: with every Mini on two live displays it needs 5 of its 4: move home-1-D mm7, work-1.1 mm5 to another plan",
+                "WORK: 1 connected, 0 in the split (no VPN for now, or a test on sallyliu, 1 over: the owner's call)",
+                "Minis with fewer than 2 sign-ins (one for each live display, once on three accounts): mini-3",
+                "Minis with both sign-ins on one account, one to the other account: mini-1 (richardzhangg)"]))
+cs.put_vpn_plans({"host": "m1", "machine": "t-m1a", "tunnels": [{"ns": "mm5", "plan": R, "connected": True, "machine": "t-m1a"},
+                                                                  {"ns": "mm6", "plan": R, "connected": True, "machine": "t-m1b"}]})
+checks.append(("... over its limit now: said first", cs.vpn_plans_view()["todo"][0], "richardzhangg: 5 connected, over its 4"))
+checks.append(("which share a display draws on, by its PCs-tab name",
+               [cs.vpn_group(n) for n in ("mini-1.2", "mini-10", "home-2-C", "home-2.1-buyer", "work-1.1.1", "no display", None)],
+               ["minis", "minis", "home", "home", "work", "other", "other"]))
 
 bad = 0
 for name, got, want in checks:

@@ -1,13 +1,16 @@
 """Which Mysterium plan each VPN tunnel of this PC is signed in to, for the PCs tab (owner, 2026-12-10: "if you can't find
 from server or logs which is which, then you should build something that our server or website knows this and its in the pc
-tab"; two plans of 10 lines each, and a new display's tunnel goes on the less full one).
+tab"; two plans of 10 lines each, and a new display's tunnel goes on the less full one. 2026-12-12: sallyliu 15 and
+richardzhangg 10 connections at once, split 20 to the Minis, 5 to the HOME PCs, none to WORK: central_server.VPN_PLAN_DEFAULTS,
+VPN_BUDGET).
 
 A tunnel's sign-in (/root/mystvpn-mm<N>/mystvpn/credentials/access_token, root's) names its Mysterium account only by an id
 (the token's `sub`; mystvpn has no call that gives the e-mail). Its plan is that id's fingerprint: the first 8 hex digits of
 its SHA-256, the same on every PC for one account, never the token. The PCs tab names each fingerprint once (the owner,
 POST /api/vpn/plan_name) and counts its lines: a signed-in tunnel holds one, connected or not.
 
-    python3 vpn_plans.py report            this PC's tunnels to the server (POST /api/vpn/plans); linux/sandbox.sh at each start.
+    python3 vpn_plans.py report            this PC's tunnels to the server (POST /api/vpn/plans); linux/sandbox.sh at each start,
+                                           linux/shift_follow.sh after a look that stopped or started a display.
                                            Its config: this checkout's, else the first display's (~/MapleMarket-<N>)
     python3 vpn_plans.py fingerprint FILE  a sign-in's plan fingerprint (linux/vpn_netns.sh plans, as root)
 """

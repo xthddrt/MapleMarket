@@ -2682,6 +2682,16 @@ def put_vpn_exits(body):
 # can't find from server or logs which is which, then you should build something that our server or website knows this and its
 # in the pc tab"; vpn_plans.py on the PCs). A plan is its account id's fingerprint; the owner names it once on the PCs tab ----------
 VPN_PLAN_LINES = 10   # lines a plan has: the PCs tab counts its connected tunnels against them (owner, 2026-12-11)
+# The two Mysterium accounts and how many tunnels each may have connected at once (owner, 2026-12-12: "there is currently 2
+# accounts. one has 15 limit and one has 10 limit ... sallyliu is 15 limit and richardzhangg is 10 limit. i will increase
+# the 10 limit to 15 soon"). Fingerprints by that night's connected counts, 7 and 10 as the owner said; the PCs tab's own
+# name or limit for a plan (POST /api/vpn/plan_name) wins over these.
+VPN_PLAN_DEFAULTS = {"0326ac65": ("sallyliu", 15), "1f0ba701": ("richardzhangg", 10)}
+# Who gets the connections ("the 25 limit is split between the 20 running mini-pc waylands and 5 for the two home scrapers.
+# the work pc will run without vpn ip address for now. or we can test to keep it on the 15 one so that is just
+# oversubscribed by 1"): each kind of PC's share of the connected tunnels, by its PCs-tab name (vpn_group)
+VPN_BUDGET = (("minis", "Mini PCs", 20), ("home", "HOME PCs", 5), ("work", "WORK", 0), ("other", "others", 0))
+MINI_LIVE = 2   # (a Mini's displays live at once: its Mysterium sign-ins, all connected once it has its three)
 VPN_PLANS_FILE = os.environ.get("MARKET_VPN_PLANS") or os.path.join(os.path.dirname(os.path.abspath(OPS_DB_PATH)), "vpn_plans.json")
 _VPN_PLANS_LOCK = threading.Lock()
 
@@ -2692,7 +2702,7 @@ def _vpn_plans_read():
             d = json.load(f)
     except (OSError, ValueError):
         d = {}
-    return {"hosts": d.get("hosts") or {}, "names": d.get("names") or {}}
+    return {"hosts": d.get("hosts") or {}, "names": d.get("names") or {}, "limits": d.get("limits") or {}}
 
 
 def _vpn_plans_write(d):
@@ -2723,43 +2733,107 @@ def put_vpn_plans(body):
 
 
 def name_vpn_plan(body):
-    """The owner's name for a plan fingerprint (the PCs tab); an empty name removes it."""
-    plan, name = str(body.get("plan") or ""), " ".join(str(body.get("name") or "").split())[:60]
+    """The owner's name and connection limit for a plan fingerprint (the PCs tab), each only when given; an empty one
+    removes it (back to VPN_PLAN_DEFAULTS')."""
+    plan = str(body.get("plan") or "")
     if not re.fullmatch(r"[0-9a-f]{8}", plan):
         raise ValueError("needs plan: 8 hex digits")
+    name = " ".join(str(body.get("name") or "").split())[:60] if "name" in body else None
+    limit = None
+    if "limit" in body and str(body["limit"]).strip():
+        try:
+            limit = int(str(body["limit"]).strip())
+        except ValueError:
+            raise ValueError("limit: a whole number") from None
+        if not 1 <= limit <= 100:
+            raise ValueError("limit: 1 to 100")
     with _VPN_PLANS_LOCK:
         d = _vpn_plans_read()
-        if name:
-            d["names"][plan] = name
-        else:
-            d["names"].pop(plan, None)
+        if "name" in body:
+            if name:
+                d["names"][plan] = name
+            else:
+                d["names"].pop(plan, None)
+        if "limit" in body:
+            if limit is None:
+                d["limits"].pop(plan, None)
+            else:
+                d["limits"][plan] = limit
         _vpn_plans_write(d)
     return {"ok": True}
 
 
+def vpn_group(pc):
+    """The share of the Mysterium connections a tunnel's display draws on (VPN_BUDGET), by its PCs-tab name."""
+    pc = pc or ""
+    return "minis" if mini_of(pc) else "home" if pc.startswith("home-") else "work" if pc.startswith("work-") else "other"
+
+
 def vpn_plans_view():
-    """{"lines": per plan, "plans": [{plan, name, lines (signed-in tunnels), connected, tunnels: [{pc, host, ns, connected,
-    at}]}] fullest first, "signed_out": [...], "hosts": [{host, pc, at, tunnels}], "now"}: every PC's last report."""
+    """{"lines": the default limit, "plans": [{plan, name, limit, lines (signed-in tunnels), connected, at_plan, tunnels:
+    [{pc, host, ns, connected, at, group}]}] fullest first, "signed_out": [...], "hosts": [{host, pc, at, tunnels}],
+    "budget": [{key, label, share, connected}], "minis": [{mini, signins, connected}], "todo": [...], "now"}: every PC's
+    last report against the accounts' limits and the owner's split (VPN_PLAN_DEFAULTS, VPN_BUDGET). at_plan: the
+    connections the plan would hold with every Mini's sign-ins connected (two live displays each) and the rest as now."""
     d = _vpn_plans_read()
-    plans, signed_out, hosts = {}, [], []
+    plans, signed_out, hosts, minis = {}, [], [], {}
     for host, h in d["hosts"].items():
         hosts.append({"host": host, "pc": PC_NAMES.get(h.get("machine"), h.get("machine")), "at": h.get("at"),
                       "tunnels": len(h.get("tunnels") or [])})
         for t in h.get("tunnels") or []:
-            row = {"pc": PC_NAMES.get(t.get("machine"), t.get("machine")) or "no display", "host": host, "ns": t["ns"],
-                   "connected": t["connected"], "at": h.get("at")}
+            pc = PC_NAMES.get(t.get("machine"), t.get("machine")) or "no display"
+            row = {"pc": pc, "host": host, "ns": t["ns"], "connected": t["connected"], "at": h.get("at"), "group": vpn_group(pc)}
+            m = mini_of(pc)
+            if m:
+                minis.setdefault(m, {"mini": m, "signins": 0, "connected": 0, "plans": []})
             if t["plan"] == "-":
                 signed_out.append(row)
                 continue
-            p = plans.setdefault(t["plan"], {"plan": t["plan"], "name": d["names"].get(t["plan"]), "lines": 0, "connected": 0,
-                                             "tunnels": []})
+            default = VPN_PLAN_DEFAULTS.get(t["plan"], (None, VPN_PLAN_LINES))
+            p = plans.setdefault(t["plan"], {"plan": t["plan"], "name": d["names"].get(t["plan"]) or default[0],
+                                             "limit": d["limits"].get(t["plan"]) or default[1], "lines": 0, "connected": 0,
+                                             "at_plan": 0, "tunnels": []})
             p["lines"] += 1
             p["connected"] += t["connected"]
+            p["at_plan"] += 1 if m else t["connected"]
             p["tunnels"].append(row)
+            if m:
+                minis[m]["signins"] += 1
+                minis[m]["connected"] += t["connected"]
+                minis[m]["plans"].append(t["plan"])
     for p in plans.values():
         p["tunnels"].sort(key=lambda r: (str(r["pc"]), r["ns"]))
+    rows = [r for p in plans.values() for r in p["tunnels"]]
+    budget = [{"key": k, "label": label, "share": share, "connected": sum(r["connected"] for r in rows if r["group"] == k)}
+              for k, label, share in VPN_BUDGET]
+    nat = lambda s: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", s)]   # noqa: E731
+    minis = sorted(minis.values(), key=lambda x: nat(x["mini"]))
+    for x in minis:
+        x["plans"] = [plans[k]["name"] or k for k in sorted(x["plans"])]
+    todo = []
+    for p in sorted(plans.values(), key=lambda p: (-p["lines"], p["plan"])):
+        name = p["name"] or p["plan"]
+        if p["connected"] > p["limit"]:
+            todo.append(f"{name}: {p['connected']} connected, over its {p['limit']}")
+        if p["at_plan"] > p["limit"]:
+            off = [f"{r['pc']} {r['ns']}" for r in p["tunnels"] if r["group"] != "minis" and r["connected"]]
+            todo.append(f"{name}: with every Mini on two live displays it needs {p['at_plan']} of its {p['limit']}" +
+                        (f": move {', '.join(off)} to another plan" if off else ": a Mini sign-in to another plan"))
+    for b in budget:
+        if b["connected"] > b["share"]:
+            todo.append(f"{b['label']}: {b['connected']} connected, {b['share']} in the split" +
+                        (" (no VPN for now, or a test on sallyliu, 1 over: the owner's call)" if b["key"] == "work" else ""))
+    short = [x["mini"] for x in minis if x["signins"] < MINI_LIVE]
+    if short:
+        todo.append(f"Minis with fewer than {MINI_LIVE} sign-ins (one for each live display, once on three accounts): " + ", ".join(short))
+    # one on each account: a Mini stays half up if one account fails, and 10 Minis x 2 fill a 10-line account and 10 of the
+    # 15 one's (its other 5 the HOME PCs')
+    same = [f"{x['mini']} ({x['plans'][0]})" for x in minis if len(plans) > 1 and len(x["plans"]) > 1 and len(set(x["plans"])) == 1]
+    if same:
+        todo.append("Minis with both sign-ins on one account, one to the other account: " + ", ".join(same))
     return {"lines": VPN_PLAN_LINES, "plans": sorted(plans.values(), key=lambda p: (-p["lines"], p["plan"])),
             "signed_out": sorted(signed_out, key=lambda r: (str(r["pc"]), r["ns"])), "hosts": sorted(hosts, key=lambda h: str(h["pc"])),
+            "budget": budget, "minis": minis, "todo": todo, "mini_live": MINI_LIVE,
             "now": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
 

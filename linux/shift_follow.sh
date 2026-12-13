@@ -231,8 +231,15 @@ start_display() {   # $1 N, $2 its checkout, $3 its kind: its runner, then its k
     say "  :$n's runner or keeper didn't start ($co/logs/own_display_run.log)"; return 1
 }
 
+report_plans() {   # this PC's tunnels to the PCs tab after a stop or start (vpn_plans.py, as linux/sandbox.sh at each start; owner,
+    # 2026-12-12: "the mysterium vpn thing we need to have better coordination ... upgrade the pc tab so it accurately
+    # reflects this logic": a stopped display's tunnel goes down, which no start reported)
+    [ -n "$changed" ] && [ -z "$DRY" ] || return 0
+    ( cd "${CO[${NS[0]}]}" && timeout 90 python3 vpn_plans.py report >> "$MAIN/logs/vpn_plans.log" 2>&1 & )
+}
+
 # -- 1. the displays whose shift is over
-rc=0 waiting=
+rc=0 waiting= changed=
 while read -r n machine kind run since _ <&3; do
     co=${CO[$n]}
     [ "$run" = 0 ] && [ ! -e "$co/shift_hold.txt" ] && up_in "$n" "$co" || continue
@@ -240,9 +247,10 @@ while read -r n machine kind run since _ <&3; do
         note "wait$n" ":$n ($machine): its shift ended $(date -d "@$since" +%H:%M); its runner is closing its store and logging out"
         waiting=1; continue
     fi
+    changed=1
     stop_display "$n" "$co" || { rc=1; waiting=1; }
 done 3<<< "$PLAN"   # (fd 3: what a stop or start runs mustn't read the plan from stdin)
-[ -z "$waiting" ] || { echo "a display that should be down is still up: nothing started this look"; exit $rc; }
+[ -z "$waiting" ] || { echo "a display that should be down is still up: nothing started this look"; report_plans; exit $rc; }
 
 # -- 2. the displays whose shift began
 while read -r n machine kind run since _ <&3; do
@@ -271,6 +279,8 @@ while read -r n machine kind run since _ <&3; do
     fi
     rm -f "$MAIN/logs/shift_follow.vpn$n.note" "$MAIN/logs/shift_follow.wait$n.note" "$MAIN/logs/shift_follow.down$n.note"
     [ -n "$DRY" ] || echo "$since" > "$f"
+    changed=1
     start_display "$n" "$co" "$kind" || rc=1
 done 3<<< "$PLAN"
+report_plans
 exit $rc
