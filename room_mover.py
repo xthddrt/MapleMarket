@@ -698,11 +698,18 @@ def _up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
     reads_client = not again_s and packet_shop.position() is not None
     t_up = time.time()
     sr.press_key("up")
-    deadline, darkest, last_up = time.time() + wait, 255.0, time.time()
+    deadline, darkest, last_up, dark_at = time.time() + wait, 255.0, time.time(), None
+    feed = packet_shop.FEED is not None and packet_shop.FEED.fresh()
     while time.time() < deadline:
+        if dark_at is not None and feed and time.time() - dark_at < DARK_PACKET_MAX_S \
+                and packet_shop.map_now(since=t_up) is None:
+            time.sleep(0.03)   # (dark, and the new map can't show before the server sends it: no screenshot till then)
+            continue
         f = sr.grab(hwnd)
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
+        if darkest < FADE_DARK and dark_at is None:
+            dark_at = time.time()
         if reads_client and darkest >= FADE_DARK and time.time() - t_up >= NO_PORTAL_S \
                 and packet_shop.portal_since(t_up) is None:
             return False   # (Up took no portal: not on one; not the whole wait for a fade that won't come)
@@ -1223,15 +1230,20 @@ def _new_map_after_rush(hwnd, room, t0, log, settle):
         packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S)
         end = time.time() + FADE_START_S
         while time.time() < end and not _went_dark(sr.grab(hwnd)):
-            time.sleep(0.02)
+            time.sleep(FADE_LOOK_S)
     end = time.time() + 3.0
     while time.time() < end and _went_dark(sr.grab(hwnd)):
-        time.sleep(0.02)
+        time.sleep(FADE_LOOK_S)
     time.sleep(settle)
     if portal is not None and portal != f"in{room:02d}":
         log(f"  the rush took portal {portal!r}, not room {room}'s: not going on")
         return False
     return True
+
+
+FADE_LOOK_S = 0.04   # between looks for a rush's fade starting and ending (0.02 until 2026-12-12: a screenshot each, 10% of
+                     # the runner's CPU; ~10 ms later on average) (owner, 2026-12-12: "what can be fundementally cut in terms of runner scraper logic that still results in the same scrape data")
+DARK_PACKET_MAX_S = 1.5   # _up_into_new_map: once dark, no look till the server's new map is in, for up to this long
 
 
 def _went_dark(frame):
