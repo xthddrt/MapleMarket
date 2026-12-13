@@ -1039,6 +1039,11 @@ RUSH_PASS = 1.5         # this far past the spot without getting through: stop (
 # (0.72 s; in on the 2nd or 3rd), taps every 0.04 s 8 of 8 (on the 6th-12th). A held Up never took (0 of 11): the game
 # acts on the key going down, and a real keyboard repeats a held key.
 RUSH_UP_AFTER_S = 0.2   # no Up this soon after the rush starts
+RUSH_LOOK_S = 0.05      # a rush's looks at most this often: the walking dot moves half a minimap pixel (what my_dot reads)
+                        # every 0.05 s (WALK_SPEED / MINIMAP_SCALE: 10 px/s), and ~20 looks a second was the rush's pace
+                        # with the old screenshots (RUSH_UP_GAP_S); with no wait between them a cheaper screenshot only
+                        # meant more looks at the same dot: the rush was 25% of the runner's CPU (2026-12-12, py-spy on
+                        # linux-B :7; owner: "what can be fundementally cut ... that still results in the same scrape")
 RUSH_STAND = 1.5        # this close at the start: we're on the portal: no walk, the taps where we stand
 RUSH_TAPS = 3           # Ups of a rush at a room's portal
 RUSH_STAND_GAP_S = (0.13, 0.19)   # tap start to tap start, standing (~6-7 a second, uneven; was 0.14-0.16, owner,
@@ -1102,7 +1107,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
             while time.time() < t_tap + gap:
                 if arrived(sr.grab(hwnd)):
                     return True
-                time.sleep(0.01)
+                time.sleep(max(0.0, min(RUSH_LOOK_S - 0.01, t_tap + gap - time.time())))   # (was 0.01: RUSH_LOOK_S)
         end = time.time() + 0.6
         while time.time() < end:
             if arrived(sr.grab(hwnd)):
@@ -1125,11 +1130,13 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         # (toward the Entrance's exit: by the clock, not the dot, which can read another player's; see EXIT_PORTAL_X)
         end = min(end, time.time() + max(0.0, pos[0] - EXIT_DOT - EXIT_CLEAR) * MINIMAP_SCALE
                   / (WALK_SPEED * RUSH_SPEED_MARGIN))
-    ups, why, last, past, next_up = [], "out of time", None, 0, 0.0
+    ups, why, last, past, next_up, next_look = [], "out of time", None, 0, 0.0, 0.0
     sr.key_down(direction)
     t_hold = time.time()
     try:
         while time.time() < end:
+            time.sleep(max(0.0, next_look - time.time()))
+            next_look = time.time() + RUSH_LOOK_S
             f = sr.grab(hwnd)
             if arrived(f):
                 return True
