@@ -1541,6 +1541,20 @@ SCRAPER_SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "scr
 #   (owner, 2026-12-10: "build the automation in the code that it automatically swaps it between sets every 12h")
 SHIFT_ASKED = {}   # machine -> when its PC's timer last asked /api/shift (the PCs tab: the ones that swap by themselves)
 SHIFT_ASKED_S = 600   # (a timer asks every 2 minutes)
+# The Mini PCs' 16 h shifts (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3 waylands set up ... there
+# will be two running at any one point in time ... the shifts would be 16 hours each with 8h overlap between any 2. so you
+# always have 2 live"; "this will be the case for all work mini-pc for now so mini 1 to 10. not yet for work pc or home pc.
+# so split scraper logic tracking on pc tab for that"): each Mini's three displays (machine names) in slot order. Slot j
+# runs 16 h from 8 PM Regina + 8 h * j (SHIFT_ZERO), rests 8 h, and so on: slot 0 8 PM to noon, slot 1 4 AM to 8 PM, slot 2
+# noon to 4 AM. At each 8 h turn one stops and one starts, its PC's timer passing the stopped one's Mysterium sign-in to it
+# (linux/shift_follow.sh with the three as one group, 5+6+7: two sign-ins, two tunnels at a time). A Mini takes its
+# rotation only once named in MINI_ROTATION_ON, its third display crawling; until then its displays keep their 12 h sets.
+ROTATION_H = 8
+MINI_ROTATIONS = {
+    "mini-1": ("Linux-A", "mini-1-6", "mini-1-7"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :7, built 2026-12-12)
+}
+MINI_ROTATION_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "mini_rotation_on")   # by hand on the server:
+#   the Minis on their 16 h shifts, one name a line (mini-1); the scrapers' switch (SCRAPER_SHIFTS_ON or SHIFTS_ON) on too
 
 
 def scraper_set(machine):
@@ -1554,6 +1568,40 @@ def scraper_shift(now=None):
     return 1 + k % 2, SHIFT_ZERO + timedelta(hours=2 * SHIFT_H * (k + 1))
 
 
+def _two_of_three(j, step_h, now):
+    """Slot j (0, 1, 2) of three that take turns from SHIFT_ZERO in steps of step_h hours, two in at a time: each in for two
+    steps and out for one, slot j starting j steps after slot 0. {"on", "since", "until"}: until its end when on, its next
+    start when off."""
+    k = int((now - SHIFT_ZERO).total_seconds() // (step_h * 3600))
+    done = (k - j) % 3   # (the steps since its start: 0 and 1 in, 2 out)
+    at = lambda i: SHIFT_ZERO + timedelta(hours=step_h * i)   # noqa: E731
+    if done == 2:
+        return {"on": False, "since": at(k), "until": at(k + 1)}
+    return {"on": True, "since": at(k - done), "until": at(k + 2 - done)}
+
+
+def mini_rotations_on():
+    """The Minis whose 16 h shifts are switched on (MINI_ROTATION_ON's lines)."""
+    try:
+        with open(MINI_ROTATION_ON, encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip() and not ln.startswith("#")}
+    except OSError:
+        return set()
+
+
+def rotation_shift(machine, now=None):
+    """A Mini display's 16 h shift: {"pc", "slot", "on", "since", "until"}. None: not in a Mini's rotation, its Mini not
+    switched on (MINI_ROTATION_ON), or the scrapers' shifts off (SCRAPER_SHIFTS_ON, SHIFTS_ON)."""
+    if not (os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)):
+        return None
+    on = mini_rotations_on()
+    for pc, machines in MINI_ROTATIONS.items():
+        if machine in machines and pc in on:
+            return dict(_two_of_three(machines.index(machine), ROTATION_H, now or datetime.now(timezone.utc)),
+                        pc=pc, slot=machines.index(machine))
+    return None
+
+
 def trade_shift(account, now=None):
     """A buyer/seller account's shift by the clock: {"on", "since", "until" (its logout when on, its next login when
     off), "stage"}; stage None, "seller" (SELLER_S before its logout), "sell_only" (SELL_ONLY_S before) or "off" (past
@@ -1562,14 +1610,11 @@ def trade_shift(account, now=None):
     if account not in TRADE_SHIFTS or not os.path.exists(SHIFTS_ON):
         return None
     now = now or datetime.now(timezone.utc)
-    k = int((now - SHIFT_ZERO).total_seconds() // (SHIFT_H * 3600))
-    done = (k - TRADE_SHIFTS.index(account)) % 3   # (the 6 h steps since its login: 0 and 1 in, 2 out)
-    at = lambda j: SHIFT_ZERO + timedelta(hours=SHIFT_H * j)   # noqa: E731
-    if done == 2:
-        return {"on": False, "since": at(k), "until": at(k + 1), "stage": "off"}
-    left = (at(k + 2 - done) - now).total_seconds()
-    return {"on": True, "since": at(k - done), "until": at(k + 2 - done),
-            "stage": "sell_only" if left <= SELL_ONLY_S else "seller" if left <= SELLER_S else None}
+    s = _two_of_three(TRADE_SHIFTS.index(account), SHIFT_H, now)   # (6 h steps)
+    if not s["on"]:
+        return dict(s, stage="off")
+    left = (s["until"] - now).total_seconds()
+    return dict(s, stage="sell_only" if left <= SELL_ONLY_S else "seller" if left <= SELLER_S else None)
 
 
 def _stage(account):
@@ -1578,14 +1623,19 @@ def _stage(account):
 
 def shift_plan(machines, now=None):
     """What each of a PC's displays (their machine names) does now, for the PC's timer: {"kind": "scraper" or "buyer",
-    "run", "since", "until"} each; one in no shift, and every one while the shifts aren't switched on (SHIFTS_ON; a
-    scraper also with SCRAPER_SHIFTS_ON): {"kind": None, "run": None} (the timer leaves it as it is)."""
+    "run", "since", "until"} each; a Mini's on its 16 h shifts (rotation_shift) before its 12 h set; one in no shift, and
+    every one while the shifts aren't switched on (SHIFTS_ON; a scraper also with SCRAPER_SHIFTS_ON): {"kind": None,
+    "run": None} (the timer leaves it as it is)."""
     now = now or datetime.now(timezone.utc)
     on, until = scraper_shift(now)
     every, scrapers = os.path.exists(SHIFTS_ON), os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)
     out = {}
     for m in machines:
-        if scraper_set(m) and scrapers:
+        rot = rotation_shift(m, now)
+        if rot:
+            out[m] = {"kind": "scraper", "rotation": rot["pc"], "slot": rot["slot"], "run": rot["on"],
+                      "since": rot["since"].strftime(_TS), "until": rot["until"].strftime(_TS)}
+        elif scraper_set(m) and scrapers:
             out[m] = {"kind": "scraper", "set": scraper_set(m), "run": scraper_set(m) == on,
                       "since": (until - timedelta(hours=2 * SHIFT_H)).strftime(_TS), "until": until.strftime(_TS)}
         elif m in TRADE_MACHINES and every:
@@ -3051,6 +3101,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                         pc tab ... as mini-9")
     "mini-1-6": "mini-1.1",   # (mini-1 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
     #                           taking 12 h turns; owner: "mini-1.1")
+    "mini-1-7": "mini-1.2",   # (mini-1 :7, built from nothing 2026-12-12 for mini-1's third account, :6's Mysterium sign-in
+    #                           moved to it; owner: "just choose a name like mini-1.x or the new one and keep the naming
+    #                           consistent": a Mini's displays mini-N, mini-N.1, mini-N.2, ...)
     "mini-3-6": "mini-3.1",   # (mini-3 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
     #                           taking 12 h turns; owner: "add this as mini-3.1 to pc")
     "mini-3-7": "mini-3.2",   # (mini-3 :7, built from nothing 2026-12-05 after :5 (chin31776) was deleted; scraper taking 12 h
@@ -3272,6 +3325,13 @@ def pc_dot_spans(odb):
     return out
 
 
+def mini_of(name):
+    """The Mini PC a display's PCs-tab name belongs to ("mini-1.2" -> "mini-1"); None: not a Mini's scraper (a buyer/seller,
+    WORK, a HOME PC). The Minis' scrapers have a section of their own on the tab (their 16 h shifts, owner 2026-12-12)."""
+    m = re.fullmatch(r"(mini-\d+)(\.\d+)?", name or "")
+    return m and m.group(1)
+
+
 PCS_ROOMS_H = 3   # the PCs tab's room ages: the rooms read in this many hours (an older one isn't counted)
 
 
@@ -3289,8 +3349,11 @@ def _pcs_make():
         for machine, last_id in db.execute("SELECT machine, max(id) FROM pc_log GROUP BY machine").fetchall():
             at = db.execute("SELECT at FROM pc_log WHERE id = ?", (last_id,)).fetchone()[0]
             if at >= week and machine not in PCS_RETIRED:
-                pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "room_at": None,
-                                "set": scraper_set(machine)}
+                name = PC_NAMES.get(machine, machine)
+                rot = rotation_shift(machine, now)
+                pcs[machine] = {"machine": machine, "name": name, "log_at": at, "room_at": None, "set": scraper_set(machine),
+                                "mini": mini_of(name),
+                                "rotation": rot and {"on": rot["on"], "until": rot["until"].strftime(_TS), "slot": rot["slot"]}}
         accounts = pc_accounts(db)
         for p in pcs.values():
             p["account"] = accounts.get(p["machine"])
@@ -3371,6 +3434,7 @@ def _pcs_make():
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
             "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS))),
                           auto=os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)),
+            "rotation": {"hours": 2 * ROTATION_H, "step_h": ROTATION_H, "on": sorted(mini_rotations_on() & set(MINI_ROTATIONS))},
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view

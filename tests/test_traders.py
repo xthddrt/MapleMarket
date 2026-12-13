@@ -631,6 +631,37 @@ checks.append(("the plan for a PC's displays: its scraper set on, the other off,
                ([plan["set"], plan["set_until"]] + [(d["kind"], d["run"], d.get("until")) for d in plan["displays"].values()]),
                [1, "2026-12-07T14:00:00Z", ("scraper", True, "2026-12-07T14:00:00Z"), ("scraper", False, "2026-12-07T14:00:00Z"),
                 ("buyer", True, "2026-12-07T14:00:00Z"), ("buyer", False, "2026-12-07T14:00:00Z"), (None, None, None)]))
+# the Minis' 16 h shifts (owner, 2026-12-12: "3 waylands ... two running at any one point in time ... 16 hours each with
+# 8h overlap between any 2"): slot j 16 h from 8 PM Regina + 8 h * j; a Mini only once named in mini_rotation_on
+M = cs.MINI_ROTATIONS["mini-1"]
+checks.append(("mini-1 not switched on (no mini_rotation_on): its displays keep their 12 h sets, the new one none",
+               [(d["kind"], d.get("rotation"), d.get("set")) for d in cs.shift_plan(list(M), at(7))["displays"].values()],
+               [("scraper", None, 1), ("scraper", None, 2), (None, None, None)]))
+with open(cs.MINI_ROTATION_ON, "w") as f:
+    f.write("# the Minis on their 16 h shifts\nmini-1\n")
+checks.append(("switched on: every half hour of 3 days exactly two of mini-1's three displays in",
+               {sum(cs.rotation_shift(m, at(h / 2))["on"] for m in M) for h in range(144)}, {2}))
+checks.append(("mini-1 8 PM to noon Regina, mini-1.1 4 AM to 8 PM, mini-1.2 noon to 4 AM: 16 h in, 8 h out",
+               [[cs.rotation_shift(m, at(h))["on"] for m in M] for h in (0, 7.9, 8, 15.9, 16, 23.9, 24)],
+               [[True, False, True], [True, False, True], [True, True, False], [True, True, False], [False, True, True],
+                [False, True, True], [True, False, True]]))
+checks.append(("... until: one in, its end; one out, its next start",
+               (cs.rotation_shift(M[0], at(1))["until"], cs.rotation_shift(M[2], at(9))["until"],
+                cs.rotation_shift(M[1], at(1))["until"], cs.rotation_shift("linux7", at(1))), (at(16), at(16), at(8), None)))
+plan = cs.shift_plan(list(M) + ["linux7"], at(9))["displays"]
+checks.append(("the plan: a Mini's displays by their 16 h shifts (before their 12 h sets), another PC's by its set",
+               [(d["kind"], d.get("rotation"), d.get("slot"), d["run"], d["until"]) for d in plan.values()],
+               [("scraper", "mini-1", 0, True, "2026-12-07T18:00:00Z"), ("scraper", "mini-1", 1, True, "2026-12-08T02:00:00Z"),
+                ("scraper", "mini-1", 2, False, "2026-12-07T18:00:00Z"), ("scraper", None, None, True, "2026-12-07T14:00:00Z")]))
+os.remove(cs.SHIFTS_ON)
+checks.append(("... the scrapers' shifts switched off (no shifts_on or scraper_shifts_on): no 16 h shifts either",
+               (cs.rotation_shift(M[0], at(9)), cs.shift_plan([M[0]], at(9))["displays"][M[0]]["run"]), (None, None)))
+open(cs.SHIFTS_ON, "w").close()
+os.remove(cs.MINI_ROTATION_ON)
+checks.append(("a display's Mini from its PCs-tab name; a buyer/seller, WORK, a HOME PC: none",
+               [cs.mini_of(n) for n in ("mini-1", "mini-1.2", "mini-10.1", "mini-6.1-buyer", "work-1.1", "home-1-B", None)],
+               ["mini-1", "mini-1", "mini-10", None, None, None, None]))
+checks.append(("mini-1-7 is mini-1.2 on the PCs tab", cs.PC_NAMES["mini-1-7"], "mini-1.2"))
 req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux7", headers={"Authorization": "Bearer t0ken"})
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),

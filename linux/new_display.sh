@@ -182,7 +182,7 @@ if [ "$MODE" = new ] && [ ! -e "$BUILDING" ]; then
     [ -n "$DRY" ] && have=$(( ${have:-0} - $(wc -w <<< "$DELETE") ))
     if [ "${have:-0}" -ge "${limit:-2}" ]; then
         python3 "$WALLS" space
-        die "this PC has $have displays, its limit (max_displays in $MAIN/config.local.json: 2 on the Minis and WORK, 4 on the HOME PCs). Ask the owner which one to delete (--delete-others M); nothing was built" 5
+        die "this PC has $have displays, its limit (max_displays in $MAIN/config.local.json: 3 on the Minis, 2 on WORK, 4 on the HOME PCs). Ask the owner which one to delete (--delete-others M); nothing was built" 5
     fi
 fi
 

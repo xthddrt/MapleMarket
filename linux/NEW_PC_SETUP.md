@@ -171,7 +171,7 @@ owner's parts and what changes, in `linux/MINI_PC_MEMORY.md`, step 3.
    |---|---|
    | `server`, `server_ip` | as in the example |
    | `token` | **owner**: step 2 |
-   | `max_displays` | `2` on the Minis and WORK, `4` on the HOME PCs |
+   | `max_displays` | `3` on the Minis (three accounts, two running: owner, 2026-12-12), `2` on WORK, `4` on the HOME PCs |
    | `interval_s`, `launcher_command`, `minimap_pinned` | as in the example |
    | `ocr_threads` | `2` on a CPU of 4 threads (`nproc` prints `4`) running two displays; else as in the example (`3`) |
 

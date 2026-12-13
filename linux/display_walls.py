@@ -707,7 +707,7 @@ def others(n):
     return out
 
 
-DEFAULT_MAX_DISPLAYS = 2   # (the Minis and WORK; the HOME PCs set "max_displays": 4)
+DEFAULT_MAX_DISPLAYS = 2   # (WORK; the Minis set "max_displays": 3, the HOME PCs 4)
 
 
 def max_displays():

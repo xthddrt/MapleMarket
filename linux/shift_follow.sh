@@ -14,7 +14,9 @@
 #   linux/shift_follow.sh --uninstall                   that timer removed (what runs keeps running)
 #
 # GROUP: displays that pass one Mysterium sign-in between them, joined by "+" (5+7); a display with a sign-in of its own
-# alone (9). HOME-1: 5+7 6+9 10+11. A sign-in never moves between groups.
+# alone (9). HOME-1: 5+7 6+9 10+11. A Mini on its 16 h shifts (central_server.MINI_ROTATIONS): its three displays one
+# group, 5+6+7, two sign-ins among them (owner, 2026-12-12: "3 waylands ... two running at any one point in time"): at each
+# 8 h turn the one stopped passes its sign-in to the one starting. A sign-in never moves between groups.
 #
 # Left alone: a display with shift_hold.txt in its checkout (the owner signing in on it, a test); every display while
 # shift_follow_off.txt is in the PC's checkout (~/MapleMarket; a look by hand still goes); a display the server names no
@@ -49,7 +51,7 @@ MAIN=$(realpath -m "${MM_MAIN:-$HOME/MapleMarket}")   # (the PC's own checkout: 
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 LOG=$MAIN/logs/shift_follow.log
 UNIT=mm-shift-follow
-KEEP_H=13      # (each keeper outlasts its 12 h shift; the shift's end stops it)
+KEEP_H=17      # (each keeper outlasts its shift, 12 h or a Mini's 16 h; the shift's end stops it)
 GRACE_S=600    # (a buyer/seller's runner has this long after its logout time to close its store and end by itself)
 SCRAPER_ARGS=${MM_RUNNER_ARGS:---mover --channel 1-40 --next oldest --repeat}
 BUYER_ARGS=${MM_BUYER_ARGS:---orders-only}
@@ -219,7 +221,7 @@ start_display() {   # $1 N, $2 its checkout, $3 its kind: its runner, then its k
     [ -n "$DRY" ] || echo "=== $(date '+%F %T') shifts: :$n's shift begins" >> "$co/logs/own_display_run.log"
     # (9>&-: not this look's lock, which the runner and keeper would hold for their whole shift: linux/display_turns.sh)
     do_ systemd-run --user --scope -q --unit="mm$n-runner-shift$t" bash -c \
-        "cd '$co' && MM_STARTED_BY='12 h shift' MM_DISPLAY=:$n setsid nohup linux/own_display.sh .venv/bin/python task_runner.py $args >> logs/own_display_run.log 2>&1 < /dev/null & disown" 9>&-
+        "cd '$co' && MM_STARTED_BY='shift' MM_DISPLAY=:$n setsid nohup linux/own_display.sh .venv/bin/python task_runner.py $args >> logs/own_display_run.log 2>&1 < /dev/null & disown" 9>&-
     [ -n "$DRY" ] || sleep 3
     do_ systemd-run --user --scope -q --unit="mm$n-keeper-shift$t" bash -c \
         "cd '$co' && MM_RUNNER_ARGS='$args' MM_DISPLAY=:$n setsid nohup linux/keep_runner.sh $KEEP_H >/dev/null 2>&1 </dev/null & disown" 9>&-
