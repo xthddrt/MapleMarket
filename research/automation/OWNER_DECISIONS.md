@@ -2084,3 +2084,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      notch, flicks at least game_io's 1.2 s apart. A missed pick (not a buy order's stop) forgets the tab and its rows,
      so the next pick clicks its tab and wheels it to the top. The scroll down to a slot (show_slot) is as before.
      On a trader at its next start.
+199. **Minimum profit a unit 15,000 NX / 30,000 the rest / 60,000 equipment and star sets (2026-12-12 ~20:00 CST,
+     HOME-1).** Owner, after the realized-against-expected review of the flips since the 12-09 patch (research/realized:
+     buys after the 12-10 rules made 0.98 of expected, one losing lot; the 40,000 minimum alone would have skipped 184
+     winning lots worth 3.46M against 75 losing ones worth -0.79M, on the fair of the time): "ok lets reduce minimum
+     profit to 15k for NX, 30k for everything else and 60k for equipments now. push and deploy when ready".
+     buy_rule.MIN_PROFIT_NX 15,000, MIN_PROFIT 30,000, MIN_PROFIT_TOP 60,000 (168's 20,000 / 40,000 / 80,000; star sets
+     stay with equipment, as in 163 and 168); a shop's offers at half of them (SHOP_SHARE: 7,500 / 15,000 / 30,000),
+     SHOP_MIN 100,000 and the NPC lots' 25,000 unchanged. The server's Buyers tab text with it; every PC's scrapers and
+     traders judge offers and orders with it from their next start.

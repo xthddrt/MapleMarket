@@ -139,10 +139,12 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # a star set), MIN_PROFIT_TOP an equipment copy or a star set, MIN_PROFIT a stat scroll, an Etc or Use item, a bullet set.
 # An NPC lot has its own, a whole lot's (buyer.NPC_MIN_PROFIT, 25,000). 20,000 / 40,000 / 80,000 since 2026-12-10 ~18:00
 # CST (owner: "lets reduce it to 20k 40k 80k for the minimum profit instead of 25, 50, 100"; OWNER_DECISIONS 168): the
-# half-minimums a shop's offers count at (SHOP_SHARE) 10,000 / 20,000 / 40,000 with them.
-MIN_PROFIT = 40_000
-MIN_PROFIT_NX = 20_000
-MIN_PROFIT_TOP = 80_000
+# half-minimums a shop's offers count at (SHOP_SHARE) 10,000 / 20,000 / 40,000 with them. 15,000 / 30,000 / 60,000 since
+# 2026-12-12 (owner: "lets reduce minimum profit to 15k for NX, 30k for everything else and 60k for equipments now";
+# OWNER_DECISIONS 199; star sets stay with equipment): the shop's half-minimums 7,500 / 15,000 / 30,000.
+MIN_PROFIT = 30_000
+MIN_PROFIT_NX = 15_000
+MIN_PROFIT_TOP = 60_000
 # A SHOP WORTH THE TRIP (owner, 2026-12-10 ~17:30 CST: "if the entire store's combine potential trades expected profit is
 # >=100k, then you buy it as well ... profit needed to be considered is half of what usually you need for 1 trip per unit.
 # so say there is 10 nx items that have expected profit of 13k, then that is 130k of edge in a shop you go. or if its

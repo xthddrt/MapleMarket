@@ -63,7 +63,7 @@ def shop(pages, seller="Seller", room=4, fresh=True):
             [(r["slot"], r["skipped"]) for r in recs])
 
 
-p13 = 25_800   # (an NX piece at fair 40,000 bought here brings ~13,000 at our list: over half its 20,000, under the whole)
+p13 = 25_800   # (an NX piece at fair 40,000 bought here brings ~13,000 at our list: over half its 15,000, under the whole)
 one13 = BR.list_profit(40_000, p13)
 checks.append(("an NX unit at 25,800 on fair 40,000 brings ~13k: under MIN_PROFIT_NX alone, over SHOP_SHARE of it, and under "
                "its S-curve bid", (BR.SHOP_MIN, BR.SHOP_SHARE, BR.min_profit(nx=True, share=BR.SHOP_SHARE) <= one13 < BR.MIN_PROFIT_NX,
@@ -90,17 +90,17 @@ got, _ = shop([[offer(RING, 13_000)] + [offer(RING, p13) for _ in range(6)]])
 checks.append(("an NX piece at 13,000 (~26k, its minimum met) and 6 of ~13k (~78k): 104k, all 7 ordered; the first an "
                "ordinary order", got, [(1, 1, None)] + [(k, 1, "shop") for k in range(2, 8)]))
 # under SHOP_SHARE a unit: not counted
-p12 = 29_400   # (~9,400 a unit, under 10,000: half NX's 20,000)
-got, _ = shop([[offer(RING, p12) for _ in range(12)]])
-checks.append(("12 NX pieces of ~9.4k each (~113k, but each under half its minimum): none",
+p12 = 31_400   # (~7,400 a unit, under 7,500: half NX's 15,000; still under the bid, 31,476)
+got, _ = shop([[offer(RING, p12) for _ in range(15)]])
+checks.append(("15 NX pieces of ~7.4k each (~111k, but each under half its minimum): none",
                (BR.list_profit(40_000, p12) < BR.MIN_PROFIT_NX * BR.SHOP_SHARE, got), (True, [])))
 # the S-curve first: an offer over its bid never counts, whatever it brings (owner: "has to satisfy the s-curve too")
 lim = BR.limit_price(dict(BR.SAVED), False, 200_000, 4e6)
-pover = int(BR.list_profit(200_000, 0) - 15_000)   # (~15,000 a unit: over half NX's minimum, under the whole)
-checks.append(("an NX piece at fair 200,000 at ~15k a unit: over its bid", (pover > lim, BR.min_profit(nx=True, share=BR.SHOP_SHARE)
+pover = int(BR.list_profit(200_000, 0) - 10_000)   # (~10,000 a unit: over half NX's minimum, under the whole)
+checks.append(("an NX piece at fair 200,000 at ~10k a unit: over its bid", (pover > lim, BR.min_profit(nx=True, share=BR.SHOP_SHARE)
                <= BR.list_profit(200_000, pover) < BR.MIN_PROFIT_NX), (True, True)))
-got, _ = shop([[offer(BIG, pover) for _ in range(8)]])
-checks.append(("... 8 of them over the bid (~8 x 15k): none", got, []))
+got, _ = shop([[offer(BIG, pover) for _ in range(12)]])
+checks.append(("... 12 of them over the bid (~12 x 10k): none", got, []))
 # NPC lots apart: an NPC buy is its own order and adds nothing to the shop's total
 got, _ = shop([[offer(RING, p13) for _ in range(7)] + [offer(ORE, 50, 1000, "Orihalcon Ore")]])
 checks.append(("7 NX pieces of ~13k (~91k) and an NPC lot of 1,000 ores at 50 (NPC 100: 50,000 more there): the NPC order "
@@ -133,8 +133,8 @@ buyer.feed = _feed
 _is_equip, _live = buyer.is_equip, buyer.EQUIP_LIVE
 buyer.is_equip, buyer.EQUIP_LIVE = (lambda i: i == 1302000), True
 try:
-    eo = {"item_id": 1302000, "item_name": "Sword", "price": 130_000, "bundle_size": 1, "units": 1, "fair": 200_000.0}
-    checks.append(("... an equipment copy of ~64k (over 50,000, under 100,000): a \"shop\" order goes on; without: declined",
+    eo = {"item_id": 1302000, "item_name": "Sword", "price": 145_000, "bundle_size": 1, "units": 1, "fair": 200_000.0}
+    checks.append(("... an equipment copy of ~49k (over 30,000, under 60,000): a \"shop\" order goes on; without: declined",
                    (buyer.order_units(dict(eo, purpose="shop"))[0], buyer.order_units(eo)[0]), (None, 0)))
 finally:
     buyer.is_equip, buyer.EQUIP_LIVE = _is_equip, _live
