@@ -1626,14 +1626,18 @@ def more_here(o0, trip):
     return go
 
 
-def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None):
+SHOP_SINCE = [0.0]   # time.time() before the first click on the sign of the shop being read: the buyer's patrol's
+#                      buy on the spot finds the shop's list from it (buyer.spot_buy -> buy_in_shop's t0)
+
+
+def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None, after=None):
     """Buy orders' offers in the shop open now (its sign clicked at t0, time.time() before the click), the fast buy's
     way: each order's slot by the server's list of the shop, the list turned to its page one notch at a time, that row
     bought (unread when the server's list has it and the page turn was seen; else the row's reading decides). by_server:
     packet_shop.order_slot's answers when already asked. more: called when the orders in hand are done, for any made
     for this shop since (more_here; up to TOP_UPS times), bought in this same visit from where the list stands. Returns
     the orders it couldn't get to (another seller's shop, the row not the offer, the window gone): the caller reads the
-    room for those."""
+    room for those. after: buy_order_now's (buyer.spot_buy: the order sent after the fact)."""
     import buyer
     import packet_shop
     left_over = []
@@ -1733,7 +1737,7 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None):
             left_over.append(o)
             continue
         t_row = time.time()
-        outcome = buyer.buy_order_now(hwnd, anchor, o, r, got[1] if got else sr.read_quantity(rows[r]), room,
+        outcome = buyer.buy_order_now(hwnd, anchor, o, r, got[1] if got else sr.read_quantity(rows[r]), room, after=after,
                                       listed=listed)
         print(f"      BUY {outcome}: {o['item_name']} slot {k + 1}{' (server list)' if got else ''}: "
               f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} "
@@ -1759,7 +1763,7 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None):
                     anchor = a
                     print(f"      the shop read again: {o['item_name']} still offered ({q or '?'} left): buying again",
                           flush=True)
-                    outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room, listed=listed and bool(now))
+                    outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room, listed=listed and bool(now), after=after)
                     print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']} (order {o['id']}, the second try)",
                           flush=True)
                     buyer.clear_box(hwnd)
@@ -2259,6 +2263,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0, margin=pt[2], placed=True)
             t_click = time.time()
             t_first = t_before_click   # (this sign's first click: any visit since then is this sign's)
+            SHOP_SINCE[0] = t_first
             fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
             visits_known = fast and packet_shop.FEED.visits_seen
             opened, visited = None, None

@@ -213,45 +213,66 @@ finally:
     room_mover.back_to_entrance, room_mover.change_channel_persistently, room_mover.sweep, sr.open_db = saved_rm
 
 # ---- the buy on the spot (owner, 2026-12-13: "BUY on the SPOT. but add it as a buy order so server logs it after the
-#      fact"): bought as an order's offer (buy_order_now), then its order sent done; not bought: an order like a scraper's
+#      fact"): the shop's offers bought at once the order's way in an open shop (room_crawler.buy_in_shop: by the server's
+#      list, its page turned to), then each order sent: done when bought; not bought: an order like a scraper's; gone by
+#      the server's list: nothing
 import buyer   # noqa: E402
 calls = []
-saved_b = (buyer.buy_order_now, buyer._row_ref, orders.log_bought, orders.send, sync_client.load_config, sr.CURRENT_SIGN,
-           sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID)
+saved_b = (room_crawler.buy_in_shop, buyer.buy_order_now, buyer._row_ref, buyer.clear_box, orders.log_bought, orders.send,
+           sync_client.load_config, sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID)
 sync_client.load_config = lambda: {"machine": "pc-b"}
 sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID = (300, 400), 12, "cheap", 4242
 buyer._row_ref = lambda hwnd, anchor, position: "img"
+buyer.clear_box = lambda hwnd: None
 orders.log_bought = lambda o, result: calls.append(("logged", o["item_id"], o["units"], result)) or 991
 orders.send = lambda o: calls.append(("sent", o["item_id"], o.get("bought")))
-rec = {"slot": 5, "expected_profit": 9_000, "rule_limit": 8_000}
 row = {"fair": 10_000, "buy_limit": 7_500, "kind": "stackable"}
-it = {"item_id": 2040000, "item_name": "Scroll", "price": 10_000, "bundle_size": 2, "position": 3, "quantity": 4}
+cand = lambda slot, item, position: ({"slot": slot, "expected_profit": 9_000, "rule_limit": 8_000}, {
+    "item_id": item, "item_name": f"item {item}", "price": 10_000, "bundle_size": 2, "position": position, "quantity": 4},
+    row, 4, 5000.0)
+cands = [cand(3, 2040000, 2), cand(12, 2040001, 11), cand(14, 2040005, 13)]   # (none on the not-traded list)
 
 
-def fake_buy(outcome):
-    def go(hwnd, anchor, order, r, quantity, room, listed=False, after=None):
-        calls.append(("buy", order["id"], order["seller"], order["units"], r, quantity, order["slot"], order["seller_id"]))
-        rec_ = {"outcome": outcome, "units": 4, "price_each": 5000.0, "order_id": None}
-        rec_["order_id"] = after(rec_)
-        calls.append(("buy record's order", rec_["order_id"]))
-        return outcome
+def fake_shop(outcomes, left_ids=()):
+    """buy_in_shop as the shop goes: outcomes {item id: [each try's outcome]} (none: gone by the server's list)."""
+    def go(hwnd, anchor, batch, t0, room, by_server=None, more=None, after=None):
+        calls.append(("shop", [(o["id"], o["slot"], o["seller"], o["seller_id"]) for o in batch], t0, room))
+        for o in batch:
+            for out in outcomes.get(o["item_id"], []):
+                r = {"outcome": out, "units": 4, "price_each": 5000.0, "order_id": o["id"]}
+                calls.append(("buy record's order", o["item_id"], after(r)))
+        return [o for o in batch if o["item_id"] in left_ids]
     return go
 
 
 try:
-    buyer.buy_order_now = fake_buy("bought")
-    got = buyer.spot_buy(rec, it, row, 4, 5000.0, 7, "Zain", None, None)
-    checks.append(("on the spot: bought first (no order yet), then its order logged done with the result, the id kept",
-                   (got, list(calls)), ("bought", [("buy", None, "Zain", 4, 3, 4, 5, 4242), ("logged", 2040000, 4, "bought 4 at 5000"),
-                                             ("buy record's order", 991)])))
+    room_crawler.SHOP_SINCE[0] = 1234.5
+    room_crawler.buy_in_shop = fake_shop({2040000: ["bought"], 2040001: ["not bought: the row isn't the offer", "bought"]})
+    got = buyer.spot_buy(cands, 0, 7, "Zain", None, None)
+    checks.append(("the shop's offers in one pass from the list's first page, from the shop's click; each bought one's "
+                   "order logged after, its id in the buy record; one gone by the server's list: nothing sent",
+                   (list(calls), [x[1] for x in got]),
+                   ([("shop", [(-1, 3, "Zain", 4242), (-2, 12, "Zain", 4242), (-3, 14, "Zain", 4242)], 1234.5, 7),
+                     ("logged", 2040000, 4, "bought 4 at 5000"), ("buy record's order", 2040000, 991),
+                     ("buy record's order", 2040001, None), ("logged", 2040001, 4, "bought 4 at 5000"),
+                     ("buy record's order", 2040001, 991)],
+                    ["bought", "bought", "not bought: gone by the server's list"])))
     calls.clear()
-    buyer.buy_order_now = fake_buy("not bought: sold before")
-    got = buyer.spot_buy(rec, it, row, 4, 5000.0, 7, "Zain", None, None)
-    checks.append(("not bought: sent as any order, for the server to route", calls[1:],
-                   [("sent", 2040000, None), ("buy record's order", None)]))
+    room_crawler.buy_in_shop = fake_shop({2040000: ["not bought: sold"]}, left_ids={2040001})
+    got = buyer.spot_buy(cands[:2], 0, 7, "Zain", None, None)
+    checks.append(("not bought, or not reached (the window gone): sent as orders for the server to route",
+                   ([c for c in calls if c[0] == "sent"], [x[1] for x in got]),
+                   ([("sent", 2040000, None), ("sent", 2040001, None)],
+                    ["not bought: sold (sent as an order)", "not reached (sent as an order)"])))
+    calls.clear()
+    buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False, after=None: calls.append(
+        ("row", o["slot"], r)) or after({"outcome": "bought", "units": 4, "price_each": 5000.0, "order_id": o["id"]}) and "bought"
+    got = buyer.spot_buy([cand(13, 2040007, 3)], 10, 7, "Zain", None, None)
+    checks.append(("a later page read from the screen: its row shown, bought there", (list(calls), [x[1] for x in got]),
+                   ([("row", 13, 3), ("logged", 2040007, 4, "bought 4 at 5000")], ["bought"])))
 finally:
-    (buyer.buy_order_now, buyer._row_ref, orders.log_bought, orders.send, sync_client.load_config, sr.CURRENT_SIGN,
-     sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID) = saved_b
+    (room_crawler.buy_in_shop, buyer.buy_order_now, buyer._row_ref, buyer.clear_box, orders.log_bought, orders.send,
+     sync_client.load_config, sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID) = saved_b
 
 # ...buy_order_now's own hook: a skip calls it too, before the record is logged (buying off on this PC)
 saved_bo = (buyer.settings, buyer.BUY_LOG, buyer._new_trace)

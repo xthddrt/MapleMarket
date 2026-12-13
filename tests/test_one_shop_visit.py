@@ -87,7 +87,7 @@ buyer.after_buy_pause = lambda *a, **k: None
 packet_shop.start = lambda log: None
 packet_shop.order_slot = lambda since, o, newest=False: (o["slot"] - 1, 1)
 bought = []
-buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False: bought.append(o["id"]) or "bought"
+buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False, after=None: bought.append(o["id"]) or "bought"
 claims, queue, open_ = [], [], [True]
 orders.pending = lambda: open_[0]
 orders.claim = lambda shop=None: claims.append(shop) or (queue.pop(0) if queue else [])

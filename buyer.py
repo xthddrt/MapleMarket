@@ -619,24 +619,55 @@ def order_of(rec, it, row, units, each, room, seller, ref):
          "low_key": low_key(it, row), "ref_image": ref() if callable(ref) else ref}
 
 
-def spot_buy(rec, it, row, units, each, room, seller, hwnd, anchor):
+def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
     """The buyer's patrol (owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it as a buy order so server
-    logs it after the fact"): an offer the rule takes in the shop being read, bought now as an order's offer is
-    (buy_order_now: its checks, its record in BUY_LOG); then its order goes to the server: done with its result when
-    bought (orders.log_bought; its id in the record), else as any order, for the server to route (orders.send). Returns
-    the outcome."""
+    logs it after the fact"): the offers the rule takes in the shop being read, cands [(rec, it, row, units, each)],
+    bought now the way an order's offers are in an open shop: from the list's first page (first_slot 0: the server's list
+    read whole, or the screen's first page), all at once by room_crawler.buy_in_shop (each one's slot by the server's
+    list, the list turned to its page, the most profitable first); on a later page read from the screen, from the rows
+    shown (buy_order_now). Then each one's order goes to the server: done with its result when bought
+    (orders.log_bought; its id in the buy record), else, unless the server's list says it's gone, as any order for the
+    server to route (orders.send). Returns [(order, outcome)]."""
     import orders
+    import room_crawler
     import trade_items
-    if trade_items.not_traded(it["item_id"]):
-        return "not bought: on the not-traded list"
-    o = order_of(rec, it, row, units, each, room, seller, lambda: _row_ref(hwnd, anchor, it["position"]))
+    by_id, batch, rows = {}, [], {}
+    for rec, it, row, units, each in cands:
+        if trade_items.not_traded(it["item_id"]):
+            continue
+        k = -(len(by_id) + 1)   # (an id of its own until the server's: buy_in_shop keeps its orders apart by id)
+        by_id[k] = order_of(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
+        batch.append(dict(by_id[k], id=k))
+        rows[k] = it
+    tried = {}
 
-    def after(r):
-        if r.get("outcome") == "bought":
-            return orders.log_bought(o, f"bought {r['units']} at {r['price_each']:g}")
-        orders.send(o)   # (not bought here: an order like a scraper's, for whichever account can go)
+    def after(r):   # (each try's record: only a buy sends now; a miss waits for buy_in_shop's second try)
+        k = r.get("order_id")
+        tried.setdefault(k, []).append(r.get("outcome") or f"not bought: {r.get('skipped')}")
+        if k in by_id and r.get("outcome") == "bought":
+            return orders.log_bought(by_id[k], f"bought {r['units']} at {r['price_each']:g}")
         return None
-    return buy_order_now(hwnd, anchor, dict(o, id=None), it["position"], it.get("quantity"), room, after=after)
+    if not batch:
+        return []
+    if first_slot == 0:
+        left = {o["id"] for o in room_crawler.buy_in_shop(hwnd, anchor, batch, room_crawler.SHOP_SINCE[0], room,
+                                                          after=after)}
+    else:
+        left = set()
+        for o in batch:
+            buy_order_now(hwnd, anchor, o, rows[o["id"]]["position"], rows[o["id"]].get("quantity"), room, after=after)
+            clear_box(hwnd)
+    out = []
+    for k, o in by_id.items():
+        got = tried.get(k, [])
+        if "bought" in got:
+            out.append((o, "bought"))
+        elif not got and k not in left:   # (the server's list of this shop has no such offer now: sold, nothing sent)
+            out.append((o, "not bought: gone by the server's list"))
+        else:
+            orders.send(o)   # (not bought here: an order like a scraper's, for whichever account can go)
+            out.append((o, f"{got[-1] if got else 'not reached'} (sent as an order)"))
+    return out
 
 
 def no_order(it, first_slot, room, seller, row, units, why):
@@ -804,6 +835,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         note(f"buying stopped: {_stopped()}")
         return 0
     n = attempts = 0
+    spot = []   # (the buyer's patrol: what the rule takes, bought on the spot after the page: spot_buy)
     shop = _shop_for(first_slot, room, seller)
     for it in page:
         if not it.get("price") or not it.get("bundle_size") or not verified(it):
@@ -979,12 +1011,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(DRY_LOG, rec)
             import orders
             if not rec["skipped"] and units and orders.PATROL[0]:
-                # (the buyer's patrol: bought on the spot, its order sent after the fact, OWNER_DECISIONS 203)
-                outcome = spot_buy(rec, it, row, units, each, room, seller, hwnd, anchor)
-                clear_box(hwnd)
-                print(f"      BUY {outcome} (on the spot, the buyer's patrol): {it['item_name']} slot {rec['slot']}: "
-                      f"{units} x {each:,.0f} (fair {row['fair']:,.0f}, expected profit {rec['expected_profit']:,})",
-                      flush=True)
+                # (the buyer's patrol: bought on the spot once the page is read, its order sent after the fact,
+                #  OWNER_DECISIONS 203)
+                spot.append((rec, it, row, units, each))
                 n += 1
                 continue
             if not rec["skipped"] and units:
@@ -1060,6 +1089,12 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         _log(BUY_LOG, rec)
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
+    if spot:
+        for o, outcome in spot_buy(spot, first_slot, room, seller, hwnd, anchor):
+            print(f"      BUY {outcome} (on the spot, the buyer's patrol): {o['item_name']} slot {o['slot']}: "
+                  f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} (fair {o['fair']:,.0f}, expected profit "
+                  f"{o['expected_profit']:,})", flush=True)
+        clear_box(hwnd)
     new = [h for h in shop["held"] if not h[0].get("_logged")]
     for h in new:   # (a shop read a page at a time may still bring more on its next page: then logged again, ordered)
         _log(DRY_LOG, dict(h[0], skipped=f"the shop's offers bring {shop['total']:,.0f} together, under "
@@ -1458,7 +1493,7 @@ _SHOT_IDS = set()   # the orders shot already (one set of pictures an order)
 def miss_shot(hwnd, order_id, why, frames=()):
     """A buy order not bought (why): frames taken before (its offer's page) and the screen now, saved as failure shots.
     Never in the way of the trip."""
-    if not MISS_SHOTS or order_id is None or order_id in _SHOT_IDS:
+    if not MISS_SHOTS or order_id is None or order_id in _SHOT_IDS or (isinstance(order_id, int) and order_id < 0):
         return
     _SHOT_IDS.add(order_id)
     try:

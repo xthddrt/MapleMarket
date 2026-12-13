@@ -2141,7 +2141,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      start. Live sample 12-13 ~17:00: ~11 channels had 1+ such shops at any moment, ~2.4 had 2+, ~0.5 had 3+ (99's
      rule). The rooms walked in the least walk (room_mover.route_order, 202); every shop read as a scraper reads it, read
      before skipped, the reads uploaded so the scrapers skip them in turn (as 99 already did). What the rule takes is
-     bought on the spot as an order's offer (buyer.spot_buy -> buy_order_now) and its order sent after the fact, done,
+     bought on the spot, once the shop is read, the way an order's offers are in an open shop (buyer.spot_buy ->
+     room_crawler.buy_in_shop: each slot by the server's list, the list turned to its page; the first live try,
+     17:35, bought nothing on the spot: slot 10 was past the first page) and its order sent after the fact, done,
      the buyer's ("bought N at P", claimed from its sighting; post_orders "bought"; orders.log_bought); one not bought
      goes as a scraper's order for the server to route. NPC lots and a shop's-total offers still go as orders. A buy
      order for us still ends the walk between two shops. The buyer asks every 10 s, once a minute while the switch is

@@ -43,7 +43,7 @@ buyer.clear_box = lambda hwnd: clears.append(1) or True
 script, bought = {}, []
 
 
-def buy(hwnd, anchor, o, r, q, room, listed=False):
+def buy(hwnd, anchor, o, r, q, room, listed=False, after=None):
     outs = script[o["id"]]
     out = outs.pop(0) if outs else "bought"
     if out == "CLOSE":
@@ -94,7 +94,7 @@ sr.row_images = lambda f, a: [np.full((38, 20, 3), 60 * page[0], np.uint8)] * 6
 packet_shop.start = lambda log: None
 packet_shop.order_slot = lambda since, o, newest=False: (6, 1)   # (slot 7, 1 left)
 buyer.row_matches = lambda row, expect: False
-buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False: seen.append((o["id"], r, listed)) or "bought"
+buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False, after=None: seen.append((o["id"], r, listed)) or "bought"
 glasses = [dict(base, id=155, slot=7, item_name="Orange Hard-Rimmed Glasses", price=70000, units=1)]
 state["shop_open"] = True
 sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
@@ -143,7 +143,7 @@ buyer.row_matches = lambda row, expect: True
 sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
 sr.scroll_list_up = lambda hwnd, a: page.__setitem__(0, page[0] - 1)
 order_seen = []   # (its own list: the checks above hold seen itself)
-buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False: order_seen.append((o["id"], r, listed)) or "bought"
+buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False, after=None: order_seen.append((o["id"], r, listed)) or "bought"
 two = [dict(base, id=301, slot=2, item_name="A", price=1000, units=1, expected_profit=50_000),
        dict(base, id=302, slot=8, item_name="B", price=2000, units=1, expected_profit=600_000)]
 
