@@ -64,3 +64,14 @@ elif sys.platform.startswith("linux"):
 else:
     raise ImportError(f"game_io: no screen/input backend for {sys.platform!r} (Windows, macOS and Linux only)")
 WINE = PLATFORM != "win"
+
+# Left presses so far, every backend's (room_crawler.SCREEN_CLEAR: CHARACTER INFO and a shop window open only from a click,
+# so with no press since the screen was last seen clear of them, no look is needed; owner, 2026-12-12: "what can be
+# fundementally cut in terms of runner scraper logic that still results in the same scrape data").
+MOUSE_PRESSES = [0]
+_backend_mouse_down = mouse_down   # noqa: F405
+
+
+def mouse_down():   # noqa: F811
+    MOUSE_PRESSES[0] += 1
+    _backend_mouse_down()

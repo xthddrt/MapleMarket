@@ -721,6 +721,20 @@ def close_character_info(hwnd):
     return closed
 
 
+SCREEN_CLEAR = [None]   # (mouse presses, pauses) when a room's start last saw no CHARACTER INFO, message box or shop window
+# open. CHARACTER INFO (a click on a player) and a shop window (a double-click on a sign) open only from a click, and a
+# room start with no press and no pause since needs no look for them: the three looks were ~30% of the runner's CPU,
+# every room, and found nothing in 39 rooms of 12-12's logs (2026-12-12, linux-B :7). A message box can come without a
+# click: looked for before the room's first click (_crawl_room) (owner, 2026-12-12: "what can be fundementally cut in terms of runner scraper logic that still results in the same scrape data").
+
+
+def _screen_state():
+    """What SCREEN_CLEAR compares: the presses and pauses so far (a new object, equal to nothing, where presses aren't
+    counted)."""
+    presses = getattr(sr.gio, "MOUSE_PRESSES", None)
+    return (presses[0], sr.PAUSES) if presses is not None else object()
+
+
 AFTER_BUY = False   # set by buyer.buy_row: a buy was tried in the open shop (Esc no longer leaves it)
 
 
@@ -1871,10 +1885,13 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         raise RuntimeError(f"Not crawling: the channel label ({sr.CHANNEL}) isn't the channel read from the game "
                            f"({channel.STATE['channel']})")
     sr.bring_to_front(hwnd)   # (returns once the game is in front)
-    close_character_info(hwnd)   # (left open from before, it would block clicks on shops behind it)
-    dismiss_popup(hwnd)   # a message box left over from before would block every click
-    if not leave_shop(hwnd):
-        raise RuntimeError("A shop window is open and LEAVE STORE didn't close it")
+    start_looked = SCREEN_CLEAR[0] != _screen_state()   # (a press or a pause since the screen was last seen clear)
+    if start_looked:
+        close_character_info(hwnd)   # (left open from before, it would block clicks on shops behind it)
+        dismiss_popup(hwnd)   # a message box left over from before would block every click
+        if not leave_shop(hwnd):
+            raise RuntimeError("A shop window is open and LEAVE STORE didn't close it")
+        SCREEN_CLEAR[0] = _screen_state()
     if room is None:
         # Read before looking (the room's last complete crawl says how many shops to expect), the
         # mover's strict way: "Free Market <1-11>" read twice alike.
@@ -2187,13 +2204,21 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             #  Info itself: no look every CHAR_INFO_EVERY-th click, ~0.17 s right after the server's close; owner,
             #  2026-11-23: "open the next shop as soon as possible once close confirmation gets there")
             tracked = packet_shop.FEED is not None and packet_shop.FEED.fresh() and packet_shop.FEED.visits_seen
-            if char_check_due or (not tracked and clicks % CHAR_INFO_EVERY == 0):
+            # (before the room's first click with no press or pause since the room's start saw the screen clear
+            #  (SCREEN_CLEAR): no CHARACTER INFO or shop window can be open; only a message box, from something other
+            #  than a click, if the start didn't look)
+            unclicked = clicks == 0 and SCREEN_CLEAR[0] == _screen_state()
+            if unclicked:
+                char_check_due = False
+                if not start_looked:
+                    dismiss_popup(hwnd)
+            if char_check_due or (not tracked and not unclicked and clicks % CHAR_INFO_EVERY == 0):
                 close_character_info(hwnd)
                 char_check_due = False
             # A shop window still open (one that didn't close) would be read as this shop: close it first. (Where it
             # opens; the whole screen before the room's first click.)
-            if not left_by_packet and sr.find_anchor(sr.grab(hwnd), local_only=clicks > 0) is not None \
-                    and not leave_shop(hwnd):
+            if not left_by_packet and not unclicked \
+                    and sr.find_anchor(sr.grab(hwnd), local_only=clicks > 0) is not None and not leave_shop(hwnd):
                 print("  a shop window is still open and won't close; stopping")
                 break
             print(f"  [{i}/{len(shops)}] {time.strftime('%H:%M:%S')} opening shop at ({x}, {y})"
