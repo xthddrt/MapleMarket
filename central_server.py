@@ -1574,11 +1574,11 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
     "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
-    "mini-10": ("mini-10-8", "mini-10-6", None),   # mini-10.3 (mini-10 :8), mini-10.1, the third slot empty (owner,
-    #   2026-12-13: "for the 3 shift for this pc, just have one of them blank for now. i'll add one in later"; :7, mini-10.2,
-    #   stays built, unsigned, in no slot: its timer leaves it be). (:5's account met a Google check only the owner can pass
-    #   at each sign-in; the owner retired it and deleted :5 on 2026-12-13, a new :8 in its place: its machine "mini-10"
-    #   stays on the PCs tab, in no set)
+    "mini-10": ("mini-10-8", "mini-10-6", "mini-10-7"),   # mini-10.3 (mini-10 :8), mini-10.1, mini-10.2 (mini-10 :7: the
+    #   third slot, empty from the morning of 2026-12-13, owner: "for the 3 shift for this pc, just have one of them blank
+    #   for now. i'll add one in later"; then, 13:45 CST: "the mini-10 that is not in a set should be in set 3. make that
+    #   update in pc tab"). (:5's account met a Google check only the owner can pass at each sign-in; the owner retired it
+    #   and deleted :5 on 2026-12-13, a new :8 in its place; its machine "mini-10" is off the PCs tab: PCS_RETIRED)
 }
 MINI_ROTATION_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "mini_rotation_on")   # by hand on the server:
 #   the Minis on their 16 h shifts, one name a line (mini-1); the scrapers' switch (SCRAPER_SHIFTS_ON or SHIFTS_ON) on too
@@ -3236,6 +3236,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
+               "mini-10",   # (mini-10's :5, its bobfamily168 account retired 2026-12-13; owner: "bobfamily168@... is not
+               #             scraping anymore so you can remove that", "remove the other one")
                "mini-4-8",   # (mini-4.1: its account permanently blocked by Nexon 2026-12-03 13:29 local, :8 deleted for :9)
                "mini-5-6",   # (mini-5.1; owner, 2026-12-03: "you can remove 4.1 and 5.1 mini rows they are irrelevant now")
                "linux-home-2-C",   # (home-2-C; owner, 2026-12-03: "remove home-2-c row on pc tab")
