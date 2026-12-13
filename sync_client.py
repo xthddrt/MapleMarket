@@ -346,24 +346,69 @@ def check_ids(db, st, accept_deletions=False):
         raise Refused(f"{held[0]} (Refused since {held[1]} UTC, whatever market.db holds now: the refusal stays "
                       "until a round with --accept-deletions succeeds.)")
     gone = {}
-    for tbl, key in ID_TABLES.items():
-        sent = [k for (k,) in st.execute("SELECT key FROM sent WHERE tbl = ?", (tbl,))]
-        if not sent:
-            continue
-        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)).fetchone()
-        have = {str(k) for (k,) in db.execute(f"SELECT {key} FROM {tbl}")} if exists else set()
-        top_sent, top_here = max(int(k) for k in sent), max((int(k) for k in have), default=0)
-        gone[tbl] = sorted((k for k in sent if k not in have), key=int)
-        if accept_deletions:
-            continue
-        if top_here < top_sent:
-            raise _refuse(st, f"market.db's highest {tbl} id is {top_here}, but {tbl} up to {top_sent} were already "
-                              "sent: restored from a backup, or a new database? Nothing sent: its rows would "
-                              "overwrite other rows on the server under the same ids.")
-        if len(gone[tbl]) > MAX_DELETIONS:
-            raise _refuse(st, f"{len(gone[tbl])} {tbl} rows sent before are no longer in market.db (more than "
-                              f"{MAX_DELETIONS}): restored from a backup? Nothing sent.")
+    fast = _attach_state(db, st)
+    try:
+        for tbl, key in ID_TABLES.items():
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)).fetchone()
+            if fast:
+                top = _gone_in_sql(db, tbl, key, exists)
+                if top is None:
+                    continue
+                top_sent, top_here, gone[tbl] = top
+            else:
+                sent = [k for (k,) in st.execute("SELECT key FROM sent WHERE tbl = ?", (tbl,))]
+                if not sent:
+                    continue
+                have = {str(k) for (k,) in db.execute(f"SELECT {key} FROM {tbl}")} if exists else set()
+                top_sent, top_here = max(int(k) for k in sent), max((int(k) for k in have), default=0)
+                gone[tbl] = sorted((k for k in sent if k not in have), key=int)
+            _check_gone(st, tbl, top_sent, top_here, gone[tbl], accept_deletions)
+    finally:
+        if fast:
+            db.execute("DETACH DATABASE sync_state")
     return gone
+
+
+def _attach_state(db, st):
+    """sync_state.db attached to market.db's connection as sync_state (check_ids then compares in SQLite), when st has
+    nothing uncommitted (the attached file shows only what's committed). True if attached."""
+    if st.in_transaction:
+        return False
+    try:
+        db.execute("ATTACH DATABASE ? AS sync_state", (STATE_PATH,))
+    except sqlite3.Error:
+        return False
+    return True
+
+
+def _gone_in_sql(db, tbl, key, exists):
+    """check_ids' (top_sent, top_here, gone) for one table, in SQLite: the keys sent that market.db no longer has, as
+    the plain Python sets give them, for a third of the CPU (2026-12-12, linux-B :7's copy: 1.47 -> 0.49 s a round,
+    every minute; owner: "make it less cpu draining but the exact same scraper outcome"). None if nothing was sent."""
+    top_sent = db.execute("SELECT MAX(CAST(key AS INTEGER)) FROM sync_state.sent WHERE tbl = ?", (tbl,)).fetchone()[0]
+    if top_sent is None:
+        return None
+    if not exists:
+        return top_sent, 0, [k for (k,) in db.execute(
+            "SELECT key FROM sync_state.sent WHERE tbl = ? ORDER BY CAST(key AS INTEGER)", (tbl,))]
+    top_here = db.execute(f"SELECT MAX({key}) FROM main.{tbl}").fetchone()[0] or 0
+    gone = [k for (k,) in db.execute(
+        f"SELECT key FROM sync_state.sent WHERE tbl = ? AND NOT EXISTS (SELECT 1 FROM main.{tbl} WHERE {key} = "
+        f"CAST(sync_state.sent.key AS INTEGER)) ORDER BY CAST(key AS INTEGER)", (tbl,))]
+    return top_sent, top_here, gone
+
+
+def _check_gone(st, tbl, top_sent, top_here, gone, accept_deletions):
+    """check_ids' refusals for one table (raises Refused)."""
+    if accept_deletions:
+        return
+    if top_here < top_sent:
+        raise _refuse(st, f"market.db's highest {tbl} id is {top_here}, but {tbl} up to {top_sent} were already "
+                          "sent: restored from a backup, or a new database? Nothing sent: its rows would "
+                          "overwrite other rows on the server under the same ids.")
+    if len(gone) > MAX_DELETIONS:
+        raise _refuse(st, f"{len(gone)} {tbl} rows sent before are no longer in market.db (more than "
+                          f"{MAX_DELETIONS}): restored from a backup? Nothing sent.")
 
 
 def send_deletions(cfg, db, st, gone):
