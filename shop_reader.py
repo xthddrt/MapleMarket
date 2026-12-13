@@ -683,6 +683,62 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
 
 # ---------- shop window parsing ----------
 
+# A whole-screen template search for less CPU (owner, 2026-12-12: "make it less cpu draining but the exact same scraper
+# outcome"; py-spy on linux-B's :7: the room start's whole-screen searches, a shop window (find_anchor, ~180 ms of CPU),
+# a CHARACTER INFO window (~150 ms for its title bar, as much for its X) and a message box, were ~30% of the runner's CPU):
+# first at half size, where it costs about a quarter, for the places that could match; then at full size around each of
+# those alone. The answer is the full search's wherever that one is at_least or better: a real match scores well above
+# COARSE_MIN at half size (tests/test_best_match.py: on live frames, put in at both pixel parities, partly covered too).
+# Only for the big templates, the shop window's buttons (85 x 68) and CHARACTER INFO's title bar (312 x 18): at half size a
+# small one (the OK button, 45 x 16; CHARACTER INFO's X, 22 x 18) can score 0.3 where it is, so those keep the plain search.
+COARSE_MIN = 0.35          # half-size score a place needs to be looked at closely (a real match: 0.51 or more)
+COARSE_MAX_PLACES = 48     # more places than this (a busy screen): the plain full-size search
+COARSE_NEAR = 3            # full-size pixels around a half-size place (its 2 parities, and the peak's spread)
+_HALF = {}
+
+
+def _half(img):
+    return cv2.resize(img, (img.shape[1] // 2, img.shape[0] // 2), interpolation=cv2.INTER_AREA)
+
+
+def best_match(frame, template, at_least):
+    """(score, (x, y)) of cv2.minMaxLoc(cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED))'s maximum, the same
+    when it is at_least or more; below at_least, a score below at_least (callers only compare it with at_least)."""
+    th, tw = template.shape[:2]
+    if frame.shape[0] < 2 * th + 4 or frame.shape[1] < 2 * tw + 4 or at_least < COARSE_MIN:
+        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED))
+        return score, loc
+    key = (id(template), template.shape)
+    if key not in _HALF:
+        _HALF[key] = _half(template)
+    coarse = cv2.matchTemplate(_half(frame), _HALF[key], cv2.TM_CCOEFF_NORMED)
+    ys, xs = np.nonzero(coarse >= COARSE_MIN)
+    if len(xs) == 0:
+        return min(float(coarse.max()), COARSE_MIN - 0.01), None
+    order = np.argsort(-coarse[ys, xs])
+    if len(order) > COARSE_MAX_PLACES * 9:
+        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED))
+        return score, loc
+    best, seen, looked = (-1.0, None), [], 0
+    for i in order:
+        x, y = int(xs[i]), int(ys[i])
+        if any(abs(x - sx) <= 1 and abs(y - sy) <= 1 for sx, sy in seen):
+            continue   # (next to a place looked at already: its area covered that)
+        seen.append((x, y))
+        looked += 1
+        if looked > COARSE_MAX_PLACES:
+            _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED))
+            return score, loc
+        x0, y0 = max(0, 2 * x - COARSE_NEAR), max(0, 2 * y - COARSE_NEAR)
+        area = frame[y0:2 * y + th + COARSE_NEAR + 1, x0:2 * x + tw + COARSE_NEAR + 1]
+        if area.shape[0] < th or area.shape[1] < tw:
+            continue
+        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED))
+        if score > best[0]:
+            best = (score, (x0 + loc[0], y0 + loc[1]))
+    return best
+
+
 _LAST_ANCHOR = [None]   # where the shop window was found last (it opens in the same place every time)
 
 
@@ -701,7 +757,7 @@ def find_anchor(frame, local_only=False):
                 return x0 + loc[0], y0 + loc[1]
         if local_only:
             return None
-    _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, TEMPLATE, cv2.TM_CCOEFF_NORMED))
+    score, loc = best_match(frame, TEMPLATE, ANCHOR_MIN_SCORE)
     if score >= ANCHOR_MIN_SCORE:
         _LAST_ANCHOR[0] = loc
         return loc

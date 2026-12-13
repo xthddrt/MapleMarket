@@ -689,7 +689,7 @@ CHARACTER_INFO_WORDS = [CHARACTER_INFO[:, :CHARACTER_INFO_WORD_W]] + [
 
 def character_info_at(frame):
     """The CHARACTER INFO window's title bar top-left (x, y) if one is open, else None."""
-    _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, CHARACTER_INFO, cv2.TM_CCOEFF_NORMED))
+    score, loc = sr.best_match(frame, CHARACTER_INFO, 0.9)   # (the whole screen's best, for less CPU)
     if score >= 0.9:
         return loc
     _, score, _, (bx, by) = cv2.minMaxLoc(cv2.matchTemplate(frame, CHARACTER_INFO_XBOX, cv2.TM_CCOEFF_NORMED))
