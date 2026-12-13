@@ -1475,6 +1475,13 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
             returning_since = None
             if _signin_page_open():
                 idle_since = None   # (Google's or Nexon's page: the owner may be signing in there)
+            elif _launcher_page() == "signed in":
+                # (its games page with DOWNLOAD, not PLAY: a display built from nothing, the game never installed;
+                #  play() downloads it. mini-3 :8, 2026-12-13 00:37: signed in, then this waited for PLAY, stalled
+                #  60 s and restarted everything onto a new exit, 3 times, each asking the owner to sign in again.
+                #  Owner: "how com you aren't starting scraper which is new to fm and signed in yet")
+                log(f"  account fix: signed in {where} (the launcher shows its games, PLAY to come{took()})")
+                return
             else:
                 idle_since = idle_since or time.time()
                 if time.time() - idle_since >= LAUNCHER_STALL_S:

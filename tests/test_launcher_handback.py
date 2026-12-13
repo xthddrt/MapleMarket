@@ -145,6 +145,30 @@ try:
         ar._await_owner = real_await
     checks.append(("on a new exit, the launcher blank after the hand-back: one full restart on the same exit, then in",
                    (hwnd, restarts, any("restart 1 of 5" in x for x in lines)), ("game window", [False], True)))
+
+    # signed in with no hand-back page and no sign-in page, the launcher on its games page with DOWNLOAD (no PLAY: the
+    # game never installed): taken as signed in at once, for play() to download, never Stuck after LAUNCHER_STALL_S
+    # (mini-3 :8, 2026-12-13: three full restarts onto new exits, each asking the owner to sign in again)
+    clock, lines = Clock(), []
+    ar.time = clock
+    ar._browser_says_returning = lambda: False
+    ar._signin_page_open = lambda: False
+    ar._launcher_shows_play = lambda: False
+    ar._launcher_page = lambda: "signed in"
+    try:
+        ar._await_owner("a@x", lines.append, "msg", "new_vpn_exit", "on the new exit", "a new VPN exit", 3600, 600)
+        got = "returned"
+    except ar.Stuck as e:
+        got = f"Stuck: {e}"
+    checks.append(("signed in, its games page with DOWNLOAD and no sign-in page: returned at once for play()",
+                   (got, clock.t - 1000.0 < 10), ("returned", True)))
+    ar._launcher_page = lambda: "lost"
+    try:
+        ar._await_owner("a@x", lines.append, "msg", "new_vpn_exit", "on the new exit", "a new VPN exit", 3600, 600)
+        got = "returned"
+    except ar.Stuck as e:
+        got = "Stuck" if "no PLAY and no sign-in page" in str(e) else f"Stuck: {e}"
+    checks.append(("no games page, no PLAY, no sign-in page: still Stuck after LAUNCHER_STALL_S", got, "Stuck"))
 finally:
     for k, v in saved.items():
         setattr(ar, k, v)
