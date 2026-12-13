@@ -102,11 +102,37 @@ GPU hang (the launcher, the sign-in's Chrome and the game loading at once): zram
 RAM (2.2:1, 4:1 once settled) and the swap file went from 1.83 to 1.35 GB; the CPU was 85% busy for about two minutes,
 the restart's own load. Rooms read again at 09:39, the same pace as before (`linux/MINI_PC_MEMORY.md`, step 2).
 
+## linux-B (i5-6500T, 4 cores), 2026-12-12: the runner's own CPU
+
+Owner: "make it less cpu draining but the exact same scraper outcome", then "what can be fundementally cut in terms of
+runner scraper logic". Eight commits: four that do the same work faster (the window's place in 2 X requests, the shop
+window's and CHARACTER INFO's whole-screen searches at half size first, the sync client's id check in SQLite, zram.sh's
+`vm.compaction_proactiveness=0`) and four cuts (a room's start checks only after a click or pause, the rush looking every
+0.05 s instead of nonstop, the fade every 0.04 s with no screenshots while dark, set_minimap's last look reused).
+`tools/display_cpu.py` on :6, main before them against all of them, 10 minutes each, the monitor off in both:
+
+| % of one core       | before | after |
+|---------------------|--------|-------|
+| runner              | 27.4   | 12.6  |
+| sync client         | 12.6   | 6.6   |
+| Xwayland            | 9.4    | 6.3   |
+| game, Wine, anti-cheat | ~69 | ~72   |
+| the display         | 117.8  | 97.6  |
+| CPU seconds a room  | 8.3    | 6.5   |
+
+Rooms per 10 minutes 85 and 90; in ~980 rooms over the evening's windows 0 shops not opened, 0 portal failures, 0
+tracebacks. Alone (monitor on): the rush pacing took the runner from 26.7 to 18.1, the room start to 24.2; the fade and
+minimap cuts too small to see alone. Fewer screenshots also cost Xwayland less. The monitor off took gnome-shell from
+11-12% of a core to 0.
+
 ## What did not
 
 - **A frame-rate cap** (`DXVK_FRAME_RATE=30` in the sandbox): the game at its login screen went from 39% to 37% of a
   core. Its CPU is Wine's thread pool (~20%), DXVK's frame thread (~16%), its main thread (~9%) and Wine's sound mixer
-  (~6%), not drawing. Reverted.
+  (~6%), not drawing. Reverted. Again while crawling on linux-B (2026-12-12): DXVK's limit busy-waits under Wine (its
+  frame thread 24% of a core at 30 fps), so the display took 116% of a core at 60 fps and 107% at 30 against 98%
+  uncapped; vsync (`DXVK_CONFIG="d3d9.presentInterval = 1; dxgi.syncInterval = 1"`) blocks instead and took 97%: the
+  game draws only ~46-54 frames a second by itself.
 - **Capping Claude's memory** (a cgroup `MemoryHigh`): not applied. It would push Claude into swap, which is what
   made it stall and restart.
 - **Turning the Nexon overlay off by a setting** (~0.55 GB a game): no setting for it in the launcher's or the game's
@@ -123,3 +149,4 @@ the restart's own load. Rooms read again at 09:39, the same pace as before (`lin
     linux/zram.sh                                         # compressed swap: its setting and how much it holds
     grep -H ocr_threads ~/MapleMarket*/config.local.json  # 2 on a 4-thread CPU with two games
     linux/memtrim.sh                                      # the desktop's extras: each one off
+    .venv/bin/python tools/display_cpu.py 6 --label before   # :6's CPU and scraping, 10 min; then --compare
