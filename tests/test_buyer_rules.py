@@ -309,11 +309,11 @@ buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 _traded_min, buy_rule.TRADED_MIN = buy_rule.TRADED_MIN, 0   # (these cases are the bid's: the 1M filter's own below)
 try:
-    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 5, bid ~51,700)
-    # a new item (first sold 3 h ago by the feed's row): the bid (51,673) cut 27% (buy_rule.NEW_CUTS) to ~38,000
+    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 4 since 2026-12-13, bid ~65,700)
+    # a new item (first sold 3 h ago by the feed's row): the bid (65,731) cut 27% (buy_rule.NEW_CUTS) to ~48,000
     TFN = {**TF, CUTLUS: dict(TF[CUTLUS], first_seen_ms=buyer.time.time() * 1000 - 3 * 3_600_000)}
     _sent = len(sent)
-    got_new = (decide([cutlus(40_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
+    got_new = (decide([cutlus(55_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
     sent_new = [o["price"] for o in sent[_sent:]]
     del sent[_sent:]
     # the 1M filter (owner, 2026-12-10: sales N x fair at most 1M, not traded; NX exempt; off since that day, the
@@ -331,7 +331,7 @@ checks.append(("equipment: a copy at 30,000 under the Equipment tab's bid: one u
                "fair; the same copy at 190,000: nothing",
                (buyer.EQUIP_LIVE, got, [(o["item_id"], o["price"], o["units"], round(o["fair"])) for o in sent]),
                (True, [(0, 1, None)], [(CUTLUS, 30_000, 1, _fair)])))
-checks.append(("... a new item's copy (first sold 3 h ago): at 40,000 over its cut bid, nothing; at 25,000 under it, sent",
+checks.append(("... a new item's copy (first sold 3 h ago): at 55,000 over its cut bid, nothing; at 25,000 under it, sent",
                (got_new, sent_new), (([], [(0, 1, None)]), [25_000])))
 checks.append(("... the same 30,000 copy with its sales N (3) x fair (~200k) under 1M: nothing, no order",
                (got_thin, sent_thin), ([], [])))

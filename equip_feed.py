@@ -15,12 +15,15 @@ everything we see in the deviations tab and equipment tab"), on the table the se
 
 THE BUY RULE (owner, 2026-11-28: "the 0.8 cap is suppose to be for what final listed price/buy price minimum discount
 is"; "i like how in the scrolls and nx situation it all can be shown in 1 graph"):
-  chance = N / (N + CHANCE_A), N the fair's own sales N, Ns (each sale weighing 0.5 ^ (age in days / 4), the offering
-           seller's and our own copies left out): even odds at two (owner, 2026-11-28: "i again want to avoid all the
-           bad sales like SAI or Serpant's tongue"; one N with the fair since 2026-12-08, owner: "if its not that big we
-           might as well consolidate it": it was the last 20 rows' own count, which topped out near 20)
+  chance = N / (N + CHANCE_A), N the fair's sales N, Ns (each sale weighing 0.5 ^ (age in days / 4), the offering
+           seller's and our own copies left out) plus its quotes N, Nq (each first-read quote the same), each as of
+           its own newest sale / quote, flat in between (owner, 2026-12-13: "if we are doing that for sales we should do
+           that for quotes as well"; the sales N's since 2026-12-09, the two medians' windows the same): even odds at one (owner, 2026-12-13: "Sales N + quotes N, N/(N+1). implement this as the new buy trigger
+           equipment chance filter", after scoring it on their marks of 2,379 no-chance buys: 72% of the wanted, 49% of
+           the rest, 17 of the 19 wanted 1M+; research/equip_nochance_review). Was the sales N alone over N + 2 (owner,
+           2026-11-28: "i again want to avoid all the bad sales like SAI or Serpant's tongue")
   base   = min(sell, stood) x chance: what our store would list it at, times the chance it sells
-  buy    = n >= IDENT_MIN, sell >= MIN_FAIR, price <= min(0.80, S(base)) x base, S the CURVE below; and the copy brings
+  buy    = n >= IDENT_MIN, sell >= MIN_FAIR, price <= min(0.75, S(base)) x base, S the CURVE below; and the copy brings
            buy_rule.MIN_PROFIT_TOP at our list (the buyer's check)
 
 Pure Python: the scraping PCs run it on every equipment offer."""
@@ -50,7 +53,9 @@ STOOD_D = 3                                           # the buy cap's asks: each
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 import fair_formula as F
 import buy_rule as _BR   # (its cap: the S-curves' own, 0.80 x our list price; buy_rule imports nothing at load)
-CURVE = {"lo": 0.4239, "hi": 0.8148, "mid": 383_592, "g": 3.4832, "cap": _BR.S_CEILING}   # the cheapest 3.5% of price / base
+CURVE = {"lo": 0.4239, "hi": 0.8148, "mid": 383_592, "g": 3.4832, "cap": 0.75}   # the cheapest 3.5% of price / base
+#  (cap: equipment's own 0.75 since 2026-12-13, with the N + 1 chance above (owner: "we have .75 cap and we stay with min
+#  40k profit"); was buy_rule.S_CEILING, 0.80, which every other kind keeps)
 #  on the NEW fair (fair_formula, live 2026-12-08), under the 0.80 cap, every identical sale and the cheapest quarter of
 #  each item's listings under base, all the data 11-10 to 12-07, each priced as the PCs held it (owner, 2026-12-08: "Build
 #  3.5%"; OWNER_DECISIONS 100; research/scurve_refit/2026-12-08). Replay of 24.3 days: 297 buys, +77.0M at our list, 3
@@ -62,7 +67,8 @@ CURVE = {"lo": 0.4239, "hi": 0.8148, "mid": 383_592, "g": 3.4832, "cap": _BR.S_C
 #  Was the cheapest 2% under the 0.80 cap: 0.3001 / 0.8444 / 419,784 / 4.932 (onegraph.py, 2026-11-28).
 #  Was 0.3001 / 0.8461 / 426,220 / 4.912 on e6c787b's value base; 0.28 / 1.06 / 3,578,400 / 1.63 on the old fair used
 #  (OWNER_DECISIONS 62)
-HALF_D, CHANCE_A = 4, 2        # the buy rule: a sale's weight halves every HALF_D days; chance = N / (N + CHANCE_A)
+HALF_D, CHANCE_A = 4, 1        # the buy rule: a sale's weight halves every HALF_D days; chance = N / (N + CHANCE_A), 1 since
+#                                  2026-12-13 (2 before), N the sales N + the quotes N
 # (MIN_FAIR is on sell, our list fair, since 2026-11-28 evening: one fair to buy and to sell.) No demand discount since
 # 2026-12-06 (owner: "remove the demand cut"; research/scurve_refit/demand_cut_n_all.py: the fitted K was 0); its code
 # and the old buy rule's stale cap removed 2026-12-08 (owner: "remove all the dead code").
@@ -205,7 +211,10 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     # The bid is the lowest of three apart, none on another (owner, 2026-12-10, OWNER_DECISIONS 179: "split them out so
     # its lower of those scenarios not combined"): the S-curve on the formula's fair x the chance, the credible low itself,
     # and the server's 12.5% line (low_offers).
-    chance = n_new / (n_new + CHANCE_A)
+    # The chance's N (owner, 2026-12-13): the sales N as of the newest sale plus the quotes N as of the newest quote (the
+    # table's own, not faded to now: flat between quotes as the sales N is between sales)
+    n_chance = n_new + (group.get("nq") or 0.0)
+    chance = n_chance / (n_chance + CHANCE_A)
     base = fair_formula * chance
     bid = share(base) * base
     if cl and cl < bid:
@@ -219,7 +228,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     stoodb = min(p[0] for p in stoodb) if stoodb else None
     return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "c1b": c1b, "stoodb": stoodb,
             "fair_formula": fair_formula, "cl": cl,
-            "value": v, "N": ns, "chance": chance, "base": base, "fair_used": base, "bid": bid,
+            "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": base, "fair_used": base, "bid": bid,
             "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
             "s_half": s_half, "s_used": s_used}
 
@@ -305,8 +314,8 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
     if not _BR.traded_enough(p["N"], p["fair"]):   # (owner, 2026-12-10: every item but NX)
         return False, f"sales N {p['N']:.2f} x fair {p['fair']:,.0f} at most {_BR.TRADED_MIN:,}", p
     if price_each > p["bid"]:
-        return False, (f"over the bid {p['bid']:,.0f} (our list fair {p['sell']:,.0f}, chance {p['chance']:.2f} on {p['N']:.1f} "
-                       f"recent sales, base {p['base']:,.0f})"), p
+        return False, (f"over the bid {p['bid']:,.0f} (our list fair {p['sell']:,.0f}, chance {p['chance']:.2f} on N {p['chance_n']:.1f}, "
+                       f"sales + quotes, base {p['base']:,.0f})"), p
     return True, "the Equipment tab's rule buys it", p
 
 
@@ -318,7 +327,7 @@ def self_check():
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None   # (3 others' sales: IDENT_MIN 3)
-    assert price(g, "a", "03") is None and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 and 1 left: under it)
+    assert price(g, "a", "03")["n"] == 2 and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 left: IDENT_MIN 2; 1: under it)
     # a copy we hold whose stats never sold: the nearest group's fair (each stat over its spread), the lower of a tie
     item = {key_of({"WATK": 60}, 5): {"s": [[15_000, "a", "11"], [15_000, "b", "12"]], "a": []},
             key_of({"WATK": 64}, 6): {"s": [[90_000, "a", "21"]], "a": [[70_000, "c", "22"]]},
@@ -395,9 +404,8 @@ def self_check():
     low = {"s": [[110_000, "a", "01", 1 * D_], [110_000, "b", "02", 2 * D_], [110_000, "c", "03", 3 * D_]], "a": []}
     assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]
     lower = {"s": [[96_000, "a", "01", 1 * D_], [96_000, "b", "02", 2 * D_], [96_000, "c", "03", 3 * D_]], "a": []}
-    ok, why, _ = decide({"items": {"1": {key: lower}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)
-    assert not ok and "under 100,000" in why
-    # the cap: never a bid over 0.80 x fair used, however high the S runs (owner, 2026-11-27); so never over 0.80 x the
+    assert decide({"items": {"1": {key: lower}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]   # (no floor since 2026-12-13: MIN_FAIR 0)
+    # the cap: never a bid over 0.75 x fair used (0.80 until 2026-12-13), however high the S runs (owner, 2026-11-27); so never over 0.80 x the
     # fair (the bid on the fair since 2026-12-09; on our list fair from 2026-11-28 evening)
     assert share(1e9) == CURVE["cap"] and share(40_000) < CURVE["cap"]
     for grp in (g, slain, ts, wg, many):
@@ -415,6 +423,11 @@ def self_check():
           "q": 220_000, "nq": 30.0, "nqt": 0}
     p, w = price(fq, "x", None, now_ms=0), 3 / (3 + 0.1 * 30)
     assert abs(p["s_w"] - w) < 1e-12 and abs(p["fair"] - 100_000) < 1e-3 and p["q_med"] == 220_000   # (S the lower)
+    # the chance's N: the sales N 3 plus the quotes N 30 (owner, 2026-12-13); four days on with no sale or quote, both held
+    # at their newest point's value (the fair's weight, s_w, fades both to now as before)
+    assert abs(p["chance"] - 33 / 34) < 1e-12 and abs(p["chance_n"] - 33) < 1e-12
+    later = price(fq, "x", None, now_ms=4 * 86_400_000)
+    assert abs(later["chance"] - 33 / 34) < 1e-12 and abs(later["q_n"] - 15) < 1e-12 and abs(later["s_n"] - 1.5) < 1e-12
     assert abs(price(dict(fq, q=99_000), "x", None, now_ms=0)["fair"] - 90_000) < 1e-3   # (Q / 1.10 the lower)
     assert round(price({k: v for k, v in fq.items() if k not in ("q", "nq", "nqt")}, "x", None, now_ms=0)["fair"]) == 100_000
     # Ns: the group's sales older than the table's rows count (the table's N over its rows'), the ones left out don't;
@@ -433,7 +446,7 @@ def self_check():
     busy["s0"] = [[800_000, "c", f"1{i:02d}", 0] for i in range(100)]
     p = price(busy, "x", None, now_ms=0)
     assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9   # (the chance on the fair's N: 200, not the rows' 20)
-    assert abs(p["chance"] - 200 / 202) < 1e-12
+    assert abs(p["chance"] - 200 / 201) < 1e-12
     assert round(price(busy, "x", None, now_ms=8 * 86_400_000)["s_med"]) == 800_000   # (8 quiet days: the same median)
     # the credible low (owner, 2026-12-10): the table's "cl" under the formula's fair is the fair (the list fair and the
     # price-down's); the bid stays on the formula's fair, the credible low a cap of its own (OWNER_DECISIONS 179); over

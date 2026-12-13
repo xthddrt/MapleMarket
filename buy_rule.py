@@ -7,7 +7,7 @@ every PC alike. A unit is a buy at or under min(S_CEILING, S(fair)) x fair, S th
 a stackable only at STACK_MIN_FAIR or more (an item of trade_items.ANY_FAIR at any fair), a piece at PIECE_MIN_FAIR or
 more (the buyer's check), an item only once MIN_SALES of its sales are known, and an offer only when one unit brings its
 kind's min_profit at our list (list_profit; NX 25,000, equipment and stars 100,000, the rest 50,000). Equipment: its own
-base (equip_feed.py) under the same cap and MIN_PROFIT_TOP. The rules before it (the margin rule's slot charges, K_REF and 0.80 CAP; the sigma and ratio triggers; the
+base (equip_feed.py) under its own cap (0.75 since 2026-12-13) and MIN_PROFIT_TOP. The rules before it (the margin rule's slot charges, K_REF and 0.80 CAP; the sigma and ratio triggers; the
 LP's factors) were switched off 2026-11-19 and removed 2026-12-08 (owner: "remove all the dead code"): git history and
 research/optimize/mesos_filter.py have them.
 """
