@@ -14,11 +14,15 @@
 #   PRIORITY=100    zram is used before the disk swap file, which stays as overflow (never removed).
 #   vm.swappiness=100, vm.page-cluster=0 (/etc/sysctl.d/99-zram.conf): with swap in RAM, moving idle pages out is
 #                   cheap, and a page comes back alone (no read-ahead, which only pays on a disk).
+#   vm.compaction_proactiveness=0 (same file): the kernel stops moving pages around ahead of time to make big free
+#                   blocks (kcompactd, ~1% of a core on linux-B with zram; nothing a game asks for needs them ready;
+#                   it still compacts when an allocation needs it). Owner, 2026-12-12: "make it less cpu draining but
+#                   the exact same scraper outcome".
 # What it did: MINI_PC_MEMORY.md.
 set -u
 PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin   # sysctl, swapon, zramctl (a service's session may have no sbin in its PATH)
 CONF=/etc/default/zramswap SYSCTL=/etc/sysctl.d/99-zram.conf
-WANT_ALGO=zstd WANT_PERCENT=50 WANT_PRIORITY=100 WANT_SWAPPINESS=100 WANT_PAGE_CLUSTER=0
+WANT_ALGO=zstd WANT_PERCENT=50 WANT_PRIORITY=100 WANT_SWAPPINESS=100 WANT_PAGE_CLUSTER=0 WANT_COMPACTION=0
 MODE=${1:-status}
 
 conf() { grep -E "^$1=" "$CONF" 2>/dev/null | tail -1 | cut -d= -f2; }
@@ -38,6 +42,8 @@ differences() {   # each way this PC differs from the setting, one a line
     fi
     [ "$(sysctl -n vm.swappiness)" = $WANT_SWAPPINESS ] || echo "vm.swappiness=$(sysctl -n vm.swappiness) (want $WANT_SWAPPINESS)"
     [ "$(sysctl -n vm.page-cluster)" = $WANT_PAGE_CLUSTER ] || echo "vm.page-cluster=$(sysctl -n vm.page-cluster) (want $WANT_PAGE_CLUSTER)"
+    [ "$(sysctl -n vm.compaction_proactiveness)" = $WANT_COMPACTION ] ||
+        echo "vm.compaction_proactiveness=$(sysctl -n vm.compaction_proactiveness) (want $WANT_COMPACTION)"
     [ -f $SYSCTL ] || echo "$SYSCTL missing (the swap settings would not last a reboot)"
 }
 
@@ -45,7 +51,7 @@ case "$MODE" in
 status)
     echo "zram-tools: $(dpkg -s zram-tools >/dev/null 2>&1 && echo installed || echo 'not installed')"
     echo "$CONF: ALGO=$(conf ALGO) PERCENT=$(conf PERCENT) PRIORITY=$(conf PRIORITY)"
-    echo "vm.swappiness=$(sysctl -n vm.swappiness) vm.page-cluster=$(sysctl -n vm.page-cluster)"
+    echo "vm.swappiness=$(sysctl -n vm.swappiness) vm.page-cluster=$(sysctl -n vm.page-cluster) vm.compaction_proactiveness=$(sysctl -n vm.compaction_proactiveness)"
     swapon --show
     command -v zramctl >/dev/null && zramctl
     left=$(differences); [ -z "$left" ] && echo "set as linux/zram.sh wants" || { echo "differs:"; echo "$left" | sed 's/^/  /'; }
@@ -62,7 +68,8 @@ status)
         k=${kv%%=*}
         if grep -qE "^#?$k=" $CONF; then sed -i -E "0,/^#?$k=.*/s//$kv/" $CONF; else echo "$kv" >> $CONF; fi
     done
-    printf 'vm.swappiness=%s\nvm.page-cluster=%s\n' $WANT_SWAPPINESS $WANT_PAGE_CLUSTER > $SYSCTL
+    printf 'vm.swappiness=%s\nvm.page-cluster=%s\nvm.compaction_proactiveness=%s\n' $WANT_SWAPPINESS $WANT_PAGE_CLUSTER \
+        $WANT_COMPACTION > $SYSCTL
     sysctl -q -p $SYSCTL
     systemctl enable -q zramswap
     systemctl restart zramswap   # (with pages in zram already, a short stall while they move out)
@@ -73,8 +80,8 @@ status)
     [ "$(id -u)" = 0 ] || { echo "needs root: sudo $0 --undo"; exit 1; }
     systemctl disable -q --now zramswap 2>/dev/null
     rm -f $SYSCTL
-    sysctl -q -w vm.swappiness=60 vm.page-cluster=3
-    echo "zram off; vm.swappiness 60, vm.page-cluster 3 (Ubuntu's); zram-tools stays installed"
+    sysctl -q -w vm.swappiness=60 vm.page-cluster=3 vm.compaction_proactiveness=20
+    echo "zram off; vm.swappiness 60, vm.page-cluster 3, vm.compaction_proactiveness 20 (Ubuntu's); zram-tools stays installed"
     ;;
 *) sed -n '2,7p' "$0"; exit 2 ;;
 esac
