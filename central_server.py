@@ -1550,8 +1550,16 @@ SHIFT_ASKED_S = 600   # (a timer asks every 2 minutes)
 # (linux/shift_follow.sh with the three as one group, 5+6+7: two sign-ins, two tunnels at a time). A Mini takes its
 # rotation only once named in MINI_ROTATION_ON, its third display crawling; until then its displays keep their 12 h sets.
 ROTATION_H = 8
-MINI_ROTATIONS = {
+MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one, slot 2: the new third; each Mini's own
+    #                     report 2026-12-12, after the owner's "set all the mini-pcs each individually up so that they can
+    #                     fully functionally operate 2 waylands")
     "mini-1": ("Linux-A", "mini-1-6", "mini-1-7"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :7, built 2026-12-12)
+    "mini-2": ("linux-B-6", "linux-B-7", "mini-2-8"),   # mini-2, mini-2.1, mini-2.2 (linux-B :8)
+    "mini-4": ("mini-4-9", "mini-4-10", "mini-4-11"),   # mini-4.2, mini-4.3, mini-4.4 (mini-4 :11)
+    "mini-5": ("mini-5-12", "mini-5-11", "mini-5-13"),   # mini-5.5, mini-5.4, mini-5.6 (mini-5 :13)
+    "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
+    "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
+    "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
 }
 MINI_ROTATION_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "mini_rotation_on")   # by hand on the server:
 #   the Minis on their 16 h shifts, one name a line (mini-1); the scrapers' switch (SCRAPER_SHIFTS_ON or SHIFTS_ON) on too
@@ -3191,6 +3199,11 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                            set 1 as :10 was; its account the owner's to add)
     "linux-B-7": "mini-2.1",   # (linux-B :7, built from nothing 2026-12-05, scraper sharing :6's Mysterium sign-in, the two
     #                            taking 12 h turns; owner: "have this saved in pc tab as mini-2.1")
+    # each Mini's third display, for its third account (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3
+    # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
+    # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
+    "mini-2-8": "mini-2.2", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3",
+    "mini-9-7": "mini-9.2",
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
