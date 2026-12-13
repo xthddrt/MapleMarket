@@ -2125,3 +2125,24 @@ this file behind the live code); each cites the commit that carries the owner's 
      a tie, and a --rooms list is kept as given. On HOME-2's 5,805 sweeps of 12-10..12-13 (their own room lists; a room
      entry 1.64 s + 6.5 ms a map px, fitted on 110k walks) 51% walk a different order, ~1.7 s less a sweep of ~85 s
      (~2%); the owner's nearest-end rule alone 1.56 s. Every PC's scrapers from their next start.
+203. **The buyer's patrol on the server's switch: half the revisit, 1+ shops, bought on the spot (2026-12-13 ~17:00 CST,
+     HOME-2).** Owner: "add a toggle for the trader when they are in buyer mode that they also go patrol in terms of the
+     channels for rooms where there was shops in the middle of being set up at the scraper runs roughly 60s to 90s since
+     (you should always aim for the half mark range of the full revisit which currently is ~160s)"; "of course you open
+     any other shops in the room you go and that is also logged in the scanned shop list so the other scrapers don't
+     rescrape something the buyer did. and ofcourse buyer can buy whatever gets buy triggered". Asked first, the owner
+     chose: the window follows the live revisit; "we'll start with 1+ but might pivot to 2+ if i feel like the trader is
+     doing too much"; "BUY on the SPOT. but add it as a buy order so server logs it after the fact"; "One server switch".
+     Built on 99's patrol: the switch is the server's file buyer_patrol_on (central_server.BUYER_PATROL_ON; off without
+     it; its number the least shops a stop needs, 1 without one: "2" pivots to 2+); the per-PC "buyer_patrol" config is
+     gone. The window: half the scrapers' median room revisit (measure_revisit: the gaps between two scraper visits of
+     a room over the last 30 min of crawls, the traders' visits left out; worked out every 5 min; 160 s then) +-15 s,
+     so 65-95 s at 160 s; a stop's rooms every room of its channel with a shop seen being set up since the window's
+     start. Live sample 12-13 ~17:00: ~11 channels had 1+ such shops at any moment, ~2.4 had 2+, ~0.5 had 3+ (99's
+     rule). The rooms walked in the least walk (room_mover.route_order, 202); every shop read as a scraper reads it, read
+     before skipped, the reads uploaded so the scrapers skip them in turn (as 99 already did). What the rule takes is
+     bought on the spot as an order's offer (buyer.spot_buy -> buy_order_now) and its order sent after the fact, done,
+     the buyer's ("bought N at P", claimed from its sighting; post_orders "bought"; orders.log_bought); one not bought
+     goes as a scraper's order for the server to route. NPC lots and a shop's-total offers still go as orders. A buy
+     order for us still ends the walk between two shops. The buyer asks every 10 s, once a minute while the switch is
+     off. The traders from their next start.

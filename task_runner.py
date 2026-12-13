@@ -833,14 +833,15 @@ try:
                               flush=True)
                     next_store = time.time() + STORE_RETRY_S
                 elif (not own_store and not money_swap.dual() and time.time() >= next_patrol and traders.account()
-                      and traders.no_store() and not room_mover.LOGGED_OUT[0] and buyer_patrol.on()
-                      and room_mover.server_location() is not None):
-                    # (the buyer's patrol, OWNER_DECISIONS 99: the buyer, waiting for orders with no store, goes back to
-                    #  the shops the scrapers saw being set up 1.5 to 2 min ago, 3+ in a channel; what it sees worth
-                    #  buying comes back to it as orders, served above the usual way)
+                      and traders.no_store() and not room_mover.LOGGED_OUT[0]):
+                    # (the buyer's patrol, OWNER_DECISIONS 99 and 203: the buyer, waiting for orders with no store, goes
+                    #  back to the shops the scrapers saw being set up half their revisit ago, while the server's switch
+                    #  is on (it answers "off" otherwise); what the rule takes there it buys on the spot. Where we are is
+                    #  looked at only once per ASK_S, as the ask)
                     next_patrol = time.time() + buyer_patrol.ASK_S
                     import channel as _channel
-                    job = buyer_patrol.ask(_channel.STATE.get("channel"), print)
+                    job = (buyer_patrol.ask(_channel.STATE.get("channel"), print)
+                           if room_mover.server_location() is not None else None)
                     if job is not None and not orders.pending():
                         try:
                             buyer_patrol.run(hwnd, job, print)

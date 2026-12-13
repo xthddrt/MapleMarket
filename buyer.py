@@ -595,8 +595,19 @@ def send_order(rec, it, row, units, each, room, seller, ref, purpose=None):
     import orders
     if not orders.sends_orders() or sr.CURRENT_SIGN is None:
         return False
+    o = order_of(rec, it, row, units, each, room, seller, ref)
+    if purpose:
+        o["purpose"] = purpose
+    orders.send(o)
+    print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}"
+          + (f" (the shop's offers bring {rec.get('shop_total', 0):,} together)" if purpose == "shop" else ""), flush=True)
+    return True
+
+
+def order_of(rec, it, row, units, each, room, seller, ref):
+    """The buy order of an offer the rule takes, in the shop being read (send_order, spot_buy)."""
     sign = sr.CURRENT_SIGN or (None, None)
-    o = {"machine": sync_client.load_config().get("machine"),
+    return {"machine": sync_client.load_config().get("machine"),
          "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),   # (to the ms: how fast the money
          # account reacts is measured from it, owner 2026-10-12)
          "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
@@ -606,12 +617,26 @@ def send_order(rec, it, row, units, each, room, seller, ref, purpose=None):
          "units": units, "buy_limit": decided_limit(rec, row), "fair": row["fair"],
          "expected_profit": rec["expected_profit"], "serial": it.get("serial"),
          "low_key": low_key(it, row), "ref_image": ref() if callable(ref) else ref}
-    if purpose:
-        o["purpose"] = purpose
-    orders.send(o)
-    print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}"
-          + (f" (the shop's offers bring {rec.get('shop_total', 0):,} together)" if purpose == "shop" else ""), flush=True)
-    return True
+
+
+def spot_buy(rec, it, row, units, each, room, seller, hwnd, anchor):
+    """The buyer's patrol (owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it as a buy order so server
+    logs it after the fact"): an offer the rule takes in the shop being read, bought now as an order's offer is
+    (buy_order_now: its checks, its record in BUY_LOG); then its order goes to the server: done with its result when
+    bought (orders.log_bought; its id in the record), else as any order, for the server to route (orders.send). Returns
+    the outcome."""
+    import orders
+    import trade_items
+    if trade_items.not_traded(it["item_id"]):
+        return "not bought: on the not-traded list"
+    o = order_of(rec, it, row, units, each, room, seller, lambda: _row_ref(hwnd, anchor, it["position"]))
+
+    def after(r):
+        if r.get("outcome") == "bought":
+            return orders.log_bought(o, f"bought {r['units']} at {r['price_each']:g}")
+        orders.send(o)   # (not bought here: an order like a scraper's, for whichever account can go)
+        return None
+    return buy_order_now(hwnd, anchor, dict(o, id=None), it["position"], it.get("quantity"), room, after=after)
 
 
 def no_order(it, first_slot, room, seller, row, units, why):
@@ -952,6 +977,16 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if units:
                 _held[it["item_id"]] = held + units
             _log(DRY_LOG, rec)
+            import orders
+            if not rec["skipped"] and units and orders.PATROL[0]:
+                # (the buyer's patrol: bought on the spot, its order sent after the fact, OWNER_DECISIONS 203)
+                outcome = spot_buy(rec, it, row, units, each, room, seller, hwnd, anchor)
+                clear_box(hwnd)
+                print(f"      BUY {outcome} (on the spot, the buyer's patrol): {it['item_name']} slot {rec['slot']}: "
+                      f"{units} x {each:,.0f} (fair {row['fair']:,.0f}, expected profit {rec['expected_profit']:,})",
+                      flush=True)
+                n += 1
+                continue
             if not rec["skipped"] and units:
                 # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
                 send_order(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
@@ -1141,7 +1176,7 @@ def clear_box(hwnd):
     return rc.popup_ok_button(sr.grab(hwnd)) is None
 
 
-def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
+def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=None):
     """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
     order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
     order_units), from the row shown now. Not re-decided and no mesos read first (the game says if they're short);
@@ -1149,7 +1184,9 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
     and not sold, and the total the game asks is the one expected. Logged as any buy (BUY_LOG: the stock, the profit
     ledger, the order's outcome). listed: the server's list says this row is the offer (packet_shop.order_slot) and its
     page is shown: no reading of the row refuses it (owner, 2026-11-26: "if packets fully agree then you should buy";
-    order 155's cut name "...Gl..." read "...GI..." lost it). Returns the outcome."""
+    order 155's cut name "...Gl..." read "...GI..." lost it). after(rec): called with the record once it has its
+    outcome, before it is logged; what it returns, the order's id (spot_buy: the order sent after the fact). Returns the
+    outcome."""
     live, _ = settings()
     if own_store(order.get("seller")):
         return "not bought: our own money account's store"
@@ -1191,6 +1228,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
     rec["trace"] = trace.dir if trace else None
     if rec["skipped"]:
         _end_trace(trace, f"skipped: {rec['skipped']}", hwnd)
+        if after is not None:
+            rec["order_id"] = after(rec)
         _log(BUY_LOG, rec)
         return f"not bought: {rec['skipped']}"
     expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle,
@@ -1227,6 +1266,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
         _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
         if rec["cost"] <= STORE_AT_MESOS:
             set_mesos(rec["cost"] - 1, "refused")
+    if after is not None:
+        rec["order_id"] = after(rec)
     _log(BUY_LOG, rec)
     return rec["outcome"]
 

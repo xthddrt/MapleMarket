@@ -3,11 +3,16 @@ think) shops an account goes patrol it ... the buyer account who normally doesn'
 OWNER_DECISIONS 99): the server hands the buyer of two live accounts a channel with 3+ shops first seen being set up 1.5
 to 2 min ago (central_server.buyer_patrol, buyer_patrol_pick; the scrapers' setup_shops table), the buyer's runner
 walks its rooms reading every shop (buyer_patrol.run: room_mover.sweep), what's worth buying goes out as orders
-(orders.PATROL) and a buy order for it ends the walk (room_mover.ORDER_ENDS_SWEEP). Temp folder, no game, no network.
+(orders.PATROL) and a buy order for it ends the walk (room_mover.ORDER_ENDS_SWEEP). Then 2026-12-13 (OWNER_DECISIONS
+203): the server's switch (BUYER_PATROL_ON, its number the least shops a stop needs), the window half the scrapers'
+measured revisit +-15 s (measure_revisit, buyer_patrol_window), what the rule takes bought on the spot and its order sent
+after the fact (buyer.spot_buy, orders.log_bought, post_orders "bought"). Temp folder, no game, no network.
 Run: python tests/test_buyer_patrol.py"""
 import os
 import sys
+import sqlite3
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -37,6 +42,39 @@ checks.append(("of two stops, the most shops per second of the trip: 4 in one ro
                pick([(5, 1, 100), (5, 2, 100), (5, 3, 100), (7, 4, 100), (7, 4, 100), (7, 4, 100), (7, 4, 100)], here=5),
                (7, [4])))
 
+# ---- 2026-12-13: the window and the least shops given (half the revisit +-15 s; 1+ by the switch's number)
+rows = [(5, 3, 70), (6, 8, 100), (6, 9, 30), (7, 2, 80), (7, 4, 90)]
+checks.append(("65-95 s, 1+: one shop of 70 s is a stop; 100 s is past the window",
+               pick([(5, 3, 70), (6, 8, 100)], window=(65, 95), least=1), (5, [3])))
+checks.append(("65-95 s, 2+: only the channel with two in the window", pick(rows, window=(65, 95), least=2), (7, [2, 4])))
+checks.append(("65-95 s, 3+: none", pick(rows, window=(65, 95), least=3), None))
+
+# ---- the revisit: the median gap between two scrapers' visits of a room, the traders' visits left out
+cdb = sqlite3.connect(":memory:")
+cdb.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, machine, channel, room, started_at)")
+t0 = 1_800_000_000
+for k in range(12):   # (60 rooms, each every 160 s by the scrapers; a trader in each room 20 s after each visit)
+    for room in range(60):
+        at = t0 + k * 160 + room
+        cdb.execute("INSERT INTO crawls (machine, channel, room, started_at) VALUES (?, ?, ?, ?)",
+                    (f"scraper{room % 3}", 1 + room // 20, room % 20 + 1, time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at))))
+        cdb.execute("INSERT INTO crawls (machine, channel, room, started_at) VALUES ('pc-trader', ?, ?, ?)",
+                    (1 + room // 20, room % 20 + 1, time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at + 20))))
+checks.append(("the revisit: 160 s, the traders' visits left out", cs.measure_revisit(cdb, {"pc-trader"}), 160.0))
+checks.append(("...with them in it would be wrong (shorter)", cs.measure_revisit(cdb) < 160, True))
+checks.append(("too few visits: None", cs.measure_revisit(sqlite3.connect(":memory:").execute(
+    "CREATE TABLE crawls (id INTEGER PRIMARY KEY, machine, channel, room, started_at)").connection), None))
+cs.REVISIT.update(s=160.0, at=time.time())
+checks.append(("the window at a 160 s revisit: 65-95 s", cs.buyer_patrol_window(), (65.0, 95.0)))
+
+# ---- the switch: no file, off; a file, on, its number the least shops (none: 1)
+checks.append(("no buyer_patrol_on: off", cs.buyer_patrol_min(), None))
+for text, want in (("", 1), ("2\n", 2), ("0", 1)):
+    with open(cs.BUYER_PATROL_ON, "w") as f:
+        f.write(text)
+    checks.append((f"buyer_patrol_on holding {text.strip()!r}: {want}+ shops", cs.buyer_patrol_min(), want))
+os.remove(cs.BUYER_PATROL_ON)
+
 # ---- the endpoint: the buyer of two live accounts only; one look per shop; never a channel a scraper is in
 db = cs.ops()
 for acct, m in (("Brahma", "pc-b"), ("Illusionists", "pc-i")):
@@ -55,12 +93,17 @@ db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) 
            "strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))")
 db.commit()
 ask = lambda acct, here=None: cs.buyer_patrol({"machine": "pc", "account": acct, "here": here})
+checks.append(("the switch off: nothing, and it says so", ask("Brahma"), {"channel": None, "why": "off (no buyer_patrol_on on the server)"}))
+with open(cs.BUYER_PATROL_ON, "w") as f:
+    f.write("3")   # (3+, and a 220 s revisit: 95-125 s, the shops below at 100 s)
+cs.REVISIT.update(s=220.0, at=time.time())
 checks.append(("the seller asks: nothing", ask("Illusionists").get("channel"), None))
 r = ask("Brahma")
 checks.append(("the buyer: channel 12 (3 due), with room 9's young shop; channel 20 has a scraper in it now",
                (r["channel"], r["rooms"], r["shops"]), (12, [4, 9, 17], 4)))
 looked = dict(db.execute("SELECT owner_id, looked_at IS NOT NULL FROM setup_shops WHERE channel = 12"))
 checks.append(("its shops have had their look", looked, {1: 1, 2: 1, 3: 1, 7: 1}))
+checks.append(("...and the window it went by", r["window"], [95, 125]))
 checks.append(("asked again: nothing left due", ask("Brahma").get("channel"), None))
 db.execute("DELETE FROM channel_claims")
 db.commit()
@@ -69,6 +112,17 @@ db.execute("UPDATE traders SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 mi
 db.execute("UPDATE setup_shops SET looked_at = NULL")
 db.commit()
 checks.append(("one live account (buyer and seller, its store up): nothing", ask("Brahma").get("channel"), None))
+db.execute("UPDATE traders SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE account = 'Illusionists'")
+db.execute("DELETE FROM setup_shops")
+db.commit()
+cs.put_room_spots({"machine": "scraper1", "rooms": [{"channel": 30, "room": 2, "free": 1, "shops": 9, "setup": [[8, 18]]}]})
+db.execute("UPDATE setup_shops SET first_seen = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-80 seconds')")
+db.commit()
+cs.REVISIT.update(s=160.0, at=time.time())
+checks.append(("3+: one shop isn't a stop", ask("Brahma").get("channel"), None))
+with open(cs.BUYER_PATROL_ON, "w") as f:
+    f.write("1")
+checks.append(("1+ (the owner's start): one shop of 80 s is", (ask("Brahma")["channel"], ask("Brahma").get("channel")), (30, None)))
 try:
     ask("")
     checks.append(("no account: refused", False, True))
@@ -97,9 +151,19 @@ try:
     got = buyer_patrol.ask(5, log=lambda *a: None)
     checks.append(("the ask: its account, machine and channel; the stop back",
                    (sent[0], got), (("/api/patrol/buyer", {"machine": "pc-b", "account": "Brahma", "here": 5}),
-                                    {"channel": 12, "rooms": [4, 17], "shops": 3})))
+                                    {"channel": 12, "rooms": [4, 17], "shops": 3, "window": None})))
     sync_client.post = lambda cfg, path, data, **kw: {"channel": None, "why": "none due"}
     checks.append(("none due: None", buyer_patrol.ask(5, log=lambda *a: None), None))
+    asked, said = [], []
+    sync_client.post = lambda cfg, path, data, **kw: asked.append(path) or {"channel": None, "why": "off (no buyer_patrol_on)"}
+    first = buyer_patrol.ask(5, log=said.append)
+    buyer_patrol.ask(5, log=said.append)
+    checks.append(("the switch off: None, said once, and not asked again for a minute", (first, len(asked), list(said)),
+                   (None, 1, ["      the buyer's patrol: off on the server"])))
+    buyer_patrol._state["off_until"] = 0.0
+    sync_client.post = lambda cfg, path, data, **kw: {"channel": 12, "rooms": [4], "shops": 1, "window": [65, 95]}
+    checks.append(("on again: the stop, with its window", buyer_patrol.ask(5, log=said.append)["window"], [65, 95]))
+    checks.append(("...and said", said[-1], "      the buyer's patrol: on"))
 
     def down(*a, **k):
         raise OSError("refused")
@@ -147,6 +211,98 @@ try:
                                                                            log=lambda *a: None), False))
 finally:
     room_mover.back_to_entrance, room_mover.change_channel_persistently, room_mover.sweep, sr.open_db = saved_rm
+
+# ---- the buy on the spot (owner, 2026-12-13: "BUY on the SPOT. but add it as a buy order so server logs it after the
+#      fact"): bought as an order's offer (buy_order_now), then its order sent done; not bought: an order like a scraper's
+import buyer   # noqa: E402
+calls = []
+saved_b = (buyer.buy_order_now, buyer._row_ref, orders.log_bought, orders.send, sync_client.load_config, sr.CURRENT_SIGN,
+           sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID)
+sync_client.load_config = lambda: {"machine": "pc-b"}
+sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID = (300, 400), 12, "cheap", 4242
+buyer._row_ref = lambda hwnd, anchor, position: "img"
+orders.log_bought = lambda o, result: calls.append(("logged", o["item_id"], o["units"], result)) or 991
+orders.send = lambda o: calls.append(("sent", o["item_id"], o.get("bought")))
+rec = {"slot": 5, "expected_profit": 9_000, "rule_limit": 8_000}
+row = {"fair": 10_000, "buy_limit": 7_500, "kind": "stackable"}
+it = {"item_id": 2040000, "item_name": "Scroll", "price": 10_000, "bundle_size": 2, "position": 3, "quantity": 4}
+
+
+def fake_buy(outcome):
+    def go(hwnd, anchor, order, r, quantity, room, listed=False, after=None):
+        calls.append(("buy", order["id"], order["seller"], order["units"], r, quantity, order["slot"], order["seller_id"]))
+        rec_ = {"outcome": outcome, "units": 4, "price_each": 5000.0, "order_id": None}
+        rec_["order_id"] = after(rec_)
+        calls.append(("buy record's order", rec_["order_id"]))
+        return outcome
+    return go
+
+
+try:
+    buyer.buy_order_now = fake_buy("bought")
+    got = buyer.spot_buy(rec, it, row, 4, 5000.0, 7, "Zain", None, None)
+    checks.append(("on the spot: bought first (no order yet), then its order logged done with the result, the id kept",
+                   (got, list(calls)), ("bought", [("buy", None, "Zain", 4, 3, 4, 5, 4242), ("logged", 2040000, 4, "bought 4 at 5000"),
+                                             ("buy record's order", 991)])))
+    calls.clear()
+    buyer.buy_order_now = fake_buy("not bought: sold before")
+    got = buyer.spot_buy(rec, it, row, 4, 5000.0, 7, "Zain", None, None)
+    checks.append(("not bought: sent as any order, for the server to route", calls[1:],
+                   [("sent", 2040000, None), ("buy record's order", None)]))
+finally:
+    (buyer.buy_order_now, buyer._row_ref, orders.log_bought, orders.send, sync_client.load_config, sr.CURRENT_SIGN,
+     sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID) = saved_b
+
+# ...buy_order_now's own hook: a skip calls it too, before the record is logged (buying off on this PC)
+saved_bo = (buyer.settings, buyer.BUY_LOG, buyer._new_trace)
+buyer.settings = lambda: (False, False)
+buyer.BUY_LOG = os.path.join(TMP, "buys.jsonl")
+buyer._new_trace = lambda *a, **k: None
+try:
+    hooked = []
+    out = buyer.buy_order_now(None, None, {"id": None, "seller": "Zain", "slot": 5, "item_id": 2040000, "item_name": "Scroll",
+                                           "price": 10_000, "bundle_size": 2, "units": 4, "fair": 10_000},
+                              3, 4, 7, after=lambda r: hooked.append(r.get("skipped")) or 555)
+    import json   # noqa: E402
+    logged = [json.loads(x) for x in open(buyer.BUY_LOG)]
+    checks.append(("buy_order_now: skipped (buying off), the hook called, its id in the record",
+                   (out, hooked, logged[-1]["order_id"]),
+                   ("not bought: buying is off on this PC (buy_live)", ["buying is off on this PC (buy_live)"], 555)))
+finally:
+    buyer.settings, buyer.BUY_LOG, buyer._new_trace = saved_bo
+
+# ...orders.log_bought: posted with its result, the id back; the server down: sent in the background, None
+saved_lb = (sync_client.post, sync_client.load_config, orders.send, orders._log)
+posted, bg = [], []
+sync_client.load_config = lambda: {"machine": "pc-b"}
+orders._log = lambda rec: None
+orders.send = lambda o: bg.append(o.get("bought"))
+try:
+    sync_client.post = lambda cfg, path, body, timeout=None: posted.append((path, body["orders"][0]["bought"], timeout)) or {"ids": [77]}
+    checks.append(("log_bought: the order with its result, the id back", (orders.log_bought({"item_id": 1}, "bought 1 at 5"), posted),
+                   (77, [("/api/orders", "bought 1 at 5", orders.LOG_BOUGHT_TIMEOUT_S)])))
+
+    def down2(*a, **k):
+        raise OSError("refused")
+    sync_client.post = down2
+    checks.append(("...the server down: None, sent in the background", (orders.log_bought({"item_id": 1}, "bought 1 at 5"), bg),
+                   (None, ["bought 1 at 5"])))
+finally:
+    sync_client.post, sync_client.load_config, orders.send, orders._log = saved_lb
+
+# ...the server: kept done, the buyer's, claimed from when it was seen; never matched to an open order of the offer
+o = {"machine": "pc-b", "seen_at": "2026-12-13T17:40:00.123-06:00", "channel": 12, "room": 7, "seller": "Zain", "slot": 5,
+     "item_id": 2040000, "item_name": "Scroll", "price": 10_000, "bundle_size": 2, "units": 4, "fair": 10_000,
+     "expected_profit": 9_000, "seller_id": 4242}
+first = cs.post_orders({"orders": [o]})["ids"][0]
+spot = cs.post_orders({"orders": [dict(o, bought="bought 4 at 5000")]})["ids"][0]
+got = db.execute("SELECT status, result, claimed_by, claimed_at, done_at IS NOT NULL FROM buy_orders WHERE id = ?",
+                 (spot,)).fetchone()
+checks.append(("post_orders 'bought': a new order (not the open one of the same offer), done, the buyer's, claimed at "
+               "its sighting in UTC", (spot != first, got),
+               (True, ("done", "bought 4 at 5000", "pc-b", "2026-12-13T23:40:00Z", 1))))
+checks.append(("...the open one left as it was", db.execute("SELECT status FROM buy_orders WHERE id = ?", (first,)).fetchone(),
+               ("open",)))
 
 # ---- the sweep: a buy order waiting ends it before the next room when the patrol walks it
 saved_sw = (sr.release_keys, room_mover.back_to_entrance, orders.is_money, orders.start_polling, orders.pending,

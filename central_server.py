@@ -1268,8 +1268,9 @@ def post_orders(body):
     twice (it's still to be checked); one done, bought or not, is ordered again (owner, 2026-10-15). An order that ended without a buy (failed, not bought,
     skipped) doesn't stop a new one: the offer seen again is gone for again (owner, 2026-10-14: "if its a buy order. we
     must go check it. unless its past the 1 hour staleness"). One with "no_order" (why) is the Buyers tab's "no order"
-    row, sent the same way at the same moment (buyer.no_order): kept in edge.db, never an order (id None).
-    Returns {"ids": [the order id of each, new or existing]}."""
+    row, sent the same way at the same moment (buyer.no_order): kept in edge.db, never an order (id None). One with
+    "bought" (its result, "bought N at P") was bought on the spot by the buyer's patrol and is kept done, its machine's
+    (OWNER_DECISIONS 203). Returns {"ids": [the order id of each, new or existing]}."""
     ids, no = [], []
     with ops_lock:
         db = ops()
@@ -1303,7 +1304,11 @@ def post_orders(body):
                 # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.
                 # Owner, 2026-10-15: "never skipped. always check": an offer bought in the last 30 min is ordered again (was:
                 # skipped); a wrong order is a data point to fix the sending PC's logic)
-                same = db.execute(
+                # (bought: a buy the buyer's patrol made on the spot, sent after the fact with its result: kept done, the
+                #  buying machine's, never routed; owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it
+                #  as a buy order so server logs it after the fact")
+                spot = str(o.get("bought") or "")[:500] or None
+                same = None if spot else db.execute(
                     "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
                     "AND price IS ? AND status != 'done' "
                     "ORDER BY id DESC LIMIT 1",
@@ -1319,6 +1324,8 @@ def post_orders(body):
                 except Exception as e:   # noqa: BLE001  (never a reason to lose an order: it goes on unjudged)
                     print(f"lowest offers: order not judged: {type(e).__name__}: {e}", flush=True)
                     lows = refused = None
+                if spot:
+                    refused = None   # (bought already: the line's verdict stays in its lows only)
                 if refused:
                     print(f"order refused: {row['item_name']} from {row['seller']}: {refused}", flush=True)
                 cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}, lows, status, result, "
@@ -1327,6 +1334,14 @@ def post_orders(body):
                                  "CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END)",
                                  [row[c] for c in ORDER_COLS] + [lows and json.dumps(lows, separators=(",", ":")),
                                                                  "done" if refused else "open", refused, bool(refused)])
+                if spot:
+                    try:   # (claimed from when it was seen in the shop: the buyer's report looks for the buy from there)
+                        at = datetime.fromisoformat(str(row["seen_at"])).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    except (TypeError, ValueError):
+                        at = None
+                    db.execute(f"UPDATE buy_orders SET status = 'done', result = ?, claimed_by = ?, claimed_at = "
+                               f"COALESCE(?, created_at), done_at = {UTC_NOW} WHERE id = ?",
+                               (spot, row["machine"], at, cur.lastrowid))
                 ids.append(cur.lastrowid)
             db.commit()
         except Exception:
@@ -2571,25 +2586,108 @@ def patrol_pick(rows, here=None):
 # up, and 93% of visits have 2+ of them first seen within 30 s of each other (77% 3+; :7 and :10's logs, 1,173 visits,
 # 2026-12-06/07): at 2 almost every channel visited qualifies, more stops than one buyer can walk; at 3 it still has
 # several a minute to choose from, the richest first ----------
-BUYER_PATROL_DUE_S = 90    # a shop counts toward a stop this long after it was first seen being set up ...
-BUYER_PATROL_MAX_S = 120   # ... until this long after (the owner's 1.5 to 2 min)
-BUYER_PATROL_MIN = 3       # a channel is a stop with this many such shops not looked at yet
+# Then (owner, 2026-12-13, OWNER_DECISIONS 203: "add a toggle for the trader when they are in buyer mode that they also
+# go patrol in terms of the channels for rooms where there was shops in the middle of being set up at the scraper runs
+# roughly 60s to 90s since (you should always aim for the half mark range of the full revisit which currently is
+# ~160s)"; the window "Follow live revisit", a stop from 1 such shop ("we'll start with 1+ but might pivot to 2+"), the
+# switch "One server switch"): the window is half the scrapers' median room revisit (revisit_s), BUYER_PATROL_HALF_S
+# either side; the switch is BUYER_PATROL_ON, its number the least shops a stop needs.
+BUYER_PATROL_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "buyer_patrol_on")   # the switch, by hand on
+#                          the server: there, the buyer patrols; its number, the least shops a stop needs (none: 1)
+BUYER_PATROL_HALF_S = 15   # the window: half the revisit, this many seconds either side (160 s: 65-95 s)
+REVISIT_DEFAULT_S = 160.0  # the revisit until the crawls have told it (the owner's ~160 s, 2026-12-13: median 160 s)
+REVISIT_EVERY_S = 300      # worked out again this often, in the background
+REVISIT_SPAN_S = 1800      # over the scrapers' room visits of the last this long
+REVISIT_ROWS = 60000       # (at most this many latest crawls looked at: ~4 h of the fleet's room visits)
+REVISIT = {"s": REVISIT_DEFAULT_S, "at": 0.0, "busy": False}
 
 
-def buyer_patrol_pick(rows, here=None):
+def buyer_patrol_min():
+    """None: the buyer's patrol is off (no BUYER_PATROL_ON); else the least shops a stop needs (its number; 1 if none)."""
+    try:
+        with open(BUYER_PATROL_ON, encoding="utf-8") as f:
+            m = re.search(r"\d+", f.read())
+    except OSError:
+        return None
+    return max(1, int(m.group())) if m else 1
+
+
+def measure_revisit(central, traders=()):
+    """The scrapers' median room revisit in seconds: the gaps between two visits of a room (channel, room) by any
+    scraper, over their visits of the last REVISIT_SPAN_S (the traders' own visits left out); None with too few."""
+    rows = central.execute("SELECT machine, channel, room, started_at FROM crawls WHERE id > (SELECT max(id) - ? FROM "
+                           "crawls) AND channel IS NOT NULL AND room IS NOT NULL", (REVISIT_ROWS,)).fetchall()
+    visits = []
+    for m, ch, room, at in rows:
+        if m in traders or not at:
+            continue
+        try:
+            visits.append((datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp(), ch, room))
+        except ValueError:
+            continue
+    if not visits:
+        return None
+    end = max(t for t, _, _ in visits)
+    last, gaps = {}, []
+    for t, ch, room in sorted(v for v in visits if v[0] >= end - REVISIT_SPAN_S):
+        if (ch, room) in last:
+            gaps.append(t - last[(ch, room)])
+        last[(ch, room)] = t
+    if len(gaps) < 50:
+        return None
+    gaps.sort()
+    return gaps[len(gaps) // 2]
+
+
+def _revisit_update():
+    try:
+        with ops_lock:
+            traders = {m for (m,) in ops().execute("SELECT DISTINCT machine FROM traders") if m}
+        central = _central_ro()
+        try:
+            s = measure_revisit(central, traders)
+        finally:
+            central.close()
+        if s:
+            REVISIT["s"] = max(60.0, min(600.0, s))
+    except Exception as e:   # noqa: BLE001  (the last revisit kept)
+        print(f"buyer's patrol: the revisit not worked out: {type(e).__name__}: {e}", flush=True)
+    finally:
+        REVISIT["at"], REVISIT["busy"] = time.time(), False
+
+
+def revisit_s(now=None):
+    """The scrapers' median room revisit (s): measure_revisit, worked out at most every REVISIT_EVERY_S in a thread of
+    its own (an ask never waits for it); REVISIT_DEFAULT_S until the first is in."""
+    now = time.time() if now is None else now
+    if now - REVISIT["at"] >= REVISIT_EVERY_S and not REVISIT["busy"] and READY.is_set():
+        REVISIT["busy"] = True
+        threading.Thread(target=_revisit_update, daemon=True).start()
+    return REVISIT["s"]
+
+
+def buyer_patrol_window():
+    """(from, to) seconds after a shop was first seen being set up that it counts toward the buyer's patrol: half the
+    scrapers' revisit, BUYER_PATROL_HALF_S either side."""
+    half = revisit_s() / 2
+    return max(0.0, half - BUYER_PATROL_HALF_S), half + BUYER_PATROL_HALF_S
+
+
+def buyer_patrol_pick(rows, here=None, window=(90, 120), least=3):
     """The buyer's next patrol stop from rows [(channel, room, seconds since the shop was first seen being set up)],
-    the shops no patrol has gone for yet: (a channel with BUYER_PATROL_MIN or more shops first seen BUYER_PATROL_DUE_S
-    to BUYER_PATROL_MAX_S ago, every room of it with a shop seen being set up in the last BUYER_PATROL_MAX_S, a younger
-    one too, as the scrapers' patrol: one channel, all its rooms in one walk), the one with the most such shops per
-    second of the trip (no channel change for `here`), or None: no channel has enough."""
+    the shops no patrol has gone for yet: (a channel with `least` or more shops first seen `window` ago, every room of
+    it with a shop seen being set up since the window's start, a younger one too, as the scrapers' patrol: one channel,
+    all its rooms in one walk), the one with the most such shops per second of the trip (no channel change for
+    `here`), or None: no channel has enough."""
+    lo, hi = window
     near, due = {}, {}
     for ch, room, age in rows:
-        if age <= BUYER_PATROL_MAX_S:
+        if age <= hi:
             near.setdefault(ch, {}).setdefault(room, 0)
             near[ch][room] += 1
-            if age >= BUYER_PATROL_DUE_S:
+            if age >= lo:
                 due[ch] = due.get(ch, 0) + 1
-    stops = [c for c in sorted(due) if due[c] >= BUYER_PATROL_MIN]
+    stops = [c for c in sorted(due) if due[c] >= least]
     if not stops:
         return None
     ch = max(stops, key=lambda c: sum(near[c].values()) / ((c != here) * PATROL_CHANGE_S + PATROL_ROOM_S * len(near[c])))
@@ -2598,14 +2696,19 @@ def buyer_patrol_pick(rows, here=None):
 
 def buyer_patrol(body):
     """POST /api/patrol/buyer {"machine", "account", "here": the channel it stands in, or None} -> {"channel": the
-    stop's channel, "rooms": its rooms, "shops": the shops in them} or {"channel": None, "why": ...}. Only for the
-    buyer of two or more live accounts (_buyer: the one with no store, waiting for orders); never a channel a scraper is
-    in now (live_claims: it sees those shops itself). Every shop of the stop's rooms is marked looked at (one look each,
-    as the scrapers' patrol; a scraper told to patrol, "setup_patrol", draws on the same table)."""
+    stop's channel, "rooms": its rooms, "shops": the shops in them, "window": [from, to] s} or {"channel": None, "why":
+    ...}. Only while the switch is on (BUYER_PATROL_ON) and only for the buyer of two or more live accounts (_buyer: the
+    one with no store, waiting for orders); never a channel a scraper is in now (live_claims: it sees those shops
+    itself). Every shop of the stop's rooms is marked looked at (one look each, as the scrapers' patrol; a scraper told
+    to patrol, "setup_patrol", draws on the same table)."""
     account = str(body.get("account") or "")
     here = None if body.get("here") is None else int(body["here"])
     if not account:
         raise ValueError("the buyer's patrol needs the account")
+    least = buyer_patrol_min()
+    if least is None:
+        return {"channel": None, "why": "off (no buyer_patrol_on on the server)"}
+    lo, hi = buyer_patrol_window()
     with ops_lock:
         db = ops()
         if _buyer(_live_traders(db)) != account:
@@ -2614,16 +2717,15 @@ def buyer_patrol(body):
         age = "(julianday('now') - julianday(first_seen)) * 86400.0"
         rows = [r for r in db.execute(f"SELECT channel, room, {age} FROM setup_shops WHERE looked_at IS NULL")
                 if r[0] not in held]
-        job = buyer_patrol_pick(rows, here)
+        job = buyer_patrol_pick(rows, here, (lo, hi), least)
         if job is None:
-            return {"channel": None, "why": f"no channel with {BUYER_PATROL_MIN}+ shops set up "
-                                            f"{BUYER_PATROL_DUE_S}-{BUYER_PATROL_MAX_S} s ago"}
+            return {"channel": None, "why": f"no channel with {least}+ shops set up {lo:.0f}-{hi:.0f} s ago"}
         ch, rooms = job
         marks = ", ".join("?" * len(rooms))
         shops = db.execute(f"UPDATE setup_shops SET looked_at = {UTC_NOW} WHERE channel = ? AND looked_at IS NULL "
-                           f"AND room IN ({marks}) AND {age} <= ?", (ch, *rooms, BUYER_PATROL_MAX_S)).rowcount
+                           f"AND room IN ({marks}) AND {age} <= ?", (ch, *rooms, hi)).rowcount
         db.commit()
-    return {"channel": ch, "rooms": rooms, "shops": shops}
+    return {"channel": ch, "rooms": rooms, "shops": shops, "window": [round(lo), round(hi)]}
 
 
 # ---------- the skip rule (owner, 2026-12-07: "if we have a skip rule by new shops, how would you construct it. we'll

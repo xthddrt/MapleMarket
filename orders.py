@@ -159,6 +159,25 @@ def send(order):
     watch_close(order)
 
 
+LOG_BOUGHT_TIMEOUT_S = 5   # the after-the-fact order's one try at once (then sent in the background as any order)
+
+
+def log_bought(order, result):
+    """An offer the buyer's patrol bought on the spot, sent after the fact as a done order with its result
+    (central_server.post_orders "bought"; owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it as a buy
+    order so server logs it after the fact"). Returns its order id, or None when the server didn't answer at once (then
+    sent in the background, retried as any order)."""
+    o = dict(order, bought=result)
+    try:
+        r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [o]}, timeout=LOG_BOUGHT_TIMEOUT_S)
+        _log({"sent": o, "ids": r.get("ids")})
+        return (r.get("ids") or [None])[0]
+    except Exception as e:   # noqa: BLE001
+        _log({"send_failed_once": o, "error": f"{type(e).__name__}: {e}"})
+        send(o)
+        return None
+
+
 # ---------- a scraping PC: its orders' shops closing in sight ----------
 # (owner, 2026-12-13, order 4845, a 1-mesos shop shut 0.5 s after mini-1.2 opened it: "can we track like the time of shop
 # being close after we visit if we are in the room at time of scrape. because if they lightning close it then thats
