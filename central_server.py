@@ -2212,12 +2212,17 @@ def claim_orders(body):
     return with_prices({"orders": rows})
 
 
+CLOSED_MIN = 15   # (a shop's close goes on its orders made this recently: a sweep is ~2.5 min, the report right after)
+
+
 def order_closes(body):
-    """POST /api/orders/closed {"machine", "closes": [{"seen_at", "seller_id", "closed_s"}]} (orders.report_closes; owner,
-    2026-12-13, order 4845: "can we track like the time of shop being close after we visit if we are in the room at time
-    of scrape"): the scraper that sent these orders saw their shop go while it was still in the room, closed_s seconds
-    after it was in the shop; kept beside each order (its machine's, seen_at and the shop owner's account) for the
-    Buyers tab. -> {"updated": n}."""
+    """POST /api/orders/closed {"machine", "closes": [{"seen_at", "seller_id", "channel", "room", "closed_s"}]}
+    (orders.report_closes; owner, 2026-12-13, order 4845: "can we track like the time of shop being close after we visit
+    if we are in the room at time of scrape"): the scraper that sent these orders saw their shop go while it was still in
+    the room, closed_s seconds after it was in the shop; kept beside every order of that shop (the owner's account,
+    channel and room) made in the last CLOSED_MIN minutes, for the Buyers tab. By the shop, not the machine and seen_at:
+    a repeat sighting of an open order keeps the first sender's name and moves its seen_at (post_orders). The first
+    close kept. -> {"updated": n}."""
     machine, closes = str(body.get("machine") or ""), body.get("closes")
     if not machine or not isinstance(closes, list) or len(closes) > 200:
         raise ValueError("closes: the machine and a list of at most 200")
@@ -2225,9 +2230,10 @@ def order_closes(body):
     with ops_lock:
         db = ops()
         for c in closes:
-            n += db.execute("UPDATE buy_orders SET shop_closed_s = ? WHERE machine = ? AND seen_at = ? AND seller_id = ? "
-                            "AND shop_closed_s IS NULL",
-                            (round(float(c["closed_s"]), 2), machine, str(c["seen_at"]), int(c["seller_id"]))).rowcount
+            n += db.execute("UPDATE buy_orders SET shop_closed_s = ? WHERE seller_id = ? AND channel = ? AND room = ? "
+                            "AND shop_closed_s IS NULL AND julianday(created_at) >= julianday('now') - ? / 1440.0",
+                            (round(float(c["closed_s"]), 2), int(c["seller_id"]), int(c["channel"]), int(c["room"]),
+                             CLOSED_MIN)).rowcount
         db.commit()
     return {"updated": n}
 

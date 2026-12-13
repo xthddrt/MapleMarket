@@ -75,12 +75,13 @@ sync_client.load_config = lambda: {"machine": "mini-1-7"}
 orders._log = lambda rec: None
 ps.FEED.entered = (t + 100 * MS, 0)   # (we were in Zain's shop from 0.1 s)
 orders._SENT_HERE.clear()
-orders.watch_close({"seen_at": "2026-12-13T14:25:58.020-06:00", "seller_id": 23951504})
-orders.watch_close({"seen_at": "2026-12-13T14:25:58.400-06:00", "seller_id": 75925420})
+orders.watch_close({"seen_at": "2026-12-13T14:25:58.020-06:00", "seller_id": 23951504, "channel": 31, "room": 15})
+orders.watch_close({"seen_at": "2026-12-13T14:25:58.400-06:00", "seller_id": 75925420, "channel": 31, "room": 15})
 orders.watch_close({"seen_at": "2026-12-13T14:25:58.500-06:00"})   # (no seller's account: not kept)
 checks.append(("orders sent: kept with the time we were in the shop (its open, not the sending)",
-               [(a, b, c - t) for a, b, c in orders._SENT_HERE],
-               [("2026-12-13T14:25:58.020-06:00", 23951504, 100 * MS), ("2026-12-13T14:25:58.400-06:00", 75925420, 100 * MS)]))
+               [(a, b, c - t, d, e) for a, b, c, d, e in orders._SENT_HERE],
+               [("2026-12-13T14:25:58.020-06:00", 23951504, 100 * MS, 31, 15),
+                ("2026-12-13T14:25:58.400-06:00", 75925420, 100 * MS, 31, 15)]))
 said = []
 got = orders.report_closes(said.append)
 for _ in range(50):
@@ -88,7 +89,8 @@ for _ in range(50):
         break
     time.sleep(0.05)
 checks.append(("after the room: Zain's shop closed 0.5 s after we were in it; the other still there, nothing for it",
-               got, [{"seen_at": "2026-12-13T14:25:58.020-06:00", "seller_id": 23951504, "closed_s": 0.5}]))
+               got, [{"seen_at": "2026-12-13T14:25:58.020-06:00", "seller_id": 23951504, "channel": 31, "room": 15,
+                      "closed_s": 0.5}]))
 checks.append(("...sent to the server", posted, [("/api/orders/closed", {"machine": "mini-1-7", "closes": got})]))
 checks.append(("...said in the log", any("closed 0.50 s after we were in it" in m for m in said), True))
 checks.append(("...and forgotten: the next room starts empty", (orders._SENT_HERE, orders.report_closes(said.append)), ([], [])))
@@ -97,24 +99,26 @@ orders.watch_close({"seen_at": "x", "seller_id": 1})
 checks.append(("no packets: nothing sent", (orders.report_closes(said.append), len(posted)), ([], 1)))
 sync_client.post, sync_client.load_config, orders._log = saved
 
-# the server: kept beside the order it names (its machine, seen_at and the shop owner's account), once
+# the server: kept beside every recent order of that shop (owner's account, channel, room), whoever sent it; once
 os.environ["MARKET_ROOT"] = folder
 os.environ["MARKET_DB"] = os.path.join(folder, "central.db")
 os.environ["MARKET_OPS_DB"] = os.path.join(folder, "ops.db")
 import central_server as cs  # noqa: E402
 cs.OPS = cs.open_ops_db()
-cs.OPS.execute("INSERT INTO buy_orders (created_at, machine, seen_at, channel, room, seller, seller_id, slot, item_id, "
-               "item_name, price, bundle_size, units, status, result) VALUES ('2026-12-13T20:25:58Z', 'mini-1-7', "
-               "'2026-12-13T14:25:58.020-06:00', 31, 15, 'Zain', 23951504, 1, 1032012, 'Pansy Earrings', 1, 1, 1, "
-               "'done', 'not seen: the shop or the offer wasn''t there when the money account looked')")
-cs.OPS.execute("INSERT INTO buy_orders (created_at, machine, seen_at, channel, room, seller, seller_id, slot, item_id, "
-               "item_name, price, bundle_size, units, status) VALUES ('2026-12-13T20:25:58Z', 'mini-3-7', "
-               "'2026-12-13T14:25:58.020-06:00', 31, 15, 'Zain', 23951504, 1, 1032012, 'Pansy Earrings', 1, 1, 1, 'open')")
+NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+for machine, room, slot, made in (("mini-1-7", 15, 1, NOW),                 # the order it sent
+                                  ("mini-3-7", 15, 2, NOW),                 # another item of that shop, another scraper's
+                                  ("mini-1-7", 16, 1, NOW),                 # the same seller in another room: not it
+                                  ("mini-1-7", 15, 3, "'2026-12-13T18:00:00Z'")):   # that shop hours ago: not it
+    cs.OPS.execute("INSERT INTO buy_orders (created_at, machine, seen_at, channel, room, seller, seller_id, slot, item_id, "
+                   f"item_name, price, bundle_size, units, status) VALUES ({made}, ?, '2026-12-13T14:25:58.020-06:00', "
+                   "31, ?, 'Zain', 23951504, ?, 1032012, 'Pansy Earrings', 1, 1, 1, 'open')", (machine, room, slot))
 cs.OPS.commit()
-checks.append(("order_closes: the order of that machine, seen_at and seller only",
+checks.append(("order_closes: every recent order of that shop, whoever sent it; not another room, not hours ago",
                (cs.order_closes({"machine": "mini-1-7", "closes": got}),
-                cs.OPS.execute("SELECT machine, shop_closed_s FROM buy_orders ORDER BY id").fetchall()),
-               ({"updated": 1}, [("mini-1-7", 0.5), ("mini-3-7", None)])))
+                cs.OPS.execute("SELECT machine, room, shop_closed_s FROM buy_orders ORDER BY id").fetchall()),
+               ({"updated": 2}, [("mini-1-7", 15, 0.5), ("mini-3-7", 15, 0.5), ("mini-1-7", 16, None),
+                                 ("mini-1-7", 15, None)])))
 checks.append(("...a second report: the first kept",
                cs.order_closes({"machine": "mini-1-7", "closes": [dict(got[0], closed_s=9.0)]}), {"updated": 0}))
 try:
@@ -127,7 +131,7 @@ checks.append(("...no machine: refused", refused, True))
 # the Buyers tab's rows: the order with its shop's close
 import buyers  # noqa: E402
 rows = cs.OPS.execute("SELECT o.id, o.shop_closed_s FROM buy_orders o").fetchall()
-checks.append(("ops.db has the column; the Buyers tab reads it", rows, [(1, 0.5), (2, None)]))
+checks.append(("ops.db has the column; the Buyers tab reads it", rows, [(1, 0.5), (2, 0.5), (3, None), (4, None)]))
 checks.append(("the Buyers tab's verdict for a 'not seen': shop not there (no_shop)",
                buyers.from_result({"status": "done", "result": "not seen: the shop or the offer wasn't there"}), "no_shop"))
 page = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "review", "buyers.html")).read()

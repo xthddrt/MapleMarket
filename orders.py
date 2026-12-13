@@ -166,7 +166,7 @@ def send(order):
 # closed in .5 s"): every order sent is kept until we have left its room; then, for any whose shop went while we were
 # still there (the packets: packet_shop.Feed.gone_since), how long after we were in the shop it went goes to the server,
 # beside the order (shop_closed_s: the Buyers tab). A shop that goes after we left isn't seen: nothing is sent for it.
-_SENT_HERE = []   # (the order's seen_at, the shop owner's account, time_ns we were in the shop from)
+_SENT_HERE = []   # (the order's seen_at, the shop owner's account, time_ns we were in the shop from, channel, room)
 
 
 def watch_close(order):
@@ -181,7 +181,8 @@ def watch_close(order):
             t0 = entered[0]
     except Exception:   # noqa: BLE001  (no packets: from the order's sending)
         pass
-    _SENT_HERE.append((order["seen_at"], int(order["seller_id"]), t0))
+    _SENT_HERE.append((order["seen_at"], int(order["seller_id"]), t0, order.get("channel"), order.get("room")))
+    del _SENT_HERE[:-50]   # (a runner that never sweeps: never more than this)
 
 
 def report_closes(log=print):
@@ -196,10 +197,11 @@ def report_closes(log=print):
         if feed is None:
             return []
         closes = []
-        for seen_at, seller, t0 in sent:
+        for seen_at, seller, t0, channel, room in sent:
             t = feed.gone_since(seller, t0)
             if t is not None:
-                closes.append({"seen_at": seen_at, "seller_id": seller, "closed_s": round((t - t0) / 1e9, 2)})
+                closes.append({"seen_at": seen_at, "seller_id": seller, "channel": channel, "room": room,
+                               "closed_s": round((t - t0) / 1e9, 2)})
     except Exception as e:   # noqa: BLE001
         log(f"  (the shops' closes couldn't be read: {type(e).__name__}: {e})")
         return []
