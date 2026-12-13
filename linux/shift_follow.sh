@@ -217,34 +217,11 @@ stop_display() {   # $1 N, $2 its checkout: its keeper first (it would start the
     return 0
 }
 
-set_roles() {   # $1 N, the buyer/seller starting: it "buyer_only" in its config.local.json, every other buyer/seller display of
-    # this PC's no "role" (buyer and seller; traders.role_set, read live). Owner, 2026-12-13: "i thought one was to be
-    # designated as buyer. the one that just came in. and throughout the time of the 2 there is always one buyer one seller
-    # buyer" (the server's dual sellers keep a store for its buyer too; a PC's buyer_only never has one)
-    local m r
-    for m in $(awk '$3 == "buyer" {print $1}' <<< "$PLAN"); do
-        r=; [ "$m" = "$1" ] && r=buyer_only
-        if [ -n "$DRY" ]; then echo "  would: :$m's role ${r:-none (buyer and seller)}"; continue; fi
-        python3 - "${CO[$m]}/config.local.json" "$r" <<'EOF' && say "  :$m's role ${r:-none (buyer and seller)}"
-import json, sys
-p, r = sys.argv[1], sys.argv[2]
-c = json.load(open(p))
-if c.get("role") != (r or None):
-    c.pop("role", None)
-    if r:
-        c["role"] = r
-    json.dump(c, open(p, "w"), indent=2)
-    open(p, "a").write("\n")
-EOF
-    done
-}
-
 start_display() {   # $1 N, $2 its checkout, $3 its kind: its runner, then its keeper (the runner's log says who started it:
     local n=$1 co=$2 args=$SCRAPER_ARGS t   # not one of the keeper's unplanned restarts on the PCs tab). 1: didn't start
     [ "$3" = buyer ] && args=$BUYER_ARGS
     t=$(date +%H%M%S)
     say "== :$n starts: its shift began$( [ -n "$DRY" ] && echo ' (dry run)')"
-    [ "$3" = buyer ] && set_roles "$n"
     [ -n "$DRY" ] || echo "=== $(date '+%F %T') shifts: :$n's shift begins" >> "$co/logs/own_display_run.log"
     # (9>&-: not this look's lock, which the runner and keeper would hold for their whole shift: linux/display_turns.sh)
     do_ systemd-run --user --scope -q --unit="mm$n-runner-shift$t" bash -c \
