@@ -1615,6 +1615,17 @@ def rotation_shift(machine, now=None):
     return None
 
 
+def mini_slot(machine):
+    """A Mini display's 16 h set on the PCs tab (0, 1, 2; owner, 2026-12-12: "re-organize it so its all one shift banded
+    together"): its place in MINI_ROTATIONS, else by its 12 h set (set 1 -> 0, set 2 -> 1, the 16 h sets starting at 8 PM
+    and 4 AM); None: neither."""
+    for ms in MINI_ROTATIONS.values():
+        if machine in ms:
+            return ms.index(machine)
+    k = scraper_set(machine)
+    return k - 1 if k else None
+
+
 def trade_shift(account, now=None):
     """A buyer/seller account's shift by the clock: {"on", "since", "until" (its logout when on, its next login when
     off), "stage"}; stage None, "seller" (SELLER_S before its logout), "sell_only" (SELL_ONLY_S before) or "off" (past
@@ -3444,7 +3455,7 @@ def _pcs_make():
                 name = PC_NAMES.get(machine, machine)
                 rot = rotation_shift(machine, now)
                 pcs[machine] = {"machine": machine, "name": name, "log_at": at, "room_at": None, "set": scraper_set(machine),
-                                "mini": mini_of(name),
+                                "mini": mini_of(name), "slot": mini_slot(machine) if mini_of(name) else None,
                                 "rotation": rot and {"on": rot["on"], "until": rot["until"].strftime(_TS), "slot": rot["slot"]}}
         accounts = pc_accounts(db)
         for p in pcs.values():
@@ -3526,7 +3537,9 @@ def _pcs_make():
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
             "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS))),
                           auto=os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)),
-            "rotation": {"hours": 2 * ROTATION_H, "step_h": ROTATION_H, "on": sorted(mini_rotations_on() & set(MINI_ROTATIONS))},
+            "rotation": {"hours": 2 * ROTATION_H, "step_h": ROTATION_H, "on": sorted(mini_rotations_on() & set(MINI_ROTATIONS)),
+                         "slots": [{"on": s["on"], "until": s["until"].strftime(_TS)}   # (each 16 h set by the clock)
+                                   for s in (_two_of_three(j, ROTATION_H, now) for j in range(3))]},
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
     return view

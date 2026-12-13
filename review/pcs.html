@@ -113,21 +113,27 @@ const nat = n => n.replace(/\d+/g, d => d.padStart(4, "0"));   // (mini-1, mini-
 // (owner, 2026-12-07: "clump and group the scrapers into 2 buckets. They are one of each 12 hour shift ... visually i need
 //  you to split them into 2 on the pc tab as well"): the buyers/sellers, scraper set 1, set 2, scrapers given no set yet
 const auto = p => p.follows ? ` <span class="muted" title="its PC starts and stops it by the server's shift clock">auto</span>` : "";
+// (owner, 2026-12-12: "re-organize it so its all one shift banded together. so the 16h first set, second set, and third
+//  set"): the Minis' displays in three bands, one a 16 h set (p.slot, central_server.mini_slot), each Mini's in name order
+const MINI_SPAN = ["8 PM to noon", "4 AM to 8 PM", "noon to 4 AM"];
 function groups() {
   const S = data.shift || {}, R = data.rotation || {on: []},
-        of = p => p.trader || p.name.endsWith("-buyer") ? 0 : p.mini ? 4 : p.set || 3;
-  const minis = new Set(data.pcs.filter(p => of(p) === 4).map(p => p.mini)).size;
-  const mini = `Mini PCs · three accounts each, ${R.hours || 16} h shifts ${R.step_h || 8} h apart, two in at a time · ` +
-    (R.on.length ? `on them: ${R.on.join(", ")}` : "none on them yet") +
-    (R.on.length < minis ? " · the other Minis on the 12 h sets until moved" : "");
+        of = p => p.trader || p.name.endsWith("-buyer") ? 0 : p.mini ? (p.slot == null ? "m" : "m" + p.slot) : p.set || 3;
+  const minis = new Set(data.pcs.filter(p => p.mini && of(p) !== 0).map(p => p.mini)).size;
+  const mini = j => { const sl = (R.slots || [])[j];
+    return `Mini PCs · 16 h set ${j + 1} · ${MINI_SPAN[j]} Regina` +
+      (sl ? (sl.on ? ` · <b>on now</b>, until ${clock(sl.until)} (your time)` : ` · resting, back ${clock(sl.until)}`) : "") +
+      (j ? "" : ` · three accounts a Mini, two sets in at a time · ` + (R.on.length ? `on the 16 h shifts: ${R.on.join(", ")}` +
+        (R.on.length < minis ? ", the others on the 12 h sets until moved" : "") : "no Mini on the 16 h shifts yet, all on the 12 h sets")); };
   const set = k => { const ps = data.pcs.filter(p => of(p) === k);   // (owner, 2026-12-10: "automatically swaps it between sets every 12h")
     return `Scrapers · set ${k} · ${k === 1 ? "8 PM to 8 AM" : "8 AM to 8 PM"} Regina · ` +
       (S.set === k ? `<b>on now</b>, until ${clock(S.until)} (your time)` : "resting") +
       (S.auto ? ` · swaps by itself: ${ps.filter(p => p.follows).length} of ${ps.length} PCs following` : " · swapped by hand"); };
-  return [["Buyers / sellers · 12 h each, two in at a time", 0], [mini, 4], [set(1), 1], [set(2), 2], ["Scrapers in no set", 3]]
+  return [["Buyers / sellers · 12 h each, two in at a time", 0], [mini(0), "m0"], [mini(1), "m1"], [mini(2), "m2"],
+          ["Mini PCs · in no 16 h set", "m"], [set(1), 1], [set(2), 2], ["Scrapers in no set", 3]]
     .map(([label, k]) => [label, data.pcs.filter(p => of(p) === k)
-      .sort(k === 4 ? (a, b) => nat(a.name).localeCompare(nat(b.name)) : () => 0)])   // (each Mini's displays together)
-    .filter(([, ps]) => ps.length);
+      .sort(String(k).startsWith("m") ? (a, b) => nat(a.name).localeCompare(nat(b.name)) : () => 0), k])
+    .filter(([, ps, k]) => ps.length || minis && /^m\d$/.test(k));   // (the three 16 h sets shown, an empty one too)
 }
 function render() {
   if (!data) return;

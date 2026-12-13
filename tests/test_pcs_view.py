@@ -93,9 +93,16 @@ checks.append(("the Minis' rows (owner, 2026-12-12: \"split scraper logic tracki
                "16 h shifts its shift on the row and in the view, one not moved yet none; WORK/HOME rows no Mini",
                (v["Linux-A"]["mini"], v["mini-1-7"]["name"], v["mini-1-7"]["mini"], sorted(v["Linux-A"]["rotation"]),
                 v["Linux-A"]["rotation"]["slot"], v["mini-1-7"]["rotation"]["slot"], v["mini-4-9"]["mini"],
-                v["mini-4-9"]["rotation"], v["mini-4-9"]["set"], v["linux"]["mini"], view["rotation"]),
+                v["mini-4-9"]["rotation"], v["mini-4-9"]["set"], v["linux"]["mini"],
+                {k: view["rotation"][k] for k in ("hours", "step_h", "on")}),
                ("mini-1", "mini-1.2", "mini-1", ["on", "slot", "until"], 0, 2, "mini-4", None, 1, None,
                 {"hours": 16, "step_h": 8, "on": ["mini-1"]})))
+checks.append(("the Minis' bands (owner, 2026-12-12: \"so its all one shift banded together\"): a display's 16 h set by "
+               "MINI_ROTATIONS, else by its 12 h set (set 1 the first, set 2 the second); WORK/HOME none; the three sets' "
+               "clock, two of them on",
+               (v["Linux-A"]["slot"], v["mini-1-7"]["slot"], v["mini-4-9"]["slot"], v["linux"]["slot"],
+                [sorted(x) for x in view["rotation"]["slots"]], sum(x["on"] for x in view["rotation"]["slots"])),
+               (0, 2, 0, None, [["on", "until"]] * 3, 2)))
 checks.append(("a buyer/seller's row says when its shift ends; an account in no shift: nothing",
                (sorted(v["linux-home-2-H"]["shift"]), v["buy-a"]["shift"]), (["on", "stage", "until"], None)))
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
