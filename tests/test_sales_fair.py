@@ -158,8 +158,8 @@ for i in range(8):
 for i in range(8, 16):
     sale(db3, i, 1002000, 50000, seller=f"g{i}", stats=GOOD, serial=f"{i:016x}")
 SF.run(db3, SF.open_state(os.path.join(TMP, "e")), os.path.join(TMP, "oe"), log=lambda m: None)
-checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 3 left out: equip_feed.IDENT_MIN)",
-               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
+checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sales adjusted to it (the first 2 left out: equip_feed.IDENT_MIN, 2 since 2026-12-13)",
+               table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 14)))
 
 # the buyer's table: a group's listings. The cheapest copy unsold caps the bid and, under 10 sales, is the price to sell
 # at; our own store's copy is an offer to match but no cap; a copy seen sold leaves

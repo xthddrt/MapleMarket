@@ -38,9 +38,11 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
 # "lets choose 2+ identical sales with new fair and 60k minimum for fair as the equipment buying requirements. of course
 # 15k profit and excluding the ones in the list of not traded"; 3 before): in 14 days 5 buys from 2-sale groups made
 # +3.9M with no loser; 13 from 1-sale groups lost 7.5M net, the worst the highest fairs, so no fair floor saves them.
-IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (the other three were the fair
+IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 2, 5, 3, 10   # IDENT_MIN 2 since 2026-12-13 (owner: "lets reduce equipment to atleast 2
+#   identical sales from 3"; OWNER_DECISIONS 201; 3 before). (The other three were the fair
 # before 2026-12-07's, half every 5 sales and the 10th percentile of 3+ asks: only its replays in research/ read them)
-MIN_FAIR, CONS_N = 100_000, 10                        # (the tab's MIN_FAIR and CONS_N; 100,000 since 2026-12-09, owner:
+MIN_FAIR, CONS_N = 0, 10    # MIN_FAIR 0, no floor, since 2026-12-13 (owner: "lets remove minimum fair floors rule"; OWNER_DECISIONS 201); was
+#   (the tab's MIN_FAIR and CONS_N) 100,000 from 2026-12-09, owner:
 # "also lets set minimum equipment fair we trade to be 100k+"; 60,000 from 2026-11-28, owner: "i want to make each trip
 # worthwhile": under it a trip made ~32k and its copy took ~13 h to sell, scrolls ~47k in under an hour; was 40,000, which
 # NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)

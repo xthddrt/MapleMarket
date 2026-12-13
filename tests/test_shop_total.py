@@ -1,12 +1,9 @@
-"""A shop worth the trip (buy_rule.SHOP_MIN; owner, 2026-12-10 ~17:30 CST, OWNER_DECISIONS 165): "if the entire store's
-combine potential trades expected profit is >=100k, then you buy it as well ... profit needed to be considered is half of
-what usually you need for 1 trip per unit. so say there is 10 nx items that have expected profit of 13k, then that is
-130k of edge in a shop you go. or if its stackable and each per unit is 25k or higher and theres 5 then there is 125k then
-you go"; "npc lots separate"; "if some are gone you still buy what you agreed to go buy. an in order from most expected
-profit"; "the half-minimum offers has to satisfy the s-curve too"; the total 50,000 since 2026-12-12 ("shop total you can
-make it 50k min", OWNER_DECISIONS 200). Offline: buyer.on_page on made-up shops as a dry run
-(orders captured, nothing sent), buyer.order_units on such orders, traders.split_whole's order. Prints each check and
-ends with "FAILURES: n"."""
+"""The shop-total rule is REMOVED (owner, 2026-12-13: "lets remove the shop total buy trigger rule"; OWNER_DECISIONS
+201): buy_rule.SHOP_SHARE 1.0, so no offer under its kind's whole minimum a unit is bought for its shop's total, and a
+"shop" order from a PC on older code needs the whole minimum too. It was decision 165 (2026-12-10): offers at half the
+minimum a unit bought when the shop's together came to SHOP_MIN (50,000 from 2026-12-12, decision 200). Offline:
+buyer.on_page on made-up shops as a dry run (orders captured, nothing sent), buyer.order_units on such orders,
+traders.split_whole's order. Prints each check and ends with "FAILURES: n"."""
 import json
 import os
 import sys
@@ -64,79 +61,39 @@ def shop(pages, seller="Seller", room=4, fresh=True):
             [(r["slot"], r["skipped"]) for r in recs])
 
 
-p13 = 25_800   # (an NX piece at fair 40,000 bought here brings ~13,000 at our list: over half its 15,000, under the whole)
-one13 = BR.list_profit(40_000, p13)
-checks.append(("an NX unit at 25,800 on fair 40,000 brings ~13k: under MIN_PROFIT_NX alone, over SHOP_SHARE of it, and under "
-               "its S-curve bid", (BR.SHOP_MIN, BR.SHOP_SHARE, BR.min_profit(nx=True, share=BR.SHOP_SHARE) <= one13 < BR.MIN_PROFIT_NX,
-                                   BR.is_buy(dict(BR.SAVED), False, 40_000, p13, 4e6)), (50_000, 0.5, True, True)))
+p9, p13 = 29_800, 25_800   # (NX pieces at fair 40,000: ~9,000 a unit at our list, under 10,000; ~13,000, over it)
+one9, one13 = BR.list_profit(40_000, p9), BR.list_profit(40_000, p13)
+checks.append(("SHOP_SHARE 1.0 (the rule off); an NX unit at 29,800 on fair 40,000 brings ~9k, under MIN_PROFIT_NX, and under "
+               "its S-curve bid; one at 25,800 ~13k, over it",
+               (BR.SHOP_SHARE, one9 < BR.MIN_PROFIT_NX <= one13, BR.is_buy(dict(BR.SAVED), False, 40_000, p9, 4e6)),
+               (1.0, True, True)))
+got, _ = shop([[offer(RING, p9) for _ in range(10)]])
+checks.append(("10 NX pieces of ~9k each (~90k together): no order", got, []))
+got, _ = shop([[offer(RING, p13) for _ in range(3)]])
+checks.append(("3 NX pieces of ~13k each: 3 ordinary orders, none a \"shop\" one", got, [(k, 1, None) for k in range(1, 4)]))
+p18 = 79_000   # (a scroll at fair 100,000: ~18,000 a unit, under 20,000; under its bid, 80,000)
+got, _ = shop([[offer(SCROLL, p18, 5)]])
+checks.append(("a scroll lot of 5 at 79,000 on fair 100,000 (~18k a unit, ~90k): none",
+               (BR.list_profit(100_000, p18) < BR.MIN_PROFIT, got), (True, [])))
+got, _ = shop([[offer(RING, p9) for _ in range(3)] + [offer(ORE, 50, 1000, "Orihalcon Ore")]])
+checks.append(("3 NX pieces of ~9k and an NPC lot of 1,000 ores at 50 (NPC 100: 50,000 more there): the NPC order only",
+               (buyer.npc_price(ORE), got), (100, [(4, 1000, "npc")])))
 
-# the owner's first example: 10 NX items of ~13k each, 130k: the shop is worth the trip, every one an order
-got, log = shop([[offer(RING, p13) for _ in range(10)]])
-checks.append(("10 NX pieces of ~13k each (~130k): 10 orders, purpose \"shop\"", got, [(k, 1, "shop") for k in range(1, 11)]))
-checks.append(("... the orders say the shop's total", [o.get("purpose") for o in sent].count("shop"), 10))
-# 3 of them: ~39k, under 50,000: no order, each logged why
-got, log = shop([[offer(RING, p13) for _ in range(3)]])
-checks.append(("3 of them (~39k): no order; each logged with the shop's total",
-               (got, [s for _, s in log]), ([], [f"the shop's offers bring {3 * one13:,.0f} together, under 50,000 "
-                                                 "(buy_rule.SHOP_MIN)"] * 3)))
-# the owner's second example: a stackable lot of 5, each unit 25k+ (~27k): ~135k, its units all count
-p27 = 71_000
-got, _ = shop([[offer(SCROLL, p27, 5)]])
-checks.append(("a scroll lot of 5 at 71,000 on fair 100,000 (~26k a unit, ~130k): one order for all 5, purpose \"shop\"",
-               (BR.list_profit(100_000, p27) < BR.MIN_PROFIT, got), (True, [(1, 5, "shop")])))
-got, _ = shop([[offer(SCROLL, p27, 1)]])
-checks.append(("... a lot of 1 (~26k): none", got, []))
-# an offer over its kind's whole minimum counts toward the shop as well, and goes as an ordinary order
-got, _ = shop([[offer(RING, 13_000)] + [offer(RING, p13) for _ in range(6)]])
-checks.append(("an NX piece at 13,000 (~26k, its minimum met) and 6 of ~13k (~78k): 104k, all 7 ordered; the first an "
-               "ordinary order", got, [(1, 1, None)] + [(k, 1, "shop") for k in range(2, 8)]))
-# under SHOP_SHARE a unit: not counted
-p12 = 31_400   # (~7,400 a unit, under 7,500: half NX's 15,000; still under the bid, 31,476)
-got, _ = shop([[offer(RING, p12) for _ in range(15)]])
-checks.append(("15 NX pieces of ~7.4k each (~111k, but each under half its minimum): none",
-               (BR.list_profit(40_000, p12) < BR.MIN_PROFIT_NX * BR.SHOP_SHARE, got), (True, [])))
-# the S-curve first: an offer over its bid never counts, whatever it brings (owner: "has to satisfy the s-curve too")
-lim = BR.limit_price(dict(BR.SAVED), False, 200_000, 4e6)
-pover = int(BR.list_profit(200_000, 0) - 10_000)   # (~10,000 a unit: over half NX's minimum, under the whole)
-checks.append(("an NX piece at fair 200,000 at ~10k a unit: over its bid", (pover > lim, BR.min_profit(nx=True, share=BR.SHOP_SHARE)
-               <= BR.list_profit(200_000, pover) < BR.MIN_PROFIT_NX), (True, True)))
-got, _ = shop([[offer(BIG, pover) for _ in range(12)]])
-checks.append(("... 12 of them over the bid (~12 x 10k): none", got, []))
-# NPC lots apart: an NPC buy is its own order and adds nothing to the shop's total
-got, _ = shop([[offer(RING, p13) for _ in range(3)] + [offer(ORE, 50, 1000, "Orihalcon Ore")]])
-checks.append(("3 NX pieces of ~13k (~39k) and an NPC lot of 1,000 ores at 50 (NPC 100: 50,000 more there): the NPC order "
-               "only, the NX pieces none", (buyer.npc_price(ORE), got), (100, [(4, 1000, "npc")])))
-# a shop read on the screen a page at a time: the total runs on across its pages; a new shop starts again
-got, log = shop([[offer(RING, p13) for _ in range(2)], [offer(RING, p13) for _ in range(2)]])
-checks.append(("a shop read in two pages, 2 then 2 of ~13k (~52k): all 4 ordered once the second page brings it to 50k",
-               got, [(k, 1, "shop") for k in range(1, 5)]))
-checks.append(("... the first page's 2 logged as short then, the 4 as ordered", ([s for _, s in log].count(None),
-                                                                              len(log) - [s for _, s in log].count(None)),
-               (4, 2)))
-del sent[:]
-shop([[offer(RING, p13) for _ in range(3)]], seller="First")
-got, _ = shop([[offer(RING, p13) for _ in range(3)]], seller="Second", fresh=False)
-checks.append(("3 in one seller's shop, 3 in the next one's: none (each shop its own)", got, []))
-
-# the money account's own check: a "shop" order at SHOP_SHARE of the minimum; the shop's total not asked again
+# the money account's own check: a "shop" order (a PC on older code) needs the whole minimum like any
 _feed = buyer.feed
 buyer.feed = lambda: FEED
-o = {"item_id": RING, "item_name": "Kitty Chat Ring", "price": p13, "bundle_size": 1, "units": 1}
-checks.append(("order_units: a \"shop\" NX order of ~13k: taken; the same order without the purpose: declined; one of "
-               "~9.4k with it: declined",
-               (buyer.order_units(dict(o, purpose="shop")), buyer.order_units(o)[0], buyer.order_units(dict(o, purpose="shop",
-                                                                                                         price=p12))[0]),
-               ((1, "the rule buys it"), 0, 0)))
-checks.append(("... a \"shop\" scroll lot of 5 at ~26k a unit: all 5",
-               buyer.order_units({"item_id": SCROLL, "item_name": "Scroll", "price": p27, "bundle_size": 1, "units": 5,
-                                  "purpose": "shop"}), (5, "the rule buys it")))
+o = {"item_id": RING, "item_name": "Kitty Chat Ring", "price": p9, "bundle_size": 1, "units": 1}
+checks.append(("order_units: a \"shop\" NX order of ~9k: declined, as without the purpose; one of ~13k: taken either way",
+               (buyer.order_units(dict(o, purpose="shop"))[0], buyer.order_units(o)[0],
+                buyer.order_units(dict(o, price=p13, purpose="shop"))[0], buyer.order_units(dict(o, price=p13))[0]),
+               (0, 0, 1, 1)))
 buyer.feed = _feed
 _is_equip, _live = buyer.is_equip, buyer.EQUIP_LIVE
 buyer.is_equip, buyer.EQUIP_LIVE = (lambda i: i == 1302000), True
 try:
-    eo = {"item_id": 1302000, "item_name": "Sword", "price": 145_000, "bundle_size": 1, "units": 1, "fair": 200_000.0}
-    checks.append(("... an equipment copy of ~49k (over 30,000, under 60,000): a \"shop\" order goes on; without: declined",
-                   (buyer.order_units(dict(eo, purpose="shop"))[0], buyer.order_units(eo)[0]), (None, 0)))
+    eo = {"item_id": 1302000, "item_name": "Sword", "price": 160_000, "bundle_size": 1, "units": 1, "fair": 200_000.0}
+    checks.append(("... an equipment copy of ~34k (under 40,000): declined, a \"shop\" order or not",
+                   (buyer.order_units(dict(eo, purpose="shop"))[0], buyer.order_units(eo)[0]), (0, 0)))
 finally:
     buyer.is_equip, buyer.EQUIP_LIVE = _is_equip, _live
 

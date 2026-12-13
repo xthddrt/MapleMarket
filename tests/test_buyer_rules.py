@@ -87,21 +87,19 @@ _lowF = dict(TF)
 _lowF[STARS] = dict(TF[RING], item_id=STARS, fair=39_999.0, sell_at=39_999.0, buy_limit=10_000.0)
 _lowF[SCROLL] = dict(TF[SCROLL], fair=39_999.0, sell_at=39_999.0)
 _p15 = 15_000   # (a scroll at fair 39,999 bought here brings ~23.8k a unit: over half MIN_PROFIT, under the whole)
-checks.append(("a piece (Subi stars) with fair 39,999, at a quarter of it: not a buy; a stackable scroll at that fair passes "
-               "the piece floor but one unit at 15,000 brings ~23.8k, under MIN_PROFIT (per unit since 2026-12-10): counted "
-               "toward the shop (half of it, 15,000+) but 2 bring ~47.6k, under its 50,000: no order either",
+checks.append(("no piece floor since 2026-12-13 (OWNER_DECISIONS 201): a piece (Ilbi stars, NX in this feed) with fair 39,999 "
+               "at 100: a buy; a stackable scroll at that fair, 2 at 15,000 (~23.8k a unit, over MIN_PROFIT 20,000): a buy",
                (decide([offer(STARS, "Subi Throwing Stars", 100)], feed=_lowF),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _p15, 2)], feed=_lowF),
                 buy_rule.min_fair_ok(True, 39_999.0, SCROLL)),
-               ([], [(0, 2, f"the shop's offers bring {buy_rule.list_profit(39_999, _p15, 2):,.0f} together, under 50,000 "
-                            "(buy_rule.SHOP_MIN)")], True)))
+               ([(0, 1, None)], [(0, 2, None)], True)))
 _saved_feed, _saved_rp = buyer.feed, buyer.rule_params
 buyer.feed = lambda: _lowF
 try:
-    checks.append(("... and the buyer declines such an order sent by a PC on older code",
+    checks.append(("... and the buyer takes such an order",
                    buyer.order_units({"item_id": STARS, "item_name": "Subi Throwing Stars", "price": 100,
                                       "bundle_size": 1, "units": 1}),
-                   (0, "a piece with fair 39,999, under 40,000: not worth a trip")))
+                   (1, "the rule buys it")))
 finally:
     buyer.feed = _saved_feed
 # A stackable is a buy only at a fair of 10,000 or more (owner, 2026-11-26: "for stackables the minimum is 10k";
@@ -119,13 +117,12 @@ checks.append(("a stackable scroll with fair 9,999, 1,000 at 100: not a buy; at 
                (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 1_000)], feed=_cheap),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 1_000)], feed=_ten)), ([], [])))
 _pm = int(buy_rule.list_profit(100_000, 0) - buy_rule.MIN_PROFIT)   # (one unit at it brings MIN_PROFIT or a little more)
-_short = f"the shop's offers bring {buy_rule.list_profit(100_000, _pm + 1):,.0f} together, under 50,000 (buy_rule.SHOP_MIN)"
 checks.append((f"... at fair 100,000: 3 at {_pm:,} a buy, all 3 (one unit brings MIN_PROFIT); 1 at {_pm + 1:,}: a mesos "
-               f"under it, alone in its shop (under 50,000): no order; 2 at {_pm + 1:,} (~60k): bought for the shop's total",
+               f"under it: no order; 2 at {_pm + 1:,}: none either (no shop total since 2026-12-13)",
                (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm, 3)], feed=TF),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm + 1, 1)], feed=TF),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm + 1, 2)], feed=TF)),
-               ([(0, 3, None)], [(0, 1, _short)], [(0, 2, None)])))
+               ([(0, 3, None)], [], [])))
 buyer.feed = lambda: _ten
 try:
     checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip, whatever its units",
@@ -162,25 +159,26 @@ finally:
 _is_equip, _live = buyer.is_equip, buyer.EQUIP_LIVE
 buyer.is_equip, buyer.EQUIP_LIVE = (lambda i: i == 1302000), True
 try:
-    _eq = buy_rule.list_profit(200_000, 150_000)
+    _eq = buy_rule.list_profit(200_000, 160_000)
     _eq_ok = int(buy_rule.list_profit(200_000, 0) - buy_rule.MIN_PROFIT_TOP) - 1_000   # (brings a little over MIN_PROFIT_TOP)
-    checks.append((f"... an equipment order bringing under MIN_PROFIT_TOP at our list (150,000 on a 200,000 sell): declined "
+    checks.append((f"... an equipment order bringing under MIN_PROFIT_TOP at our list (160,000 on a 200,000 sell): declined "
                    f"before the trip; at {_eq_ok:,}: the sending PC's table decided it",
-                   (buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 150_000, "bundle_size": 1,
+                   (buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 160_000, "bundle_size": 1,
                                        "units": 1, "fair": 200_000.0}),
                     buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": _eq_ok, "bundle_size": 1,
                                        "units": 1, "fair": 200_000.0})),
-                   ((0, f"an equipment copy bringing {_eq:,.0f} at our list (at 150,000, fair 200,000), under "
+                   ((0, f"an equipment copy bringing {_eq:,.0f} at our list (at 160,000, fair 200,000), under "
                         f"{buy_rule.MIN_PROFIT_TOP:,}: not worth a trip"),
                     (None, "equipment: the Equipment tab's rule decided it on the sending PC"))))
 finally:
     buyer.is_equip, buyer.EQUIP_LIVE = _is_equip, _live
 buyer.feed = lambda: _cheap
 try:
-    checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip",
+    checks.append(("... and the buyer declines such an order, before any trip: no floor since 2026-12-13, its unit's profit",
                    buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
                                       "bundle_size": 1, "units": 1}),
-                   (0, "a stackable with fair 9,999, under 10,000: not worth a trip")))
+                   (0, f"a unit bringing {buy_rule.list_profit(9_999, 100):,.0f} at our list (at 100, fair 9,999), under "
+                       f"{buy_rule.MIN_PROFIT:,} a unit: not worth a trip")))
 finally:
     buyer.feed = _saved_feed
 # NX items: bought only once their tooltip was read without "Untradable after transaction" (nx_trade.py, owner 2026-10-13)
@@ -216,12 +214,12 @@ for iid, name in ((2430045, "Mystery Palette Exchange Coupon"), (5222001, "Found
 
 # At least buy_rule.MIN_SALES sales of the item known (the saved parameter, owner 2026-10-17: kept)
 TF9 = dict(TF)
-TF9[SCROLL] = dict(TF[SCROLL], n_sales=9)
-checks.append(("an item with 9 sales known (minimum 10): skipped",
+TF9[SCROLL] = dict(TF[SCROLL], n_sales=4)   # (MIN_SALES 5 since 2026-12-13, OWNER_DECISIONS 201; 10 before)
+checks.append(("an item with 4 sales known (minimum 5): skipped",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF9),
-               [(0, 1, "fewer than 10 sales of the item known (9)")]))
-TF9[SCROLL] = dict(TF[SCROLL], n_sales=10)
-checks.append(("...with 10 sales known: bought", decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF9),
+               [(0, 1, "fewer than 5 sales of the item known (4)")]))
+TF9[SCROLL] = dict(TF[SCROLL], n_sales=5)
+checks.append(("...with 5 sales known: bought", decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF9),
                [(0, 1, None)]))
 
 # Our other money account's store (AMWF / Thrifty) is never bought from, nor sent as an order (review L5, 2026-10-12)
@@ -361,15 +359,15 @@ orders.sends_orders, orders.send = (lambda: True), sent.append
 buyer.sync_client.load_config = lambda: {"machine": "test"}
 sr.CURRENT_SIGN, sr.CHANNEL = (1, 2), 5
 TF8 = dict(TF)
-TF8[SCROLL] = dict(TF[SCROLL], n_sales=8)
+TF8[SCROLL] = dict(TF[SCROLL], n_sales=4)
 _sold, _dear = (dict(offer(SCROLL, "Hat Accuracy Scroll: Intermediate", p), sold=1) for p in (13_000, 90_000))
 _logged = decide([_sold, _dear, offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000), offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF)
 _logged8 = decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF8)
-checks.append(("no orders: a sold slot the rule takes (slot 1) and an offer skipped here (8 sales known) go the order's "
+checks.append(("no orders: a sold slot the rule takes (slot 1) and an offer skipped here (4 sales known) go the order's "
                "way with why; a sold slot it doesn't take (slot 2) nothing; sold slots never in the would-buy log",
                ([(o["slot"], o.get("no_order"), o.get("sold")) for o in sent], [r[0] for r in _logged], _logged8),
                ([(1, "sold before we read it", True), (3, None, None), (4, None, None),
-                 (1, "fewer than 10 sales of the item known (8)", False)], [2, 3], [(0, 1, "fewer than 10 sales of the item known (8)")])))
+                 (1, "fewer than 5 sales of the item known (4)", False)], [2, 3], [(0, 1, "fewer than 5 sales of the item known (4)")])))
 orders.sends_orders, orders.send = (lambda: False), (lambda order: None)
 
 for name, got, want in checks:

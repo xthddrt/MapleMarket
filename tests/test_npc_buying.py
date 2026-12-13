@@ -34,14 +34,15 @@ trade_items.NOT_TRADED.clear()   # (this test's own traded items, TRADED; the no
 # that afternoon ("a temporary thing min 50k profit to go on buy trip ... for all trades"); 15,000 from 2026-12-10
 # ("increase minimum profit needed from 10k to 15k for all buy order across everything"), 10,000 from 2026-12-07, 15,000
 # from 2026-12-03, 10,000 from 2026-11-26): more edge for a smaller lot
-checks.append(("NPC_MIN_PROFIT: 15,000, a whole lot's", buyer.NPC_MIN_PROFIT, 15_000))
+# 10,000 since 2026-12-13 (owner: "npc lot you can reduce profit needed to 10k as well"; OWNER_DECISIONS 201)
+checks.append(("NPC_MIN_PROFIT: 10,000, a whole lot's", buyer.NPC_MIN_PROFIT, 10_000))
 share = {v: round(buyer.npc_share(v), 2) for v in (5000, 20000, 50000, 60000, 100000, 200000, 400000)}
 checks.append(("npc_share by the offer's total NPC value", share,
-               {5000: 0.0, 20000: 0.25, 50000: 0.7, 60000: 0.75, 100000: 0.75, 200000: 0.75, 400000: 0.75}))
+               {5000: 0.0, 20000: 0.5, 50000: 0.75, 60000: 0.75, 100000: 0.75, 200000: 0.75, 400000: 0.75}))
 checks.append(("npc_buy: 4,000 ores (400,000 at the NPC) at 75 each: a buy; at 76 (over 25% under): not", (
     buyer.npc_buy(4010005, 75, 4000), buyer.npc_buy(4010005, 76, 4000)), (True, False)))
-checks.append(("... 375 ores at 60 each, exactly 15,000 more: a buy; at 61 (14,625): not", (
-    buyer.npc_buy(4010005, 60, 375), buyer.npc_buy(4010005, 61, 375)), (True, False)))
+checks.append(("... 250 ores at 60 each, exactly 10,000 more: a buy; at 61 (9,750): not", (
+    buyer.npc_buy(4010005, 60, 250), buyer.npc_buy(4010005, 61, 250)), (True, False)))
 checks.append(("... a scroll (NPC 1) or NX (none): never", (buyer.npc_buy(2040502, 0.1, 999), buyer.npc_buy(5000000, 1, 9)),
                (False, False)))
 
@@ -58,15 +59,16 @@ page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_
         {"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 250, "position": 4}]
 buyer.on_page(page, 0, None, None, "Di", 6)
 checks.append(("on_page: 1,000 ores at 50 (50,000 more at the NPC): an order, slot 3, limit 75 (100,000 there: 25% under); "
-               "500 at 50 (25,000 more): an order, limit 70 (50,000 there needs 30% under); 250 at 50 (12,500 more): none",
+               "500 at 50 (25,000 more): an order, limit 75; 250 at 50 (12,500 more): an order, limit 60 (25,000 there needs 40% "
+               "under for 10,000)",
                [(o["item_id"], o["slot"], o["units"], o["expected_profit"], round(o["buy_limit"]), o.get("purpose")) for o in sent],
-               [(4010005, 3, 1000, 50000, 75, "npc"), (4010005, 4, 500, 25000, 70, "npc")]))
+               [(4010005, 3, 1000, 50000, 75, "npc"), (4010005, 4, 500, 25000, 75, "npc"), (4010005, 5, 250, 12500, 60, "npc")]))
 
 # the buyer: the same rule on the order
 o = {"item_id": 4010005, "price": 50, "bundle_size": 1, "units": 1000}
 checks.append(("order_units: the order still a buy: all its units", buyer.order_units(o),
                (1000, "a buy to sell to an NPC")))
-checks.append(("... one of 250 units (12,500 more): declined", buyer.order_units(dict(o, units=250))[0], 0))
+checks.append(("... one of 150 units (7,500 more): declined", buyer.order_units(dict(o, units=150))[0], 0))
 checks.append(("... at 80 each: declined", buyer.order_units(dict(o, price=80))[0], 0))
 
 # the store: only what was bought to sell to an NPC goes there (owner, 2026-11-29: "make it such that only those ever

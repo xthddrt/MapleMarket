@@ -88,8 +88,9 @@ check("units_trigger: the catalyst at 18,800 under its bid, but one unit brings 
       (BR.units_trigger(MF, True, 37, F1, P, 4e6, item_id=ONE_H), BR.units_trigger(MF, True, 37, F1, 19_500, 4e6, item_id=ONE_H),
        BR.units_trigger(MF, True, 3, 356_789, 275_000, 4e6, item_id=SPORE)),
       (0, 0, 3))
-check("a stackable's minimum fair (10,000) holds for an Etc item too",
-      (BR.is_buy(MF, True, 9_999, 1, 4e6, item_id=ONE_H), BR.limit_price(MF, True, 9_999, 4e6, item_id=ONE_H)), (False, 0.0))
+check("no minimum fair since 2026-12-13 (OWNER_DECISIONS 201): an Etc item at fair 9,999 has its bid, 0.80 x",
+      (BR.is_buy(MF, True, 9_999, 1, 4e6, item_id=ONE_H), round(BR.limit_price(MF, True, 9_999, 4e6, item_id=ONE_H))),
+      (True, 7_999))
 check("s_describe says the Etc curve", "Etc items floor 0.1478, top 1.2, half-way 2,461, steepness 8" in BR.s_describe(),
       True)
 
@@ -212,7 +213,7 @@ try:
         #  non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first")
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         ids_ = [e["item_id"] for e in got]
-        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, scrolls, Etc, NX; the cheapest first)" in n)
+        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, Use, Etc, NX; the cheapest first)" in n)
         check("equipment and stars first, then scrolls, then Etc, each the cheapest first (owner, 2026-12-09 22:20): the stars "
               "and the 17 cheapest scrolls take the 18 slots; the dearest scroll and the Mushmom Spore (Etc, though more back "
               "than any) left out, saying why; the NPC buy none",
@@ -256,7 +257,7 @@ check("export_deviation.live_curve: S and N as before, and E the Etc curve",
       (lc["hi"], lc["S"], lc["N"], lc["E"]),
       (0.8, {"lo": 0.4656, "top": 0.9472, "mid": 14_423, "g": 1.1202}, {"lo": 0.7869, "top": 1.2, "mid": 337_403, "g": 8.0},
        {"lo": 0.1478, "top": 1.2, "mid": 2_461, "g": 8.0}))
-check("... the live minimum fair: E a stackable's", XD.LIVE_MIN, {"S": 10_000, "N": 40_000, "E": 10_000})
+check("... the live minimum fair: none since 2026-12-13 (OWNER_DECISIONS 201)", XD.LIVE_MIN, {"S": 0, "N": 0, "E": 0})
 _tmp = tempfile.mkdtemp()
 with open(os.path.join(_tmp, "items.json"), "w", encoding="utf-8") as fh:
     json.dump({"meta": {}, "items": [{"key": str(i), "fair": 50_000, "sigma_pct": 10} for i in (SPORE, ONE_H, ORE, SCROLL)]}, fh)

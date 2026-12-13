@@ -41,13 +41,12 @@ check("units_trigger: a scroll stack whole, an NX piece 1, over the bid 0",
        BR.units_trigger(MF, True, 7, 166_872, 200_000, 4e6)), (7, 1, 0))
 check("no fair, no price: never a buy", (BR.is_buy(MF, True, 0, 1, 4e6), BR.is_buy(MF, True, 10_000, 0, 4e6),
                                          BR.limit_price(MF, True, 0, 4e6)), (False, False, 0.0))
-# a stackable under 10,000 fair is never a buy (owner, 2026-11-26: "for stackables the minimum is 10k"); a piece's
-# minimum is the buyer's own check (buyer.PIECE_MIN_FAIR), not this rule's
-check("a stackable at fair 9,999: never a buy, no bid, no units; at 10,000 its bid again (0.66 x; its units only when one "
-      "brings MIN_PROFIT, below)",
-      (BR.is_buy(MF, True, 9_999, 1, 4e6), BR.limit_price(MF, True, 9_999, 4e6), BR.units_trigger(MF, True, 50, 9_999, 1, 4e6),
+# no fair floor since 2026-12-13 (owner: "lets remove minimum fair floors rule"; OWNER_DECISIONS 201; 10,000 from
+# 2026-11-26): the minimum profit a unit decides alone
+check("a stackable at fair 9,999: a bid (0.66 x) like any, no floor; its units only when one brings MIN_PROFIT (none here)",
+      (BR.is_buy(MF, True, 9_999, 1, 4e6), round(BR.limit_price(MF, True, 9_999, 4e6)), BR.units_trigger(MF, True, 50, 9_999, 1, 4e6),
        BR.is_buy(MF, True, 10_000, 3_900, 4e6), round(BR.limit_price(MF, True, 10_000, 4e6))),
-      (False, 0.0, 0, True, 6_577))
+      (True, 6_576, 0, True, 6_577))
 check("... a non-stackable under it is this rule's as before", BR.is_buy(MF, False, 9_999, 4_000, 4e6), True)
 
 # the expected profit logged with a buy and sent with an order: at our store's real list price (fair since 2026-12-07, rounded
@@ -62,17 +61,17 @@ check("... under the old count at fair (0.97 x fair - price)", BR.list_profit(47
 # ~17:00, decision 163: "minimum profit needed per trip (by trip i mean per unit, so for stackable 1 unit is 1) ... 25k
 # for NX, 50k for Scrolls and ETC and all others, 100k+ for Equipments and Stars"): by list_profit, so it follows LIST_AT
 M = BR.MIN_PROFIT
-check("MIN_PROFIT 30,000, MIN_PROFIT_NX 15,000, MIN_PROFIT_TOP 60,000 (equipment, star sets; bullets and scrolls the 30,000; "
-      "owner, 2026-12-12, decision 199: \"15k for NX, 30k for everything else and 60k for equipments\")",
+check("MIN_PROFIT 20,000, MIN_PROFIT_NX 10,000, MIN_PROFIT_TOP 40,000 (equipment, star sets; bullets and scrolls the 20,000; "
+      "owner, 2026-12-13, decision 201: \"10k, 20k, 40k nx, scrolls/etc/others, equips\")",
       (M, BR.MIN_PROFIT_NX, BR.MIN_PROFIT_TOP, BR.min_profit(), BR.min_profit(nx=True), BR.min_profit(equip=True),
        BR.min_profit(item_id=2070005), BR.min_profit(item_id=2330000), BR.min_profit(item_id=2040000)),
-      (30_000, 15_000, 60_000, 30_000, 15_000, 60_000, 60_000, 30_000, 30_000))
+      (20_000, 10_000, 40_000, 20_000, 10_000, 40_000, 40_000, 20_000, 20_000))
 F, P = 100_000, 40_000   # (a scroll at fair 100,000 bought at 40,000: one unit brings ~57k, a buy)
 one = BR.list_profit(F, P)
 check("one unit bringing MIN_PROFIT+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
       (True, 3))
-check("... per unit: 3 units bringing ~20,800 each (~62k together) not a buy (owner, 2026-12-10: \"Per Unit\")",
-      (BR.list_profit(40_000, 18_000, 3) > M, BR.lot_pays(True, 40_000, 18_000, 3), BR.units_trigger(MF, True, 3, 40_000, 18_000, 4e6)),
+check("... per unit: 3 units bringing ~18,800 each (~56k together) not a buy (owner, 2026-12-10: \"Per Unit\")",
+      (BR.list_profit(40_000, 20_000, 3) > M, BR.lot_pays(True, 40_000, 20_000, 3), BR.units_trigger(MF, True, 3, 40_000, 20_000, 4e6)),
       (True, False, 0))
 F2 = 10_000
 check("... a stackable at fair 10,000: under its bid but one unit brings under MIN_PROFIT, so never a buy, 1 unit or 1,000",

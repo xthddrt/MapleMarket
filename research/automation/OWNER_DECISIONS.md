@@ -2099,3 +2099,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      buy_rule.SHOP_MIN 100,000 -> 50,000 (a shop's offers at half their kind's minimum, 199's 7,500 / 15,000 / 30,000,
      bought when they bring 50,000 or more together). The Buyers tab's text with them; every PC's scrapers and traders
      judge with them from their next start.
+201. **Lower minimums: profit a unit 10,000 NX / 20,000 the rest / 40,000 equipment and star sets, NPC lot 10,000; no
+     fair floors; 5 sales known; equipment 2 identical sales; the shop total removed (2026-12-13 ~08:40 CST, HOME-2).**
+     Owner: "lets reduce profit per unit to 10k, 20k, 40k nx, scrolls/etc/others, equips"; "lets remove the shop total
+     buy trigger rule"; "lets remove minimum fair floors rule. and sales history reduce it to 5 known sale of the item";
+     "lets reduce equipment to atleast 2 identical sales from 3"; "npc lot you can reduce profit needed to 10k as well".
+     buy_rule.MIN_PROFIT_NX 15,000 -> 10,000, MIN_PROFIT 30,000 -> 20,000, MIN_PROFIT_TOP 60,000 -> 40,000 (star sets
+     stay with equipment); buyer.NPC_MIN_PROFIT 15,000 -> 10,000 (a whole NPC lot's); buy_rule.STACK_MIN_FAIR 10,000 ->
+     0 and PIECE_MIN_FAIR 40,000 -> 0, equip_feed.MIN_FAIR 100,000 -> 0 (each offer by its bid and its unit's minimum
+     profit alone); buy_rule.MIN_SALES 10 -> 5; equip_feed.IDENT_MIN 3 -> 2 (also the equipment fair's first sales
+     left out). The shop total (165, 200) off: buy_rule.SHOP_SHARE 0.5 -> 1.0, so no offer under its kind's whole
+     minimum is bought for its shop's together and a "shop" order from a PC on older code needs the whole minimum too
+     (buyer.on_page's shop code stays, inert; SHOP_MIN unused). The Buyers tab's text with them (a server deploy);
+     every PC's scrapers and traders judge offers and orders with them from their next start.

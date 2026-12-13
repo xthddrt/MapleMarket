@@ -109,7 +109,8 @@ _held = {}                # item_id -> units that would have been bought this ru
 # lot's NPC value (floor 0, half-way 3,342, steepness 4.15), fitted so an order brought about 2,000: 10.6 orders a day
 # bringing 54k over 2026-11-15..25. Of the 3 real orders of 2026-11-26 (3,400 to 6,000 each) none reaches 10,000.
 NPC_CEILING = 0.75        # the most it pays: 25% under the NPC price
-NPC_MIN_PROFIT = 15_000   # the least a lot must bring at the NPC over its cost, the WHOLE lot's (owner, 2026-12-12: "you can
+NPC_MIN_PROFIT = 10_000   # (owner, 2026-12-13: "npc lot you can reduce profit needed to 10k as well"; OWNER_DECISIONS 201; 15,000 below)
+#                           the least a lot must bring at the NPC over its cost, the WHOLE lot's (owner, 2026-12-12: "you can
 #                           also reduce npc lot min to 15k as well"; OWNER_DECISIONS 200; 25,000 from 2026-12-10, decision
 #                           163). At 25% under it takes 60,000 at the NPC, at half price 30,000.
 _npc = {}                 # item_id -> the game's NPC price each (game_items.npc_price; 0: none)

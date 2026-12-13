@@ -48,7 +48,7 @@ def list_profit(fair, price, units=1):
 # sale and our list factor, passed along by the buyer (buyer.rule_params); trading_mesos: logs only. An item is bought
 # only once MIN_SALES of its sales are known (its fair needs them). Change these only at the owner's request.
 SAVED = {"rule": "mesos", "fee": 0.03, "loc": 1.0, "trading_mesos": 4_000_000}
-MIN_SALES = 10
+MIN_SALES = 5   # (owner, 2026-12-13: "sales history reduce it to 5 known sale of the item"; OWNER_DECISIONS 201; 10 before)
 
 
 # THE S-CURVE TRIGGER, THE LIVE BUY RULE (owner, 2026-11-19: "now i want you to adjust the live buyers logic to this S curve
@@ -114,8 +114,9 @@ S_TOP_ETC = 1.2
 # it already is"; OWNER_DECISIONS 57): a stackable under this fair is never a buy, whatever its price. Under 10k the rule
 # made about 19 shop visits a day for 74k at our list, single units all, each visit closing our store for 1.7 minutes
 # (research/optimize/stackable_floor/README.md). A piece's minimum is the buyer's (buyer.PIECE_MIN_FAIR, 40,000).
-STACK_MIN_FAIR = 10_000
-PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a trip (owner, 2026-11-26; 11-29: "nx 40k or
+STACK_MIN_FAIR = 0   # NO FLOOR since 2026-12-13 (owner: "lets remove minimum fair floors rule"; OWNER_DECISIONS 201): the minimum
+                     # profit a unit decides alone (10,000 from 2026-11-26, decision 57)
+PIECE_MIN_FAIR = 0   # no floor since 2026-12-13 (OWNER_DECISIONS 201); was 40,000: an NX piece's or a star set's least fair worth a trip (owner, 2026-11-26; 11-29: "nx 40k or
                           # higher"): the buyer's and the Deviation tab's one number (equipment's own: equip_feed.MIN_FAIR)
 # AN OFFER'S MINIMUM PROFIT, EVERY KIND (owner, 2026-12-03: "i feel like we buy too many scrolls ... instead of say 10k
 # fair value scroll min, make it so its like 10k profit minimum or even 15k profit"; then "no i want it for all items
@@ -142,9 +143,11 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # half-minimums a shop's offers count at (SHOP_SHARE) 10,000 / 20,000 / 40,000 with them. 15,000 / 30,000 / 60,000 since
 # 2026-12-12 (owner: "lets reduce minimum profit to 15k for NX, 30k for everything else and 60k for equipments now";
 # OWNER_DECISIONS 199; star sets stay with equipment): the shop's half-minimums 7,500 / 15,000 / 30,000.
-MIN_PROFIT = 30_000
-MIN_PROFIT_NX = 15_000
-MIN_PROFIT_TOP = 60_000
+# 10,000 / 20,000 / 40,000 since 2026-12-13 (owner: "lets reduce profit per unit to 10k, 20k, 40k nx, scrolls/etc/others,
+# equips"; OWNER_DECISIONS 201; star sets stay with equipment).
+MIN_PROFIT = 20_000
+MIN_PROFIT_NX = 10_000
+MIN_PROFIT_TOP = 40_000
 # A SHOP WORTH THE TRIP (owner, 2026-12-10 ~17:30 CST: "if the entire store's combine potential trades expected profit is
 # >=100k, then you buy it as well ... profit needed to be considered is half of what usually you need for 1 trip per unit.
 # so say there is 10 nx items that have expected profit of 13k, then that is 130k of edge in a shop you go. or if its
@@ -155,8 +158,11 @@ MIN_PROFIT_TOP = 60_000
 # they come to SHOP_MIN or more, every one of them is bought (buyer.on_page sends the half-minimum ones as orders of
 # purpose "shop", and the buyer takes such an order at SHOP_SHARE: buyer.order_units). NPC lots are not counted.
 # 50,000 since 2026-12-12 (owner, 2026-12-12: "you can also reduce npc lot min to 15k as well and shop total you can make it 50k min"; OWNER_DECISIONS 200); 100,000 before.
+# REMOVED 2026-12-13 (owner: "lets remove the shop total buy trigger rule"; OWNER_DECISIONS 201): SHOP_SHARE 1.0, so every offer needs
+# its kind's whole minimum a unit on its own and none is held for its shop's total (buyer.on_page's "half" never true;
+# SHOP_MIN then unused). Was 0.5 of the minimum, the shop's together SHOP_MIN or more.
 SHOP_MIN = 50_000
-SHOP_SHARE = 0.5
+SHOP_SHARE = 1.0
 
 
 def min_profit(nx=False, item_id=None, equip=False, share=1.0):

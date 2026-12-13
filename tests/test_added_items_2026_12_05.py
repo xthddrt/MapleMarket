@@ -42,19 +42,22 @@ checks.append(("... on the buy list as 'etc' (Black Crystal Ore kept off the not
 MF = dict(BR.SAVED)
 F = 3_307.0
 lim = BR.limit_price(MF, True, F, 4e6, item_id=ORE)
-checks.append(("min_fair_ok at fair 3,307: Black Crystal Ore yes, Iron Ore (not on the list) no, a piece yes",
-               (BR.min_fair_ok(True, F, ORE), BR.min_fair_ok(True, F, IRON_ORE), BR.min_fair_ok(False, F)), (True, False, True)))
-checks.append(("its bid: the Etc curve's cap, 0.80 x 3,307 (2,646; the list price is fair since 2026-12-07); Iron Ore's none", (round(lim), BR.limit_price(MF, True, F, 4e6, item_id=IRON_ORE)),
-               (round(0.80 * F), 0.0)))
+# no fair floor since 2026-12-13 (owner: "lets remove minimum fair floors rule"; OWNER_DECISIONS 201): Iron Ore too
+checks.append(("min_fair_ok at fair 3,307: Black Crystal Ore yes, Iron Ore yes (no floor since 2026-12-13), a piece yes",
+               (BR.min_fair_ok(True, F, ORE), BR.min_fair_ok(True, F, IRON_ORE), BR.min_fair_ok(False, F)), (True, True, True)))
+checks.append(("its bid: the Etc curve's cap, 0.80 x 3,307 (2,646; the list price is fair since 2026-12-07); Iron Ore's the same "
+               "(no floor)", (round(lim), round(BR.limit_price(MF, True, F, 4e6, item_id=IRON_ORE))),
+               (round(0.80 * F), round(0.80 * F))))
 checks.append(("100 at 2,000: under the bid, but one unit brings ~1,200, under MIN_PROFIT a unit (per unit since 2026-12-10): "
                "not a buy, 100 or 5; 100 at 2,700: over the bid",
                (BR.is_buy(MF, True, F, 2_000, 4e6, item_id=ORE), BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=ORE),
                 BR.units_trigger(MF, True, 5, F, 2_000, 4e6, item_id=ORE),
                 BR.units_trigger(MF, True, 100, F, 2_700, 4e6, item_id=ORE)), (True, 0, 0, 0)))
 checks.append(("... and Iron Ore at the same: never", BR.units_trigger(MF, True, 100, F, 2_000, 4e6, item_id=IRON_ORE), 0))
-checks.append(("the others keep a stackable's 10,000 minimum: the One-Handed Catalyst or Piece of Ice at 9,999 no, at 23,929 yes",
+checks.append(("no stackable minimum for the others either (since 2026-12-13): the One-Handed Catalyst or Piece of Ice at "
+               "9,999 yes, at 23,929 yes",
                (BR.min_fair_ok(True, 9_999, 4130000), BR.min_fair_ok(True, 9_999, ICE), BR.min_fair_ok(True, 23_929, 4130000)),
-               (False, False, True)))
+               (True, True, True)))
 
 # ---- the buyer's own check of an order (a PC on older code would send none for Black Crystal Ore)
 import buyer  # noqa: E402
@@ -85,12 +88,13 @@ try:
     ok_b, why_b, p = EF.decide(table, PANSY, base_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_o, why_o, _ = EF.decide(table, PANSY, other_stats, 10_000, "x", None, now_ms=3.5 * D)
     ok_x, why_x, _ = EF.decide(table, 1032000, base_stats, 10_000, "x", None, now_ms=3.5 * D)
-    checks.append(("Pansy Earrings' base copy, list fair under the minimum: 'under' the minimum, not bought at 10,000",
-                   (ok_b, why_b.endswith(f"under {EF.MIN_FAIR:,}"), p["sell"] < EF.MIN_FAIR), (False, True, True)))
-    checks.append(("... a copy with 36 MDEF (not the base): 'under' the minimum as before",
-                   (ok_o, why_o.endswith(f"under {EF.MIN_FAIR:,}")), (False, True)))
-    checks.append(("... another item's copy with the same stats: 'under' the minimum as before",
-                   (ok_x, why_x.endswith(f"under {EF.MIN_FAIR:,}")), (False, True)))
+    # (no equipment fair floor since 2026-12-13, EF.MIN_FAIR 0, OWNER_DECISIONS 201: every copy by its bid alone)
+    checks.append(("Pansy Earrings' base copy: no floor since 2026-12-13, bought at 10,000 by its bid",
+                   (ok_b, why_b.endswith(f"under {EF.MIN_FAIR:,}"), p["sell"] < EF.MIN_FAIR), (True, False, False)))
+    checks.append(("... a copy with 36 MDEF (not the base): the same, no floor",
+                   (ok_o, why_o.endswith(f"under {EF.MIN_FAIR:,}")), (True, False)))
+    checks.append(("... another item's copy with the same stats: the same, no floor",
+                   (ok_x, why_x.endswith(f"under {EF.MIN_FAIR:,}")), (True, False)))
 finally:
     EF.excluded = _ex
 
