@@ -680,12 +680,15 @@ checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow"
                (["linux", "linux7"], ["linux", "linux7"])))
 # the swap drill, on the live rules: Brahma came in 30 min ago, Illusionists stays (its second 8 h)
 clear()
+cs.DUAL_SELLERS = True   # (as live: the shifts turn it off)
 cs.SHIFT_ZERO = ago(8.5)
 beat(I, 60_000_000, fullest=3)
 st = beat(B, 60_000_000, fullest=10)
 checks.append(("the one that came in is the buyer, though it has less room; the one staying is told no sell only",
                (st["buyer"], st["swap"]["why"].startswith("Brahma's 16 h shift began"), cs.trader_state(db, I)["sell_only"]),
                (B, True, None)))
+checks.append(("... with the shifts on, one buyer with no store (no dual sellers), the other a seller",
+               (cs.trader_state(db, B)["dual"], cs.trader_state(db, B)["you"], cs.trader_state(db, I)["you"]), (False, "buyer", "seller")))
 o = order(400_000)
 hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
 checks.append(("... the one staying is a seller that takes orders too: a hot order raced to both, the other to the buyer",
@@ -707,7 +710,9 @@ until = traders.sell_only_until()
 checks.append(("the runner: off by the server's word, at once", (traders.sell_only(), traders.sell_only_over()), (True, True)))
 os.remove(cs.SHIFTS_ON)   # (switched off again)
 traders.beat(log=lambda *a: None)
-checks.append(("switched off (the file removed): the runner is told nothing, takes orders again", traders.sell_only(), False))
+checks.append(("switched off (the file removed): the runner is told nothing, takes orders again; dual sellers again",
+               (traders.sell_only(), cs.trader_state(db)["dual"]), (False, True)))
+cs.DUAL_SELLERS = False
 orders_off()
 
 bad = 0

@@ -1427,8 +1427,11 @@ def _pc_buyers(live):
 
 
 def _dual(live):
-    """Dual sellers now (DUAL_SELLERS), however many are live: each keeps its store, the rooms by turns."""
-    return DUAL_SELLERS
+    """Dual sellers now (DUAL_SELLERS), however many are live: each keeps its store, the rooms by turns. Not while the
+    16 h shifts run (SHIFTS_ON; owner, 2026-12-13: "throughout the time of the 2 there is always one buyer one seller
+    buyer", then "Server does it"): the buyer, whichever account the swaps make it, keeps no store (traders.no_store)
+    and gets the rooms first; the other is a seller that takes the rest."""
+    return DUAL_SELLERS and not os.path.exists(SHIFTS_ON)
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
