@@ -653,6 +653,14 @@ checks.append(("the plan: a Mini's displays by their 16 h shifts (before their 1
                [(d["kind"], d.get("rotation"), d.get("slot"), d["run"], d["until"]) for d in plan.values()],
                [("scraper", "mini-1", 0, True, "2026-12-07T18:00:00Z"), ("scraper", "mini-1", 1, True, "2026-12-08T02:00:00Z"),
                 ("scraper", "mini-1", 2, False, "2026-12-07T18:00:00Z"), ("scraper", None, None, True, "2026-12-07T14:00:00Z")]))
+with open(cs.MINI_ROTATION_ON, "a") as f:
+    f.write("mini-10\n")
+plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-8", "mini-10-6", "mini-10-7"], at(h))["displays"].values()]
+checks.append(("mini-10's third slot left empty (owner, 2026-12-13: \"just have one of them blank for now\"): its two in their slots, "
+               "only one in while the empty one's turn is on; :7 (no slot, no set) left as it is",
+               (plan10(9), plan10(17), cs.mini_slot("mini-10-7")),
+               ([("scraper", 0, True), ("scraper", 1, True), (None, None, None)],
+                [("scraper", 0, False), ("scraper", 1, True), (None, None, None)], None)))
 os.remove(cs.SHIFTS_ON)
 checks.append(("... the scrapers' shifts switched off (no shifts_on or scraper_shifts_on): no 16 h shifts either",
                (cs.rotation_shift(M[0], at(9)), cs.shift_plan([M[0]], at(9))["displays"][M[0]]["run"]), (None, None)))

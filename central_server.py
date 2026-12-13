@@ -1515,9 +1515,9 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10",
+    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10-8",
      "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
-    #   mini-3.1, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10, work-1.1.1, home-2-D, home-1-D, home-1-F,
+    #   mini-3.1, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10.3, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
     #   which hasn't been run yet so set 1")
     {"mini-1-6", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
@@ -1562,9 +1562,11 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
     "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
-    "mini-10": ("mini-10", "mini-10-6", "mini-10-7"),   # mini-10 (:5), mini-10.1, mini-10.2 (mini-10 :7). (:5's account met a
-    #   Google check only the owner can pass at each sign-in, 2026-12-12: the owner said to run :6 and use :5's later;
-    #   settled with the owner before mini-10 is named in mini_rotation_on)
+    "mini-10": ("mini-10-8", "mini-10-6", None),   # mini-10.3 (mini-10 :8), mini-10.1, the third slot empty (owner,
+    #   2026-12-13: "for the 3 shift for this pc, just have one of them blank for now. i'll add one in later"; :7, mini-10.2,
+    #   stays built, unsigned, in no slot: its timer leaves it be). (:5's account met a Google check only the owner can pass
+    #   at each sign-in; the owner retired it and deleted :5 on 2026-12-13, a new :8 in its place: its machine "mini-10"
+    #   stays on the PCs tab, in no set)
 }
 MINI_ROTATION_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "mini_rotation_on")   # by hand on the server:
 #   the Minis on their 16 h shifts, one name a line (mini-1); the scrapers' switch (SCRAPER_SHIFTS_ON or SHIFTS_ON) on too
@@ -3220,6 +3222,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
     "mini-2-8": "mini-2.2", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
     "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-7": "mini-10.2",
+    "mini-10-8": "mini-10.3",   # (mini-10 :8, 2026-12-13, in place of :5, retired by the owner: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
