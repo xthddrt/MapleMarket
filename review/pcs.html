@@ -88,11 +88,10 @@ const STATE = {scraping: "scraping", off: "not scraping", store: "in its store",
                fm: "waiting in the FM", signin: "needs your sign-in", setup: "setting up its store",
                store_idle: "in its store", fm_idle: "waiting in the FM", down: "off"};
 const clock = ts => new Date(Date.parse(ts)).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
-function shiftText(p) {   // a buyer/seller's 12 h shift (owner, 2026-12-07): when it logs out, or is back
+function shiftText(p) {   // a buyer/seller's 16 h shift (owner, 2026-12-13): when it logs out, or is back
   const s = p.shift;
   if (!s) return "";
-  return s.stage === "off" ? ` · shift over, back ${clock(s.until)}` : s.stage === "sell_only" ? ` · selling out, logs out ${clock(s.until)}`
-    : s.stage === "seller" ? ` · seller until it logs out ${clock(s.until)}` : ` · logs out ${clock(s.until)}`;
+  return s.stage === "off" ? ` · shift over, back ${clock(s.until)}` : ` · logs out ${clock(s.until)}`;
 }
 function stateText(p) {
   const t = STATE[p.status] || esc(p.status);
@@ -129,7 +128,7 @@ function groups() {
     return `Scrapers · set ${k} · ${k === 1 ? "8 PM to 8 AM" : "8 AM to 8 PM"} Regina · ` +
       (S.set === k ? `<b>on now</b>, until ${clock(S.until)} (your time)` : "resting") +
       (S.auto ? ` · swaps by itself: ${ps.filter(p => p.follows).length} of ${ps.length} PCs following` : " · swapped by hand"); };
-  return [["Buyers / sellers · 12 h each, two in at a time", 0], [mini(0), "m0"], [mini(1), "m1"], [mini(2), "m2"],
+  return [["Buyers / sellers · 16 h each, two in at a time", 0], [mini(0), "m0"], [mini(1), "m1"], [mini(2), "m2"],
           ["Mini PCs · in no 16 h set", "m"], [set(1), 1], [set(2), 2], ["Scrapers in no set", 3]]
     .map(([label, k]) => [label, data.pcs.filter(p => of(p) === k)
       .sort(String(k).startsWith("m") ? (a, b) => nat(a.name).localeCompare(nat(b.name)) : () => 0), k])
