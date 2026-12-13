@@ -89,11 +89,11 @@ _lowF[SCROLL] = dict(TF[SCROLL], fair=39_999.0, sell_at=39_999.0)
 _p15 = 15_000   # (a scroll at fair 39,999 bought here brings ~23.8k a unit: over half MIN_PROFIT, under the whole)
 checks.append(("a piece (Subi stars) with fair 39,999, at a quarter of it: not a buy; a stackable scroll at that fair passes "
                "the piece floor but one unit at 15,000 brings ~23.8k, under MIN_PROFIT (per unit since 2026-12-10): counted "
-               "toward the shop (half of it, 15,000+) but 2 bring ~47.6k, under its 100,000: no order either",
+               "toward the shop (half of it, 15,000+) but 2 bring ~47.6k, under its 50,000: no order either",
                (decide([offer(STARS, "Subi Throwing Stars", 100)], feed=_lowF),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _p15, 2)], feed=_lowF),
                 buy_rule.min_fair_ok(True, 39_999.0, SCROLL)),
-               ([], [(0, 2, f"the shop's offers bring {buy_rule.list_profit(39_999, _p15, 2):,.0f} together, under 100,000 "
+               ([], [(0, 2, f"the shop's offers bring {buy_rule.list_profit(39_999, _p15, 2):,.0f} together, under 50,000 "
                             "(buy_rule.SHOP_MIN)")], True)))
 _saved_feed, _saved_rp = buyer.feed, buyer.rule_params
 buyer.feed = lambda: _lowF
@@ -119,13 +119,13 @@ checks.append(("a stackable scroll with fair 9,999, 1,000 at 100: not a buy; at 
                (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 1_000)], feed=_cheap),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 1_000)], feed=_ten)), ([], [])))
 _pm = int(buy_rule.list_profit(100_000, 0) - buy_rule.MIN_PROFIT)   # (one unit at it brings MIN_PROFIT or a little more)
-_short = f"the shop's offers bring {buy_rule.list_profit(100_000, _pm + 1):,.0f} together, under 100,000 (buy_rule.SHOP_MIN)"
+_short = f"the shop's offers bring {buy_rule.list_profit(100_000, _pm + 1):,.0f} together, under 50,000 (buy_rule.SHOP_MIN)"
 checks.append((f"... at fair 100,000: 3 at {_pm:,} a buy, all 3 (one unit brings MIN_PROFIT); 1 at {_pm + 1:,}: a mesos "
-               f"under it, alone in its shop (under 100,000): no order; 4 at {_pm + 1:,} (~120k): bought for the shop's total",
+               f"under it, alone in its shop (under 50,000): no order; 2 at {_pm + 1:,} (~60k): bought for the shop's total",
                (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm, 3)], feed=TF),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm + 1, 1)], feed=TF),
-                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm + 1, 4)], feed=TF)),
-               ([(0, 3, None)], [(0, 1, _short)], [(0, 4, None)])))
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm + 1, 2)], feed=TF)),
+               ([(0, 3, None)], [(0, 1, _short)], [(0, 2, None)])))
 buyer.feed = lambda: _ten
 try:
     checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip, whatever its units",

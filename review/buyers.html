@@ -101,9 +101,9 @@ let hours = 1, data = null, fetchedAt = 0, asked = 0;
 // hover]: short headers, the words on hover, so it fits without scrolling (owner, 2026-12-09: "i have to scroll right to
 // see channel and room"); Last read: a no-order's seconds since its room was read before (owner, 2026-12-09)
 // An order's purpose (buy_orders.purpose): a lot bought to sell to an NPC, or an offer bought at half its kind's minimum
-// profit because the shop's offers together bring 100,000 or more (owner, 2026-12-10, OWNER_DECISIONS 165)
+// profit because the shop's offers together bring 50,000 or more (owner, 2026-12-10, OWNER_DECISIONS 165; 50,000 since 12-12, 200)
 const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more for the whole lot"],
-  shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 100,000 or more"]};
+  shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 50,000 or more"]};
 const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair"],
   ["low", "Low 60m", 0, "lowest other offer, last 60 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "first account off → the first account in the shop (a race's accounts too)"],
@@ -235,8 +235,8 @@ function render() {
     formula's fair (every kind but NX the lower of the sales median and the quote median ÷ its premium; NX the blend), the
     credible low, and 12.5% under the lowest other offer of the last 60 minutes; and a unit bringing at our list (the lower
     of the formula's fair and the credible low) at least
-    15,000 for NX, 60,000 for equipment and star sets, 30,000 for the rest; a lot for an NPC 25,000 for the whole lot
-    (<span class="v">npc</span>). A shop whose offers together bring 100,000 or more is bought down to half those minimums
+    15,000 for NX, 60,000 for equipment and star sets, 30,000 for the rest; a lot for an NPC 15,000 for the whole lot
+    (<span class="v">npc</span>). A shop whose offers together bring 50,000 or more is bought down to half those minimums
     (<span class="v">shop</span>). The server sends the next trip to the room whose open orders bring the most together, to the
     account whose last trip is oldest of those that can take it (every account at once for a room whose orders bring 250,000 or more together);
     in the shop it buys the most profitable first and everything it was sent for, gone ones aside.

@@ -2093,3 +2093,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      stay with equipment, as in 163 and 168); a shop's offers at half of them (SHOP_SHARE: 7,500 / 15,000 / 30,000),
      SHOP_MIN 100,000 and the NPC lots' 25,000 unchanged. The server's Buyers tab text with it; every PC's scrapers and
      traders judge offers and orders with it from their next start.
+200. **An NPC lot needs 15,000; a shop worth the trip 50,000 together (2026-12-12 ~20:10 CST, HOME-1).** Owner, after
+     199: "you can also reduce npc lot min to 15k as well and shop total you can make it 50k min". buyer.NPC_MIN_PROFIT
+     25,000 -> 15,000 (a whole NPC lot's: at 25% under its NPC price it takes 60,000 there, at half price 30,000);
+     buy_rule.SHOP_MIN 100,000 -> 50,000 (a shop's offers at half their kind's minimum, 199's 7,500 / 15,000 / 30,000,
+     bought when they bring 50,000 or more together). The Buyers tab's text with them; every PC's scrapers and traders
+     judge with them from their next start.

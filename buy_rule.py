@@ -137,7 +137,7 @@ PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a tri
 # set today"; OWNER_DECISIONS 163, replacing 162's temporary 50,000 / NX 15,000): ONE unit bought at the price must bring
 # this much at our list (list_profit of 1), whatever the offer's size: MIN_PROFIT_NX an NX item (is_nx: a cash item, not
 # a star set), MIN_PROFIT_TOP an equipment copy or a star set, MIN_PROFIT a stat scroll, an Etc or Use item, a bullet set.
-# An NPC lot has its own, a whole lot's (buyer.NPC_MIN_PROFIT, 25,000). 20,000 / 40,000 / 80,000 since 2026-12-10 ~18:00
+# An NPC lot has its own, a whole lot's (buyer.NPC_MIN_PROFIT, 15,000 since 2026-12-12). 20,000 / 40,000 / 80,000 since 2026-12-10 ~18:00
 # CST (owner: "lets reduce it to 20k 40k 80k for the minimum profit instead of 25, 50, 100"; OWNER_DECISIONS 168): the
 # half-minimums a shop's offers count at (SHOP_SHARE) 10,000 / 20,000 / 40,000 with them. 15,000 / 30,000 / 60,000 since
 # 2026-12-12 (owner: "lets reduce minimum profit to 15k for NX, 30k for everything else and 60k for equipments now";
@@ -154,7 +154,8 @@ MIN_PROFIT_TOP = 60_000
 # min_profit or more counts with all its units' expected profit (list_profit), the ones over the full minimum too; when
 # they come to SHOP_MIN or more, every one of them is bought (buyer.on_page sends the half-minimum ones as orders of
 # purpose "shop", and the buyer takes such an order at SHOP_SHARE: buyer.order_units). NPC lots are not counted.
-SHOP_MIN = 100_000
+# 50,000 since 2026-12-12 (owner, 2026-12-12: "you can also reduce npc lot min to 15k as well and shop total you can make it 50k min"; OWNER_DECISIONS 200); 100,000 before.
+SHOP_MIN = 50_000
 SHOP_SHARE = 0.5
 
 

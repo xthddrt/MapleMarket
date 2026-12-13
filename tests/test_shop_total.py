@@ -3,7 +3,8 @@ combine potential trades expected profit is >=100k, then you buy it as well ... 
 what usually you need for 1 trip per unit. so say there is 10 nx items that have expected profit of 13k, then that is
 130k of edge in a shop you go. or if its stackable and each per unit is 25k or higher and theres 5 then there is 125k then
 you go"; "npc lots separate"; "if some are gone you still buy what you agreed to go buy. an in order from most expected
-profit"; "the half-minimum offers has to satisfy the s-curve too". Offline: buyer.on_page on made-up shops as a dry run
+profit"; "the half-minimum offers has to satisfy the s-curve too"; the total 50,000 since 2026-12-12 ("shop total you can
+make it 50k min", OWNER_DECISIONS 200). Offline: buyer.on_page on made-up shops as a dry run
 (orders captured, nothing sent), buyer.order_units on such orders, traders.split_whole's order. Prints each check and
 ends with "FAILURES: n"."""
 import json
@@ -67,24 +68,24 @@ p13 = 25_800   # (an NX piece at fair 40,000 bought here brings ~13,000 at our l
 one13 = BR.list_profit(40_000, p13)
 checks.append(("an NX unit at 25,800 on fair 40,000 brings ~13k: under MIN_PROFIT_NX alone, over SHOP_SHARE of it, and under "
                "its S-curve bid", (BR.SHOP_MIN, BR.SHOP_SHARE, BR.min_profit(nx=True, share=BR.SHOP_SHARE) <= one13 < BR.MIN_PROFIT_NX,
-                                   BR.is_buy(dict(BR.SAVED), False, 40_000, p13, 4e6)), (100_000, 0.5, True, True)))
+                                   BR.is_buy(dict(BR.SAVED), False, 40_000, p13, 4e6)), (50_000, 0.5, True, True)))
 
 # the owner's first example: 10 NX items of ~13k each, 130k: the shop is worth the trip, every one an order
 got, log = shop([[offer(RING, p13) for _ in range(10)]])
 checks.append(("10 NX pieces of ~13k each (~130k): 10 orders, purpose \"shop\"", got, [(k, 1, "shop") for k in range(1, 11)]))
 checks.append(("... the orders say the shop's total", [o.get("purpose") for o in sent].count("shop"), 10))
-# 7 of them: ~91k, under 100,000: no order, each logged why
-got, log = shop([[offer(RING, p13) for _ in range(7)]])
-checks.append(("7 of them (~91k): no order; each logged with the shop's total",
-               (got, [s for _, s in log]), ([], [f"the shop's offers bring {7 * one13:,.0f} together, under 100,000 "
-                                                 "(buy_rule.SHOP_MIN)"] * 7)))
+# 3 of them: ~39k, under 50,000: no order, each logged why
+got, log = shop([[offer(RING, p13) for _ in range(3)]])
+checks.append(("3 of them (~39k): no order; each logged with the shop's total",
+               (got, [s for _, s in log]), ([], [f"the shop's offers bring {3 * one13:,.0f} together, under 50,000 "
+                                                 "(buy_rule.SHOP_MIN)"] * 3)))
 # the owner's second example: a stackable lot of 5, each unit 25k+ (~27k): ~135k, its units all count
 p27 = 71_000
 got, _ = shop([[offer(SCROLL, p27, 5)]])
 checks.append(("a scroll lot of 5 at 71,000 on fair 100,000 (~26k a unit, ~130k): one order for all 5, purpose \"shop\"",
                (BR.list_profit(100_000, p27) < BR.MIN_PROFIT, got), (True, [(1, 5, "shop")])))
-got, _ = shop([[offer(SCROLL, p27, 3)]])
-checks.append(("... a lot of 3 (~78k): none", got, []))
+got, _ = shop([[offer(SCROLL, p27, 1)]])
+checks.append(("... a lot of 1 (~26k): none", got, []))
 # an offer over its kind's whole minimum counts toward the shop as well, and goes as an ordinary order
 got, _ = shop([[offer(RING, 13_000)] + [offer(RING, p13) for _ in range(6)]])
 checks.append(("an NX piece at 13,000 (~26k, its minimum met) and 6 of ~13k (~78k): 104k, all 7 ordered; the first an "
@@ -102,20 +103,20 @@ checks.append(("an NX piece at fair 200,000 at ~10k a unit: over its bid", (pove
 got, _ = shop([[offer(BIG, pover) for _ in range(12)]])
 checks.append(("... 12 of them over the bid (~12 x 10k): none", got, []))
 # NPC lots apart: an NPC buy is its own order and adds nothing to the shop's total
-got, _ = shop([[offer(RING, p13) for _ in range(7)] + [offer(ORE, 50, 1000, "Orihalcon Ore")]])
-checks.append(("7 NX pieces of ~13k (~91k) and an NPC lot of 1,000 ores at 50 (NPC 100: 50,000 more there): the NPC order "
-               "only, the NX pieces none", (buyer.npc_price(ORE), got), (100, [(8, 1000, "npc")])))
+got, _ = shop([[offer(RING, p13) for _ in range(3)] + [offer(ORE, 50, 1000, "Orihalcon Ore")]])
+checks.append(("3 NX pieces of ~13k (~39k) and an NPC lot of 1,000 ores at 50 (NPC 100: 50,000 more there): the NPC order "
+               "only, the NX pieces none", (buyer.npc_price(ORE), got), (100, [(4, 1000, "npc")])))
 # a shop read on the screen a page at a time: the total runs on across its pages; a new shop starts again
-got, log = shop([[offer(RING, p13) for _ in range(5)], [offer(RING, p13) for _ in range(4)]])
-checks.append(("a shop read in two pages, 5 then 4 of ~13k (~117k): all 9 ordered once the second page brings it to 100k",
-               got, [(k, 1, "shop") for k in range(1, 10)]))
-checks.append(("... the first page's 5 logged as short then, the 9 as ordered", ([s for _, s in log].count(None),
+got, log = shop([[offer(RING, p13) for _ in range(2)], [offer(RING, p13) for _ in range(2)]])
+checks.append(("a shop read in two pages, 2 then 2 of ~13k (~52k): all 4 ordered once the second page brings it to 50k",
+               got, [(k, 1, "shop") for k in range(1, 5)]))
+checks.append(("... the first page's 2 logged as short then, the 4 as ordered", ([s for _, s in log].count(None),
                                                                               len(log) - [s for _, s in log].count(None)),
-               (9, 5)))
+               (4, 2)))
 del sent[:]
-shop([[offer(RING, p13) for _ in range(5)]], seller="First")
-got, _ = shop([[offer(RING, p13) for _ in range(4)]], seller="Second", fresh=False)
-checks.append(("5 in one seller's shop, 4 in the next one's: none (each shop its own)", got, []))
+shop([[offer(RING, p13) for _ in range(3)]], seller="First")
+got, _ = shop([[offer(RING, p13) for _ in range(3)]], seller="Second", fresh=False)
+checks.append(("3 in one seller's shop, 3 in the next one's: none (each shop its own)", got, []))
 
 # the money account's own check: a "shop" order at SHOP_SHARE of the minimum; the shop's total not asked again
 _feed = buyer.feed
