@@ -212,6 +212,7 @@ def shop_members(b):
 
 
 PEOPLE_MAX = 2000   # players kept by name (Feed.people), the oldest dropped (a trip through full rooms: ~80 a room)
+GONE_KEEP = 200     # shops gone in our sight kept (Feed.gone_shops): a room has at most ~40, one is asked of right after
 
 
 def person(name):
@@ -784,6 +785,8 @@ class Feed:
         self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {owner's account: parse_shop}
         self.left = (None, {})     # the map before it and its shops up to our leaving it (left_room_shops)
         self.sign_of = {}                     # {owner's character id: account} of those, for the player leaving
+        self.gone_shops = []       # shops that went while we were in their room (their sign gone, or their owner left the
+                                   # map): (time_ns, owner's account, shop number), oldest first, the last GONE_KEEP
         self.map = None            # that set field's map id (None: not read)
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
         self.player_at = None      # when the last player in the room came (0x229), time_ns
@@ -1025,7 +1028,10 @@ class Feed:
                 self.signs[account] = shop
                 self.sign_of[struct.unpack_from("<I", body, layout["enter_character_at"])[0]] = account
         elif op == "user_leave_field":
-            self.signs.pop(self.sign_of.pop(struct.unpack_from("<I", body, layout["leave_character_at"])[0], None), None)
+            account = self.sign_of.pop(struct.unpack_from("<I", body, layout["leave_character_at"])[0], None)
+            gone = self.signs.pop(account, None)
+            if gone is not None:   # (a shop's owner leaving the map takes the shop: gone)
+                self._shop_gone(t, account, gone)
         elif op == "shop_in_field" and len(body) >= 24 and (self.room_at is None or t >= self.room_at):
             # (a sign set up, opened, changed or gone while we're in the room: u32 character id, room kind 3 or 0 (gone,
             #  all zero after), the shop's number, its state 1 set up / 2 open; client-server s-shops.md)
@@ -1039,7 +1045,7 @@ class Feed:
                 if kind:
                     self.signs[account] = dict(self.signs[account], shop_id=obj, users=state)
                 else:
-                    self.signs.pop(account)
+                    self._shop_gone(t, account, self.signs.pop(account))
         elif op == "change_channel_refused":
             self.refused_at = max(t, self.refused_at or 0)
         elif op == "own_stat_changed":
@@ -1119,6 +1125,17 @@ class Feed:
         self.people[name] = p   # (the newest last: the oldest dropped first)
         while len(self.people) > PEOPLE_MAX:
             self.people.pop(next(iter(self.people)))
+
+    def _shop_gone(self, t, account, shop):
+        self.gone_shops.append((t, account, (shop or {}).get("shop_id")))
+        del self.gone_shops[:-GONE_KEEP]
+
+    def gone_since(self, account, since_ns):
+        """When the shop of this owner's account went from the room we were in at or after since_ns (time_ns; the
+        packets: its sign gone, or its owner left the map), else None. Only while we were in its room: once we leave,
+        nothing more is heard of it."""
+        self.poll()
+        return min((t for t, a, _ in self.gone_shops if a == account and t >= since_ns), default=None)
 
     def left_since(self, since_ns, wait_s):
         """The client's leaving a shop (C 0x181 action 3) after since_ns: waits up to wait_s. The client sends it as the

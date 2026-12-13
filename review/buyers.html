@@ -86,7 +86,7 @@ const WINDOWS = [[1, "1 h"], [3, "3 h"], [6, "6 h"], [12, "12 h"], [24, "24 h"],
 const VERDICT = {
   bought: ["bought", "ok"], bought_part: ["bought part", "ok"], sold_before: ["sold before us", "warn"],
   sold_inside: ["sold while inside", "bad"], relisted: ["relisted", "warn"],
-  gone: ["taken off", "warn"], no_shop: ["shop gone", "warn"], full: ["shop full", "warn"],
+  gone: ["taken off", "warn"], no_shop: ["shop not there", "warn"], full: ["shop full", "warn"],
   not_bought_inside: ["up, not bought", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting", "info"],
   over_line: ["over low line", ""],
@@ -268,7 +268,8 @@ function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
     each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict, purpose: x.purpose,
     low: x.lows && x.lows["60"] ? x.lows["60"][0] : null, lows: x.lows,
-    account: x.account || "", ch: x.channel, room: x.room, why: [x.detail, x.result].filter(Boolean).join(" · "),
+    account: x.account || "", ch: x.channel, room: x.room, closed: x.shop_closed_s,
+    why: [x.detail, x.result, x.shop_closed_s == null ? "" : `its shop closed ${x.shop_closed_s.toFixed(2)} s after the scraper was in it (seen from the room)`].filter(Boolean).join(" · "),
     to_shop: x.to_shop_s, to_bought: x.to_bought_s, first_in: x.first_in, read: x.last_read_s}));
   // (a no-order the low line would have refused had we ordered it: "over low line", as an order it refuses)
   const m = (data.edge ? data.edge.unordered : []).map(x => ({id: `k${x.key}`, url: `offer=${encodeURIComponent(x.key)}`, t: x.first_seen,
@@ -301,7 +302,7 @@ function tradeTable(rows, head, body, W, empty) {
   //  click the item on the trades row and see the sales history for it")
   $(body).innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>
-    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
+    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">${empty}</td></tr>`;
   $(body).querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; openRow = openRow === r.id ? null : r.id; trades(W); });

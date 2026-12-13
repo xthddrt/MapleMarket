@@ -963,6 +963,8 @@ def open_ops_db(main=None):
     for col in ("low_key", "lows"):   # (the copy's key; the lowest other offers beside the order, as JSON: _judge_order)
         if col not in cols:
             db.execute(f"ALTER TABLE buy_orders ADD COLUMN {col} TEXT")
+    if "shop_closed_s" not in cols:   # (its shop went this long after the scraper was in it, seen from the room: order_closes)
+        db.execute("ALTER TABLE buy_orders ADD COLUMN shop_closed_s REAL")
     if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
         # (when the PC first claimed the channel it holds; a renewal of the same channel keeps it: live_claims)
         db.execute("ALTER TABLE channel_claims ADD COLUMN first_at TEXT")
@@ -2208,6 +2210,26 @@ def claim_orders(body):
     if rows:
         orders_changed()   # (an account on a trip now: where the next rooms go may have changed, route_room)
     return with_prices({"orders": rows})
+
+
+def order_closes(body):
+    """POST /api/orders/closed {"machine", "closes": [{"seen_at", "seller_id", "closed_s"}]} (orders.report_closes; owner,
+    2026-12-13, order 4845: "can we track like the time of shop being close after we visit if we are in the room at time
+    of scrape"): the scraper that sent these orders saw their shop go while it was still in the room, closed_s seconds
+    after it was in the shop; kept beside each order (its machine's, seen_at and the shop owner's account) for the
+    Buyers tab. -> {"updated": n}."""
+    machine, closes = str(body.get("machine") or ""), body.get("closes")
+    if not machine or not isinstance(closes, list) or len(closes) > 200:
+        raise ValueError("closes: the machine and a list of at most 200")
+    n = 0
+    with ops_lock:
+        db = ops()
+        for c in closes:
+            n += db.execute("UPDATE buy_orders SET shop_closed_s = ? WHERE machine = ? AND seen_at = ? AND seller_id = ? "
+                            "AND shop_closed_s IS NULL",
+                            (round(float(c["closed_s"]), 2), machine, str(c["seen_at"]), int(c["seller_id"]))).rowcount
+        db.commit()
+    return {"updated": n}
 
 
 def order_results(body):
@@ -4603,7 +4625,7 @@ def nx_trade_labels(db):
 
 READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
-EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/pending", "/api/channels/claim",
+EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/closed", "/api/orders/pending", "/api/channels/claim",
          "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders/spot", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
          "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
@@ -4650,7 +4672,7 @@ class Handler(review_server.Handler):
             except ValueError as e:
                 return self.send({"error": str(e)}, code=400)
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
-                        "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
+                        "/api/orders/claim", "/api/orders/result", "/api/orders/closed", "/api/channels/claim", "/api/inventory",
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/traders/spot", "/api/buyers/report",
@@ -4682,6 +4704,8 @@ class Handler(review_server.Handler):
                 self.send(claim_orders(json.loads(data)))
             elif path == "/api/orders/result":
                 self.send(order_results(json.loads(data)))
+            elif path == "/api/orders/closed":
+                self.send(order_closes(json.loads(data)))
             elif path == "/api/channels/claim":
                 self.send(claim_channel(json.loads(data)))
             elif path == "/api/patrol/buyer":

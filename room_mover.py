@@ -3047,6 +3047,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     queue = list(rooms)
     import buyer
     while queue:
+        orders.report_closes(log)   # (the room before is behind us: its orders' shops that closed while we were in it)
         room = queue.pop(0)
         if not queue and LAST_ROOM_HOOK[0]:
             LAST_ROOM_HOOK[0]()
@@ -3231,6 +3232,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             log(f"  {entry_failures} rooms in a row couldn't be entered: restarting the game")
             login.restart_or_stop(f"couldn't enter {entry_failures} rooms in a row", log)
             entry_failures = 0
+    orders.report_closes(log)   # (the last room's)
     return skipped
 
 

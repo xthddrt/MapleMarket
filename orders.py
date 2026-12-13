@@ -156,6 +156,66 @@ def send(order):
             _log({"send_failed": order, "error": f"{type(e).__name__}: {e}", "tries": tries})
             _warn(f"couldn't send a buy order after {tries} tries ({type(e).__name__}: {e})")
     threading.Thread(target=go, daemon=True).start()
+    watch_close(order)
+
+
+# ---------- a scraping PC: its orders' shops closing in sight ----------
+# (owner, 2026-12-13, order 4845, a 1-mesos shop shut 0.5 s after mini-1.2 opened it: "can we track like the time of shop
+# being close after we visit if we are in the room at time of scrape. because if they lightning close it then thats
+# important information for us to know. so in the buyers tab you can say shop not there. and if you have the info like
+# closed in .5 s"): every order sent is kept until we have left its room; then, for any whose shop went while we were
+# still there (the packets: packet_shop.Feed.gone_since), how long after we were in the shop it went goes to the server,
+# beside the order (shop_closed_s: the Buyers tab). A shop that goes after we left isn't seen: nothing is sent for it.
+_SENT_HERE = []   # (the order's seen_at, the shop owner's account, time_ns we were in the shop from)
+
+
+def watch_close(order):
+    """Keep an order just sent, to tell the server if its shop goes before we leave the room (report_closes)."""
+    if order.get("seller_id") is None:
+        return
+    t0 = time.time_ns()
+    try:
+        import packet_shop
+        entered = packet_shop.FEED.entered if packet_shop.FEED is not None else None
+        if entered and 0 <= t0 - entered[0] < 30e9:   # (the shop we were just in: its open, not the order's sending)
+            t0 = entered[0]
+    except Exception:   # noqa: BLE001  (no packets: from the order's sending)
+        pass
+    _SENT_HERE.append((order["seen_at"], int(order["seller_id"]), t0))
+
+
+def report_closes(log=print):
+    """After leaving a room (room_mover.sweep, before the next): the orders sent there whose shop went while we were in the
+    room, each with how long after we were in its shop, to the server (POST /api/orders/closed), in the background."""
+    sent, _SENT_HERE[:] = list(_SENT_HERE), []
+    if not sent:
+        return []
+    try:
+        import packet_shop
+        feed = packet_shop.FEED
+        if feed is None:
+            return []
+        closes = []
+        for seen_at, seller, t0 in sent:
+            t = feed.gone_since(seller, t0)
+            if t is not None:
+                closes.append({"seen_at": seen_at, "seller_id": seller, "closed_s": round((t - t0) / 1e9, 2)})
+    except Exception as e:   # noqa: BLE001
+        log(f"  (the shops' closes couldn't be read: {type(e).__name__}: {e})")
+        return []
+    if closes:
+        log("  " + "; ".join(f"the shop of an order seen {c['seen_at'][11:23]} closed {c['closed_s']:.2f} s after we were "
+                             "in it" for c in closes))
+        body = {"machine": sync_client.load_config().get("machine"), "closes": closes}
+
+        def go():
+            try:
+                sync_client.post(sync_client.load_config(), "/api/orders/closed", body, timeout=SEND_TIMEOUT_S)
+                _log({"closes": closes})
+            except Exception as e:   # noqa: BLE001  (a note on the Buyers tab only: not sent again)
+                _log({"closes_failed": closes, "error": f"{type(e).__name__}: {e}"})
+        threading.Thread(target=go, daemon=True).start()
+    return closes
 
 
 # ---------- the money account: watch, claim, report ----------
