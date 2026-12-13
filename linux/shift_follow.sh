@@ -88,6 +88,9 @@ uploader_in() { pgrep -f "^[^ ]*python[^ ]* $1/sync_client\.py" >/dev/null; }
 sandbox_up() { local p; p=$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
 scopes() { systemctl --user list-units --type=scope,service --no-legend --plain 2>/dev/null | awk -v p="$1" 'index($1, p) == 1 {print $1}'; }   # (services too: a keeper started with systemd-run --user without --scope)
 up_in() { runner_in "$2" || sandbox_up "$1" || [ -n "$(keeper_in "$2")" ]; }   # anything of display $1 (checkout $2) up
+home_line() { [ "$(python3 "$1/home_line.py" "$1/config.local.json" 2>/dev/null)" = home ]; }   # checkout $1 a buyer/seller on
+    # this PC's own line (home_line.py, as linux/sandbox.sh decides): no tunnel, so no sign-in to check or tunnel to take down
+    # (HOME-2's three trader displays have none: mm9 and mm11 never signed in; owner, 2026-12-13, 16 h trader shifts)
 
 if [ "$MODE" = uninstall ]; then
     D=$HOME/.config/systemd/user
@@ -207,7 +210,8 @@ stop_display() {   # $1 N, $2 its checkout: its keeper first (it would start the
     fi
     # (its tunnel down, its sign-in kept: the sandbox connects it again at the next start. Owner: at most 2 tunnels
     #  connected on a PC, an idle one taken down, OWNER_DECISIONS 93; HOME-2 2026-12-10: a stop left mm7 up beside two)
-    if [ -n "$DRY" ]; then echo "  would: sudo linux/vpn_netns.sh down $n (its sign-in stays)"
+    if home_line "$co"; then :
+    elif [ -n "$DRY" ]; then echo "  would: sudo linux/vpn_netns.sh down $n (its sign-in stays)"
     elif vpn down "$n" >/dev/null 2>&1; then say "  mm$n's tunnel down (its sign-in stays)"
     else say "  mm$n's tunnel not taken down (sudo -n linux/vpn_netns.sh down $n didn't go)"; fi
     return 0
@@ -261,7 +265,8 @@ while read -r n machine kind run since _ <&3; do
     f="$MAIN/logs/shift_follow.started$n"
     [ "$(cat "$f" 2>/dev/null)" = "$since" ] &&
         { note "down$n" ":$n was started for this shift and is down again: left as it is (start it by hand, or rm $f)"; continue; }
-    s=$(vpn signed_in "$n" 2>/dev/null) || { note "vpn$n" ":$n should run, but sudo -n linux/vpn_netns.sh signed_in didn't answer: not started"; rc=1; continue; }
+    if home_line "$co"; then s=yes
+    else s=$(vpn signed_in "$n" 2>/dev/null) || { note "vpn$n" ":$n should run, but sudo -n linux/vpn_netns.sh signed_in didn't answer: not started"; rc=1; continue; }; fi
     if [ "$s" != yes ]; then   # (its group's sign-in: in the tunnel of one that is down and should be)
         from=
         for m in ${GROUP[$n]}; do
