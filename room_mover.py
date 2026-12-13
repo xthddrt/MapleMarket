@@ -12,6 +12,7 @@ Left/Right; Up at a portal goes through it.
 Entering a room puts the character on that room's exit portal, and crawling doesn't move it, so
 Up again leads back to the Entrance.
 """
+import itertools
 import json
 import concurrent.futures
 import math
@@ -64,6 +65,41 @@ DOOR_WALK_S = (5.0, 1.5)   # no position known: Right held this long with Up pre
 # for the next channel's climb. (Each upper floor lies over the next one down: map data, 547-1343 over 367-1523.)
 ROUTE = "17-20,16-13,7-12,6-1"
 GROUND_Y, UPPER_Y = FLOORS[0], FLOORS[1]
+# Each floor's direction is not fixed (owner, 2026-12-13, OWNER_DECISIONS 202: "each floor is not fixed in terms of the
+# direction it takes. but rather from wherever you finish ..."; "lets build the optimal pathing"): the same floors top
+# down, each floor's rooms left to right or right to left, whichever choice walks least along the floors (route_order).
+# A drop lands straight below where we stand; a climb lands at the up portals, at the left end; where the last floor
+# ends costs nothing (the next channel change puts us at SPAWN). ROUTE's own direction wins a tie. (This PC's sweeps of
+# 2026-12-10..13, 5,805 with the skip rule's gaps: 51% walk a different order, ~1.7 s less a sweep of ~85 s.)
+SPAWN = (GROUND_Y, 627)   # a channel change: x 627, falling to the ground (96%; to_wait_spot)
+
+
+def route_order(rooms, start=SPAWN):
+    """A sweep's rooms (ROUTE's order) in the order that walks least from start (floor y, map x): the floors top down
+    as ROUTE has them, each floor's rooms left to right or right to left."""
+    by_floor = {}
+    for r in rooms:
+        by_floor.setdefault(entrance_floor(r), []).append(r)
+    floors = sorted(by_floor, key=FLOORS.index, reverse=True)
+    if not floors:
+        return list(rooms)
+    xs = {r: ENTRANCE_PORTALS[r][0] for r in rooms}
+    top = FLOORS.index(floors[0])
+    x0 = UP_PORTALS[FLOORS[top - 1]] if FLOORS.index(start[0]) < top else start[1]   # (climbed, or dropped from above)
+    asc = [sorted(by_floor[f], key=xs.get) for f in floors]
+    route_dir = [by_floor[f] == a for f, a in zip(floors, asc)]   # (ROUTE's direction: rooms came in its order)
+    best = None
+    for dirs in itertools.product((True, False), repeat=len(floors)):
+        x, walked, order = x0, 0, []
+        for a, up in zip(asc, dirs):
+            seq = a if up else a[::-1]
+            walked += abs(x - xs[seq[0]]) + abs(xs[seq[-1]] - xs[seq[0]])
+            x = xs[seq[-1]]
+            order += seq
+        key = (walked, list(dirs) != route_dir)
+        if best is None or key < best[0]:
+            best = (key, order)
+    return best[1]
 UP_PORTAL, DOWN_PORTAL = UP_PORTALS[GROUND_Y], DOWN_PORTALS[UPPER_Y]   # (the ground <-> 1st floor pair: store.py)
 MINIMAP_CENTER = (478, 1076)  # the entrance's miniMap centerX / centerY
 MINIMAP_SCALE = 16            # miniMap mag 4: one minimap pixel = 16 map pixels
@@ -2978,40 +3014,12 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
 # (shops read before and not opened again count as read; shops still full at the end (crawl_shops outcome 'full': no PC
 # can get in) are left out of the room's count: owner 2026-11-16, channel 21 room 18 stayed 28 h stale on 1 full shop of 3)
 FRESH_SQL = channel_age.fresh_sql()   # (an empty visit cut short is not fresh: channel_age.fresh_sql)
-ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
+ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = no room to do, nothing due;
 #                      None: no channel reached (an error, a refusal)
-ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 0.5))   # a room crawled completely this recently in the same
-# channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
-# (30 s since 2026-12-10, was 1 min; owner: "i think we should shorten it from 1min to 30 seconds", after home-2-G took
-#  channel 2 12 s after mini-3-6's full pass and skipped only rooms 4, 5, 6 and 12, the ones under a minute old: a busy
-#  channel's pass takes ~2.5 min, so a 1-minute window split it; OWNER_DECISIONS 136)
-# (1 min since 2026-12-04, was 5; owner: "make it every room crawled in the last 1 minute never triggers background
-#  pick": with the fleet every channel's rooms were ~6 min old, and 56 of mini-4.2's 294 channel changes that day found
-#  every room crawled within 5 min, an empty sweep and a pick again, e.g. channel 39 three times at 18:34, 47 s)
-# (5 min since 2026-11-27, was 30; owner: "room is skipped if a pc scraped it in the last 5 minutes": with 9 PCs on, 745 of
-#  the 800 rooms were within 30 min, and a new runner (linux-home-2) took channel 31 again and again, all 20 rooms skipped)
-
-
-def recently_crawled(db, ch, minutes, log=print):
-    """The rooms of channel ch with a complete crawl (every shop found tried, channel not shown wrong) in the last
-    `minutes`: this PC's database and every PC's (the server's /api/coverage: 2026-10-14, a channel another PC had just
-    crawled was crawled again, 21 rooms in 12 h within 15-30 min of the other PC's crawl, e.g. channel 5 by desk1 then
-    the Mac; channel 14 by desk2 then desk1)."""
-    rooms = {r for (r,) in db.execute(
-        f"SELECT DISTINCT room FROM crawls WHERE channel = ? AND finished_all = 1 AND {FRESH_SQL} AND channel_confirmed IS NOT 0 "
-        "AND julianday(finished_at) >= julianday('now') - ? / 1440.0", (ch, minutes))}
-    try:
-        import sync_client
-        if sync_client.configured():
-            cov = coverage(sync_client.load_config(), log)
-            since = time.time() - minutes * 60
-            for c, room, at, _machine in cov.get("rooms", []):
-                t = _jd(at)
-                if int(c) == int(ch) and t is not None and t >= since:
-                    rooms.add(int(room))
-    except (Exception, SystemExit) as e:   # noqa: BLE001  (the server out of reach: this PC's own crawls only)
-        log(f"  (the other PCs' recent crawls couldn't be read: {type(e).__name__}: {e})")
-    return rooms
+# (No room memory since 2026-12-13, OWNER_DECISIONS 202: owner, "lets remove the 30 second rule". A room crawled
+#  completely in the last ROOM_FRESH_MIN minutes, by this PC or any other, used to be left out when a channel
+#  started: 30 min, 5 min from 2026-11-27, 1 min from 12-04, 30 s from 12-10 (136). At 30 s it left out ~0.02 rooms
+#  a sweep: the skip rule's ~4.2 were all the rooms left out.)
 
 
 def sweep(hwnd, rooms, crawl=None, log=print):
@@ -3747,19 +3755,16 @@ def _main(argv=None):
             todo = [r for r in rooms if r in PATROL[0][1]]
             print(f"  the setup patrol: rooms {todo} only (shops that were being set up)")
         elif crawl is not None:
-            # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
-            # minutes (a run restarted, or the store opened and closed, part way through a channel) isn't done again
-            fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
-            todo = [r for r in rooms if r not in fresh]
-            if fresh & set(rooms):
-                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN * 60:.0f} s: "
-                      "not again")
+            # (no room memory since 2026-12-13, OWNER_DECISIONS 202: a room another PC crawled moments ago is crawled
+            #  again; owner: "lets remove the 30 second rule". Only the skip rule leaves rooms out.)
             # (the skip rule: the rooms the server left out of this pass, few shops and none new; never all of them,
             #  a channel change for nothing: then the one visited longest ago is kept)
             out = left_out(todo, on) if oldest else []
             if out:
                 todo = [r for r in todo if r not in out]
                 print(f"  rooms {out} left out of this pass (few shops, none new: the skip rule)")
+        if args.rooms == ROUTE:   # (each floor's direction by the least walk: route_order; a --rooms list as given)
+            todo = route_order(todo)
         ROOMS_TODO[0] = (ROOMS_TODO[0] or 0) + len(todo)
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         if oldest:   # (a patrol stop isn't the channel scraped: it keeps its place in the server's line)

@@ -446,10 +446,10 @@ try:
                 server_down = None
                 continue
             if room_mover.ROOMS_TODO[0] == 0 and time.time() - started < 120:
-                # (every room crawled in the last ROOM_FRESH_MIN: nothing due, not stuck; 2026-11-27 05:15 on :7 three
-                #  such passes restarted the game for nothing. A minute's wait, then the next pass)
-                print(f"=== pass {n}: every room was crawled in the last {room_mover.ROOM_FRESH_MIN * 60:.0f} s; "
-                      "waiting a minute", flush=True)
+                # (no room to do: nothing due, not stuck; 2026-11-27 05:15 on :7 three such passes, every room just
+                #  crawled, restarted the game for nothing. A minute's wait, then the next pass. Since the room memory
+                #  went, 2026-12-13, only a setup patrol stop with no room left can do this)
+                print(f"=== pass {n}: no room to do; waiting a minute", flush=True)
                 time.sleep(60)
                 continue
             quick_failures = quick_failures + 1 if time.time() - started < 120 else 0

@@ -2112,3 +2112,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      minimum is bought for its shop's together and a "shop" order from a PC on older code needs the whole minimum too
      (buyer.on_page's shop code stays, inert; SHOP_MIN unused). The Buyers tab's text with them (a server deploy);
      every PC's scrapers and traders judge offers and orders with them from their next start.
+202. **No room memory; each Entrance floor's direction by the least walk (2026-12-13 ~14:00 CST, HOME-2).** Owner: "each
+     floor is not fixed in terms of the direction it takes. but rather from wherever you finish, if the drop down is
+     closer to the left most you go left to right or if its closer to right most you go right to left"; "we have a turn
+     over time of 2.5min per channel and should not skip any rooms unless its the skip logic based on emptiness"; "lets
+     remove the 30 second rule. lets build the optimal pathing". The room memory (136: a room any PC crawled completely
+     in the last 30 s left out when a channel starts; room_mover.ROOM_FRESH_MIN, recently_crawled) is removed: only the
+     skip rule (97, 98) leaves rooms out. At 30 s it had left out ~0.02 rooms a sweep, the skip rule ~4.2. room_mover.
+     route_order: the floors top down as ROUTE has them, each floor's rooms left to right or right to left, whichever of
+     those choices walks least from where we stand (a drop lands straight below; a climb at the up portals, at the left
+     end; the last floor's end is free, the next channel change puts us at the spawn, x 627); ROUTE's own direction wins
+     a tie, and a --rooms list is kept as given. On HOME-2's 5,805 sweeps of 12-10..12-13 (their own room lists; a room
+     entry 1.64 s + 6.5 ms a map px, fitted on 110k walks) 51% walk a different order, ~1.7 s less a sweep of ~85 s
+     (~2%); the owner's nearest-end rule alone 1.56 s. Every PC's scrapers from their next start.
