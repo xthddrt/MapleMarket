@@ -38,11 +38,12 @@ def run(frames):
             state["after"] = (cycle[look()[0]], False)
 
     keep = (sr.grab, sr.press_key, rm.minimap_state, rm._went_dark, rm.keep_minimap_bottom_right, rm.time.time,
-            rm.time.sleep, rm.PINNED, rm._set_minimap_careful)
+            rm.time.sleep, rm.PINNED, rm._set_minimap_careful, rm._panel_in_corner)
     sr.grab, sr.press_key = grab, press
     rm.minimap_state = lambda f, ocr=True: f[0]
     rm._went_dark = lambda f: f[1]
-    rm.keep_minimap_bottom_right = lambda h, log=print: True
+    rm.keep_minimap_bottom_right = lambda h, log=print, frame=None: True
+    rm._panel_in_corner = lambda f: True   # (the panel where keep_minimap_bottom_right leaves it)
     rm.time.time = lambda: now[0]
     rm.time.sleep = lambda s: now.__setitem__(0, now[0] + s)
     rm.PINNED = True
@@ -51,7 +52,7 @@ def run(frames):
         return rm.set_minimap(None, "compact"), state["m"]
     finally:
         (sr.grab, sr.press_key, rm.minimap_state, rm._went_dark, rm.keep_minimap_bottom_right, rm.time.time,
-         rm.time.sleep, rm.PINNED, rm._set_minimap_careful) = keep
+         rm.time.sleep, rm.PINNED, rm._set_minimap_careful, rm._panel_in_corner) = keep
 
 
 fade = [(None, True)] * 20 + [(None, False)] * 6 + [("full", False)]   # (the watcher's 06:21:30-31 on :8, ~1 s dark)

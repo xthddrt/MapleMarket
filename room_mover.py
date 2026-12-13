@@ -220,12 +220,12 @@ PINNED_SHOW_S = 1.0         # (PINNED) after a fade ends, up to this long for th
 PINNED_WAIT_MAX_S = 5.0     # ... and at most this long in all (a loading screen that doesn't end)
 
 
-def keep_minimap_bottom_right(hwnd, log=print):
+def keep_minimap_bottom_right(hwnd, log=print, frame=None):
     """(PINNED) The open minimap panel dragged by its title bar to the screen's bottom right, wherever it is seen
     elsewhere (owner, 2026-11-13: "anytime you see it it should be most bottom right"; a fresh game puts it top left).
     The drag aims past the corner: the game keeps the panel on screen, so it lands flush in the corner. True if it's
-    there (or not open: nothing to move)."""
-    frame = sr.grab(hwnd)
+    there (or not open: nothing to move). frame: a screenshot just taken (set_minimap's), else one is."""
+    frame = sr.grab(hwnd) if frame is None else frame
     panel = minimap_panel(frame)
     h, w = frame.shape[:2]
     if panel is None or (panel[0] >= w // 2 and panel[1] >= h // 2):
@@ -245,6 +245,13 @@ def keep_minimap_bottom_right(hwnd, log=print):
     return ok
 
 
+def _panel_in_corner(frame):
+    """The minimap panel seen in the screen's bottom right quarter (where keep_minimap_bottom_right leaves it)."""
+    panel = minimap_panel(frame)
+    h, w = frame.shape[:2]
+    return panel is not None and panel[0] >= w // 2 and panel[1] >= h // 2
+
+
 def set_minimap(hwnd, want):
     """Press M until the minimap is in the wanted state. M cycles compact -> full -> collapsed -> compact, each
     press showing within 0.03 s (2026-10-11 probe). The quick way first: after each press only the picture checks
@@ -256,11 +263,13 @@ def set_minimap(hwnd, want):
         # panel unseen, and each M cycled it full -> collapsed -> compact -> full (3 presses after every channel change
         # on the buyer, 2026-11-29 06:21; owner: "there should be no more toggling of minimaps")
         start = quiet = time.time()
-        seen = None
+        seen = f = None
+        twice = False
         while time.time() - start < PINNED_WAIT_MAX_S:
             f = sr.grab(hwnd)
             state = minimap_state(f, ocr=False)
             if state is not None and state == seen:
+                twice = True
                 break   # (the same on two looks: a room's fade-in read "compact" for one look, 2026-11-29 06:41 on :8)
             seen = state
             if _went_dark(f):
@@ -268,6 +277,10 @@ def set_minimap(hwnd, want):
             elif state is None and time.time() - quiet >= PINNED_SHOW_S:
                 break
             time.sleep(0.05)
+        # (the loop's last look, not two more screenshots of the same still screen, when the panel is already in the
+        #  bottom right in the wanted state: 2 of a room's ~12 minimap screenshots a call; 2026-12-12)
+        if twice and seen == want and _panel_in_corner(f):
+            return True
         keep_minimap_bottom_right(hwnd)
         if minimap_state(sr.grab(hwnd), ocr=False) == want:
             return True
