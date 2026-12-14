@@ -131,3 +131,34 @@ already sold in only 1-3% at every age to 180 s; the rest still being set up (64
 tightening the window would not help. Orders were read at 113-154 s (one at 396 s, a room entered for another shop).
 The lost one (217k Pet Equip Speed Scroll: Intermediate, 55k) was read at 76 s with the item there; the buyer's click
 came 18 s later and someone else had bought it.
+
+## 10. The buyer's patrol at half the revisit, first 31 min live (2026-12-13; buyer_patrol_log.py, buyer_patrol_value.py, setup_deals.py)
+
+Owner: "how much more productive is it with this buyer patrol ... how many more shops per hour do we see. and how often
+do we get a shop open when it was set up. and if i didn't have the buyer doing patrol but instead put another full
+scraper into patrol do you think that is a net positive in terms of more market share?" Decision 203: :8 Counterfeits
+the buyer, 1+ shops, look 65-95 s after the first sighting (half the 160 s revisit). 26 scrapers, 15,078 room visits/h.
+
+- The patrol: 126 stops/h, 3.0 rooms a stop, 26 s a stop, busy 92% of the time (always a stop due), 3 cut by an order.
+  403 room visits/h (2.7% of the fleet's) read 142 shops/h first (6.0% of the 2,240/h new-shop reads): 2.5x a scraper's
+  yield a room. It reads them a median 76 s (quartiles 61-93) before the room's next scraper visit. Pace like a
+  scraper's: 6.0 s a room, 13 s a channel change (scrapers 5.0 s, 14 s).
+- Set-up shops at the look: 60-100 s after the first sighting 28.5% open, 63% still being set up, 8% gone (scrapers' look
+  at 140-200 s: 45.5% open). Gain per set-up shop by the look's age (open-share curve above, next scraper visit at
+  160 s): best at 70-80 s, 0.8 at 100 s, 0.6 at 120 s, the same at L = 1.5-3 min: half the revisit is the right time.
+- Deals (6 h): set-up shops are 72% of new shops and hold 8.6 deals per 1,000 (1.3k profit a shop) vs 6.0 (0.9k) in
+  shops that appeared between visits: the patrol's shops are worth ~1.09x the average new shop.
+- Value (opening uniform between two visits, deal life L exponential; 53% seen in time at L = 2 min, live ~59% by count):
+  the patrol's 70 shops read first gain 23.5 shop-equivalents in 1,206 new shops = +1.95 pts of deals seen in time
+  (1.6-2.2 at L = 1.5-3 min), ~+2.1 with the set-up shops' deal density. One scraper on the full pass: +-1.1 pts (gaps x
+  26/27 or 26/25). The buyer's patrol is worth ~2 scrapers, for nothing (the buyer was idle).
+- Instead of the buyer's patrol, a scraper on patrol (100% busy, no orders: ~1.13x the buyer's patrol, ~+2.4): one of
+  the 26 taken off the full pass +2.4 - 1.1 = +1.3 pts, 0.8 below the buyer's patrol; a new 27th scraper on patrol +2.4,
+  0.3 above it. Both together: a 27th scraper on the full pass +1.1 more, as a second patroller ~+1.6-1.8 more (the
+  replay's second patroller, section 4, was ~75% of the first).
+- Deal flow, last 24 h: 234 orders from reads (29.1M expected, 207 bought) and 148 offers sold before we read them
+  (29.6M at our list): 1 pt ~ 0.6M a day of deal profit seen, ~4 deals.
+
+Not modeled / not checked: 31 min of one buyer (70 shops read first, 2 orders, both bought, 223k expected: the model
+expects ~0.4); how the patrol moves the buyer's order trips (it starts them from wherever it is); a second patroller's
+stops (fewer due shops each) only by the old replay.
