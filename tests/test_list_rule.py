@@ -51,6 +51,7 @@ store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")
 store._live_factors = lambda: None
 store.traded_names = lambda: {"Steely Throwing Knives": STEELY, "Dear Scroll": SCROLL, "Cheap Scroll": CHEAP}
 store.SELL_NX = True
+store.REVIEW_FAIR = float("inf")   # (the 15M Steely set listed here: the 2.5M review hold has its own checks, test_store_plan)
 feed = {STEELY: {"item_id": STEELY, "fair": 15_000_000}, SCROLL: {"item_id": SCROLL, "fair": 500_000},
         CHEAP: {"item_id": CHEAP, "fair": 50_000}}
 inv = {"use": [{"slot": 0, "name": "Steely Throwing Knives", "count": 1, "why": "ok", "item_id": STEELY},

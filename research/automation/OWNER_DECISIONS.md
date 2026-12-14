@@ -2172,3 +2172,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      once is enough); note_record labels it as a refusal is, sent to the server (every PC, an order's buyer, the Fair
      tab). The 14 not labelled yet were sent to the server by hand at 18:45 (every running PC reads them within 2 min).
      Bought and held: those two (109k), left out of every store.
+206. **Nothing of 2.5M+ fair is listed until the owner reviews it (2026-12-13 ~22:00 CST, HOME-1).** Steel Slain (WATK 46)
+     listed at its fair 10,599,999, a sales median 9 days stale, beside other offers of 13.9M+ and sold in minutes. Owner:
+     "just don't sell anything that is 2.5mil+ in fair value. Until I reviewed it. Add that into the logic"; asked
+     equipment only or everything (Steely 12.3M and Ilbi 2.97M star sets, a 6.8M scroll and 9 NX pieces were 2.5M+ in
+     the feed): "Everything". store.plan: a listing whose fair (an equipment copy's price before the 30-min cut) is
+     REVIEW_FAIR 2,500,000 or more is held, not listed, until the trader's config.local.json "reviewed" names it (an
+     equipment copy by its serial, else the item id) with a price to list at, or null for the usual price. Was listed
+     at fair like anything else. PC side only (the traders, from their next start); the 1.5 h listing rule and the bid
+     cap on list fair were not built.
