@@ -213,7 +213,9 @@ if not already_open:
     # (the server's lowest other offers of the last 30 minutes, asked once per set-up, for list_rule's price from 300k of
     #  fair; owner, 2026-12-09. No answer: every price at fair, as before. Each set-up's line: logs/list_rule.jsonl)
     _lows = store.list_lows(inventory)
-    listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids(), lows=(_lows or {}).get("lows"))
+    spares = []   # (the plan's next for the slots: one the game refuses for good leaves its slot to them, store.top_up)
+    listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids(), lows=(_lows or {}).get("lows"),
+                                 spares=spares)
     store.note_list_rule(listings, _lows)   # (no note_plan: the store is named already; a later relist named by this
     #                                         plan listed what it didn't, owner 2026-12-11: "it should just be named items")
     lap("feed fetched, plan made")
@@ -288,6 +290,21 @@ if not already_open:
             elif tries[e["name"]] <= LISTING_RETRIES:
                 todo.append(e)
                 print(f"   {e['name']}: tried again after the others ({tries[e['name']]} of {LISTING_RETRIES})", flush=True)
+            if store.FULL_SAID not in why:
+                # (a listing given up for good: its slot to the plan's next, owner 2026-12-13: "why did brahma's last
+                #  shop only list 17 items and not 18. fix that"; found again in its tab read now, as after a failure)
+                new = store.top_up(todo, spares, len(listings) - len(added) - len(todo),
+                                   {e["item_id"]} if store.UNTRADABLE_SAID in why else set(), no_nx=bool(store.nx_waiting()))
+                if new:
+                    now = {t: store.read_tab(hwnd, t) for t in {r["tab"] for r in new}}
+                    store.LAST_TAB[0] = None
+                    todo, lost = store.find_again(todo, now)
+                    for r in new:
+                        print(f"   {r['name']} x{r['count']} at {r['price']:,}: listed in the slot left free"
+                              + (" (not found in its tab now: skipped)" if r in lost else ""), flush=True)
+                    for r in lost:
+                        if r not in new:
+                            print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
         moved_by_miss = store.MISS_MOVED[0] if not ok else False
         if not ok and todo and moved_by_miss is False:
             lap("the inventory unchanged by the failure: not read again")

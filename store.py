@@ -1251,7 +1251,7 @@ def _end_nx_first(held, at):
               flush=True)
 
 
-def plan(inventory, feed, buys, listed=(), split=(), lows=None):
+def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
     the buyer's average cost where it bought it; an Equip tab's piece by its own copy's fair (equip_fair; owner,
@@ -1264,7 +1264,9 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
     again after a stop), their units off what was bought and their rows off the SLOTS. lows: the server's lowest other
     offers by key (list_lows(...)["lows"]; the store's set-up brings them) for list_rule's price from 300k of fair; None
-    (a count, a report, no answer): every price as before, at fair. Returns (listings, notes)."""
+    (a count, a report, no answer): every price as before, at fair. spares: a list given, filled with what comes next
+    for the slots, in their order (top_up: a listing the game refuses for good leaves its slot to the next). Returns
+    (listings, notes)."""
     # (never an item we know can't be traded: the game refused it, its tooltip says so, or its shop record does; this
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
@@ -1479,6 +1481,8 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
         notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
     for e in npc_[left:]:
         notes.append(f"{e['name']}: not listed (bought to sell to an NPC: only in slots nothing else needs): sold to the NPC")
+    if spares is not None:   # (the next for a slot left free: the same order the slots were filled in)
+        spares += rest[slots:] + gear[room:] + npc_[left:]
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
@@ -1487,10 +1491,34 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None):
     # should all just get listed at the very bottom and end. so it goes equip+stars, nx, scrolls, etc"); the summoning
     # sacks just above the scrolls (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above scrolls. not under
     # it": Brahma's Black Sacks: Mano and Stumpy were shown under its 15 scrolls; OWNER_DECISIONS 197)
-    lo, hi = trade_items.STAT_SCROLL_IDS
-    chosen.sort(key=lambda e: (0 if is_gear(e) else 1 if e["kind"] == "NX" else 2 if trade_items.is_sack(e["item_id"])
-                               else 3 if lo <= e["item_id"] <= hi else 4, -e["price"], -e["proceeds"]))
+    chosen.sort(key=store_order)
     return chosen, notes
+
+
+def store_order(e):
+    """A listing's place in the store's list (plan, top_up): equipment and stars, NX, sacks, stat scrolls, the rest; each
+    the dearest first."""
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    return (0 if is_gear(e) else 1 if e["kind"] == "NX" else 2 if trade_items.is_sack(e["item_id"])
+            else 3 if lo <= e["item_id"] <= hi else 4, -e["price"], -e["proceeds"])
+
+
+def top_up(todo, spares, free, dropped_ids=(), no_nx=False):
+    """A store being filled whose listing the game refused for good (owner, 2026-12-13: "why did brahma's last shop only
+    list 17 items and not 18. fix that": its Sky Blue Laced Cap, "This item is unavailable to trade with others.", left
+    the 18th slot empty): up to free of plan's spares (its next for the slots, in order), none of dropped_ids (the
+    refused item's other copies) nor, with no_nx (the game's first-NX-charge wait), an NX piece, each put in todo at its
+    place in the store's list (store_order). Takes them off spares; returns the ones added."""
+    added = []
+    while free > len(added) and spares:
+        e = spares.pop(0)
+        if e["item_id"] in dropped_ids or (no_nx and is_nx_listing(e["tab"], e["item_id"])) or any(
+                r["tab"] == e["tab"] and r["slot"] == e["slot"] for r in todo):
+            continue
+        k = next((i for i, r in enumerate(todo) if store_order(r) > store_order(e)), len(todo))
+        todo.insert(k, e)
+        added.append(e)
+    return added
 
 
 def list_order(e, nx_tier=3):

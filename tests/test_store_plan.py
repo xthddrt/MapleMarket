@@ -613,6 +613,30 @@ def _star_sets():
 
 checks += _star_sets()
 
+# ---- a slot the game refused for good goes to the plan's next (owner, 2026-12-13: "why did brahma's last shop only list
+#      17 items and not 18. fix that": its Sky Blue Laced Cap, "This item is unavailable to trade with others.")
+_sp = []
+_ch, _ = store.plan(_two, _fs, [], spares=_sp)
+checks.append(("the plan's spares: what didn't make the 18 slots, in the slots' order (the 7 other scrolls, then the 20 NX)",
+               ([e["tab"] for e in _sp[:7]], [e["tab"] for e in _sp[7:]].count("deco"), len(_sp),
+                {e["name"] for e in _sp} & {e["name"] for e in _ch}), (["use"] * 7, 20, 27, set())))
+_todo, _next = list(_ch[5:]), _sp[0]
+_new = store.top_up(_todo, _sp, 18 - 4 - len(_todo))   # (4 added, the 5th refused for good, 13 still to list)
+checks.append(("... one refused for good: the next scroll takes its slot, at its place in the store's list, off the spares",
+               ([e["name"] for e in _new], len(_todo), [store.store_order(e) for e in _todo] == sorted(store.store_order(e) for e in _todo),
+                _next in _sp, len(_sp)), ([_next["name"]], 14, True, False, 26)))
+checks.append(("... no slot free: nothing added", (store.top_up(list(_ch), list(_sp), 0)), []))
+_sp2 = []
+store.plan(_two, _fs, [], spares=_sp2)
+_first, _second = _sp2[0], _sp2[1]
+checks.append(("... the refused item's other copy never takes the slot (the next one does)",
+               [e["name"] for e in store.top_up(list(_ch[1:]), list(_sp2), 1, {_first["item_id"]})], [_second["name"]]))
+_nxs = [e for e in _sp2 if e["tab"] == "deco"]
+checks.append(("... during the first-NX-charge wait no NX takes it", store.top_up(list(_ch[1:]), list(_nxs), 1, no_nx=True), []))
+_t = list(_ch[1:])
+store.top_up(_t, list(_nxs), 1)
+checks.append(("... an NX piece goes ahead of the scrolls in the store's list", (_t[0]["tab"], len(_t)), ("deco", 18)))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
