@@ -2,7 +2,7 @@
 seller accounts (status, mesos, holdings, hours online and with real input), every buy order with its packet verdict
 (buyer_report.py on each buyer PC), our flips' realized profit, and the market's edge against ours. Served by
 central_server.py (/buyers, /api/buyers, /api/buyers/chart, POST /api/buyers/report, /api/buyers/todo). Standard library
-plus buy_rule, equip_feed, trade_items and fair_item.
+plus pricing, equip_feed, trade_items and fair_item.
 
 Market edge (owner: "every single shop and offer and sale we saw, if it was something that we would have bought, it is
 recorded ... with profits assuming it sold at what we would have listed it for"): the scraper judges every slot of a
@@ -10,7 +10,7 @@ shop it reads, sold ones too, by the buy rule as it reads it: one it takes is a 
 we read it, or skipped on the scraper, with why) sent the same way at the same moment (buyer.no_order; owner,
 2026-12-09: "when we scan a shop it should immediately tell us a buy order or no-order and have them share a path";
 was: a server pass over the uploaded shops, edge_update, minutes late). The no-orders are kept in edge.db's offers
-(no_orders). Profit = what our store would net at its list price less the price (buy_rule.list_profit). Ours: our
+(no_orders). Profit = what our store would net at its list price less the price (pricing.profit). Ours: our
 bought orders; the market's: the offers seen sold that weren't ours; left: the rest (still up, or taken down unsold).
 A listing that came and sold between two scraper visits is never seen.
 
@@ -84,8 +84,9 @@ def no_trip(result):
         return "too_old"
     if r.startswith("skipped: over the line"):   # (the server's low-offer line: central_server._judge_order)
         return "over_line"
-    if r.startswith("skipped: over the bid at our cut list"):   # (the stores' 30-min cut on the bid: central_server._list_cut)
-        return "list_cut"
+    if r.startswith(("skipped: not a buy at our list price", "skipped: over the bid at our cut list")):
+        return "list_cut"   # (the server's own ask of the buy rule at the price our store would list at, the cut
+        #                     included: central_server._rule; the second wording: before 2026-12-14)
     if r.startswith("skipped") or "passed" in r or "login" in r or "declined" in r:
         return "not_tried"
     return None
@@ -616,7 +617,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
     reports = apply_transfers(reports)   # (items handed between our accounts: TRANSFERS)
     # (purpose: "npc" a lot bought to sell to an NPC, "shop" an offer at half the minimum in a shop whose offers bring
-    #  buy_rule.SHOP_MIN together, owner 2026-12-10 decision 165; an older table has no column)
+    #  a set total together, owner 2026-12-10 decision 165, off since decision 201; an older table has no column)
     have = {r[1] for r in ops.execute("PRAGMA table_info(buy_orders)")}
     purpose = "o.purpose" if "purpose" in have else "NULL"
     # (shop_closed_s: its shop went this long after the scraper was in it, seen from the room (central_server.order_closes;
@@ -741,19 +742,23 @@ def never_bought(iid, why=None, untradable=()):
     return trade_items.not_traded(iid) or iid in untradable or (why or "").endswith("never bought")
 
 
+# The tab's item groups (central_server._group_of: trade_items.tradeable_ids' words) as pricing.KINDS' rows
+PRICING_KIND = {"equipment": "Equipment", "NX": "NX", "stat scroll": "Scroll", "stars": "Stars"}   # (the rest: "Etc")
+
+
 def rule_skips(r, central=None, table=None):
     """True for a Trades row the buy rule as it stands would not take (owner, 2026-12-14: "Yes, filter them", after
     OWNER_DECISIONS 208 raised equipment to 3 identical sales and 80,000 a copy while rows judged before it, and orders
     from PCs still on older code, stayed on the tab): one unit at r["each"] brings under its kind's minimum profit at our
-    list (buy_rule.lot_pays at r["fair"]), or an equipment copy whose identical copies have under equip_feed.IDENT_MIN
+    list price r["fair"] (pricing.KINDS), or an equipment copy whose identical copies have under equip_feed.IDENT_MIN
     sales by other sellers on the buyers' table (central, table: its stats by its serial; not known: kept).
     r: kind (group_of's), item_id, fair, each, serial, seller.
     shortcut: the table and minimums as of now, not the row's time: a group that reaches IDENT_MIN shows its rows again."""
-    import buy_rule
     import equip_feed
+    import pricing
     kind = r.get("kind")
-    if r.get("fair") and r.get("each") and not buy_rule.lot_pays(False, r["fair"], r["each"], item_id=r.get("item_id"),
-                                                                  nx=kind == "NX", equip=kind == "equipment"):
+    if r.get("fair") and r.get("each") and (pricing.profit(r["fair"], r["each"])
+                                            < pricing.KINDS[PRICING_KIND.get(kind, "Etc")]["min_profit"]):
         return True
     if kind != "equipment" or not table or central is None or not r.get("serial"):
         return False
@@ -804,7 +809,7 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
     The market is everything we would buy (owner, 2026-12-05: "the market edge should be based on everything that we
     would buy"): the page adds these to our orders, leaving out the orders and no-orders the low line refuses (owner,
     2026-12-09: "anything that is considered market edge should be things we would trade")."""
-    import buy_rule
+    import pricing
     now = now or time.time()
     lo = iso(now - hours * 3600)
     ordered = {offer_key(seller, iid, price / max(bundle or 1, 1), serial) for seller, iid, price, bundle, serial in ops.execute(
@@ -826,11 +831,11 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
             lows = json.loads(lows) if lows else None
         except ValueError:
             lows = None
-        if isinstance(lows, dict) and lows.get("list"):   # (the price our store would have listed it at: central_server._list_cut)
+        if isinstance(lows, dict) and lows.get("list"):   # (the price our store would have listed it at: central_server._rule)
             fair = lows["list"]
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
                           "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,
-                          "lows": lows, "profit": round(buy_rule.list_profit(fair, each, u)) if fair else 0})
+                          "lows": lows, "profit": round(pricing.profit(fair, each, u)) if fair else 0})
     unordered.sort(key=lambda r: r["first_seen"], reverse=True)
     return {"unordered": unordered, "since": _meta(edge, "since")}
 

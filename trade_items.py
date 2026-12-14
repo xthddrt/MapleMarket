@@ -60,10 +60,6 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
 # don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
 # (central_server.HOLD_IDS, the same ids, for the retired swap).
-# Bought at any fair, under a stackable's 10,000 minimum (buy_rule.min_fair_ok; owner, 2026-12-05): its fair (~3,300) is
-# under it, the profit an offer must bring (buy_rule.MIN_PROFIT) decides. Kept off the not-traded list (owner, 2026-12-06: "add back
-# black crystore ore from non-traded list").
-ANY_FAIR = {4020008: "Black Crystal Ore"}
 # (owner, 2026-12-08: "lets put a few items on the buy and hold list": the top pieces of each fashion crate by fair; both
 #  White Label Ring ids, the crate's 1112222 and 1112100, share the name; 2026-11-19 the list was emptied)
 HOLD_IDS = {

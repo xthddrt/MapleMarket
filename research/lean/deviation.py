@@ -1,6 +1,7 @@
 """The Deviation tab (research/optimize/export_deviation.py: its rule, its file) from the lean refresh's own pieces: the
-Fair tab's table and lines just made (fair.py's files), the items ever listed more than one to a slot and each item's
-10th sale kept between runs, the last WINDOW_H hours' listings by the scans' time index. The same rows in the same file.
+Fair tab's table and lines just made (fair.py's files), the items ever listed more than one to a slot and the sale
+of each item that made it enough for the buy rule (XD.min_sales) kept between runs, the last WINDOW_H hours' listings by
+the scans' time index. The same rows in the same file (XD.row, XD.meta_of).
 """
 import bisect
 import json
@@ -14,10 +15,8 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 for _p in (os.path.join(os.path.dirname(HERE), "optimize"), REPO):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-import export_deviation as XD  # noqa: E402  (its constants and item kinds; stdlib only)
+import export_deviation as XD  # noqa: E402  (its constants, item kinds, rows and meta; stdlib and pricing.py only)
 import sales_fair as fair  # noqa: E402  (its state's meta, rnd, an item's line)
-
-BR = XD.BR
 
 
 def _stackable(db, st):
@@ -32,9 +31,10 @@ def _stackable(db, st):
              if c in ("Etc", "Use", "Setup") and str(m) not in ("1", "1.0")} | seen)
 
 
-def _tenth_sale(db, st):
-    """{item: when its MIN_SALES-th sale was seen (ms)} of the items that have that many: an offer is shown only when its
-    item had MIN_SALES sales known before it. Kept, with the sale times of the items still under that many; only the sales
+def _tenth_sale(db, st, kinds):
+    """{item: when the last sale its kind needs was seen (ms)} of the items that have that many (XD.min_sales of its
+    pricing kind, kinds: XD.rule_kinds; the 10th until 2026-12-13, hence the name): an offer is shown only when its item
+    had that many sales known before it. Kept, with the sale times of the items still under that many; only the sales
     added since the last run are read."""
     t10 = {int(k): v for k, v in fair.meta(st, "d_tenth", {}).items()}
     few = {int(k): v for k, v in fair.meta(st, "d_few", {}).items()}
@@ -43,10 +43,10 @@ def _tenth_sale(db, st):
                                    (last,)):
         last = max(last, sid)
         if iid not in t10:
-            v = few.setdefault(iid, [])
+            v, need = few.setdefault(iid, []), XD.min_sales(kinds.get(iid, XD.UNKNOWN_KIND))
             v.append(XD.iso_ms(at))
-            if len(v) >= BR.MIN_SALES:
-                t10[iid] = sorted(v)[BR.MIN_SALES - 1]
+            if len(v) >= need:
+                t10[iid] = sorted(v)[need - 1]
                 del few[iid]
     for k, v in (("d_tenth", {str(k): v for k, v in t10.items()}), ("d_few", {str(k): v for k, v in few.items()})):
         fair.set_meta(st, k, v)
@@ -59,9 +59,9 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
     buy = {int(i) for i in XD.trade_items.buy_ids(db)}
     stack = _stackable(db, st)
     XD.stackable = lambda _db: stack
-    fi = XD.items(db, buy)
+    kinds = XD.rule_kinds(db)
+    fi = XD.items(db, buy, kinds)
     untr = {r[0] for r in db.execute("SELECT item_id FROM nx_trade_reads GROUP BY item_id HAVING max(untradable) = 1")}
-    mf = dict(BR.SAVED)
     last = db.execute("SELECT scanned_at FROM scans ORDER BY id DESC LIMIT 1").fetchone()[0]
     since = (datetime.fromisoformat(last) - timedelta(hours=hours)).isoformat()[:16]
     since_ms = XD.iso_ms(last) - int(hours * 3600 * 1000) - 60_000
@@ -86,7 +86,7 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
             offers[(seller, iid, each)] = [scan, t, m, name, expires, units]
         elif o[0] == scan:
             o[5] += units
-    t10 = _tenth_sale(db, st)
+    t10 = _tenth_sale(db, st, kinds)
     lines = {}
     seen = ([(iid, each, v, 0) for (seller, iid, each), v in offers.items()]
             + [(iid, each, v, 1) for iid, each, v in XD.sales_seen(db, last, hours, since, fi, untr)])   # (the sold rows)
@@ -99,7 +99,7 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
             if not was_sold:
                 timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
-        kind, F = r["kind"], float(r["fair"])
+        F = float(r["fair"])
         if iid not in lines:
             pts = fair.line_since(fair_out, iid, since_ms)
             L = [(int(a), float(f), math.log10(h / f)) for a, f, lo, h in pts if f and h and f > 0 and h > f]
@@ -108,18 +108,9 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
         k = bisect.bisect_right(at, XD.iso_ms(t)) if L else 0
         if k:
             _, F, sig = L[k - 1]
-        sell = BR.store_price(F, BR.LIST_AT)   # (what our store lists at: LIST_AT x fair, rounded down)
-        out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
-                    round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
-                    round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
-                    round(BR.new_nx_share(r.get("new_seen"), XD.iso_ms(t)), 3), was_sold])
+        out.append(XD.row(t, m, name, r, each, F, sig, units, was_sold))
     out.sort(key=lambda x: x[6])
-    meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
-            "n_sold": sum(x[-1] for x in out),
-            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "live_curve": XD.live_curve(),   # (each kind's, the owner's Etc items' "E" too)
-            "live_min": XD.LIVE_MIN, "fee": mf["fee"]}
-    return {"meta": meta, "cols": XD.COLS, "rows": out, "timed": timed}
+    return {"meta": XD.meta_of(out, since, last, hours), "cols": XD.COLS, "rows": out, "timed": timed}
 
 
 def write(db, st, fair_out, out):

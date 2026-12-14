@@ -530,7 +530,7 @@ def selfcheck():
     for turned_down in ("not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)",   # (5103)
                         "an equipment copy bringing 10,206 at our list (at 8,999, fair 19,800), under 40,000: not worth "
                         "a trip", "a throwing-star set at 84% of fair (3,222,222, fair 3,837,042): stars are bought only "
-                        "at 60% of fair or under for now (buy_rule.STAR_CEILING)"):
+                        "at 60% of fair or under for now (the star ceiling of 2026-12-08)"):
         o["result"] = turned_down   # (the buyer's own no before a trip: not tried, never a missed buy, buyers.TURNED_DOWN)
         assert judge(o, [])["verdict"] == "not_tried", turned_down
     # own_buy: Illusionists in TwilySpark's shop, 2026-12-07 00:35 (slots from 0): the Syringe (slot 4) first, the

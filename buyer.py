@@ -17,22 +17,15 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger, the S-curve: a unit is bought at or
-under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's Etc items,
-trade_items.is_etc, on their own Etc curve: buy_rule.S_CURVE_ETC), a stackable only at a fair of
-buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26), and an
-offer of any kind only when one unit brings buy_rule.min_profit or more at our list (owner, 2026-12-03; per unit by
-kind since 2026-12-10, OWNER_DECISIONS 163 and 168; equipment too, its table's sell price as the fair): NX 20,000,
-equipment and star sets 80,000, the rest 40,000. An NX piece: 1; a stat scroll: the whole offer. The same answer
-on every PC. Equipment: equip_feed.decide, the Equipment tab's rule on a copy's identical sales (owner, 2026-11-21).
+THE BUY RULE is pricing.py's, the same for every kind and on every PC: an offer is a buy when its price each is at or
+under the bid, the lower of cap x our list price (x the chance it sells, an equipment copy's) and what leaves the
+kind's minimum profit a unit after the fee; a new item's list price is cut first; nothing is bought before the kind's
+sales are known. An item: pricing.units on its feed row (the whole offer of a stackable, one of anything else). An
+equipment copy: equip_feed.decide on the sales of identical copies. The scraper asks it for every offer it reads
+(on_page), the server for every order (central_server._judge_order, with the lowest other offers only it holds), and
+the buyer once more before the trip (order_units).
 
-An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
-(owner, 2026-10-11).
-
-Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
-offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the feed's stock_cap
-when it has one (owner, 2026-10-11: no stock limit, stock_cap None; strategy.CAP_FRAC). With one, "held" is what this
-PC bought of it in the last 12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
+Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain.
 """
 import collections
 import json
@@ -48,9 +41,9 @@ import cv2
 import numpy as np
 
 import shop_reader as sr
-import buy_rule
 import equip_feed
 import equip_value
+import pricing
 import sync_client
 import mem_trim
 
@@ -78,29 +71,16 @@ TEST_ORDERS = []          # the money account's test orders of the current trip 
 ORDERS = []               # the trip's real orders the fast way couldn't reach: bought as the room is read (_orders)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
-# Equipment (owner, 2026-11-21: "whatever those logic would have said to bought we buy and rest we dont"): the Equipment
-# tab's rule (equip_feed.py) on its price table (/api/equip-feed). EQUIP_LIVE: on (owner, 2026-11-25: "make sure
-# equipment buying logic is also turned on. i want to be buying equipments as well that hit buy trigger"); False:
-# decided and logged (logs/would_buy.jsonl, "equip") but never bought nor sent as an order, as from 2026-11-21. Both the
-# PC that sends the order and the buyer need it on. Our own store doesn't list equipment yet (store.STOCK_TABS).
-EQUIP_LIVE = True
 _equip = {"table": None, "pulled": 0.0}
-# Any piece (not stackable: equipment, an NX piece, a set of stars) is a buy only at a fair of this or more, as the
-# Equipment tab's rule has it (owner, 2026-11-25: "anything that is not a stackable needs fair of 40k or more to be
-# considered a buy trigger"; Subi Throwing Stars at 100, fair 316, cost Brahma a store close and a trip for ~650)
-# A stackable's minimum is the rule's own: buy_rule.STACK_MIN_FAIR, 10,000 (owner, 2026-11-26).
-PIECE_MIN_FAIR = buy_rule.PIECE_MIN_FAIR   # 40,000: an NX piece's or a star set's least fair worth a trip (equipment's
-                                           # own: equip_feed.MIN_FAIR, 100,000 since 2026-12-09)
-_held = {}                # item_id -> units that would have been bought this run (dry run)
 # Bought to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
 # trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
 # an item we don't trade (not NX, a stat scroll or stars, not an equipment copy the Equipment tab prices) is a buy when
 # it is at least 25% under its NPC price (NPC_CEILING) and its units bring at least NPC_MIN_PROFIT more at the NPC than
 # they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 100,000 at the NPC, at half price
 # 50,000, and a lot worth 25,000 or less there is never a buy. 25,000 since 2026-12-10 ~17:00 (OWNER_DECISIONS 163; 50,000
-# that afternoon, 162). 15,000 from 2026-12-10 morning, with buy_rule.MIN_PROFIT (owner:
+# that afternoon, 162). 15,000 from 2026-12-10 morning, with the buy rule's minimum profit then (owner:
 # "increase minimum profit needed from 10k to 15k for all buy order across everything"; OWNER_DECISIONS 161). 10,000 from
-# 2026-12-07, with buy_rule.MIN_PROFIT (owner:
+# 2026-12-07, with the buy rule's then (owner:
 # "lets set NPC trip to 10k as well"; OWNER_DECISIONS 95). 15,000 from 2026-12-03 ("add it for npc trips too. need 15k
 # min"; OWNER_DECISIONS 81: of the 18 such orders of 2026-11-27 to 12-04, 3 brought under 15,000, 34k together). 10,000
 # from 2026-11-26: "for npc buy triggers lets
@@ -129,29 +109,6 @@ def game_name(item_id, name=None):
             for e in entries:
                 _GAME_NAME.setdefault(e[0], n)
     return _GAME_NAME.get(item_id, name) if item_id is not None else name
-
-
-def rule_params():
-    """The buy rule's parameters: always buy_rule.SAVED (owner, 2026-10-17: "no fall back on any old rules, we only use
-    the parameters discussed"; the feed's mesos_filter, factors and buy_limit no longer decide anything)."""
-    return dict(buy_rule.SAVED)
-
-
-def live_factors():
-    """The feed's factors (OWNER_DECISIONS 27), or None: the feed pulled if due (the store prices by them too)."""
-    feed()
-    return (_feed["meta"] or {}).get("factors")
-
-
-def trading_mesos(mf):
-    """M: this PC's config.local.json "trading_mesos", else the feed's (strategy.TRADING_MESOS)."""
-    try:
-        v = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("trading_mesos")
-        if v:
-            return float(v)
-    except (OSError, ValueError):
-        pass
-    return float(mf["trading_mesos"])
 
 
 ORDERS_RUNNER = False   # True only in a buy-order runner (task_runner.py --orders-only, the order scripts in tests/): the one
@@ -210,67 +167,49 @@ def stock_held(item_id):
 
 
 def order_units(order):
-    """(units the buy rule takes of a buy order's offer with this PC's own stack, why) before going for it: the
-    sending PC decided too; 2026-10-12 08:00: two orders
-    travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
-    None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
-    # (an order of purpose "shop": an offer under its kind's minimum a unit, sent for its shop's total, buy_rule.SHOP_MIN:
-    #  taken at buy_rule.SHOP_SHARE of the minimum; the shop's total isn't asked again, owner 2026-12-10: "if some are gone
-    #  you still buy what you agreed to go buy")
-    share = buy_rule.SHOP_SHARE if order.get("purpose") == "shop" else 1.0
-    know_item(order.get("item_id"))
-    if order.get("item_id") is not None and is_equip(order["item_id"]):
-        if not EQUIP_LIVE:
-            return 0, "equipment buying is off (buyer.EQUIP_LIVE)"
-        if order.get("fair") and order.get("price") and not buy_rule.lot_pays(False, order["fair"], order["price"], equip=True,
-                                                                               share=share):
-            return 0, (f"an equipment copy bringing {buy_rule.list_profit(order['fair'], order['price']):,.0f} at our list "
-                       f"(at {order['price']:,}, fair {order['fair']:,.0f}), under "
-                       f"{buy_rule.min_profit(equip=True, share=share):,.0f}: not worth a trip")
-        return None, "equipment: the Equipment tab's rule decided it on the sending PC"
-    if order.get("item_id") is not None and not traded(order["item_id"]):
+    """(units the buy rule takes of a buy order's offer, why) before going for it. The server judged it already (the one
+    judge of every order, with the lowest other offers: central_server._judge_order); this asks the same rule
+    (pricing.py) once more on this PC's own feed, at the list price the order carries when that is lower (the server's
+    cut). None when the rule can't be applied here (no fresh feed, an unknown item): go."""
+    iid = order.get("item_id")
+    know_item(iid)
+    if iid is not None and (order.get("purpose") == "npc" or (not is_equip(iid) and not traded(iid))):
+        # (bought to sell to an NPC: the NPC rule, whatever the item; an equipment copy too, 2026-12-14: its NPC orders
+        #  were judged by the equipment rule here, and two of three turned down)
         units, each = int(order.get("units") or order["bundle_size"]), order["price"] / order["bundle_size"]
-        if npc_buy(order["item_id"], each, units):   # (an item we sell to an NPC: npc_buy)
+        if npc_buy(iid, each, units):   # (an item we sell to an NPC: npc_buy)
             return units, "a buy to sell to an NPC"
-        return 0, (f"not a buy to sell to an NPC ({units} x {each:,.0f}, NPC {npc_price(order['item_id']):,})"
-                   if npc_price(order["item_id"]) > 1 else
+        return 0, (f"not a buy to sell to an NPC ({units} x {each:,.0f}, NPC {npc_price(iid):,})"
+                   if npc_price(iid) > 1 else
                    "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)")
-    if order.get("item_id") is not None and sr.ITEM_IS_CASH.get(order["item_id"]):
+    if iid is not None and sr.ITEM_IS_CASH.get(iid):
         import nx_trade
-        if nx_trade.untradable(order["item_id"]):
+        if nx_trade.untradable(iid):
             return 0, "an NX item untradable after a transaction (its record in the shop's packet, or its tooltip): never bought"
     items = feed()
-    mf = rule_params() if items is not None else None
-    row = items.get(order.get("item_id")) if items else None
-    if row is not None:   # (our list price, the bid's and the profit's: buy_rule.list_fair, OWNER_DECISIONS 212)
-        row = dict(row, fair=buy_rule.list_fair(row))
-    if mf is None or row is None or row["kind"] == "equip piece" or not order.get("price") or not order.get("bundle_size"):
+    row = items.get(iid) if items else None
+    if not order.get("price") or not order.get("bundle_size"):
         return None, "the rule can't be applied here"
-    if row["kind"] != "stackable" and (row.get("fair") or 0) < PIECE_MIN_FAIR:
-        return 0, f"a piece with fair {row['fair'] or 0:,.0f}, under {PIECE_MIN_FAIR:,}: not worth a trip"
-    each = order["price"] / order["bundle_size"]
-    stackable = row["kind"] == "stackable"
-    if not buy_rule.min_fair_ok(stackable, row.get("fair"), order.get("item_id")):   # (said plainly: a PC on older code sent it)
-        return 0, f"a stackable with fair {row['fair'] or 0:,.0f}, under {buy_rule.STACK_MIN_FAIR:,}: not worth a trip"
-    fair = buy_rule.trigger_fair(row)   # (a new item's is cut: buy_rule.NEW_CUTS)
-    if not fair and row.get("fair"):   # (buy_rule.traded_enough: not NX, sales N x fair at most 1M)
-        return 0, (f"sales N {row.get('s_n') or 0:.2f} x fair {row['fair']:,.0f} at most {buy_rule.TRADED_MIN:,}: "
-                   f"too little traded")
-    lot = int(order.get("units") or order["bundle_size"])
-    nx = buy_rule.is_nx(row)   # (an NX piece: buy_rule.MIN_PROFIT_NX)
-    if not buy_rule.lot_pays(stackable, fair, each, lot, order.get("item_id"), nx=nx, share=share):   # (said plainly: a PC on older code sent it)
-        return 0, (f"a unit bringing {buy_rule.list_profit(fair, each):,.0f} at our list "
-                   f"(at {each:,.0f}, fair {row['fair']:,.0f}), under "
-                   f"{buy_rule.min_profit(nx, order.get('item_id'), share=share):,.0f} a unit: not worth a trip")
-    want = buy_rule.units_trigger(mf, stackable, lot, fair, each,
-                                  trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
-                                                                                       order.get("item_name")),
-                                  item_id=order.get("item_id"), nx=nx, share=share)   # (an Etc item: its own curve, buy_rule.s_curve)
-    if want <= 0 or (stackable and want < order["bundle_size"]):
-        return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
-                   f"{buy_rule.list_profit(row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}"
-                   + (f", {fair:,.0f} for the trigger: a new NX item" if fair != row["fair"] else "") + ")")
-    return want, "the rule buys it"
+    now_ms, each = time.time() * 1000, order["price"] / order["bundle_size"]
+    if iid is not None and is_equip(iid):
+        # (an equipment copy: its list price and its chance are the server's, from the table of identical copies; here
+        #  the same bid on the list price the order carries, the chance taken as 1: what must hold whatever the chance)
+        if not order.get("fair"):
+            return None, "equipment: the server's rule decided it"
+        new = pricing.new_share("Equipment", (row or {}).get("first_seen_ms"), now_ms)
+        why = pricing.why_not("Equipment", order["fair"], each, new=new)
+        if why:
+            return 0, f"not a buy at our list price: {why}"
+        return None, "equipment: the server's rule decided it"
+    if row is None or row["kind"] == "equip piece":
+        return None, "the rule can't be applied here"
+    if order.get("fair"):   # (the list price the server judged on: never above it)
+        row = dict(row, list_fair=min(pricing.row_list_fair(row), order["fair"]))
+    n, why, p = pricing.units(row, int(order.get("units") or order["bundle_size"]), each, at_ms=now_ms)
+    if not n:
+        return 0, (f"not a buy by the rule here (the feed changed since it was sent?): {why}; {each:,.0f} each, our "
+                   f"list price {p['list']:,.0f}")
+    return n, "the rule buys it"
 
 
 def stock_now():
@@ -561,48 +500,14 @@ def npc_buy(item_id, each, units):
     return npc > 1 and each <= NPC_CEILING * npc and units * (npc - each) >= NPC_MIN_PROFIT
 
 
-# THE SHOP BEING READ (buy_rule.SHOP_MIN; owner, 2026-12-10 ~17:30, OWNER_DECISIONS 165): its offers' expected profit
-# (orders sent, and the offers held), and the held ones: under their kind's full minimum a unit but over
-# buy_rule.SHOP_SHARE of it, sent as orders of purpose "shop" once the total comes to SHOP_MIN. key: the shop (channel,
-# room, seller, title); a new shop, or a page 1, starts it again. A shop read from the server's data comes in one call
-# (packet_shop), one read on the screen a page at a time: the held ones are logged as not ordered at the end of each call
-# (DRY_LOG), and again as ordered if a later page brings the shop to SHOP_MIN.
-_SHOP = {"key": None, "total": 0.0, "held": []}
-
-
-def _shop_for(first_slot, room, seller):
-    """The shop being read (_SHOP), started again for a new shop or its first page."""
-    key = (sr.CHANNEL, room, seller, sr.CURRENT_TITLE)
-    if first_slot == 0 or _SHOP["key"] != key:
-        _SHOP.update(key=key, total=0.0, held=[])
-    return _SHOP
-
-
-def _shop_release(shop, room, seller):
-    """The held offers sent as orders (purpose "shop") once the shop's offers bring SHOP_MIN or more together."""
-    if shop["total"] < buy_rule.SHOP_MIN or not shop["held"]:
-        return
-    held, shop["held"] = shop["held"], []
-    for rec, it, row, units, each, held_before, ref in held:
-        _held[it["item_id"]] = _held.get(it["item_id"], held_before) + units
-        rec = {k: v for k, v in dict(rec, shop_total=round(shop["total"]), purpose="shop").items() if k != "_logged"}
-        _log(DRY_LOG, rec)
-        send_order(rec, it, row, units, each, room, seller, ref, purpose="shop")
-
-
-def send_order(rec, it, row, units, each, room, seller, ref, purpose=None):
+def send_order(rec, it, row, units, each, room, seller, ref):
     """A buy order for the money account (orders.py, owner 2026-10-11): only from a shop the crawler opened (its sign
-    point says where it is), never from a test page. purpose: "shop" for an offer bought for its shop's total
-    (buy_rule.SHOP_MIN)."""
+    point says where it is), never from a test page."""
     import orders
     if not orders.sends_orders() or sr.CURRENT_SIGN is None:
         return False
-    o = order_of(rec, it, row, units, each, room, seller, ref)
-    if purpose:
-        o["purpose"] = purpose
-    orders.send(o)
-    print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}"
-          + (f" (the shop's offers bring {rec.get('shop_total', 0):,} together)" if purpose == "shop" else ""), flush=True)
+    orders.send(order_of(rec, it, row, units, each, room, seller, ref))
+    print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
     return True
 
 
@@ -616,7 +521,7 @@ def order_of(rec, it, row, units, each, room, seller, ref):
          "seller_id": sr.CURRENT_SELLER_ID,   # (the owner's account number: the shop by packets)
          "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
          "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
-         "units": units, "buy_limit": decided_limit(rec, row), "fair": row["fair"],
+         "units": units, "buy_limit": rec["buy_limit"], "fair": row["fair"],
          "expected_profit": rec["expected_profit"], "serial": it.get("serial"),
          "low_key": low_key(it, row), "ref_image": ref() if callable(ref) else ref}
 
@@ -872,331 +777,121 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             return tried
     if own_store(seller):
         return 0   # (our other money account's store: never bought from, nor sent as an order)
-    # (an offer this PC sees is never bought here, only sent as an order or logged: buys come from orders alone, owner
-    #  2026-11-24; a buy-order runner that opens a shop for its order buys only that order's offer: _test_orders, buy_order_now)
-    live, keep_trying = False, settings()[1]
-    mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
-    if live and not mesos_confirmed():
-        # (no confirmed reading yet, e.g. a fresh start: read on every page until two agree, so a low balance starts a
-        # swap without waiting for a deal; desk2, 2026-10-13: Thrifty at 102 mesos never asked, its mesos None. Before
-        # the feed check: with a stale feed it never read them and never asked, 2026-10-13 20:42)
-        mesos, mesos_read = checked_mesos(hwnd, anchor), True
-        if mesos is not None:
-            _refused["cost"] = None
-            set_mesos(mesos, "read")
+    # (an offer this PC sees is never bought from the page as it is read: sent as an order, bought on the spot once the
+    #  page is read (the buyer's patrol) or logged; buys come from orders alone, owner 2026-11-24. A buy-order runner
+    #  that opens a shop for its order buys only that order's offer: _test_orders, buy_order_now)
     items = feed()
     if items is None:
         return 0
-    if live and _stopped():
-        note(f"buying stopped: {_stopped()}")
-        return 0
-    n = attempts = 0
+    import orders
+    now_ms = time.time() * 1000
     spot = []   # (the buyer's patrol: what the rule takes, bought on the spot after the page: spot_buy)
-    shop = _shop_for(first_slot, room, seller)
     for it in page:
         if not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
-        half = False   # (over SHOP_SHARE of its kind's minimum a unit, under the whole: bought for its shop's total only)
-        gone = bool(it.get("sold"))   # (sold before we read it: judged the same, a "no order" if the rule takes it)
-        each = it["price"] / it["bundle_size"]
         if it.get("expires_at"):   # (a copy the shop's packet says expires: time-limited, never traded, OWNER_DECISIONS 34)
             continue
-        eq = None
+        gone = bool(it.get("sold"))   # (sold before we read it: judged the same, a "no order" if the rule takes it)
+        each = it["price"] / it["bundle_size"]
+        slot = first_slot + it["position"] + 1
+        available = (it.get("quantity") or 0) or it["bundle_size"]
+        eq, short = None, None
         if is_equip(it["item_id"]):
-            # The Equipment tab's rule (equip_feed.py; owner, 2026-11-21): a copy priced from 3+ identical sales (equip_feed.IDENT_MIN), fair
-            # 100,000+ (equip_feed.MIN_FAIR), at or under its S-curve bid. Time-limited copies never; unread stats never (fail closed).
+            # THE RULE for an equipment copy (equip_feed.decide: pricing.py's steps on the sales of identical copies,
+            # its list price cut while the item is new). Time-limited copies never; unread stats never (fail closed).
             tab = equip_table()
             if tab is None or not it.get("stats_checked"):
                 continue
-            ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
+            ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"),
+                                            first_seen_ms=(items.get(it["item_id"]) or {}).get("first_seen_ms"))
             if not ok and eq is None and not gone:   # (a copy the Equipment tab doesn't price: one we don't trade)
-                npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
-            # (a new item: its bid and fair cut by the hours since its first sale, the feed's; buy_rule.NEW_CUTS)
-            share = buy_rule.new_share("Equipment", ((items or {}).get(it["item_id"]) or {}).get("first_seen_ms"),
-                                       time.time() * 1000)
-            if ok and each > eq["bid"] * share:
-                ok, why = False, f"a new item: over the bid cut {(1 - share) * 100:.0f}% to {eq['bid'] * share:,.0f}"
-            if ok and not buy_rule.lot_pays(False, eq["sell"] * share, each, equip=True):   # (buy_rule.MIN_PROFIT_TOP)
-                if buy_rule.lot_pays(False, eq["sell"] * share, each, equip=True, share=buy_rule.SHOP_SHARE):
-                    half = True   # (counted toward its shop's SHOP_MIN)
-                else:
-                    ok, why = False, (f"brings {buy_rule.list_profit(eq['sell'] * share, each):,.0f} at our list, under the "
-                                      f"{buy_rule.min_profit(equip=True, share=buy_rule.SHOP_SHARE):,.0f} an equipment "
-                                      f"copy needs even in a shop of {buy_rule.SHOP_MIN:,}+ "
-                                      f"({buy_rule.MIN_PROFIT_TOP:,} alone)")
+                npc_offer(it, each, slot, room, seller, hwnd, anchor)
             if not ok:
-                if eq and not gone and each <= NEAR_MISS * eq["bid"]:
-                    print(f"      near miss (equipment): {it['item_name']} slot {first_slot + it['position'] + 1} at "
-                          f"{each:,.0f}: {why} (fair {eq['fair']:,.0f}, {eq['n']} identical sales)", flush=True)
+                if eq and not gone and each <= NEAR_MISS * eq["bid_now"]:
+                    print(f"      near miss (equipment): {it['item_name']} slot {slot} at {each:,.0f}: {why} "
+                          f"(our list price {eq['list']:,.0f}, {eq['n']} identical sales)", flush=True)
                 continue
-            if not EQUIP_LIVE and not gone:   # (logged only: never bought nor sent as an order; no mesos read for it)
-                _log(DRY_LOG, {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL,
-                               "room": room, "seller": seller, "slot": first_slot + it["position"] + 1,
-                               "item_id": it["item_id"], "name": it["item_name"], "kind": "equip piece",
-                               "price_each": each, "serial": it.get("serial"), "equip": eq,
-                               "skipped": "equipment buying is off (buyer.EQUIP_LIVE)"})
-                print(f"      WOULD BUY (equipment, off): {it['item_name']} slot {first_slot + it['position'] + 1} at "
-                      f"{each:,.0f} (fair {eq['fair']:,.0f}, bid {eq['bid']:,.0f}, {eq['n']} identical sales)", flush=True)
-                continue
-            # (its fair, the order's too: what it sells for, equip_feed's "sell"; owner, 2026-11-26)
-            row = {"kind": "equip piece", "fair": eq["sell"], "buy_limit": eq["bid"], "sell_at": eq["sell"],
-                   "sigma_log10": None, "stock_cap": None, "n_sales": None}
+            # (its fair, the order's too: the price our store lists it at)
+            row, bid, units = {"kind": "equip piece", "fair": eq["list"]}, eq["bid_now"], it["bundle_size"]
         else:
             if not traded(it["item_id"]):
                 if not gone:
-                    npc_offer(it, each, first_slot + it["position"] + 1, room, seller, hwnd, anchor)
-                continue   # only NX items, the stat scrolls, stars and the owner's Etc items (trade_items.buy_ids)
+                    npc_offer(it, each, slot, room, seller, hwnd, anchor)
+                continue   # (only what we buy: trade_items.buy_ids)
             row = items.get(it["item_id"])
-            if row is None:
-                continue   # the model can't price this item
-            row = dict(row, fair=buy_rule.list_fair(row))   # (our list price, the bid's, the profit's and the order's:
-            #                                                 buy_rule.list_fair, OWNER_DECISIONS 212)
-            if row["kind"] == "equip piece":
-                continue   # (another piece, e.g. a chair: no rule for it, never bought)
-            if row["kind"] != "stackable" and (row.get("fair") or 0) < PIECE_MIN_FAIR:
-                continue   # (a piece, NX or a set of stars, under 40,000 fair: not worth a trip; PIECE_MIN_FAIR)
-        held = stock_held(it["item_id"]) if live else _held.get(it["item_id"], 0)
-        available = (it.get("quantity") or 0) or it["bundle_size"]
-        mf = rule_params() if row["kind"] != "equip piece" else None
-        want = None
-        if eq is not None:
-            want = 1   # (one copy: the rule decided above)
-        elif mf is not None:
-            # The rule by trading mesos (buy_rule.py): how many units; 0 = not a buy. A PC that sends orders holds no
-            # stock: the most the rule would buy at any stack the money account might hold.
-            M = trading_mesos(mf)
-            stackable = row["kind"] == "stackable"
-            want = buy_rule.units_trigger(mf, stackable, int(available), buy_rule.trigger_fair(row), each, M, row.get("sigma_log10"),
-                                          game_name(it["item_id"], it["item_name"]), item_id=it["item_id"],
-                                          nx=buy_rule.is_nx(row), share=buy_rule.SHOP_SHARE)
-            if want <= 0 or (stackable and want < it["bundle_size"]):
+            if row is None or row["kind"] == "equip piece":
+                continue   # (no price for it; or another piece, e.g. a chair: no rule for it, never bought)
+            # THE RULE for an item (pricing.units): the whole offer of a stackable, one of anything else
+            want, why, p = pricing.units(row, available, each, at_ms=now_ms)
+            row, bid = dict(row, fair=p["list"]), p["bid"]   # (its fair, the order's too: our list price)
+            if not want and not p["sales_short"]:
                 if not gone:
-                    near_miss(it, first_slot, row, mf, stackable, each, M)
+                    near_miss(it, slot, each, bid, row["fair"], why)
                 continue
-            half = not buy_rule.lot_pays(stackable, buy_rule.trigger_fair(row), each, int(available), it["item_id"],
-                                         nx=buy_rule.is_nx(row))   # (a buy for its shop's total only)
-        else:
-            continue   # (no rule for it, e.g. an equipment piece: never bought; no fallback to the feed's buy_limit)
+            short = None if want else why   # (a buy but for the sales known: logged, and a "no order" row)
+            units = (int(available // it["bundle_size"]) if row["kind"] == "stackable" else 1) * it["bundle_size"]
         if gone:
-            if not half:   # (a shop-total offer gone: never a buy on its own, no "no order" row)
-                no_order(it, first_slot, room, seller, row, min(want, available) if want else available,
-                         "sold before we read it")
+            if not short:
+                no_order(it, first_slot, room, seller, row, units or available, "sold before we read it")
             continue
-        cap = row.get("stock_cap")   # (None: no stock limit)
-        room_units = float("inf") if cap is None else max(0.0, cap - held)
-        if want is not None:
-            room_units = min(room_units, want)
-        if live and not mesos_read:
-            mesos, mesos_read = checked_mesos(hwnd, anchor), True
-            if mesos is not None:
-                _refused["cost"] = None   # (a reading: it decides now)
-                set_mesos(mesos, "read")
-        if row["kind"] == "stackable":   # the whole offer (or the rule's units), up to the stock limit, as our mesos pay for
-            fits = min(int(available // it["bundle_size"]), int(room_units // it["bundle_size"] + 1e-9)
-                       if room_units != float("inf") else 10 ** 9)
-            bundles = fits
-            if live and mesos is not None:
-                bundles = min(bundles, int(mesos // it["price"]))
-            elif live and _refused["cost"] is not None:   # unreadable mesos, but less than the least the game refused
-                bundles = min(bundles, int((_refused["cost"] - 1) // it["price"]))
-            if live and not bundles and fits and keep_trying:
-                bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
-        else:                            # a piece, if the stock limit has room for it
-            bundles = fits = 1 if room_units >= 1 - 1e-9 else 0
-        units = bundles * it["bundle_size"]
         rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
-               "seller": seller, "slot": first_slot + it["position"] + 1, "item_id": it["item_id"], "name": it["item_name"],
+               "seller": seller, "slot": slot, "item_id": it["item_id"], "name": it["item_name"],
                "kind": row["kind"], "price_each": round(each, 2), "bundle_size": it["bundle_size"], "available": available,
-               "fair": row["fair"], "buy_limit": row["buy_limit"], "sell_at": row["sell_at"], "sigma_log10": row["sigma_log10"],
-               "below_fair_pct": round(100 * (1 - each / row["fair"]), 1), "stock_cap": row["stock_cap"], "held_before": held,
-               "units": units, "cost": round(units * each), "expected_profit": round(buy_rule.list_profit(row["fair"], each, units)),
-               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
-               "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor"), "equip": eq}
-        if mf is not None:   # (the S-curve's numbers, and the profit at our store's price)
-            rec.update(rule="mesos", rule_M=M,
-                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.trigger_fair(row), M,
-                                                             game_name(it["item_id"], it["item_name"]),
-                                                             item_id=it["item_id"]), 1),
-                       rule_units=want, margin_each=round(buy_rule.list_profit(row["fair"], each), 1),
-                       expected_profit=round(buy_rule.list_profit(row["fair"], each, units)),
-                       price_to_fair=round(each / row["fair"], 4) if row["fair"] else None)
-        short = (f"not enough mesos ({mesos:,})" if mesos is not None else
-                 f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
-        min_sales = buy_rule.MIN_SALES   # (the saved parameter, owner 2026-10-17: kept; was the feed's min_sales)
-        if min_sales is not None and row.get("n_sales") is not None and row["n_sales"] < min_sales:
-            # (owner, 2026-10-11: as the backtest, an item isn't bought before min_sales of its sales are known)
-            rec["skipped"] = f"fewer than {min_sales} sales of the item known ({row['n_sales']})"
-        elif not units:
-            rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
-                              else short if live and short and row["kind"] == "stackable" else "no whole bundle")
-        elif live and not keep_trying and mesos is not None and it["price"] > mesos:
-            rec["skipped"] = short
-        elif live and not keep_trying and mesos is None and _refused["cost"] is not None and rec["cost"] >= _refused["cost"]:
-            rec["skipped"] = short
-        if not rec["skipped"] and units and sr.ITEM_IS_CASH.get(it["item_id"]):
+               "fair": row["fair"], "buy_limit": round(bid, 1), "below_fair_pct": round(100 * (1 - each / row["fair"]), 1),
+               "units": units, "cost": round(units * each),
+               "expected_profit": round(pricing.profit(row["fair"], each, units)),
+               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "skipped": short or (None if units else "no whole bundle"),
+               "equip": eq}
+        if not rec["skipped"] and sr.ITEM_IS_CASH.get(it["item_id"]):
             # (an NX deal: bought only if tradable after a transaction; its tooltip read now if this PC hasn't yet, so a
             # good buy isn't skipped for want of it; owner, 2026-10-13: "read tool tip if havent yet. then buy it if its
-            # is tradable. don't skip good buys". Also before a PC sends it as a buy order.)
+            # is tradable. don't skip good buys". Before a PC sends it as a buy order.)
             ok, why = nx_ready(hwnd, anchor, it["position"], it["item_id"], it["item_name"])
             if not ok:
                 rec["skipped"] = why
-        trace = _new_trace("trigger", dict(rec, live=live, position=it["position"], page_first_slot=first_slot,
-                                           bundles=bundles), hwnd)
+        trace = _new_trace("trigger", dict(rec, live=False, position=it["position"], page_first_slot=first_slot,
+                                           bundles=units // it["bundle_size"]), hwnd)
         rec["trace"] = trace.dir if trace else None
-        if not live and half:
-            # (under its kind's minimum a unit but over SHOP_SHARE of it: counted toward the shop's SHOP_MIN, held until
-            #  the shop's offers come to it, then sent with the rest: _shop_release)
-            _end_trace(trace, f"dry run: {'skipped: ' + rec['skipped'] if rec['skipped'] else 'counted toward the shop'}")
-            if rec["skipped"] or not units:
-                _log(DRY_LOG, rec)
-                continue
-            import orders
-            ref = _row_ref(hwnd, anchor, it["position"]) if orders.sends_orders() and sr.CURRENT_SIGN is not None else None
-            shop["held"].append((rec, it, row, units, each, held, ref))   # (its row as shown now: a later page turns it)
-            shop["total"] += rec["expected_profit"]
-            print(f"      shop check: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} brings "
-                  f"{rec['expected_profit']:,} (a unit {buy_rule.list_profit(row['fair'], each):,.0f}, under its "
-                  f"minimum alone): counted toward the shop's {buy_rule.SHOP_MIN:,}, {shop['total']:,.0f} so far",
-                  flush=True)
-            _shop_release(shop, room, seller)
-            n += 1
+        _end_trace(trace, f"dry run: {'skipped: ' + rec['skipped'] if rec['skipped'] else 'would buy'}")
+        _log(DRY_LOG, rec)
+        if not rec["skipped"] and orders.PATROL[0]:
+            # (the buyer's patrol: bought on the spot once the page is read, its order sent after the fact,
+            #  OWNER_DECISIONS 203)
+            spot.append((rec, it, row, units, each))
             continue
-        if not live:
-            _end_trace(trace, f"dry run: {'skipped: ' + rec['skipped'] if rec['skipped'] else 'would buy'}")
-            if units:
-                _held[it["item_id"]] = held + units
-            _log(DRY_LOG, rec)
-            import orders
-            if not rec["skipped"] and units and orders.PATROL[0]:
-                # (the buyer's patrol: bought on the spot once the page is read, its order sent after the fact,
-                #  OWNER_DECISIONS 203)
-                spot.append((rec, it, row, units, each))
-                n += 1
-                continue
-            if not rec["skipped"] and units:
-                # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
-                send_order(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
-                shop["total"] += rec["expected_profit"]   # (the shop's total: its held offers go once it reaches SHOP_MIN)
-                _shop_release(shop, room, seller)
-            elif rec["skipped"]:
-                no_order(it, first_slot, room, seller, row, units or available, rec["skipped"])
-            print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
-                  f"(fair {row['fair']:,.0f}, limit {decided_limit(rec, row):,.0f}, {rec['below_fair_pct']}% below fair)"
-                  + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "
-                     f"{rec['expected_profit']:,} after the 3% fee"), flush=True)
-            n += 1
-            continue
-        if rec["skipped"]:
-            _end_trace(trace, f"skipped: {rec['skipped']}", hwnd)
-            _log(BUY_LOG, rec)
-            print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
-            if live and short and rec["skipped"] == short:   # (we can't pay for it: the shop may; owner, 2026-10-14)
-                for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"],
-                         ref=lambda it=it: _row_ref(hwnd, anchor, it["position"]))
-            continue
-        if _stopped():   # (stopped by a box earlier on this page: nothing more is bought)
-            rec["outcome"] = f"buying stopped: {_stopped()}"
-            _end_trace(trace, rec["outcome"], hwnd)
-            _log(BUY_LOG, rec)
-            break
-        _TRACE[0] = trace
-        try:
-            try:
-                rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units,
-                                           expect=it)
-            except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
-                _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
-                _cancel(hwnd)
-                rec["outcome"] = f"error: {type(e).__name__}: {e}"
-            import room_crawler as _rc
-            if _rc.retry_worth(rec["outcome"]) and clear_box(hwnd):
-                # (owner, 2026-10-15: a failed buy doesn't end it: the row read again by buy_row; still offered -> bought)
-                print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: trying once more", flush=True)
-                _tr(f"once more after: {rec['outcome']}", sr.grab(hwnd))
-                try:
-                    rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units,
-                                               expect=it)
-                except Exception as e:   # noqa: BLE001
-                    _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
-                    _cancel(hwnd)
-                    rec["outcome"] = f"error: {type(e).__name__}: {e}"
-                clear_box(hwnd)
-        finally:
-            _TRACE[0] = None
-        _end_trace(trace, rec["outcome"], hwnd)
-        attempts += 1
-        if rec["outcome"] == "bought":
-            _bought.append((time.time(), it["item_id"], units))
-            n += 1
-            mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
-            rec["mesos_after"] = mesos
-            if mesos is not None:
-                set_mesos(mesos, "spent")
-            elif LAST_MESOS[0] is not None:
-                set_mesos(max(0, LAST_MESOS[0] - bundles * it["price"]), "spent")
-        elif out_of_mesos(rec["outcome"]):
-            # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
-            # until the next page's reading)
-            for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"],
-                         ref=lambda it=it: _row_ref(hwnd, anchor, it["position"]))
-            mesos = None
-            _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
-            if rec["cost"] <= STORE_AT_MESOS:   # (we have less than that: low)
-                set_mesos(rec["cost"] - 1, "refused")
-        _log(BUY_LOG, rec)
-        print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
-              f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
+        if not rec["skipped"]:
+            # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
+            send_order(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
+        else:
+            no_order(it, first_slot, room, seller, row, units or available, rec["skipped"])
+        print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
+              f"(our list price {row['fair']:,.0f}, bid {bid:,.0f}, {rec['below_fair_pct']}% below)"
+              + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "
+                 f"{rec['expected_profit']:,} after the 3% fee"), flush=True)
     if spot:
         for o, outcome in spot_buy(spot, first_slot, room, seller, hwnd, anchor):
             print(f"      BUY {outcome} (on the spot, the buyer's patrol): {o['item_name']} slot {o['slot']}: "
                   f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} (fair {o['fair']:,.0f}, expected profit "
                   f"{o['expected_profit']:,})", flush=True)
         clear_box(hwnd)
-    new = [h for h in shop["held"] if not h[0].get("_logged")]
-    for h in new:   # (a shop read a page at a time may still bring more on its next page: then logged again, ordered)
-        _log(DRY_LOG, dict(h[0], skipped=f"the shop's offers bring {shop['total']:,.0f} together, under "
-                                         f"{buy_rule.SHOP_MIN:,} (buy_rule.SHOP_MIN)"))
-        h[0]["_logged"] = True
-    if shop["held"]:
-        print(f"      shop check: {len(shop['held'])} offer(s) under their minimum alone, the shop's offers "
-              f"{shop['total']:,.0f} together so far, under {buy_rule.SHOP_MIN:,}: no order for them", flush=True)
-    return attempts if live else 0
+    return 0
 
 
-NEAR_MISS = 1.10   # an offer priced under this x the trigger's limit that isn't a buy: logged (near_miss)
+NEAR_MISS = 1.10   # an offer priced under this x the bid that isn't a buy: logged (near_miss)
 
 
-def near_miss(it, first_slot, row, mf, stackable, each, M):
-    """An offer close to the trigger that it didn't buy: a line with the numbers that decided it (owner, 2026-10-15:
-    "not acted on, i don't understand why were they not": the live feed's fair, the limit it gives and the feed's age,
-    so every "why not" can be answered afterwards, tools/missed_triggers.py; the server keeps these lines)."""
+def near_miss(it, slot, each, bid, list_price, why):
+    """An offer close to the bid that isn't a buy: a line with the numbers that decided it (owner, 2026-10-15: "not
+    acted on, i don't understand why were they not": our list price, the bid it gives and the feed's age, so every "why
+    not" can be answered afterwards; the server keeps these lines)."""
     try:
-        lim = buy_rule.limit_price(mf, stackable, buy_rule.trigger_fair(row), M, game_name(it["item_id"], it["item_name"]),
-                                   item_id=it["item_id"])
-        if not lim or each > NEAR_MISS * lim:
+        if not bid or each > NEAR_MISS * bid:
             return
         age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000
-        lot = int((it.get("quantity") or 0) or it["bundle_size"]) if stackable else 1
-        if each <= lim and not buy_rule.lot_pays(stackable, buy_rule.trigger_fair(row), each, lot, it["item_id"],
-                                                 nx=buy_rule.is_nx(row), share=buy_rule.SHOP_SHARE):
-            # (under the price limit, but a unit brings too little even toward a shop's total: buy_rule.min_profit)
-            need = buy_rule.min_profit(buy_rule.is_nx(row), it["item_id"])
-            print(f"      buy check: not a buy: {it['item_name']} slot {first_slot + it['position'] + 1}: {lot} x {each:,.0f}, "
-                  f"a unit brings {buy_rule.list_profit(buy_rule.trigger_fair(row), each):,.0f} at our list, under the "
-                  f"{need:,} a unit needs ({buy_rule.SHOP_SHARE * need:,.0f} in a shop of {buy_rule.SHOP_MIN:,}+; "
-                  f"limit {lim:,.0f}, fair {row['fair']:,.0f}, feed {age:.0f} min old)", flush=True)
-            return
-        print(f"      buy check: not a buy: {it['item_name']} slot {first_slot + it['position'] + 1}: 1 x {each:,.0f} "
-              f"(limit {lim:,.0f}, fair {row['fair']:,.0f}, feed {age:.0f} min old)", flush=True)
-    except Exception:   # noqa: BLE001  (a log line only: never in the way of buying)
+        print(f"      buy check: not a buy: {it['item_name']} slot {slot}: {each:,.0f} each: {why} (bid {bid:,.0f}, our "
+              f"list price {list_price:,.0f}, feed {age:.0f} min old)", flush=True)
+    except Exception:   # noqa: BLE001  (a log line only: never in the way of reading the shop)
         pass
-
-
-def decided_limit(rec, row):
-    """The limit that decided the buy, for its order and log line: the buy rule's (buy_rule.limit_price, rec's
-    rule_limit), else the row's (an equipment piece: its S-curve bid). Not the feed's buy_limit, which decides nothing
-    (2026-11-28, order 319: 60,000 under the rule's 60,358 read as over its "limit" 57,419, the feed's 0.75 x fair)."""
-    return rec.get("rule_limit") or row["buy_limit"]
 
 
 def low_key(it, row):
@@ -1205,45 +900,6 @@ def low_key(it, row):
     the item id."""
     import low_offers
     return low_offers.key_of(it["item_id"], it.get("stats"), True) if row["kind"] == "equip piece" else None
-
-
-def for_shop(rec, it, row, room, seller, units, ref=None):
-    """A deal this buyer can't pay for: a buy order for the other money account only, shop or not (owner, 2026-10-14:
-    "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop closes
-    the store and buys it if its mesos cover it. 2026-10-15: also when the other is a buyer too, no shop: on 10-14 12:56
-    to 17:32 Thrifty, at 2,341 mesos, skipped 14 deals while AMWF had mesos; the other buyer's order poll counts the
-    orders for it). Not sent while the other isn't running, or when its last mesos reading says it can't pay either.
-    Returns True if one was sent."""
-    import money_swap
-    import orders
-    st = money_swap._last["state"]
-    if not money_swap.dual() or st is None or not units or sr.CURRENT_SIGN is None:
-        return False
-    me = money_swap.account()
-    shop = money_swap.order_to(st, units // it["bundle_size"] * it["price"])   # (two accounts: the partner; three:
-    if shop is None or me in money_swap.shops(st) or not money_swap.running(st, shop):   # the richest other that can pay)
-        return False
-    theirs = ((st.get("accounts") or {}).get(shop) or {}).get("mesos")
-    if theirs is not None and theirs < units // it["bundle_size"] * it["price"]:
-        return False
-    whom = "the shop" if shop in money_swap.shops(st) else "the other buyer"
-    sign = sr.CURRENT_SIGN
-    orders.send({"machine": sync_client.load_config().get("machine"),
-                 "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-                 "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
-                 "seller_id": sr.CURRENT_SELLER_ID,
-                 "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
-                 "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
-                 "buy_limit": decided_limit(rec, row), "fair": row["fair"],
-                 "expected_profit": round(buy_rule.list_profit(row["fair"], rec["price_each"], units)), "for_account": shop,
-                 "serial": it.get("serial"), "low_key": low_key(it, row), "ref_image": ref() if ref else None})
-    print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
-          f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
-    try:   # (OWNER_DECISIONS 31: a deal we couldn't pay for makes us the shop when there's none)
-        money_swap._last["couldnt_afford_at"] = time.time()
-    except Exception:   # noqa: BLE001
-        pass
-    return True
 
 
 def own_store(seller):
@@ -1294,7 +950,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=
     rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
            "seller": order["seller"], "slot": order["slot"], "item_id": order["item_id"], "name": order["item_name"],
            "kind": row_feed.get("kind"), "price_each": round(each, 2), "bundle_size": bundle, "available": available,
-           "fair": order.get("fair"), "buy_limit": order.get("buy_limit"), "sell_at": row_feed.get("sell_at"),
+           "fair": order.get("fair"), "buy_limit": order.get("buy_limit"),
            "below_fair_pct": round(100 * (1 - each / order["fair"]), 1) if order.get("fair") else None,
            "held_before": stock_held(order["item_id"]) if live else None, "units": units, "cost": round(units * each),
            "expected_profit": round((order.get("expected_profit") or 0) * units / max(1, int(order.get("units") or 1))),

@@ -154,6 +154,22 @@ def cut(k, list_fair_, low):
     return low, f"{100 * (1 - low / list_fair_):.1f}% under fair: at another seller's offer in the {OFFERS_MIN} minutes"
 
 
+def low_of(lows):
+    """The lowest other offer of the last OFFERS_MIN minutes (price each) in the server's answer for one key ({"30":
+    [price each, offers read] or None, "60": ...}: low_offers.Store.lows, POST /api/lows), or None."""
+    low = (lows or {}).get(str(OFFERS_MIN))
+    return low[0] if low else None
+
+
+def could_list_at(k, list_fair_, price):
+    """True when a store row at this price can be our listing of something of this list fair: the price at it, or (a
+    kind with the list cut) 2.5% to 5% under it. For telling items of one cut-short name apart."""
+    if price == store_price(list_fair_):
+        return True
+    return (KINDS[k]["offers"] is not None
+            and store_price(LIST_MOST_UNDER * list_fair_) <= price <= store_price(LIST_UNDER * list_fair_))
+
+
 def store_price(p):
     """The price our store shows for a list price p: ROUNDED DOWN to 3 leading digits followed by 9s (owner, 2026-11-27:
     "right now we do 2 digits before 9s. i want 3 now"; always down, 2026-11-16): 188,600 -> 187,999; 1,880,000 ->
@@ -250,14 +266,15 @@ def row_price(row, low=None, at_ms=None):
 def units(row, qty, price, low=None, at_ms=None):
     """THE BUY DECISION for an item (the scraper, the server and the buyer alike): (units of an offer of qty at price
     each to buy, why not when 0, row_price's numbers). The whole offer of a stackable when one unit is a buy (owner,
-    2026-10-12: "there should be no limit"), one of anything else; nothing before the kind's `sales` are known."""
-    p = row_price(row, low, at_ms)
-    need = KINDS[p["kind"]]["sales"]
-    if row.get("n_sales") is not None and row["n_sales"] < need:
-        return 0, f"fewer than {need} sales of the item known ({row['n_sales']})", p
+    2026-10-12: "there should be no limit"), one of anything else; nothing before the kind's `sales` are known (then
+    "sales_short": True in the numbers: a buy by its price, waiting for sales)."""
+    p = dict(row_price(row, low, at_ms), sales_short=False)
     why = why_not(p["kind"], p["list"], price, new=p["new"])
     if why:
         return 0, why, p
+    need = KINDS[p["kind"]]["sales"]
+    if row.get("n_sales") is not None and row["n_sales"] < need:
+        return 0, f"fewer than {need} sales of the item known ({row['n_sales']})", dict(p, sales_short=True)
     return (int(qty) if row.get("kind") == "stackable" else 1), None, p
 
 
@@ -292,6 +309,10 @@ def self_check():
     assert cut("Scroll", 1_000_000, 999_999)[0] == 975_000 and cut("Scroll", 1_000_000, 1_000_000)[0] == 1_000_000
     assert cut("Etc", 1_000_000, 960_000)[0] == 960_000 and cut("Equipment", 1_000_000, 1)[0] == 950_000
     assert cut("Stars", 1_000_000, None)[0] == 1_000_000 and cut("NX", 85_524, 65_000)[0] == 85_524 and cut("Use", 0, 5)[1] == "no fair"
+    assert low_of({"30": [5, 1], "60": [4, 2]}) == 4 and low_of({"30": [5, 1], "60": None}) is None and low_of(None) is None
+    assert could_list_at("Scroll", 500_000, 499_999) and could_list_at("Scroll", 500_000, 486_999) and could_list_at("Scroll", 500_000, 474_999)
+    assert not could_list_at("Scroll", 500_000, 529_999) and not could_list_at("Scroll", 500_000, 489_999) and not could_list_at("Scroll", 500_000, 473_999)
+    assert could_list_at("NX", 500_000, 499_999) and not could_list_at("NX", 500_000, 486_999)
     # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
     assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 375_000
     assert bid("Scroll", 50_000) == 0.97 * 49_999 - 20_000 and bid("Scroll", 20_000) == 0 and bid("NX", 0) == 0
@@ -314,6 +335,8 @@ def self_check():
     # a feed row: the whole offer of a stackable, one of a piece, none under the sales needed or over the bid
     row = {"fair": 100_000, "group": "Scroll", "kind": "stackable", "n_sales": 9}
     assert units(row, 7, 70_000)[0] == 7 and units(row, 7, 78_000)[0] == 0 and units(dict(row, n_sales=4), 7, 1)[0] == 0
+    assert units(dict(row, n_sales=4), 7, 1)[2]["sales_short"] and not units(dict(row, n_sales=4), 7, 78_000)[2]["sales_short"]
+    assert "fewer than 5 sales" in units(dict(row, n_sales=4), 7, 1)[1] and "under the 20,000" in units(dict(row, n_sales=4), 7, 78_000)[1]
     assert units(dict(row, group="NX", kind="NX piece"), 7, 80_000)[0] == 1 and units(dict(row, list_fair=120_000), 7, 90_000)[0] == 7
     assert units(row, 7, 74_000)[0] == 7 and units(row, 7, 74_000, low=96_000)[0] == 0 and units(row, 7, 74_000, low=96_000)[2]["list"] == 96_000   # (the cut list price)
     assert units(dict(row, group="NX", kind="NX piece"), 1, 78_000, low=90_000)[0] == 1   # (NX: no cut)

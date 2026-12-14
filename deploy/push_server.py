@@ -23,9 +23,9 @@ KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 SECRETS = os.path.expanduser(os.path.join("~", ".maple-market-secrets.json"))
 FILES = ["central_server.py", "channel_age.py", "review_server.py", "sales.py", "schema.py", "fair_item.py",
          "trade_items.py",   # (central_server.item_group: the kinds a buyer/seller account holds back, 2026-12-01)
-         "buyers.py", "buy_rule.py", "equip_feed.py", "fair_formula.py", "equip_excluded.json", "review/buyers.html",   # (the Buyers tab)
+         "buyers.py", "equip_feed.py", "fair_formula.py", "equip_excluded.json", "review/buyers.html",   # (the Buyers tab)
+         "pricing.py",   # (THE PRICES: the buy rule and the list price, asked by central_server._judge_order; 2026-12-14)
          "low_offers.py", "low_history.py",   # (the lowest other offers: imported by central_server.py, 2026-12-09)
-         "list_rule.py",   # (the stores' 30-min cut on the bid: central_server._list_cut, 2026-12-14)
          "market_rows.py",   # (/api/rows: any window's rows, streamed; imported by central_server.py, 2026-12-09)
          "review/review.html", "review/market.html",
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",

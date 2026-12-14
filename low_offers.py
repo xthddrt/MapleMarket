@@ -71,10 +71,7 @@ def key_of(item_id, stats=None, equip=False):
     return None if ck is None else f"{int(item_id)}|{ck}"
 
 
-def low_of(lows):
-    """The lowest other offer of the last pricing.OFFERS_MIN minutes in Store.lows' answer (price each), or None."""
-    low = (lows or {}).get(LINE_WINDOW)
-    return low[0] if low else None
+low_of = pricing.low_of   # (the lowest other offer of the last pricing.OFFERS_MIN minutes in Store.lows' answer)
 
 
 def over_line(price, lows):

@@ -151,7 +151,7 @@ elif not plan_only:
         _pre["equip"] = store.server_tab("equip") or []   # (equipment: by the server's data only, see below)
         import store_policy
         _feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-        _planned = store.plan(_pre, _feed, store_policy._buys(), split=store.partner_held_ids())[0]
+        _planned = store.plan(_pre, _feed, store_policy._buys())[0]
         if not _planned:
             raise SystemExit("STOPPED: nothing to list (the game server's data): no store set up")
         store.note_plan(_planned)
@@ -210,20 +210,19 @@ if not already_open:
     import store_policy
     buys = store_policy._buys()
     store.record_inventory(inventory, "store opening (before listing)", listed, feed)
-    # (the server's lowest other offers of the last 30 minutes, asked once per set-up, for list_rule's price from 300k of
-    #  fair; owner, 2026-12-09. No answer: every price at fair, as before. Each set-up's line: logs/list_rule.jsonl)
+    # (the server's lowest other offers, asked once per set-up, for the list cut (pricing.cut: the last
+    #  pricing.OFFERS_MIN minutes). No answer: every price at its list fair. Each set-up's line: logs/list_rule.jsonl)
     _lows = store.list_lows(inventory)
     spares = []   # (the plan's next for the slots: one the game refuses for good leaves its slot to them, store.top_up)
-    listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids(), lows=(_lows or {}).get("lows"),
-                                 spares=spares)
+    listings, notes = store.plan(inventory, feed, buys, listed, lows=(_lows or {}).get("lows"), spares=spares)
     store.note_list_rule(listings, _lows)   # (no note_plan: the store is named already; a later relist named by this
     #                                         plan listed what it didn't, owner 2026-12-11: "it should just be named items")
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()
-    _mode = store.list_rule.MODE
-    print(f"PLAN: {len(listings)} listings, priced at {store.buy_rule.LIST_AT:g} x fair, rounded down; the list rule is {_mode}"
-          + ("" if _mode == "off" else ": the server gave no lowest offers" if _lows is None else
+    print(f"PLAN: {len(listings)} listings, priced at their list fair, rounded down, cut under another seller's offer "
+          f"of the last {store.pricing.OFFERS_MIN} minutes"
+          + (": the server gave no lowest offers" if _lows is None else
              f" ({_lows.get('scans_30')} shop reads behind the server's 30 minutes)") + " ("
           + (f"channel {_where[0]} room {_where[1]}" if _where else "where the store stands isn't known") + ")", flush=True)
     for e in listings:

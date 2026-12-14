@@ -89,7 +89,7 @@ const VERDICT = {
   gone: ["taken off", "warn"], no_shop: ["shop not there", "warn"], full: ["shop full", "warn"],
   not_bought_inside: ["up, not bought", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting", "info"],
-  over_line: ["over low line", ""], list_cut: ["over bid at cut list", ""],
+  over_line: ["over low line", ""], list_cut: ["not a buy at list price", ""],
   on_trip: ["on trip", "info"], not_judged: ["not judged yet", ""], no_order: ["no order", "bad"]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
 // (the sections open by default: Trades only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
@@ -263,9 +263,9 @@ function lowsTitle(l) {
   const w = (k, t) => `${t} ${l[k] ? `${fmt(l[k][0])} (${l[k][1]} read)` : "none"}`;   // (offers read: one read twice counts twice)
   return `Lowest other offer: ${w("30", "last 30 min")} · ${w("60", "60 min")} · ${fmt(l.scans_30)} shop reads in the 30 min`
     + (l.over ? ` · our price is ${(l.each / l["60"][0]).toFixed(2)} of it: over the line${l.on ? ", refused" : " (line off: ordered anyway)"}` : "")
-    + (l.list ? ` · our store would list it at ${fmt(l.list)} (30-min cut)${l.cut ? ": over the bid there, refused" : ""}` : "");
+    + (l.list ? ` · our store would list it at ${fmt(l.list)} (cut under another seller's offer of the last 60 min)${l.cut ? ": not a buy there, refused" : ""}` : "");
 }
-// (refused by a low-offer rule, the 60-min line or the stores' 30-min cut on the bid: out of Trades and the edge)
+// (refused by the server: the 60-min low line, or the buy rule at the price our store would list at: out of Trades and the edge)
 const LOW_SKIP = r => r.verdict === "over_line" || r.verdict === "list_cut";
 function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",

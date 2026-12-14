@@ -28,7 +28,7 @@ no restart (owner, 2026-12-11: "why don't you automatically coordinate what the 
 The server routes by it (central_server.route_room): a buyer_only account gets every room it can take; a HOT_PROFIT
 room goes to every account; seller_only takes no orders (its beat says it can't).
 
-The buy triggers stay the one-account ones (buy_rule.ACCOUNTS 1). A server without traders (an older one) answers
+The buy rule is the same on every account (pricing.py). A server without traders (an older one) answers
 nothing: then this account is buyer and seller, as before.
 """
 import json
@@ -367,7 +367,7 @@ def _stock(inventory):
     if not feed:
         return None
     try:
-        listings, _ = store.plan(inventory, feed, store_policy._buys())
+        listings, _ = store.plan_now(inventory, feed, store_policy._buys())
     except Exception:   # noqa: BLE001  (not known this time: the server's swap waits for a count)
         return None
     unsold = 0

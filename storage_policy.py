@@ -125,7 +125,7 @@ def standing(hwnd):
 
 
 def nx_ids(feed=None):
-    """The NX items' ids by the feed (buy_rule.is_nx): an NX piece's id looks like equipment's (1xxxxxx), so a standing
+    """The NX items' ids by the feed (pricing.kind_of: its group NX or Pet): an NX piece's id looks like equipment's (1xxxxxx), so a standing
     store's NX rows are left out of to_take's listed, never counted as equipment our store lists (owner, 2026-12-11: "i
     feel like we never check the storage and take out all the scrolls there or equip? ... how come we are just directly
     selling nx": Brahma's standing store of 13 NX pieces counted as 13 equipment, and it planned 6 of its 23 stored
@@ -136,8 +136,8 @@ def nx_ids(feed=None):
             feed = buyer.feed() or {}
         except Exception:   # noqa: BLE001
             feed = {}
-    import buy_rule
-    return {int(i) for i, r in feed.items() if isinstance(r, dict) and buy_rule.is_nx(r)}
+    import pricing
+    return {int(i) for i, r in feed.items() if isinstance(r, dict) and pricing.kind_of(r) == "NX"}
 
 
 def fair_of(feed=None):

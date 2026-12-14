@@ -2,7 +2,7 @@
 we did NOT fire a buy trigger when we should have").
 
 Every live offer of a traded item (every stat scroll, tradeable NX) any PC read in the window, against the trigger as
-it is now (buy_rule.is_buy, M from strategy) with the item's fair price at that reading (fair_simple, causal: only
+it is now (pricing.bid on that fair) with the item's fair price at that reading (fair_simple, causal: only
 what was known before it, as the feed had it, give or take its 15 minutes). An offer is one seller's item at one price
 and bundle; it counts as acted on if any PC's log (the server's pc_log) has a decision line for it ("WOULD BUY",
 "BUY ORDER sent", "BUY <outcome>", "buy skipped: <reason>") under that seller's shop; the PC it runs on, its own crawl logs
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(ROOT, "research", "fairprice"))
 sys.path.insert(0, os.path.join(ROOT, "research", "optimize"))
 import numpy as np
 
-import buy_rule
+import pricing
 import mm_paths
 import trade_items
 
@@ -173,17 +173,17 @@ def main():
     if me:
         covered[me] = since
 
-    id_name = {i: n for i, n in db.execute("SELECT item_id, name FROM game_items")}
+    kind_of = {i: pricing.fair_kind(i, c, cash) for i, c, cash in db.execute("SELECT item_id, category, is_cash FROM game_items")}
+    bid_at = lambda item, fair: pricing.bid(kind_of.get(int(item), "NX"), fair)   # noqa: E731  (the rule as it is now)
     qualifying, missed, unknown = [], [], []
     for (seller, item, each, bundle), reads in offers.items():
-        gname = id_name.get(int(item))   # (a Lesser scroll's own slot charge: OWNER_DECISIONS 46)
         hits = [r for r in reads if fair_at.get((item, r[0])) and
-                buy_rule.is_buy(MF, str(item) in stack, fair_at[(item, r[0])], each, M, name=gname, item_id=item)]
+                each <= bid_at(item, fair_at[(item, r[0])])]
         if not hits:
             continue
         first = hits[0]
         fair = fair_at[(item, first[0])]
-        lim = buy_rule.limit_price(MF, str(item) in stack, fair, M, gname, item_id=item)
+        lim = bid_at(item, fair)
         found = {d for d in dec.get((seller, item), []) if any(abs(d[0] - r[0]) * 1440 <= MATCH_MIN for r in reads)}
         found |= {d for r in reads for d in by_slot.get((r[2], item, r[14] + 1), []) if abs(d[0] - r[0]) * 1440 <= 5}
         lines = [d for d in sorted(found) if not d[2].startswith(NOT_A_BUY)]

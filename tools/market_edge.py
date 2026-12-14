@@ -1,8 +1,8 @@
 """Our share of the market's edge (owner, 2026-11-28: "over the period of last 5 hours, what percent of the total market's
 edge did we get. market's edge as is total expected profit"; "in future i will ask for our edge of market edge").
 
-The market: every listing our scrapers saw at a price the buy rule takes (the Deviations tab's S-curve for NX and
-scrolls, buyer.py's checks; the Equipment tab's equip_feed.decide for equipment) that was still listed in the window
+The market: every listing our scrapers saw at a price the buy rule takes (pricing.units for an item, equip_feed.decide
+for an equipment copy) that was still listed in the window
 (last seen listed at or after its start) and sold in it, whoever bought it: the central database's sales. Plus our own
 buys (the buyer's logs/buys.jsonl), which the sales table leaves out. Edge = (fair - price) x units.
 
@@ -37,27 +37,23 @@ def tally(others, ours):
 
 
 def judge(sale, feed, tab, units=None):
-    """(kind, fair) when the buy rule takes this sale's listing at its price, else None. units: the sale's (an offer
-    of any kind brings its kind's buy_rule.min_profit or more a unit at our list, buy_rule.lot_pays)."""
-    import buy_rule
+    """(kind, our list price) when the buy rule (pricing.py) takes this sale's listing at its price, else None. units:
+    the sale's."""
     import buyer
     import equip_feed
+    import pricing
     iid, each, seller, stats, serial, t_ms = sale
+    row = (feed or {}).get(iid)
     if buyer.is_equip(iid):
         if tab is None or not stats:
             return None
-        ok, _, eq = equip_feed.decide(tab, iid, json.loads(stats), each, seller, serial, now_ms=t_ms)
-        return ("equip", eq["sell"]) if ok and buy_rule.lot_pays(False, eq["sell"], each, equip=True) else None
-    row = (feed or {}).get(iid)
+        ok, _, eq = equip_feed.decide(tab, iid, json.loads(stats), each, seller, serial, now_ms=t_ms,
+                                      first_seen_ms=(row or {}).get("first_seen_ms"))
+        return ("equip", eq["list"]) if ok else None
     if not buyer.traded(iid) or row is None or row["kind"] == "equip piece":
         return None
-    stackable = row["kind"] == "stackable"
-    if not stackable and (row.get("fair") or 0) < buyer.PIECE_MIN_FAIR:
-        return None
-    fair = buy_rule.trigger_fair(row, t_ms)   # (our list price: the bid's and the profit's, OWNER_DECISIONS 212)
-    ok = buy_rule.is_buy(None, stackable, fair, each, 0, item_id=iid) and (
-        (units is None and stackable) or buy_rule.lot_pays(stackable, fair, each, units or 1, iid, nx=buy_rule.is_nx(row)))
-    return ("dev", row["fair"]) if ok else None
+    n, _, p = pricing.units(row, units or 1, each, at_ms=t_ms)
+    return ("dev", p["list"]) if n else None
 
 
 def main():
