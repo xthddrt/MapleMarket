@@ -1733,16 +1733,17 @@ def _box_mesos(box):
 
 def _game_bought(since, expect, wait_s=0.0):
     """Our buy on a try started at since by the game's own messages: True (our buy request, then the item in our
-    inventory: _server_bought), False (the client's messages are recorded and it asked no shop to buy: nothing could
-    have been bought, whatever the screen shows), None (not told: the screen decides). Never stops a buy: guarded."""
+    inventory: _server_bought; or then our mesos down), False (no buy request of ours, or one the game answered with
+    no mesos taken: nothing was bought, whatever the screen shows), None (not told: the screen decides). Never stops a
+    buy: guarded. (2026-12-14, every buy of this PC's traders checked against their recordings: 9 logged bought that
+    the game never made, all decided on the screen after a try that didn't buy.)"""
     if _server_bought(since, expect):
         return True
     try:
         import packet_shop
-        asked = packet_shop.buy_asked_since(since, wait_s)
+        return packet_shop.buy_result_since(since, wait_s)
     except Exception:   # noqa: BLE001
         return None
-    return False if asked is False else None
 
 
 def _confirm_bought(hwnd, anchor, before, since=None, expect=None):
@@ -1755,9 +1756,9 @@ def _confirm_bought(hwnd, anchor, before, since=None, expect=None):
         if game is not None:
             if game:
                 return "bought"
-            note("our client asked no shop to buy (the game's messages): not bought")
-            return "sold before the click: our client asked no shop to buy (the game's messages; the shop closed, or " \
-                   "another buyer got it first)"
+            note("the game's messages have no buy of ours (no request, or no mesos taken): not bought")
+            return "sold before the click: the game's messages have no buy of ours (no request, or no mesos taken; " \
+                   "the shop closed, or another buyer got it first)"
     spent, said = _spent(hwnd, anchor, before)
     if spent:
         return "bought"

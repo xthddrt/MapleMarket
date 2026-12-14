@@ -58,9 +58,9 @@ checks.append(("the shop window gone (no recording): what shows at its place isn
 sr.find_anchor = lambda f: A
 
 
-class Feed:   # (the recording as packet_shop follows it: our client's buy requests, kept or not)
-    def __init__(self, client_seen, buys=()):
-        self.client_seen, self.buys = client_seen, list(buys)
+class Feed:   # (the recording as packet_shop follows it: our client's buy requests, our mesos as the server told them)
+    def __init__(self, client_seen, buys=(), mesos=()):
+        self.client_seen, self.buys, self.mesos_log = client_seen, list(buys), list(mesos)
 
     def fresh(self):
         return True
@@ -69,26 +69,37 @@ class Feed:   # (the recording as packet_shop follows it: our client's buy reque
         pass
 
 
-saved_feed, saved_sb = packet_shop.FEED, buyer._server_bought
+saved_feed, saved_sb, saved_wait = packet_shop.FEED, buyer._server_bought, packet_shop.MESOS_ANSWER_S
+packet_shop.MESOS_ANSWER_S = 0.0
 t0 = 1_000_000.0
-packet_shop.FEED = Feed(True)
-checks.append(("buy_asked_since: none since the click (client recorded): False; one after: True; before it: False; "
-               "the client's side not recorded: None",
-               (packet_shop.buy_asked_since(t0), (setattr(packet_shop.FEED, "buys", [((t0 + 1) * 1e9, 3, 1, 23999)]),
-                packet_shop.buy_asked_since(t0))[1], packet_shop.buy_asked_since(t0 + 2),
-                (setattr(packet_shop, "FEED", Feed(False)), packet_shop.buy_asked_since(t0))[1]),
-               (False, True, False, None)))
+ns = lambda s: (t0 + s) * 1e9
+R = packet_shop.buy_result_since
+cases = [
+    ("no request since the click (Illusionists' Snowball, 5036)", Feed(True, [], [(ns(-9), 45_885_951)]), False),
+    ("a request, then our mesos down by its price (2,695 real buys)",
+     Feed(True, [(ns(1), 3, 1, 23999)], [(ns(-9), 136_158_726), (ns(1.04), 136_134_727)]), True),
+    ("... a store sale told first, then the buy's drop", Feed(True, [(ns(1), 3, 1, 23999)],
+                                                              [(ns(-9), 100_000), (ns(1.02), 150_000), (ns(1.04), 126_001)]), True),
+    ("a request the game refused: no mesos taken (order 4528, Brahma: the boxes came, no sale)",
+     Feed(True, [(ns(1), 0, 1, 80000)], [(ns(-9), 5_000_000)]), False),
+    ("a request before the try (an earlier buy's): not this try's", Feed(True, [(ns(-3), 2, 1, 23999)],
+                                                                         [(ns(-9), 100_000), (ns(-2.9), 76_001)]), False),
+    ("a request and our mesos never told: not known", Feed(True, [(ns(1), 0, 1, 80000)], []), None),
+    ("the client's side not recorded: not known", Feed(False, [], [(ns(-9), 1)]), None),
+]
+for name, feed, want in cases:
+    packet_shop.FEED = feed
+    checks.append(("buy_result_since: " + name, R(t0), want))
 buyer._server_bought = lambda since, expect, wait_s=0.0: False
-packet_shop.FEED = Feed(True)
+packet_shop.FEED = Feed(True, [], [(ns(-9), 45_885_951)])
 screens[:] = [paid]
 got = buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008})
-checks.append(("our client asked no shop to buy: not bought, even with the coin box changed (Illusionists' Snowball)",
-               got.startswith("sold before the click: our client asked no shop to buy"), True))
-packet_shop.FEED = Feed(True, [((t0 + 1) * 1e9, 4, 1, 23999)])
+checks.append(("no buy in the game's messages: not bought, even with the coin box changed (Illusionists' Snowball)",
+               got.startswith("sold before the click: the game's messages have no buy of ours"), True))
+packet_shop.FEED = Feed(True, [(ns(1), 0, 1, 23999)], [(ns(-9), 100_000), (ns(1.04), 76_001)])
 screens[:] = [blank]
-checks.append(("a buy request with no item in our inventory yet: the screen decides as before (unchanged: not bought)",
-               buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}).startswith(
-                   "sold before the click"), True))
+checks.append(("a request and our mesos down: bought, whatever the screen (no item message: 327 of the real buys)",
+               buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}), "bought"))
 buyer._server_bought = lambda since, expect, wait_s=0.0: True
 checks.append(("the game's messages have our buy and the item: bought, whatever the screen",
                buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}), "bought"))
@@ -96,7 +107,7 @@ packet_shop.FEED, buyer._server_bought = None, saved_sb
 screens[:] = [paid]
 checks.append(("no recording: the screen as before (the window there, the coin box changed: bought)",
                buyer._confirm_bought(None, A, buyer._coin_box(blank, A), t0, {"item_id": 2070008}), "bought"))
-packet_shop.FEED = saved_feed
+packet_shop.FEED, packet_shop.MESOS_ANSWER_S = saved_feed, saved_wait
 
 # desk1's two real buys that the first rule (a mean difference) missed, 2026-10-14 08:44: the coin box before and after
 import cv2  # noqa: E402

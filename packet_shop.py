@@ -500,12 +500,17 @@ def takeouts_since(since):
     return [o for o in FEED.takeouts if o[0] / 1e9 > since] if FEED.client_seen else None
 
 
-def buy_asked_since(since, wait_s=0.0):
-    """Whether our client asked a shop to buy since (time.time() before the row's double-click), by the recording of
-    its own messages (Feed.buys: shop_buy, u32 3): True as soon as one shows; False when the fresh recording keeps the
-    client's side and none came by since + wait_s (the game had no buy of ours to make: 2026-12-14 05:39, orders 5039
-    and 5036, the seller's shop closed under the double-click of Brahma and of Illusionists, no box, and the screen read
-    as our mesos spent); None: not known (no fresh recording, or not of the client's side)."""
+MESOS_ANSWER_S = 2.0   # a buy request's mesos message within this, or the game didn't make the buy (buy_result_since)
+
+
+def buy_result_since(since, wait_s=0.0):
+    """Our buy on a try started at since (time.time() before the row's double-click) by the game's own messages: True
+    when our client asked a shop to buy (shop_buy, u32 3) and the server's next word on our mesos was lower (every one
+    of the 2,695 real buys in the traders' recordings, 11-29..12-14, had it: 0.04 s after the request at the median,
+    1.3 s at most); False when the client's side is recorded and no request came by since + wait_s (2026-12-14 05:39,
+    orders 5039 and 5036: the seller's shop closed under the double-click, no box, and the screen read as our mesos
+    spent), or a request came and no lower mesos within MESOS_ANSWER_S of it (none of the 25 requests the game refused
+    had one); None: not known (no fresh recording, the client's side or our mesos not in it): the screen decides."""
     end = time.time() + wait_s
     while True:
         try:
@@ -516,9 +521,17 @@ def buy_asked_since(since, wait_s=0.0):
             return None
         if not FEED.client_seen:
             return None
-        if any(t >= since * 1e9 for t, *_ in FEED.buys):
-            return True
-        if time.time() >= end:
+        asks = [t for t, *_ in FEED.buys if t >= since * 1e9]
+        if asks:
+            log = FEED.mesos_log
+            told = [v for t, v in log if t <= asks[0]][-1:] + [v for t, v in log if t > asks[0]]
+            if any(b < a for a, b in zip(told, told[1:])):
+                return True
+            if not told:
+                return None   # (our mesos never told: nothing to compare)
+            if time.time() >= max(end, asks[0] / 1e9 + MESOS_ANSWER_S):
+                return False
+        elif time.time() >= end:
             return False
         time.sleep(0.02)
 
@@ -824,6 +837,7 @@ class Feed:
         self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
         self.leaves = []           # the client's leaving a shop (C 0x181 action 3: sent as its window closes), time_ns
         self.mesos = None          # (time_ns, our mesos) as the server last told them: field_mesos, stat_mesos
+        self.mesos_log = []        # (time_ns, our mesos) each time told, the last 50: a buy's drop (buy_result_since)
         self.inventory = None      # our inventory by the server (field_inventory, then every change made to it:
                                    # apply_inventory_ops); None: not known
         self.inventory_op_at = None   # the last inventory message of any kind (an empty one comes every minute): while
@@ -1125,6 +1139,8 @@ class Feed:
     def _mesos(self, t, value):
         if value is not None and (self.mesos is None or t >= self.mesos[0]):
             self.mesos = (t, value)
+            self.mesos_log.append((t, value))
+            del self.mesos_log[:-50]
 
     def alone_in_shop(self):
         """True when the shop we entered last held nobody but its owner and us, and nobody has come in since; False
