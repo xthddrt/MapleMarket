@@ -639,6 +639,8 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         o = dict(zip(ORDER_COLS + ("purpose", "shop_closed_s", "verdict", "detail", "entered_at", "bought_at", "others",
                                    "sold_after_s"), r))
         o["verdict"] = o["verdict"] or from_result(o)
+        if o["verdict"] == "no_packets" and no_trip(o["result"]):   # (the buyer's own no, judged by a PC on older
+            o["verdict"] = no_trip(o["result"])                       #  code: not a missed buy; TURNED_DOWN)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])
         if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") and o.get("purpose") != "npc" \

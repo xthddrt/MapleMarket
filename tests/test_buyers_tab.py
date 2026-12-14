@@ -451,6 +451,20 @@ checks.append(("a race: the first in the shop (Illusionists, 9.1 s after the fir
                (r, o2["to_shop_s"], o2["first_in"], o2["account"], o2["verdict"], buyers.todo(jd, "pc2", 24)["orders"]),
                ({"verdicts": 1}, 9.1, "Illusionists", "Brahma", "sold_before", [])))
 
+# an order the buyer turned down before any trip, judged "no_packets" by a PC on older code (order 5103, 2026-12-14: "not an
+# item we buy"): not tried, never a missed buy (buyers.TURNED_DOWN)
+jd.execute("INSERT INTO buy_orders (id, created_at, channel, room, seller, item_id, item_name, price, bundle_size, units, "
+           "expected_profit, status, claimed_by, claimed_at, result, done_at) VALUES (3, strftime('%Y-%m-%dT%H:%M:%SZ', "
+           "'now', '-20 minutes'), 12, 3, 'DeepAug', 1442013, 'Ascetic Path', 66666, 1, 1, 137033, 'done', 'pc1', "
+           "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes'), 'not an item we buy (trade_items.buy_ids; the sending PC "
+           "hasn''t pulled the list?)', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes'))")
+buyers.report(jd, {"machine": "pc1", "account": "Brahma", "verdicts": [{"id": 3, "verdict": "no_packets"}], "online": [],
+                   "active": [], "buys": [], "sales": []})
+v3 = buyers.view(jd, 12, lambda i: None, lambda i: "equipment")
+checks.append(("a turned-down order judged no_packets: shown not tried, not counted missed",
+               (next(o for o in v3["orders"] if o["id"] == 3)["verdict"], "no_packets" in v3["missed"]),
+               ("not_tried", False)))
+
 # a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02: "when we are getting new error or missing trades we are
 # taking screenshot for investigation"): the opening frame and the screen now, once an order, as failure shots
 import numpy as np  # noqa: E402
