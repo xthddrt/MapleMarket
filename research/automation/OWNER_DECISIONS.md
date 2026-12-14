@@ -2204,3 +2204,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      38.6k). Since 201, 16 copies of 2-4 identical sales were bought (6.1M), their last identical sale ~9-10 days before.
      The Buyers tab's text with them (a server deploy); every PC's scrapers and traders judge offers and orders with
      them from their next start.
+209. **Equipment that cost 250,000 or less is listed at the 3 h price-down from the start (2026-12-14 ~07:40 CST,
+     HOME-2).** Owner: "for all equipments that cost 250k or less, lets relist them at what their price-down 3h unsold
+     price would be. so illusionist should have some reduction in their prices". store.EQUIP_DOWN_NOW 250,000: a copy
+     whose own buy (by its serial, store.copy_costs; with none found, its item's held units' cost) was that or less is
+     priced by store.equip_fair as if listed UNSOLD_H already (store.equip_listed_h): the lowest of its fair, the
+     cheapest identical copy listed now and the cheapest one unsold in the last 3 days, both over our bid; then the list
+     rule as for any listing. Dearer copies wait for their 3 listed hours as before. A standing rule at every store's
+     plan; Illusionists relisted on it at once. On its 07:15 listing, 10 of its 18 equipment listings come down (Sai
+     49,999 -> 24,999, Blue Sauna Robe 69,999 -> 50,000, Pansy Earrings 215,999 -> 165,000).

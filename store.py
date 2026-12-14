@@ -730,6 +730,29 @@ UNSOLD_H = 3   # listed this long unsold: priced down to the cheapest identical 
 # market's median 2.7 h); was 24 h held
 
 
+EQUIP_DOWN_NOW = 250_000   # an equipment copy that cost us this or less is priced as if listed UNSOLD_H already: the
+# price-down's price from its first listing (owner, 2026-12-14: "for all equipments that cost 250k or less, lets relist
+# them at what their price-down 3h unsold price would be"; OWNER_DECISIONS 209). Its cost: its own buy, by its serial
+# (copy_costs); a copy with no buy of its own found: its item's held units' cost (store_policy.lot_costs); none: as before
+
+
+def copy_costs(buys):
+    """{a copy's serial key (equip_feed.serial_key): what one unit of its latest buy cost} of every bought row with a
+    serial (equipment: the shop packet's own)."""
+    import equip_feed
+    out = {}
+    for r in buys:
+        if r.get("outcome") == "bought" and r.get("serial") and r.get("units"):
+            out[equip_feed.serial_key(r["serial"])] = r["cost"] / r["units"]
+    return out
+
+
+def equip_listed_h(listed_h, paid):
+    """The listed hours equip_fair prices a copy by: its own (listed_h), or UNSOLD_H at once for one that cost
+    EQUIP_DOWN_NOW or less (paid: what it cost us; None: not known, its own hours)."""
+    return max(listed_h, UNSOLD_H) if paid is not None and paid <= EQUIP_DOWN_NOW else listed_h
+
+
 def listed_hours(since):
     """{item_id: hours its copies stood in our store since since[item_id] (epoch s: its latest buy; all of the log when
     not there)}, from the Buyers tab's own record (buyer_report.listed_spans). {} when the logs can't be read: no cut."""
@@ -1326,6 +1349,8 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     lot = store_policy.lot_costs(held, buys)
     ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
     listed_h = listed_hours(bought_at) if inventory.get("equip") else {}
+    paid_copy = copy_costs(buys) if inventory.get("equip") else {}   # (EQUIP_DOWN_NOW: each copy's own cost)
+    down_now = []
     out = []
     for tab, slots in inventory.items():
         for s in slots:
@@ -1347,7 +1372,12 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
-                fair_copy = equip_fair(iid, s.get("copy"), listed_h.get(iid, 0.0), ours)
+                import equip_feed
+                paid = paid_copy.get(equip_feed.serial_key((s.get("copy") or {}).get("serial"))) or lot.get(iid) or None
+                lh = equip_listed_h(listed_h.get(iid, 0.0), paid)
+                if lh > listed_h.get(iid, 0.0):
+                    down_now.append(f"{s['name']} ({paid:,.0f})")
+                fair_copy = equip_fair(iid, s.get("copy"), lh, ours)
                 npc = npc_sell(tab, iid, s.get("copy"), ours)
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (bought to sell there)" if npc else
@@ -1500,6 +1530,9 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     # sacks just above the scrolls (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above scrolls. not under
     # it": Brahma's Black Sacks: Mano and Stumpy were shown under its 15 scrolls; OWNER_DECISIONS 197)
     chosen.sort(key=store_order)
+    if down_now:   # (EQUIP_DOWN_NOW: the copies priced down from the start, whether in the slots or not)
+        notes.append(f"priced at the {UNSOLD_H} h price-down from the start (cost {EQUIP_DOWN_NOW:,} or less): "
+                     + ", ".join(down_now))
     return chosen, notes
 
 
