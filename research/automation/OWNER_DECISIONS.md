@@ -2222,3 +2222,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      once) and/or --pct N (at most fair x (1 - N%), rounded as our prices); --hours H for a while, else until --clear.
      --list shows them. store.plan reads them at every plan; a listing in several groups takes the lowest price; a file
      that can't be read is no drop. Each runner takes it from its next start (code), each drop at its next plan.
+211. **No automatic price-down: 209's standing rule removed; every hand drop a one-off, the owner's alone (2026-12-14
+     ~07:55 CST, HOME-2).** Owner, on hearing that 209 listed every equipment copy that cost 250k or less at its price-down
+     from then on: "no remove that. its not automatic. its a one off thing. and its something only i can decide".
+     store.EQUIP_DOWN_NOW and store.equip_listed_h removed: equipment waits its UNSOLD_H listed hours as before 209. A
+     drop of 210 (tools/price_drop.py) is written only on the owner's word and takes only the stock held when asked: its
+     "before" (the time it was asked) leaves out an equipment copy bought after it (its own buy, by its serial:
+     store.copy_buys) and a stackable whose item was bought again after it. A listing in several drops takes the lowest
+     single price (a percent off the copy's own fair, never off its price-down). 209's request done as such a one-off:
+     price_drop.py 8 9 11 --kind equip --cost-max 250000 --down, on the stock held then.

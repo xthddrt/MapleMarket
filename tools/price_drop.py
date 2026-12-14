@@ -1,7 +1,9 @@
 """Ask runners' stores for a price drop by hand, on a group of listings by fair (owner, 2026-12-14: "make it so i can
 manually request a price drop at any time for any items by fair price grouping. so in future you can easily implement
-it"; OWNER_DECISIONS 210). The drop stands in each checkout's store_drops.json (price_drops.py) until cleared or its
---hours run out, and every plan of that store takes it; a quick relist is asked at once (tools/relist.py) unless
+it"; OWNER_DECISIONS 210). ONLY ON THE OWNER'S WORD, AND A ONE-OFF (owner, 2026-12-14: "its not automatic. its a one off
+thing. and its something only i can decide"): a drop takes the stock held now (bought before this run) and nothing
+bought later. It is kept in each checkout's store_drops.json (price_drops.py) until cleared or its --hours run out,
+so every plan of that store takes it while that stock lasts; a quick relist is asked at once (tools/relist.py) unless
 --no-relist.
 
     .venv/bin/python tools/price_drop.py 8 9 11 --kind equip --fair-max 250000 --down
@@ -77,7 +79,8 @@ def main(argv):
         else:
             drop = {"made": time.strftime("%Y-%m-%d %H:%M"), "why": a.why, "kind": a.kind,
                     "fair_min": a.fair_min, "fair_max": a.fair_max, "cost_min": a.cost_min, "cost_max": a.cost_max,
-                    "down": bool(a.down), "pct": a.pct, "until": time.time() + a.hours * 3600 if a.hours else None}
+                    "down": bool(a.down), "pct": a.pct, "before": time.time(),
+                    "until": time.time() + a.hours * 3600 if a.hours else None}
             drop["id"] = price_drops.add(drop, path)
             print(f"{name}: " + price_drops.describe(drop))
         if not a.no_relist:

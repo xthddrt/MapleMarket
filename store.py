@@ -730,27 +730,17 @@ UNSOLD_H = 3   # listed this long unsold: priced down to the cheapest identical 
 # market's median 2.7 h); was 24 h held
 
 
-EQUIP_DOWN_NOW = 250_000   # an equipment copy that cost us this or less is priced as if listed UNSOLD_H already: the
-# price-down's price from its first listing (owner, 2026-12-14: "for all equipments that cost 250k or less, lets relist
-# them at what their price-down 3h unsold price would be"; OWNER_DECISIONS 209). Its cost: its own buy, by its serial
-# (copy_costs); a copy with no buy of its own found: its item's held units' cost (store_policy.lot_costs); none: as before
-
-
-def copy_costs(buys):
-    """{a copy's serial key (equip_feed.serial_key): what one unit of its latest buy cost} of every bought row with a
-    serial (equipment: the shop packet's own)."""
+def copy_buys(buys):
+    """{a copy's serial key (equip_feed.serial_key): (what one unit of its latest buy cost, that buy's time, epoch s or
+    None)} of every bought row with a serial (equipment: the shop packet's own): the hand-asked price drops' cost and
+    "bought before" (price_drops)."""
     import equip_feed
     out = {}
     for r in buys:
         if r.get("outcome") == "bought" and r.get("serial") and r.get("units"):
-            out[equip_feed.serial_key(r["serial"])] = r["cost"] / r["units"]
+            at = datetime.fromisoformat(r["at"]).timestamp() if r.get("at") else None
+            out[equip_feed.serial_key(r["serial"])] = (r["cost"] / r["units"], at)
     return out
-
-
-def equip_listed_h(listed_h, paid):
-    """The listed hours equip_fair prices a copy by: its own (listed_h), or UNSOLD_H at once for one that cost
-    EQUIP_DOWN_NOW or less (paid: what it cost us; None: not known, its own hours)."""
-    return max(listed_h, UNSOLD_H) if paid is not None and paid <= EQUIP_DOWN_NOW else listed_h
 
 
 def listed_hours(since):
@@ -1349,8 +1339,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     lot = store_policy.lot_costs(held, buys)
     ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
     listed_h = listed_hours(bought_at) if inventory.get("equip") else {}
-    paid_copy = copy_costs(buys) if inventory.get("equip") else {}   # (EQUIP_DOWN_NOW: each copy's own cost)
-    down_now = []
+    copy_buy = copy_buys(buys) if inventory.get("equip") else {}   # (each copy's own buy: the drops' cost and time)
     import price_drops
     drops = price_drops.active()   # (the price drops asked by hand: tools/price_drop.py, OWNER_DECISIONS 210)
     dropped = []
@@ -1376,12 +1365,13 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
                 import equip_feed
-                paid = paid_copy.get(equip_feed.serial_key((s.get("copy") or {}).get("serial"))) or lot.get(iid) or None
-                lh = equip_listed_h(listed_h.get(iid, 0.0), paid)
-                if lh > listed_h.get(iid, 0.0):
-                    down_now.append(f"{s['name']} ({paid:,.0f})")
+                own = copy_buy.get(equip_feed.serial_key((s.get("copy") or {}).get("serial"))) or (None, None)
+                paid, got_at = own[0] or lot.get(iid) or None, own[1] or bought_at.get(iid)
+                lh = listed_h.get(iid, 0.0)
                 fair_copy = equip_fair(iid, s.get("copy"), lh, ours)
-                d = price_drops.down(drops, "equip", fair_copy, paid) if fair_copy is not None and lh < UNSOLD_H else None
+                fair_own = fair_copy   # (a percent drop's fair: the copy's own, not its price-down's: never both)
+                d = (price_drops.down(drops, "equip", fair_copy, paid, got_at) if fair_copy is not None and lh < UNSOLD_H
+                     else None)
                 if d:   # (a drop asked by hand: the copy's price-down at once)
                     fair_copy = equip_fair(iid, s.get("copy"), UNSOLD_H, ours)
                     dropped.append(f"{s['name']} (#{d['id']}: its {UNSOLD_H} h price-down)")
@@ -1434,9 +1424,11 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
                     notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
             price = list_rule.listed(rule, at_fair)
             dk = price_drops.kind_of(tab, iid, kind)
-            p_drop, d = price_drops.pct(drops, dk, row["fair"], (paid if tab == "equip" else cost_each) or None)
-            if d and sell_price(row["fair"] * (1 - p_drop / 100), kind=kind) < price:   # (a drop asked by hand)
-                price = sell_price(row["fair"] * (1 - p_drop / 100), kind=kind)
+            f_drop = fair_own if tab == "equip" else row["fair"]
+            p_drop, d = price_drops.pct(drops, dk, f_drop, (paid if tab == "equip" else cost_each) or None,
+                                        got_at if tab == "equip" else bought_at.get(iid))
+            if d and sell_price(f_drop * (1 - p_drop / 100), kind=kind) < price:   # (a drop asked by hand: the lowest)
+                price = sell_price(f_drop * (1 - p_drop / 100), kind=kind)
                 dropped.append(f"{s['name']} (#{d['id']}: {p_drop:g}% under fair, {price:,})")
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
@@ -1544,9 +1536,6 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     chosen.sort(key=store_order)
     if dropped:   # (the drops asked by hand, whether in the slots or not)
         notes.append("price drops asked by hand (store_drops.json, tools/price_drop.py): " + ", ".join(dropped))
-    if down_now:   # (EQUIP_DOWN_NOW: the copies priced down from the start, whether in the slots or not)
-        notes.append(f"priced at the {UNSOLD_H} h price-down from the start (cost {EQUIP_DOWN_NOW:,} or less): "
-                     + ", ".join(down_now))
     return chosen, notes
 
 

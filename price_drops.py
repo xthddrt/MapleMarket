@@ -1,8 +1,11 @@
 """Price drops asked for by hand (owner, 2026-12-14: "make it so i can manually request a price drop at any time for any
-items by fair price grouping. so in future you can easily implement it"; OWNER_DECISIONS 210).
+items by fair price grouping. so in future you can easily implement it"; OWNER_DECISIONS 210). ONE-OFFS, AND ONLY THE
+OWNER'S (owner, 2026-12-14: "its not automatic. its a one off thing. and its something only i can decide"): a drop is
+written only when the owner asks for it, and it takes only the stock held when asked (bought at or before its
+"before"): what is bought after it lists as usual.
 
-A runner checkout's store_drops.json (written by tools/price_drop.py, never by hand) holds standing drops. Each is a group
-of our store's listings and how far they come down:
+A runner checkout's store_drops.json (written by tools/price_drop.py, never by hand) holds the drops asked. Each is a
+group of our store's listings and how far they come down:
 
     {"id": 3, "made": "2026-12-14 07:40", "why": "the owner's words",
      "kind": "equip" | "NX" | "stars" | "use" | "etc" | "any",   (kind_of: the listing's)
@@ -11,6 +14,9 @@ of our store's listings and how far they come down:
                                               when either end is set)
      "down": true,                           (equipment: its 3 h price-down's price at once, store.equip_fair at UNSOLD_H)
      "pct": 10,                              (any listing: its price at most its fair that much lower, rounded as ours)
+     "before": 1797250000,                   (epoch s, when asked: only an item bought then or earlier; equipment: the
+                                              copy's own buy, else its item's latest; a stackable bought again after
+                                              it lists as usual, all its units)
      "until": 1797300000}                    (epoch s; None: until cleared)
 
 store.plan reads them at every plan (a relist, a store set up): a listing in several groups takes the lowest price they
@@ -88,23 +94,26 @@ def _between(v, lo, hi):
     return (lo is None or v >= lo) and (hi is None or v <= hi)
 
 
-def matches(d, kind, fair, cost):
-    """True when a listing of this kind, fair and cost (a unit's; None: not known) is in drop d's group."""
+def matches(d, kind, fair, cost, bought=None):
+    """True when a listing of this kind, fair and cost (a unit's; None: not known), bought at `bought` (epoch s; None:
+    no buy known, held all along), is in drop d's group: held when it was asked (its "before")."""
+    if d.get("before") is not None and bought is not None and bought > d["before"]:
+        return False
     return (d.get("kind") in (None, "any", kind) and _between(fair, d.get("fair_min"), d.get("fair_max"))
             and _between(cost, d.get("cost_min"), d.get("cost_max")))
 
 
-def down(drops, kind, fair, cost):
+def down(drops, kind, fair, cost, bought=None):
     """The first drop asking a listing of these for its price-down at once (equipment), or None."""
-    return next((d for d in drops if d.get("down") and matches(d, kind, fair, cost)), None)
+    return next((d for d in drops if d.get("down") and matches(d, kind, fair, cost, bought)), None)
 
 
-def pct(drops, kind, fair, cost):
+def pct(drops, kind, fair, cost, bought=None):
     """(the deepest percent a drop takes a listing of these down, that drop), or (0, None)."""
     best = (0, None)
     for d in drops:
         p = d.get("pct") or 0
-        if p > best[0] and matches(d, kind, fair, cost):
+        if p > best[0] and matches(d, kind, fair, cost, bought):
             best = (p, d)
     return best
 
@@ -117,5 +126,7 @@ def describe(d):
         parts.append(f"cost {rng(d.get('cost_min'), d.get('cost_max'))}")
     how = (["the 3 h price-down at once"] if d.get("down") else []) + ([f"{d['pct']:g}% under fair"] if d.get("pct") else [])
     parts.append(" and ".join(how) or "no drop")
+    if d.get("before") is not None:
+        parts.append(f"stock held at {time.strftime('%m-%d %H:%M', time.localtime(d['before']))}")
     parts.append("until cleared" if d.get("until") is None else f"until {time.strftime('%m-%d %H:%M', time.localtime(d['until']))}")
     return ", ".join(parts) + (f" ({d['why']})" if d.get("why") else "")

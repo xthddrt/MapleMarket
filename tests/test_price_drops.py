@@ -35,6 +35,11 @@ checks.append(("... by cost: any kind under it; a cost not known: no match when 
                 price_drops.matches(c, "etc", 1, None)), (True, False, False)))
 drops = [{"id": 1, "kind": "any", "pct": 5}, {"id": 2, "kind": "use", "fair_max": 50_000, "pct": 20},
          {"id": 3, "kind": "equip", "down": True}]
+checks.append(("a one-off: only what was bought at or before it was asked; no buy known: held all along",
+               (price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 99.0),
+                price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 100.0),
+                price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 101.0),
+                price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, None)), (True, True, False, True)))
 checks.append(("pct: the deepest drop of the groups a listing is in; down: equipment's only",
                (price_drops.pct(drops, "use", 40_000, None)[0], price_drops.pct(drops, "use", 60_000, None)[0],
                 (price_drops.down(drops, "equip", 1, None) or {}).get("id"), price_drops.down(drops, "use", 1, None)),
@@ -85,6 +90,17 @@ try:
     checks.append(("... by its cost (600,000): a group to 500,000 leaves it; to 1M takes it",
                    (price([{"id": 3, "kind": "equip", "cost_max": 500_000, "down": True}])["Red Hat"],
                     price([{"id": 3, "kind": "equip", "cost_max": 1_000_000, "down": True}])["Red Hat"]), (499_999, 299_999)))
+    asked = 1_797_250_000.0   # (the drops' "before": the stock held then)
+    late = [dict(b, at="2026-12-14T13:00:00+00:00") if b["item_id"] == S1 else dict(b, at="2026-12-13T12:00:00+00:00")
+            for b in buys]   # (12-14 13:00 UTC is after it, 12-13 before)
+    _buys = buys
+    buys = late
+    checks.append(("a one-off on the stock held when asked: the scroll bought after it lists at fair, the one before "
+                   "comes down; the hat (bought before) at its price-down",
+                   price([{"id": 5, "kind": "any", "pct": 10, "before": asked},
+                          {"id": 6, "kind": "equip", "down": True, "before": asked}]),
+                   {"Cheap Scroll": 39_999, "Dear Scroll": 359_999, "Red Hat": 299_999}))
+    buys = _buys
     _, notes = (setattr(price_drops, "active", lambda *a, **k: [{"id": 4, "kind": "any", "pct": 10}]),
                 store.plan(inventory, feed, buys))[1]
     checks.append(("any kind 10% lower: every listing; the plan's notes name them",
@@ -100,9 +116,9 @@ co = os.path.join(TMP, "co")
 os.makedirs(co)
 price_drop.main([co, "--kind", "equip", "--fair-max", "250000", "--down", "--no-relist", "--why", "test"])
 got = price_drops.read(os.path.join(co, "store_drops.json"))
-checks.append(("the tool: the drop in the checkout's store_drops.json, no relist asked",
-               ([(d["kind"], d["fair_max"], d["down"], d["why"]) for d in got],
-                os.path.exists(os.path.join(co, "store_reprice.txt"))), ([("equip", 250_000, True, "test")], False)))
+checks.append(("the tool: the drop in the checkout's store_drops.json, a one-off (asked now: the stock held now), no relist asked",
+               ([(d["kind"], d["fair_max"], d["down"], d["why"], abs(d["before"] - __import__("time").time()) < 60) for d in got],
+                os.path.exists(os.path.join(co, "store_reprice.txt"))), ([("equip", 250_000, True, "test", True)], False)))
 price_drop.main([co, "--clear", "all"])
 checks.append(("... cleared, and a quick relist asked with it", (price_drops.read(os.path.join(co, "store_drops.json")),
                                                                    os.path.exists(os.path.join(co, "store_reprice.txt"))),
