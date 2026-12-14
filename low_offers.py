@@ -176,12 +176,20 @@ class Store:
         """The credible low of this key as of at (fair_formula.credible_low): each other seller's cheapest offer read in
         the last window_min minutes (fair_formula.CL_ITEM_MIN; at most KEEP_MS), not read sold since, not taken by one
         of our orders, an expiring copy of a lasting item left out, over above (our buy limit); None: no such pair."""
+        return F.credible_low(self._sellers(key, at, window_min).values(), above)
+
+    def cheapest(self, key, at, above, window_min=None):
+        """The cheapest of those offers (credible's) over above, or None (central_server.feed_cl's blend)."""
+        return min((p for p in self._sellers(key, at, window_min).values() if p > above), default=None)
+
+    def _sellers(self, key, at, window_min=None):
+        """{seller: their cheapest offer of this key} as credible counts them."""
         w = min(window_min or F.CL_ITEM_MIN, KEEP_MS // MIN) * MIN
         best = {}
         with self.lock:
             q = self.by.get(key)
             if not q:
-                return None
+                return best
             perm = int(key.split("|", 1)[0]) in self.perm
             for t, who, pe, exp in q:
                 if t <= at - w or t > at or (exp and perm) or self._taken(key, pe, who, t):
@@ -191,7 +199,7 @@ class Store:
                 k = who[0] if who[0] is not None else who[1]
                 if k not in best or pe < best[k]:
                     best[k] = pe
-        return F.credible_low(best.values(), above)
+        return best
 
     def scans_30(self, at):
         """How many shop reads of the last 30 minutes the store holds: the coverage behind a number."""

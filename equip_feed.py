@@ -220,6 +220,13 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     if cl and cl < bid:
         bid = float(cl)
     match = [10 ** a for a in asks if 10 ** a > bid]   # (an ask we would buy ourselves: a bargain, no offer)
+    # the blend (owner, 2026-12-13: "if both credible low and cheapest copy is above the fair (lower of 2 medians), you use
+    # fair is the blended sales and quotes median based on the fair formulation we have. Equipments still progress as
+    # normal"; OWNER_DECISIONS 207): the list fair is fair_formula.fair's blend (NX's), the credible low and the cheapest
+    # identical copy over our bid both over the formula's fair; then as before (under the credible low and, under 10
+    # sales, the cheapest copy; the price-down after UNSOLD_H on it). The bid stays on the formula's fair.
+    if cl and match and cl > fair_formula and min(match) > fair_formula:
+        fair = min(10 ** F.fair(s_med, ns, math.log10(q) if q else None, nq, F.PREMIUM["equipment"]), float(cl))
     sell = min(fair, min(match)) if match and n < CONS_N else fair
     # the price-down's two (store.equip_fair after UNSOLD_H) over our bid only (owner, 2026-12-10: "fix the 3h price down
     # that didn't remove bargain items"): a copy we'd buy ourselves is no price to sell at
@@ -459,6 +466,15 @@ def self_check():
     assert p["bid"] == base["bid"] and p["base"] == base["base"] and round(p["sell"]) == 2_005_000
     assert price(dict(cg, cl=900_000), "x", None, now_ms=0)["bid"] == 900_000   # (a credible low under the bid: the cap)
     assert price(dict(cg, cl=3_000_000), "x", None, now_ms=0)["fair"] == base["fair"]
+    # the blend (owner, 2026-12-13): the credible low and the cheapest copy over our bid both over the formula's fair (2.5M,
+    # the sales side; the quotes' 3.3M / 1.10 = 3.0M): the list fair the blend, w = 5 / (5 + 0.1 x 50) = 0.5; the bid as before
+    bq = dict(cg, q=3_300_000, nq=50.0, nqt=0, cl=3_200_000, a=[[1_000_000, "z", "90"], [3_250_000, "y", "91"]])
+    pb = price(bq, "x", None, now_ms=0)
+    assert round(pb["fair_formula"]) == 2_500_000 and round(pb["fair"]) == 2_738_613 and pb["sell"] == pb["fair"]
+    assert pb["bid"] == price(dict(bq, cl=None), "x", None, now_ms=0)["bid"]
+    assert round(price(dict(bq, cl=None), "x", None, now_ms=0)["fair"]) == 2_500_000   # (no credible low: the formula's)
+    assert round(price(dict(bq, cl=2_600_000), "x", None, now_ms=0)["fair"]) == 2_600_000   # (the blend under the credible low)
+    assert round(price(dict(bq, a=[[2_400_000, "y", "91"]]), "x", None, now_ms=0)["fair"]) == 2_500_000   # (a cheaper copy: as before)
     # the price-down's two over our bid only: the 1,000,000 copy is under the bid, a bargain (no c1b / stoodb from it)
     assert p["c1"] == 1_000_000 and p["stood"] == 1_000_000 and p["c1b"] == 2_005_000 and p["stoodb"] == 2_005_000
     assert price(dict(cg, a=[[1_000_000, "z", "90"]], w=[[1_000_000, "z", "90"]]), "x", None, now_ms=0)["c1b"] is None

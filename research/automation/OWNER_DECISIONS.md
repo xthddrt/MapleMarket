@@ -2181,3 +2181,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      equipment copy by its serial, else the item id) with a price to list at, or null for the usual price. Was listed
      at fair like anything else. PC side only (the traders, from their next start); the 1.5 h listing rule and the bid
      cap on list fair were not built.
+207. **List at the blend when the offers are over fair; the 2.5M hold removed (2026-12-13 ~23:30 CST, HOME-1).** Owner: "if
+     both credible low and cheapest copy is above the fair (lower of 2 medians), you use fair is the blended sales and
+     quotes median based on the fair formulation we have. Equipments still progress as normal"; replayed on our 36 sold
+     1M+ equipment lots: the blend taken on 10, +4.7M if each still sold when it did (+2.9M from the three sold within
+     3 h: Steel Slain +2.23M), research/list_1m/rule3.py. "Build it", then "you can remove teh 2.5mil hold. just use this
+     new rule for listing. and you can do the same for all items not just equipments with that logic". Equipment
+     (equip_feed.price): with the credible low and the cheapest identical copy over our bid both over the formula's fair,
+     the list fair is fair_formula.fair's blend (premium 1.10), under the credible low; then as before (under 10 sales
+     the cheapest copy, the 3 h price-down). Every other item but NX (already the blend): the feed's "blend"
+     (research/lean/feed.py, the item's premium) and central_server.feed_cl's "list_fair", the lower of it and the
+     credible low when the credible low and the cheapest offer of the hour over our buy limit (low_offers.Store.cheapest)
+     are both over the formula's fair; store.plan lists at it (then the 30-min list rule as before). The bids stay on
+     the formula's fair. 206's hold and its "reviewed" config removed. Not replayed for items.

@@ -218,6 +218,18 @@ checks.append(("... asked over our buy limit on the formula's fair (the S-curve)
                asked[0], ("10", 123, round(buy_rule.s_share(True, 100_000.0, 10) * 100_000.0))))
 checks.append(("... the feed's meta says so", (out["meta"]["cl_at_ms"], out["meta"]["cl_lower"], out["meta"]["snapshot_ms"]), (123, 2, 1)))
 checks.append(("... only the rows that have one asked", [a[0] for a in asked], ["10", "11", "15"]))
+# the stores' list fair (owner, 2026-12-13, OWNER_DECISIONS 207): the credible low and the cheapest offer both over the
+# formula's fair: the lower of the feed's blend and the credible low; the buyers' fair stays the formula's
+fb = {"meta": {}, "items": [{"item_id": i, "kind": "stackable", "fair": 100_000.0, "blend": b}
+                            for i, b in ((11, 150_000.0), (17, 250_000.0), (18, 150_000.0), (10, 150_000.0), (19, None))]}
+CL2 = {"11": 200_000.0, "17": 200_000.0, "18": 200_000.0, "10": 70_000.0, "19": 200_000.0}
+C1 = {"11": 180_000.0, "17": 210_000.0, "18": 90_000.0, "10": 60_000.0, "19": 180_000.0}
+out2 = cs.feed_cl(fb, 123, credible=lambda k, at, over: CL2.get(k), cheapest=lambda k, at, over: C1.get(k))
+checks.append(("feed_cl's list fair: the blend; the credible low under it; a cheaper offer under fair, a credible low "
+               "under fair (lowered) or no blend: none",
+               [(r["item_id"], r["fair"], r.get("list_fair")) for r in out2["items"]],
+               [(11, 100_000.0, 150_000.0), (17, 100_000.0, 200_000.0), (18, 100_000.0, None), (10, 70_000.0, None),
+                (19, 100_000.0, None)]))
 os.makedirs(os.path.dirname(cs.FEED_RAW), exist_ok=True)
 with open(cs.FEED_RAW, "w") as fh:
     json.dump(fd, fh)

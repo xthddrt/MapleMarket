@@ -438,22 +438,18 @@ checks.append(("... with one piece already in the store (filled again after a st
                "may stand side by side since 2026-12-09)",
                _pick(5, listed=[{"item_name": "Gear 2", "price": 489_999, "quantity": 1}]),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
-# (owner, 2026-12-13: "just don't sell anything that is 2.5mil+ in fair value. Until I reviewed it"; OWNER_DECISIONS 206)
+# the list fair (owner, 2026-12-13, OWNER_DECISIONS 207; the 2.5M review hold of 206 removed: "you can remove teh 2.5mil
+# hold. just use this new rule for listing"): an item at the feed's "list_fair" (the server's blend) when it has one, else
+# at its fair; nothing held for its fair
 _dear = {"equip": [{"slot": 0, "name": "Steel Slain", "count": 1, "item_id": 1472018, "why": "ok",
                     "copy": {"stats": 46, "fair": 10_666_666, "serial": "58f20b"}},
                    {"slot": 1, "name": "Gear 1", "count": 1, "item_id": 1302001, "why": "ok", "copy": {"stats": 1, "fair": 2_499_999}}],
          "use": [{"slot": 0, "name": "Dear Scroll", "count": 1, "item_id": 2049100, "why": "ok"}]}
-_dfeed = {2049100: {"item_id": 2049100, "fair": 2_500_000}}
-_cfg = store._local_cfg
-_plan = lambda cfg: (store.__setattr__("_local_cfg", lambda: cfg), store.plan(_dear, _dfeed, []))[1]
-_l, _n = _plan({})
-checks.append(("2.5M+ fair held for the owner's review (the copy and the item), 2,499,999 listed",
-               ([e["name"] for e in _l], sum("held for the owner's review" in n for n in _n)), (["Gear 1"], 2)))
-_l, _ = _plan({"reviewed": {"58f20b": 13_499_999, "2049100": None}})
-checks.append(("... reviewed: the copy at the owner's price, the item at its usual price",
-               sorted((e["name"], e["price"]) for e in _l),
-               [("Dear Scroll", 2_499_999), ("Gear 1", 2_499_999), ("Steel Slain", 13_499_999)]))
-store._local_cfg = _cfg
+_l, _ = store.plan(_dear, {2049100: {"item_id": 2049100, "fair": 2_500_000, "list_fair": 2_800_000}}, [])
+checks.append(("an item at its list fair; 2.5M+ listed (no review hold)", sorted((e["name"], e["price"]) for e in _l),
+               [("Dear Scroll", 2_799_999), ("Gear 1", 2_499_999), ("Steel Slain", 10_599_999)]))
+_l, _ = store.plan(_dear, {2049100: {"item_id": 2049100, "fair": 2_500_000}}, [])
+checks.append(("... without one: at its fair", [e["price"] for e in _l if e["name"] == "Dear Scroll"], [2_499_999]))
 store.SLOTS, store.equip_fair, store._copy_key = _saved
 
 # The store's list checked before opening (owner, 2026-11-28: "its ok if it happens but no need to get stuck here. just

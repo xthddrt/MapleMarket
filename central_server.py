@@ -1154,23 +1154,30 @@ FEED_CL = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "feed_cl.json"
 FEED_CL_S, FEED_CL_MAX_S = 300, 900
 
 
-def feed_cl(feed, now_ms, credible=None):
+def feed_cl(feed, now_ms, credible=None, cheapest=None):
     """The feed with each item's fair the lower of the formula's and its credible low as of now_ms (credible: key, at,
     over -> the credible low; LOWS.credible). An equipment row (its copies go by the equipment table) and an NX item
     (buy_rule.is_nx: a cash item, star sets not; owner, 2026-12-10 ~17:00: "NX has no credible low either ... its just fair + s-curve";
-    OWNER_DECISIONS 164) as they are."""
+    OWNER_DECISIONS 164) as they are. "list_fair", the stores' (owner, 2026-12-13, OWNER_DECISIONS 207: "you can do the
+    same for all items not just equipments"): with the credible low and the cheapest offer (cheapest: key, at, over ->
+    it; LOWS.cheapest) both over the formula's fair, the lower of the blend of the two medians (the feed's "blend") and the
+    credible low; the buyers' fair stays the formula's."""
     credible = credible or LOWS.credible
+    cheapest = cheapest or LOWS.cheapest
     rows, lower = [], 0
     for r in feed.get("items") or ():
         r = dict(r)
         f = r.get("fair")
         if f and r.get("item_id") is not None and r.get("kind") != "equip piece" and not buy_rule.is_nx(r):
             iid = int(r["item_id"])
-            cl = credible(str(iid), now_ms, buy_rule.s_share(r.get("kind") == "stackable", f, iid) * f)
+            over = buy_rule.s_share(r.get("kind") == "stackable", f, iid) * f
+            cl = credible(str(iid), now_ms, over)
             r["fair_formula"], r["cl"] = f, cl
             if cl is not None and cl < f:
                 r["fair"] = max(cl, r.get("fair_floor") or 0)
                 lower += r["fair"] < f
+            elif cl is not None and r.get("blend") and (cheapest(str(iid), now_ms, over) or 0) > f:
+                r["list_fair"] = min(r["blend"], cl)
         rows.append(r)
     meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
                 fair_rule="every item but NX: the lower of the formula's fair (fair_formula.fair_min) and the credible low of "

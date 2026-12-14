@@ -718,7 +718,12 @@ def npc_bound(inventory, listing=()):
             and npc_sell(tab, s["item_id"], s.get("copy"), ours)]
 
 
-REVIEW_FAIR = 2_500_000   # a listing of this fair or more is held for the owner's review (plan; OWNER_DECISIONS 206)
+def list_fair(row):
+    """A feed row's fair to list at: its "list_fair" when the server gave one (the blend: central_server.feed_cl; owner,
+    2026-12-13, OWNER_DECISIONS 207), else its fair."""
+    return row.get("list_fair") or row["fair"]
+
+
 UNSOLD_H = 3   # listed this long unsold: priced down to the cheapest identical offer (equip_fair). Owner, 2026-12-09:
 # "lets reduce the 6h to 3h" (our equipment's median listed time to a sale 1.1 h, 3 in 4 by 3.7 h); 6 h from 2026-12-07
 # ("adjust it to listed time instead of held time", "build 6 h": 90% of our sold copies sold by 6.3 listed hours, the
@@ -900,8 +905,8 @@ def item_id_of_row(name, price=None, feed=None, held=None):
     if len(ids) > 1 and feed and price:
         # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
         # (a row at a price the list rule can have given, list_rule.could_be, is at no distance from its own item)
-        near = sorted((0.0 if list_rule.could_be(feed[i]["fair"], price, sell_price)
-                       else abs(sell_price(feed[i]["fair"], item_id=i) - price) / price, i) for i in ids if i in feed)
+        near = sorted((0.0 if list_rule.could_be(list_fair(feed[i]), price, sell_price)
+                       else abs(sell_price(list_fair(feed[i]), item_id=i) - price) / price, i) for i in ids if i in feed)
         if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
             return near[0][1]
         return None
@@ -1294,7 +1299,7 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}
         if len(ids) > 1:   # a name cut short ("Overall Armor DEF Scroll:..."): the price we'd have listed it at
-            ids = {iid for iid in ids if iid in feed and list_rule.could_be(feed[iid]["fair"], r["price"], sell_price)}
+            ids = {iid for iid in ids if iid in feed and list_rule.could_be(list_fair(feed[iid]), r["price"], sell_price)}
         if len(ids) > 1:
             raise RuntimeError(f"the store's row {r['item_name']!r} isn't one bought item ({len(ids)} fit): check by hand")
         if not ids:   # (a row of something held but never bought by the buyer: no cost to take off)
@@ -1321,7 +1326,6 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     lot = store_policy.lot_costs(held, buys)
     ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
     listed_h = listed_hours(bought_at) if inventory.get("equip") else {}
-    reviewed = _local_cfg().get("reviewed") or {}   # (the owner's releases of REVIEW_FAIR pieces: key -> price or null)
     out = []
     for tab, slots in inventory.items():
         for s in slots:
@@ -1364,17 +1368,8 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
             if row is None:
                 notes.append(f"{s['name']}: no fair price in the feed: not listed")
                 continue
-            # (owner, 2026-12-13, a Steel Slain listed at its stale fair 10,599,999 beside other offers of 13.9M+: "just
-            #  don't sell anything that is 2.5mil+ in fair value. Until I reviewed it"; OWNER_DECISIONS 206): held, not
-            #  listed, until config.local.json's "reviewed" names it (an equipment copy by its serial, else the item id):
-            #  listed at the price given there, or as usual for null
-            # shortcut: an equipment copy's value is its price before the 30-min cut (its fair, or a cheaper identical
-            #  copy's offer while under 10 sales), so a 2.5M+ fair under a 2.4M offer lists; use equip_feed's "fair" if so.
-            review_key = str((s.get("copy") or {}).get("serial") or "") if tab == "equip" else str(iid)
-            if row["fair"] >= REVIEW_FAIR and review_key not in reviewed:
-                notes.append(f"{s['name']}: fair {row['fair']:,.0f} is {REVIEW_FAIR:,}+: held for the owner's review, not "
-                             f"listed (config.local.json \"reviewed\": {{\"{review_key}\": a price, or null for the usual}})")
-                continue
+            row = dict(row, fair=list_fair(row))   # (the blend when the server gave one; the 2.5M review hold of
+            #                                         OWNER_DECISIONS 206 gone for it, owner 2026-12-13: "you can remove teh 2.5mil hold")
             # (owner, 2026-11-25: "list all the item of value we have for up to 18 slots. so that include all scrolls
             #  and all the other stuff": every unit held of anything with a fair price, bought by the buyer or not, cost
             #  0 when no buy of it is known; was 2026-10-12 "only sell what the buyer bought", at most the units bought)
@@ -1401,8 +1396,6 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
                 except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
                     notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
             price = list_rule.listed(rule, at_fair)
-            if reviewed.get(review_key) is not None:   # (the owner's own price for a piece they reviewed)
-                price = int(reviewed[review_key])
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then

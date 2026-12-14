@@ -131,6 +131,8 @@ s.add_scan(T - 20 * MIN, 4, "D", [li(5, 60_000)])                       # (alone
 checks.append(("credible low: the bargain and the lone 60,000 left out; 70,000 with 75,000 within 10%",
                s.credible("5", T, 54_191), 70_000.0))
 checks.append(("... none over the limit in pairs: none", s.credible("5", T, 72_000), None))
+checks.append(("the cheapest of those offers over the limit (feed_cl's blend): the lone 60,000 counts; over 72,000 C's; none",
+               (s.cheapest("5", T, 54_191), s.cheapest("5", T, 72_000), s.cheapest("6", T, 0)), (60_000.0, 75_000.0, None)))
 checks.append(("... an item nobody offers: none", s.credible("6", T, 0), None))
 s.add_scan(T - 10 * MIN, 2, "B", [li(5, 70_000, sold=1)])               # (B's 70,000 read sold)
 checks.append(("... B's 70,000 read sold since: it no longer counts (75,000 then stands alone)", s.credible("5", T, 54_191), None))

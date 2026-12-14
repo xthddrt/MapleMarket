@@ -214,8 +214,10 @@ listing(dbc, 20, 1002000, 470_000, "b2", STATS, f"{0xd0:016x}")
 SF.run(dbc, stc, oc6, log=lambda m: None)
 g6 = grp6()
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
-checks.append(("...440,000 with 470,000 within 15%: the credible low; the buyer's fair the lower of the formula's and it",
-               (g6.get("cl"), round(p6["fair"]), p6["fair_formula"] == f6["fair"]), (440_000, round(min(f6["fair"], 440_000)), True)))
+checks.append(("...440,000 with 470,000 within 15%: the credible low; it and the cheapest copy over the formula's fair "
+               "(427,273): the list fair the blend, under the credible low (OWNER_DECISIONS 207); the bid's fair the formula's",
+               (g6.get("cl"), round(f6["fair"]), round(p6["fair"]), p6["fair_formula"] == f6["fair"], p6["bid"] == f6["bid"]),
+               (440_000, 427_273, 440_000, True, True)))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
 # left out); the fair the lower of the sales median and Q / premium (owner, 2026-12-10: every kind but NX; s_w, the
