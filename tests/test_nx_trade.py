@@ -76,6 +76,43 @@ checks.append(("the order's first check and nx_blocked: the record too (a bundle
                 buyer.nx_blocked(5530000), buyer.nx_blocked(1057218)), (True, True, False)))
 buyer.traded = _traded
 
+# An equipment record's own flags (owner, 2026-12-13: "find in the packets of shop list if you can see if its untradable
+# and block it from a packet level"): NX equipment without 0x200 can't be traded on (the pet equipment, 8 NX clothes)
+import packet_shop  # noqa: E402
+PET_CAP = bytes.fromhex(   # (Sky Blue Laced Cap in a shop, 2026-12-12: its slot then its record, flags 0x10)
+    "060006000100000001000000204e0000000000000101157f1b0001a827330100000000008005bb46e61702ffffffff0100000000050004000510"
+    "00ff00000000000000d07969b001000000000000000000000000000000000000000000000000000040e0fd3b374f010000000000000000000000"
+    "0000000000000000000000000000000000000000000000000000000000000000000000")
+TOP = bytes.fromhex(       # (an NX top in a shop, 2026-12-11: flags 0x210, as every NX piece we trade)
+    "06000800010000000100000088070200000000000101edf90f00012a64c50000000000008005bb46e61702ffffffff0100000000040014001002"
+    "ff1000000000000000000000f0b024a501000000000000000000000000000000000000000000000000000040e0fd3b374f010000000000000000"
+    "0000000000000000000000000000000000000000000000000000000000000000000000000000")
+cap, cap_end = packet_shop._item(PET_CAP, 21)
+top, top_end = packet_shop._item(TOP, 21)
+checks.append(("the shop packet's equipment flags: the pet cap 0x10, the NX top 0x210 (each record read to its end)",
+               (hex(cap["flags"]), cap["item_id"], cap_end == len(PET_CAP), hex(top["flags"]), top_end == len(TOP)),
+               ("0x10", 1802005, True, "0x210", True)))
+checks.append(("record_untradable: equipment without 0x200 untradable, with it tradable; no flags: by its kind as before",
+               (N.record_untradable(1, 0x10), N.record_untradable(1, 0x210), N.record_untradable(1), N.record_untradable(2, 0x2),
+                N.record_untradable(3)), (True, False, False, True, False)))
+N.note_record(1802005, 1, "Sky Blue Laced Cap", "test", flags=0x10)
+N.note_record(1077009, 1, "Red Rain Boots")                       # (a record from before the flags were read: tradable)
+N.note_record(1077009, 1, "Red Rain Boots", "test", flags=0x10)   # (the next sighting brings its flags)
+N.note_record(1047021, 1, "Some NX Hat", "test", flags=0x210)
+N.note_record(1047021, 1, "Some NX Hat", "test", flags=0x10)      # (a copy without the flag once: untradable from then)
+N.note_record(1077036, 1, "Red Loose Sox", "test", flags=0x10)
+N.note_record(1077036, 1, "Red Loose Sox", "test", flags=0x210)   # (and it stays so)
+for i in (1802005, 1077009, 1047021, 1077036):
+    sr.ITEM_IS_CASH[i] = True
+checks.append(("... noted from a shop's packet: never bought (the record, the buy check, an order), an older record "
+               "updated by the flags, untradable once seen so",
+               ([N.record_status(i) for i in (1802005, 1077009, 1047021, 1077036)],
+                buyer.nx_ready(None, None, 6, 1802005, "Sky Blue Laced Cap")[0], buyer.nx_blocked(1802005)),
+               ([True, True, True, True], False, True)))
+checks.append(("... and labelled as a refusal (sent to the server: every PC, an order's buyer, the Fair tab); a tradable "
+               "record isn't", (N.status(1802005), N._load()["1077009"]["tag"], N.status(1057218)),
+               (True, "its shop record has no trade-again flag (0x10, no 0x200)", None)))
+
 # The game refusing a listing labels the item untradable (shared through the server), whatever its record says
 N.note_record(1057300, 1, "Some Coat")   # (NX equipment: tradable by its record)
 sr.ITEM_IS_CASH[1057300] = True

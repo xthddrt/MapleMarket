@@ -111,6 +111,23 @@ def _send_unsent():
 # PC's: every PC sees the record itself), not sent to the server's tooltip labels.
 RECORD_FILE = os.path.join(ROOT, "logs", "nx_record.json")
 RECORD_UNTRADABLE = {1: False, 2: True, 3: False}   # record kind -> untradable
+# An equipment record's own flags (packet_shop: the record's second flag word, bit 2's u16) say more (owner, 2026-12-13:
+# "we are suppose to never trade any untradable after a trade item ... how did we even trade it in the first place ...
+# find in the packets of shop list if you can see if its untradable and block it from a packet level"): in every
+# recorded shop list (11-29..12-13, 91,527 NX equipment records) the NX equipment we trade carries 0x210 (376 items,
+# 171 of them resold by our stores) and 16 items carry 0x10 alone: the 8 pet equipment pieces (1802000-1802007) and 8
+# NX clothes (Red Rain Boots, Red Loose Sox, ...), never both; both of those we ever bought (Red Ribbon 12-13 01:12, Sky
+# Blue Laced Cap 12-12 07:32, tooltips read tradable) the game refused to list after ("This item is unavailable to trade
+# with others."). 0x200: can be traded on; NX equipment without it is untradable once bought.
+FLAG_TRADE_AGAIN = 0x200
+
+
+def record_untradable(kind, flags=None):
+    """Untradable after a trade by the shop packet's record: its kind (RECORD_UNTRADABLE), equipment by its own flags when
+    the record has them (no FLAG_TRADE_AGAIN: untradable). None: a kind not known."""
+    if kind == 1 and flags is not None:
+        return not flags & FLAG_TRADE_AGAIN
+    return RECORD_UNTRADABLE.get(kind)
 _records = {}
 
 
@@ -123,13 +140,23 @@ def _load_records():
     return _records["d"]
 
 
-def note_record(item_id, kind, name=None, where=""):
-    """The shop packet's record kind (1 equipment, 2 bundle, 3 pet) of an NX item seen in a shop, kept the first time."""
+def note_record(item_id, kind, name=None, where="", flags=None):
+    """The shop packet's record kind (1 equipment, 2 bundle, 3 pet) of an NX item seen in a shop, and an equipment
+    record's flags (record_untradable): kept the first time, again when flags come to a record kept without them, and
+    once untradable by its flags it stays so (a copy without FLAG_TRADE_AGAIN seen once is enough: never bought)."""
     d = _load_records()
-    if str(item_id) in d or kind not in RECORD_UNTRADABLE:
+    old = d.get(str(item_id))
+    if kind not in RECORD_UNTRADABLE:
+        return
+    bad = record_untradable(kind, flags)
+    if bad and kind == 1 and flags is not None and not (_load().get(str(item_id)) or {}).get("untradable"):
+        # (labelled as a refusal is, sent to the server: every PC, a buyer sent an order for it that never saw it in a
+        #  shop, and the Fair tab know it)
+        refused(item_id, name, where, f"its shop record has no trade-again flag ({flags:#x}, no {FLAG_TRADE_AGAIN:#x})")
+    if old is not None and (flags is None or (old.get("flags") is not None and (old["untradable"] or not bad))):
         return
     with _lock:
-        d[str(item_id)] = {"name": name, "record": kind, "untradable": RECORD_UNTRADABLE[kind],
+        d[str(item_id)] = {"name": name, "record": kind, "flags": flags, "untradable": bad,
                            "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
         try:
             os.makedirs(os.path.dirname(RECORD_FILE), exist_ok=True)
@@ -146,13 +173,13 @@ def record_status(item_id):
     return None if r is None else r["untradable"]
 
 
-def refused(item_id, name, where=""):
+def refused(item_id, name, where="", tag="the game refused to list it after we bought it"):
     """The game refused to put this item in our store ("This item is unavailable to trade with others."): untradable once
     bought, whatever its record or tooltip said: labelled so (this PC's labels, sent to the server, so no PC buys it or
-    sends an order for it again)."""
+    sends an order for it again). tag: why (note_record: its shop record's flags)."""
     d = _load()
     with _lock:
-        d[str(item_id)] = {"name": name, "untradable": True, "tag": "the game refused to list it after we bought it",
+        d[str(item_id)] = {"name": name, "untradable": True, "tag": tag,
                            "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
         _save(d)
     _send_unsent()

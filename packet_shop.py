@@ -251,7 +251,7 @@ def _item(b, off, strict=True):
     off += 8 + 4   # (expiry, -1)
     it = {"bundles": None, "per": None, "price": None, "item_id": item_id, "kind": kind, "qty": None,
           "stats": {}, "slots_left": 0, "upgrades": None, "serial": cash_serial, "expires_at": expires_at,
-          "tag": None, "pet_name": None, "pet_level": None}
+          "tag": None, "pet_name": None, "pet_level": None, "flags": None}
     if kind == 1:
         if strict and b[off] != 1:
             raise Unknown("equipment record")
@@ -276,6 +276,8 @@ def _item(b, off, strict=True):
                     it["slots_left"] = value
                 elif bit == 1:
                     it["upgrades"] = value
+                elif bit == 2:   # (the copy's flags: NX equipment without 0x200 can't be traded on, nx_trade.record_untradable)
+                    it["flags"] = value
         # The rest of the record, in the client's order (client-server traffic/fields_s_shops.py _equip, every
         # recorded list 2026-11-15..18): a name on the item (13 bytes), u8 u8 7 x u16, on regular equipment the
         # copy's own serial (NX equipment has it above), u64 u64 u32 3 x u32 u64 u32, u8 (+ u32 if set),
@@ -298,6 +300,7 @@ def _item(b, off, strict=True):
             raise Unknown("item record")
         # u8 1, u16 quantity, a name (13 bytes), u16 flags, u8, the stack's own serial on stars and bullets, u32
         it["qty"] = struct.unpack_from("<H", b, off + 1)[0]
+        it["flags"] = struct.unpack_from("<H", b, off + 1 + 2 + 13)[0]
         off += 1 + 2 + 13 + 2 + 1
         if item_id // 10000 in RECHARGEABLE:
             it["serial"] = it["serial"] or b[off:off + 8].hex()
@@ -1795,7 +1798,7 @@ def listing(slot, position):
           "pet_name": slot["pet_name"], "pet_level": slot["pet_level"]}
     if sr.ITEM_IS_CASH.get(slot["item_id"]):   # (its record: whether it can be traded on, nx_trade.note_record)
         import nx_trade
-        nx_trade.note_record(slot["item_id"], slot["kind"], name, f"ch{sr.CHANNEL}")
+        nx_trade.note_record(slot["item_id"], slot["kind"], name, f"ch{sr.CHANNEL}", flags=slot.get("flags"))
     if slot["kind"] == 1:
         stats = {}
         if sr.ITEM_TYPES.get(name):

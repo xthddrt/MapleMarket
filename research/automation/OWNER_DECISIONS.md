@@ -2156,3 +2156,19 @@ this file behind the live code); each cites the commit that carries the owner's 
      price each as central_server._order_key takes them; one over low_offers.over_line isn't bought and its order goes
      out as any order, for the server to refuse (the Buyers tab's Low 60m). No answer in 3 s, or no seller account
      number: bought as before. PC side only (the traders, from their next start).
+205. **NX equipment without the trade-again flag is never bought: the shop packet's own flags (2026-12-13 ~18:50 CST,
+     HOME-2).** Owner: "we are suppose to never trade any untradable after a trade item and i see this item clearly
+     designated as that on the fair tab. so how did we even trade it in the first place. fix that. find in the packets
+     of shop list if you can see if its untradable and block it from a packet level if you can". Brahma bought a Sky
+     Blue Laced Cap (pet equipment, 1802005) 12-12 07:32 for 20,000 and Illusionists a Red Ribbon (1802000) 12-13 01:12
+     for 89,000; both tooltips had read tradable (11-12) and the shop record's kind (1, equipment) said tradable; the
+     game refused both at the store's listing ("This item is unavailable to trade with others."), and only then did
+     the Fair tab label them. The equipment record's second flag word carries a u16 of flags (bit 2): in every
+     recorded shop list (the traders' recordings 11-29..12-13, 91,527 NX equipment records) the NX equipment we trade
+     has 0x210 (376 items, 171 of them resold by our stores) and 16 items have 0x10 alone (the 8 pet equipment pieces
+     1802000-1802007 and 8 NX clothes: Goggled Black Cap, Blue Picnic Hat, Kuniragi Hat, Basic Wildcats Baseball Pants,
+     Red Training Shorts, Red Rain Boots, Black Baseball Cleats, Red Loose Sox), never both. No 0x200: untradable once
+     bought. packet_shop reads the flags; nx_trade.record_untradable decides the record by them (a copy without 0x200
+     once is enough); note_record labels it as a refusal is, sent to the server (every PC, an order's buyer, the Fair
+     tab). The 14 not labelled yet were sent to the server by hand at 18:45 (every running PC reads them within 2 min).
+     Bought and held: those two (109k), left out of every store.
