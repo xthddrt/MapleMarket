@@ -56,7 +56,7 @@ if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today
     else:
         reopened = store.reopen_here(hwnd)
         lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
-# Where the store stands prices it (store.location_factor; owner, 2026-10-13). store_location.txt ("<channel> <room>",
+# Where the store stands (recorded for the logs and the Buyers tab; it no longer prices anything). store_location.txt ("<channel> <room>",
 # used once) says where a store put up by hand is; else the spot code records it when it opens one, a reopen keeps it,
 # and a store window found up keeps it only if it was recorded in the last 30 min (a fill stopped part way): older, it
 # was another store's, so not known (fair - 6%).
@@ -151,7 +151,7 @@ elif not plan_only:
         _pre["equip"] = store.server_tab("equip") or []   # (equipment: by the server's data only, see below)
         import store_policy
         _feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-        _planned = store.plan(_pre, _feed, store_policy._buys())[0]
+        _planned = store.plan_now(_pre, _feed, store_policy._buys())[0]   # (at the set-up's prices: the list cut too)
         if not _planned:
             raise SystemExit("STOPPED: nothing to list (the game server's data): no store set up")
         store.note_plan(_planned)

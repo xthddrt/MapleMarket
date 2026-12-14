@@ -2257,3 +2257,65 @@ this file behind the live code); each cites the commit that carries the owner's 
      the server never replaces its game_items with a list missing items it has (central_server.replace_reference). The
      buyer's own "no" before a trip (buyers.TURNED_DOWN: not worth a trip, not an item we buy, ...) is judged
      "not_tried", not "no_packets" (298 orders 12-07..12-14 counted as missed buys); re-judged.
+215. **One pricing module, one table; no S-curves; stars and bullets with equipment; one 60-minute window (2026-12-14
+     afternoon, HOME-2).** After the pricing review (research/pricing_review/REVIEW_2026-12-14.md) the owner: "do A1,
+     do A2, lets just delete the S-curve and have it where min .8 * list_price as a filter and the min profit. for all
+     items. yes do A3. Do A4. do B. For C just have equipments stars and bullets are all one grouping. so everything
+     follows that. so min 80k profit, same. One window for the offer rules looks good, lets do 60min for everything for
+     c4"; then "yeah lets drop c5 number 2 the odd one out." and "again remove all S-curve" (equipment's too). Now:
+     - **pricing.py holds every price**, the same five steps for every kind: fair, list fair, list price (the cut),
+       bid, buy line. Every number that differs by kind is one row of `pricing.KINDS` (NX, Scroll, Use, Etc, Stars,
+       Equipment): fair rule, premium, offers window, cap, chance, minimum profit, sales needed, new-item cut. An
+       item's kind is its feed row's group (trade_items.item_group), the one classifier. buy_rule.py and list_rule.py
+       are deleted.
+     - **The bid, every kind: the lower of cap x our list price (x the chance it sells, an equipment copy's) and what
+       leaves the kind's minimum profit after the 3% fee.** Caps 0.80, equipment 0.75 (kept: the owner's 12-13 number;
+       the owner asked 0.80 "for all items" while equipment's curve was still to stay, and was told equipment keeps
+       0.75 unless they say otherwise). No curve anywhere: the NX/bullet curve, the stackable, Etc and equipment curves
+       are gone, with the Deviation and Equipment tabs' curve boxes and the Refit button.
+     - **Stars and bullets: 80,000 a unit**, as equipment (bullets needed 20,000; throwing stars already 80,000); cap
+       0.80, no chance, no new-item cut, 5 sales.
+     - **One window, 60 minutes**: the stores' list cut reads the last 60 minutes of other sellers' offers (was 30),
+       as the buy line and the credible low do. Equipment's credible low keeps its 24 hours and its 3-day unsold copies
+       (identical copies are rare). Measured on this PC's 615 set-ups of 12-07..12-14: 10.4% of listings cut (7.9% on
+       30 minutes), 342 of 11,020 listed lower.
+     - **Equipment lists at its list fair**: "under 10 identical sales, never above the cheapest identical copy listed
+       now" (equip_feed.CONS_N, 2026-11-26) is removed. The 3-hour price-down is unchanged, and its clock now runs per
+       copy from that copy's own buy (it ran from the item's latest buy, so a second copy bought restarted the first's).
+     - **Which offers are bargains, no price to go by (pricing.bargain), with the curves gone.** The curves also drew
+       this line (the credible low, the cheapest copy, the 3-hour price-down all leave out what is at or under it). An
+       item's stays where its curve stood from a fair of 30,000 up: 0.80 x our list price (under 30,000 the curve was
+       lower: 36 feed rows, the dearest of fair 16,999 and none ever a buy, lose a credible low). Equipment's: what we would
+       bid for the copy ourselves, and never under 0.42 x our list price x chance (the old curve's floor; the table's
+       "bargain"), so a store still follows a cheaper identical copy down to 42% of its list price as before. Built at
+       the flat 0.75 first and measured: 2,262 of 27,699 groups' price after 3 hours unsold 50% higher and 408 list
+       fairs higher, cheaper copies we would not buy ourselves left unfollowed; as built now 62 and 9 (40 of them
+       copies we would now buy). The list fair and the line are still settled in turns (decision 212), now from the
+       highest list fair down and never back up (4 groups took turns for ever, the answer by the count of copies).
+     - **Found by the replay and fixed: an equipment fair that is a whole price listed one step low.** 10 ** log10 of
+       149,999 is 149,998.9999999999, which the store's rounding (down to 3 digits and 9s) took to 148,999: 323 of this
+       PC's 7,269 equipment listings of 12-07..12-14, and 3,603 of the table's 27,699 groups (median 0.25% low). And a
+       copy offered exactly at the fair is no longer read as "over" it. equip_feed.price rounds the formula's fair and
+       the blend to 6 decimals.
+     - **Checked on 72 hours of every PC's shop reads (1,085,286 distinct offers, 12-11..12-14), old code against
+       new**: scrolls, Use, Etc, stars and bullets: the same 519 buys, no other; NX: the same 445 and 32 more (the
+       curve gone; +6% mesos spent); equipment: the same 306 and 142 more (141 the curve and the cheapest-copy rule,
+       1 the rounding fix; 140 of them at a list price of 150,000 to 610,000; +36% mesos spent), none fewer; list
+       fairs: 520 of 27,699 equipment groups higher (the cheapest-copy rule), none lower. The 60-minute window on the
+       7 days of orders bought (2,100): 4 would have been refused at the lower list price.
+     - **A refusal names the line that decides**: "over the bid" when the cap is the bid, "a unit brings ... under the
+       minimum" when the profit is (it said the cap's number whenever the price was over both).
+     - The four items that are neither NX nor equipment and don't stack (two exchange coupons, two chairs; none
+       bought) now take their kind's credible low like any Use or Etc item; the feed skipped them.
+     - **The server is the one judge of every order**: it asks the same rule as the scraper at the price our store
+       would list at now (central_server._rule), cut included; refusal "skipped: not a buy at our list price". The
+       buyer asks it once more before the trip on its own feed (buyer.order_units), an NPC order by the NPC rule first
+       (an equipment copy's NPC orders were judged by the equipment rule: 2 of 3 turned down since 12-07).
+     - **Every store plan lists at the same price**: a count, the NPC-or-store choice and the set-up all bring the
+       server's lowest offers (store.plan_now).
+     - After a server restart the offers the rule refused are no longer taken for bought (lows_start).
+     - Deleted with their wiring (all were switched off): the fair floors, the sales N x fair filter, the shop-total
+       rule and order purpose "shop", LIST_AT, the scraper's live-buy branches, EQUIP_LIVE, the stock cap, the store's
+       kind tiers and location factors, the feed's old strategy fields (the ones older PC code still reads stay until
+       every PC is past this commit: buy_limit, sell_at, sigma_log10, stock_cap; and the server's 30-minute lows).
+     - Not asked for and not done: one scroll premium (C3).

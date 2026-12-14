@@ -10,8 +10,7 @@ import tempfile
 
 import store
 import trade_items  # noqa: E402
-import buy_rule  # noqa: E402
-store._live_factors = lambda: None   # (the LIST_EXTRA prices; factors in the feed: the last check)
+import pricing  # noqa: E402
 
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 # (the three "scrolls" stat scrolls by id: the store's first tier is NX and the stat scrolls, owner 2026-11-30; they were
@@ -29,7 +28,6 @@ cost = {S1: 9_500, S2: 50_000, S3: 5_000, 4: 10_000}
 units = {S1: 10, S2: 1, S3: 1, 4: 1}
 buys = [{"outcome": "bought", "item_id": i, "units": units[i], "cost": cost[i] * units[i]} for i in fair]
 checks = []
-store.SELL_NX = True   # (NX listed, owner 2026-10-16; the day of scrolls only and the hold list: checked after)
 real = store.SLOTS
 store.SLOTS = 2
 chosen, notes = store.plan(inventory, feed, buys)
@@ -142,12 +140,16 @@ _got = [round(_fair_of(1002000, _copy, h) if h is not None else _fair_of(1002000
 _g["a"][0] = [96_000, "f", "06"]
 _got.append(round(_fair_of(1002000, _copy, 4)))
 # our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
-# is no offer to price this one by
+# is no offer to price this one by. (Its 50,000 is a price to go by for anyone else's: over the bargain line, the
+# higher of what we would bid for it, 16,999, and 0.42 x fair 100,000 x chance 3/4 = 31,500: pricing.bargain)
 _g["a"], _g["w"] = [[50_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
 _rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
-checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price",
-               (_rower[0] < 100_000, _rower[1]), (True, 100_000)))   # (its fair, the sales median: this table has no quote
-# side; until 2026-12-07 half the 10th percentile of the three 120,000 asks, 109,545)
+_g["a"][0][0] = 31_000
+_rower.append(round(_fair_of(1002000, _copy, 99)))
+checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price; "
+               "another seller's ask at or under the bargain line (31,500): a giveaway, no price to go by either",
+               (_rower[0], _rower[1], _rower[2]), (50_000, 100_000, 100_000)))   # (its fair, the sales median: this
+# table has no quote side; until 2026-12-07 half the 10th percentile of the three 120,000 asks, 109,545)
 checks.append(("listed 3 h+ unsold (owner, 2026-11-27; listed time, 2026-12-07; 3 h, 2026-12-09): the lowest of fair, the "
                "cheapest offer now and the cheapest unsold one of the last 3 days (97,000); under 3 h listed its fair (100,000); not "
                "listed yet: its fair; a cheaper live offer",
@@ -188,11 +190,6 @@ checks.append(("store rooms from this PC's own crawls (no table from the server)
                "nor 4, 1 free now; nor 5, 2 shops and 3 free: 40% full; nor 6, last seen 6 h ago)",
                store.roomy_places(_db, rooms={1}), [(1, 1)]))
 store.bad_places, store.floors, store.spot_model.free_spots = _saved
-store.SELL_NX = False
-chosen, notes = store.plan(inventory, feed, buys)
-checks.append(("scrolls only (owner, 2026-10-15: no more NX sold): the NX hat not listed, noted as held",
-               ("Hat NX" in [e["name"] for e in chosen], any(n.startswith("NX: Hat NX") for n in notes)), (False, True)))
-store.SELL_NX = True
 store.trade_items.HOLD_IDS[4] = "Hat NX"   # (as if on the owner's hold list)
 chosen, notes = store.plan(inventory, feed, buys)
 checks.append(("the owner's hold list (2026-10-16: bought, never sold): the hat not listed, noted as held; the scrolls are",
@@ -212,40 +209,7 @@ chosen, notes = store.plan(two_hats, feed, two_buys,
                            listed=[{"item_name": "Hat NX", "price": store.sell_price(fair[4]), "quantity": 1}])
 checks.append(("one hat already in the store (filled again): the other isn't listed",
                [e["name"] for e in chosen].count("Hat NX"), 0))
-# Which items get the slots (owner, 2026-10-16 evening): NX under 100k first, then the scrolls, then NX at 100k+ only in
-# slots left; a scroll split with the other account is listed like any other
-store.traded_names = lambda: {"Dear NX": 10, "Cheap NX": 11, "Low Scroll": 2040301, "Mid Scroll": 2040302}
-inv2 = {"use": [{"slot": 0, "name": "Low Scroll", "count": 1, "why": "ok"}, {"slot": 1, "name": "Mid Scroll", "count": 1, "why": "ok"}],
-        "deco": [{"slot": 0, "name": "Dear NX", "count": 1, "why": "ok"}, {"slot": 1, "name": "Cheap NX", "count": 1, "why": "ok"}]}
-feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_000}, 2040301: {"item_id": 2040301, "fair": 9_000},
-         2040302: {"item_id": 2040302, "fair": 30_000}}
-buys2 = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1000} for i in feed2]
-store.LIQUIDATION_TOP = False   # (the kind order these cases check: the rule before OWNER_DECISIONS 28)
-store.KIND_TIERS = True   # (and the kind tiers, before 2026-12-02)
-store.SLOTS = 2
-chosen, notes = store.plan(inv2, feed2, buys2)
-checks.append(("2 slots: the NX under 100k (50k) first, then the best scroll (30k); not the 400k NX nor the 9k scroll",
-               sorted(e["name"] for e in chosen), ["Cheap NX", "Mid Scroll"]))
-store.SLOTS = 4
-chosen, notes = store.plan(inv2, feed2, buys2)
-checks.append(("4 slots: every scroll before the 400k NX; it gets the slot left", sorted(e["name"] for e in chosen),
-               ["Cheap NX", "Dear NX", "Low Scroll", "Mid Scroll"]))
-store.SLOTS = 2
-chosen, notes = store.plan(inv2, feed2, buys2, split={2040302})
-checks.append(("a scroll the other account holds some of too (split) is listed all the same (owner, 2026-10-16 evening)",
-               (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Mid Scroll"], False)))
-store.LIQUIDATION_TOP = True   # OWNER_DECISIONS 28: the most value (units x our list price) first, whatever the kind
-store.SLOTS = 2
-chosen, notes = store.plan(inv2, feed2, buys2)
-checks.append(("liquidation top, 2 slots: the 400k NX and the 50k NX (the most value), not the scrolls",
-               sorted(e["name"] for e in chosen), ["Cheap NX", "Dear NX"]))
-store.SLOTS = 3
-chosen, notes = store.plan(inv2, feed2, buys2)
-checks.append(("liquidation top, 3 slots: then the 30k scroll; the 9k scroll is left out",
-               sorted(e["name"] for e in chosen), ["Cheap NX", "Dear NX", "Mid Scroll"]))
-store.traded_names = lambda: NAMES
 store.SLOTS = real
-store.KIND_TIERS = False
 
 # The cost of what we hold: each item's newest buys, as many units as held (owner, 2026-10-14: "some scrolls have been
 # bought at multiple different shops with different unit price points"; the all-time average counted sold units too)
@@ -267,8 +231,8 @@ checks.append(("store.plan: the 3 held at their own buys' cost, 35,000 each", (c
 store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
-# longer going to sell at a discount"; OWNER_DECISIONS 52; was the location table's factor x 0.95)
-checks.append(("location not known: fair, rounded down", store.sell_price(47_682), 47_599))
+# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 215)
+checks.append(("fair, rounded down", store.sell_price(47_682), 47_599))
 # (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
 # 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair
 # (owner, 2026-11-27: "right now we do 2 digits before 9s. i want 3 now"): three leading digits, then 9s
@@ -278,26 +242,14 @@ checks.append(("the store's price: fair, rounded down to three leading digits th
 _two = lambda f, p: (int(f) - 10 ** (len(str(int(f))) - 3) < p <= f   # noqa: E731
                       and (p + 1) % 10 ** (len(str(p + 1)) - 3) == 0)   # (under fair by less than one step; 3 digits, then 9s)
 checks.append(("... always at most fair, three leading digits then 9s, under it by less than one step; and the price "
-                "the buy rule's store_price gives at LIST_AT",
+                "pricing.store_price gives (the one rounding: the bid counts the same price)",
                (all(_two(f, store.sell_price(f)) for f in range(1_000, 3_000_000, 7_919)),
-                store.sell_price(47_682) == buy_rule.store_price(47_682, buy_rule.LIST_AT), buy_rule.LIST_AT), (True, True, 1.0)))
-# (the factors from the table file itself: it's rebuilt as data comes in, 2026-10-14 twice; the prices it gives are
-# checked here: the table, the ...999 rounding)
-TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]
-store.set_store_location(1, 1, "test", log=lambda *a: None)
-f11 = TABLE["1"]["1"]
-checks.append((f"channel 1 room 1 (the table's x{f11}): still fair, rounded down", store.sell_price(47_682), 47_599))
-store.set_store_location(10, 9, "test", log=lambda *a: None)
-f109 = TABLE["10"]["9"]
-checks.append((f"channel 10 room 9 (the table's x{f109}): still fair, rounded down", store.sell_price(47_682), 47_599))
-checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 47_599))
-store.set_store_location(None, None, "test", log=lambda *a: None)
-checks.append(("location cleared: the same", store.sell_price(47_682), 47_599))
+                store.sell_price(47_682) == pricing.store_price(47_682)), (True, True)))
 checks.append(("rounding (owner, 2026-10-17): the first 3 digits, then 9s",
-               [buy_rule.store_price(f, 0.94) for f in (2_000_000, 200_000, 47_682, 6_377, 800)],
+               [pricing.store_price(f * 0.94) for f in (2_000_000, 200_000, 47_682, 6_377, 800)],
                [1_879_999, 187_999, 44_799, 5_989, 752]))
 checks.append(("rounding: always DOWN (owner, 2026-11-16; was the closest, up as well, 2026-10-17)",
-               [buy_rule.store_price(f, 1.0) for f in (188_600, 188_400, 5_996, 1_880_000, 6_377, 800)],
+               [pricing.store_price(f) for f in (188_600, 188_400, 5_996, 1_880_000, 6_377, 800)],
                [187_999, 187_999, 5_989, 1_879_999, 6_369, 800]))
 
 # the store's name from what it lists (owner, 2026-11-25: "Eq Nx Scroll if it has any of those. if not just items. and
@@ -361,8 +313,8 @@ _pick = lambda n, listed=(): sorted(e["name"] for e in store.plan({**_gear, "dec
 checks.append(("by liquidation value, whatever the tab (owner, 2026-12-04: \"by liquidation value\"; the fullest tab first "
                "2026-12-03 to 12-04): 20 NX in Deco, the tab holding the most, and the 4 pieces of equipment and stars "
                "(300k-900k) get slots first, then 14 NX",
-               (store.KIND_TIERS, len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)),
-               (False, 18, ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"])))
+               (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)),
+               (18, ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"])))
 checks.append(("... 2 NX in Deco, 3 pieces in Equip: all listed (room for every one)",
                sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(2)}, _feed, [])[0]),
                ["Gear 0", "Gear 1", "Gear 2", "NX 0", "NX 1", "Subi Throwing-Stars"]))
@@ -381,15 +333,10 @@ _23 = {"deco": _nx(20), "use": _two["use"][:23]}
 checks.append(("... 23 in Use: still the fullest limited tab, so first (owner, 2026-12-09: \"always list the tab that is "
                "most full\"; under 24 by liquidation value till then)",
                sorted({e["tab"] for e in store.plan(_23, _fs, [])[0]}), ["use"]))
-import traders as _trs  # noqa: E402
-_st = (_trs.state, _trs.account)
-_trs.account = lambda: "Me"
-_trs.state = lambda: {"live": ["Me", "Other"], "traders": [{"account": "Other", "tabs": '{"equip": 29, "use": 3, "etc": 0}'},
-                                                           {"account": "Gone", "tabs": '{"etc": 30}'}]}
-checks.append(("the other live account's Equip at 29: Equip first here too (its 3 pieces), a dead account's tabs not counted",
-               (store.top_tab(_two), sorted(e["name"] for e in store.plan({**_two, **_gear}, {**_fs, **_feed}, [])[0])[:3]),
-               (("equip", 29), ["Gear 0", "Gear 1", "Gear 2"])))
-_trs.state, _trs.account = _st
+checks.append(("the 3 pieces of equipment first beside a Use tab of 25 and a Deco tab of 20 (always equipment first; the "
+               "fullest tab of the live accounts, top_tab, is gone)",
+               sorted(e["name"] for e in store.plan({**_two, **_gear}, {**_fs, **_feed}, [])[0])[:3],
+               ["Gear 0", "Gear 1", "Gear 2"]))
 # The listing order with storage on (owner, 2026-12-09 22:20): "1. all the equipments ... AND any non-stackable use tab.
 # so like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first"; "scrolls first then etc"
 _all = {"equip": _gear["equip"], "use": _gear["use"] + _two["use"], "deco": _nx(20)}
@@ -425,13 +372,6 @@ _nx40 = {"deco": [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 
 _f40 = {**_fs, **{5000000 + k: {"item_id": 5000000 + k, "fair": 3_000} for k in range(40)}}
 checks.append(("... a Deco tab of 40 NX never counts as full (300 slots): the 5 dearer scrolls (5k) before the 3k NX",
                sorted(e["name"] for e in store.plan(_nx40, _f40, [])[0])[-5:], [f"Scroll {k}" for k in range(5)]))
-store.KIND_TIERS = True   # (the tiers before 2026-12-02: these three checks)
-checks.append(("tiers: 20 NX: 18 NX listed, no equipment or stars",
-               (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)), (18, [])))
-checks.append(("tiers: 17 NX: and the one most valuable piece of equipment (900k)", _pick(17), ["Gear 0"]))
-checks.append(("tiers: 16 NX: and the 2 most valuable of equipment and stars (900k, the 700k stars), not 500k or 300k",
-               _pick(16), ["Gear 0", "Subi Throwing-Stars"]))
-store.KIND_TIERS = False
 checks.append(("5 NX: and every piece of equipment and the stars (room for them all)", _pick(5),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
 checks.append(("... with one piece already in the store (filled again after a stop): every piece still (copies of equipment "
@@ -466,31 +406,13 @@ _ps.store_list = _sl
 checks.append(("the list check: all there ok; B missing ok (left out, named); B at another price not ok",
                _vchecks, [(True, 0), (True, 1), (False, 1)]))
 
-# No listing discount any more (owner, 2026-11-16; was 5% for NX and scrolls below fair x the location factor)
-import store as _st  # noqa: E402
-_loc = _st.store_location
-_st.store_location = lambda: None   # (fair x 0.94 when not known)
-_ok = [(_st.sell_price(100_000, kind="NX"), 99_999), (_st.sell_price(50_000, item_id=2040506), 49_999),
-       (_st.sell_price(50_000, item_id=1057098), 49_999), (_st.sell_price(50_000), 49_999)]
-_st.store_location = _loc
-checks.append(("listing price: NX, scrolls and unknown kinds alike at fair, rounded down",
-               [a for a, _ in _ok], [b for _, b in _ok]))
-
-# The feed's LP factors never change the list price (owner, 2026-10-17: the saved rule only; was tests/test_factors_rule.py)
-_lf = _st._live_factors
-_st._live_factors = lambda: {"anchors": {"scroll": {"fair": [1, 1e9], "r": [0.5, 0.5], "b": [0.1, 0.1]},
-                                         "nx": {"fair": [1, 1e9], "r": [0.5, 0.5], "b": [0.1, 0.1]}}}
-_with = _st.sell_price(100_000, kind="scroll")
-_st._live_factors = _lf
-checks.append(("the feed's factors don't change the list price", _with, _st.sell_price(100_000, kind="scroll")))
-
 # The NX first while the Deco tab holds N items or more (config.local.json "nx_first_while_deco"; owner, 2026-12-08,
 # Illusionists: "until the decorations tab inventory is lower than 15, you will list all nx items first", "and you list
 # nx by cheapest first")
-_cfg_was, _slots_was, _tiers_was, _end_was = store._local_cfg, store.SLOTS, store.KIND_TIERS, store._end_nx_first
+_cfg_was, _slots_was, _end_was = store._local_cfg, store.SLOTS, store._end_nx_first
 _ended = []
 store._end_nx_first = lambda held, at: _ended.append((held, at))   # (never this checkout's real config)
-store.SLOTS, store.KIND_TIERS = 18, False
+store.SLOTS = 18
 store._local_cfg = lambda: {"nx_first_while_deco": 15}
 _nxf = {"deco": _nx(20), "use": _two["use"]}   # (20 NX at 20k-20.019k; 25 scrolls at 5k fill Use nearly full)
 _c, _n = store.plan({"deco": _nx(20), "use": _two["use"][:5]}, _fs, [])
@@ -511,7 +433,7 @@ checks.append(("nx first: Deco holds exactly 15: NX first after the fullest tab 
 store._local_cfg = lambda: {}
 _c, _ = store.plan(_nxf, _fs, [])
 checks.append(("nx first: no setting (every other account): the usual order, no NX", sorted({e["tab"] for e in _c}), ["use"]))
-store._local_cfg, store.SLOTS, store.KIND_TIERS, store._end_nx_first = _cfg_was, _slots_was, _tiers_was, _end_was
+store._local_cfg, store.SLOTS, store._end_nx_first = _cfg_was, _slots_was, _end_was
 # (the ending itself: the key out of a config, every other setting kept)
 import sync_client as _sc
 _tmpcfg = os.path.join(tempfile.mkdtemp(), "config.local.json")
@@ -566,14 +488,6 @@ def _kind_slots():
         out.append(("kinds, 3 slots: equipment and stars first, then the scrolls (owner, 2026-12-09 22:20: \"its now always "
                     "equipment first\"): the hat, the stars and the cheaper scroll",
                     sorted(e["name"] for e in chosen), sorted(["Red Hat", "Subi Throwing-Stars", "Scroll B"])))
-        out.append(("scroll_or_gear: a stat scroll, a piece, a star set yes; an Etc item, an NX piece no",
-                    [store.scroll_or_gear({"kind": k, "item_id": i}) for k, i in
-                     (("scroll", SCROLL), ("equip", HAT), ("NX", STAR), ("scroll", ETC), ("NX", NX_BIG))],
-                    [True, True, True, False, False]))
-        out.append(("... and anything in the Use or Equip tab (owner, 2026-12-06: \"equips and use tab\"): a Black Sack in the "
-                    "Use tab yes, the same id in the Etc tab no",
-                    [store.scroll_or_gear({"kind": "scroll", "item_id": 2100010, "tab": t}) for t in ("use", "etc")],
-                    [True, False]))
         inv["cash"].append({"slot": 1, "name": "Cheap NX", "count": 1, "item_id": NX_CHEAP, "why": "ok"})
         fd[NX_CHEAP] = {"item_id": NX_CHEAP, "fair": 80_000}
         store.SLOTS = 6

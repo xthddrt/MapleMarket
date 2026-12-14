@@ -229,8 +229,8 @@ buyer._row_ref = lambda hwnd, anchor, position: "img"
 buyer.clear_box = lambda hwnd: None
 orders.log_bought = lambda o, result: calls.append(("logged", o["item_id"], o["units"], result)) or 991
 orders.send = lambda o: calls.append(("sent", o["item_id"], o.get("bought")))
-row = {"fair": 10_000, "buy_limit": 7_500, "kind": "stackable"}
-cand = lambda slot, item, position: ({"slot": slot, "expected_profit": 9_000, "rule_limit": 8_000}, {
+row = {"fair": 10_000, "kind": "stackable"}   # (the feed row as on_page hands it on: its fair our list price)
+cand = lambda slot, item, position: ({"slot": slot, "expected_profit": 9_000, "buy_limit": 8_000}, {   # (rec: the bid)
     "item_id": item, "item_name": f"item {item}", "price": 10_000, "bundle_size": 2, "position": position, "quantity": 4},
     row, 4, 5000.0)
 cands = [cand(3, 2040000, 2), cand(12, 2040001, 11), cand(14, 2040005, 13)]   # (none on the not-traded list)
@@ -249,6 +249,10 @@ def fake_shop(outcomes, left_ids=()):
 
 
 try:
+    _o = buyer.order_of(*cands[0], 7, "Zain", None)
+    checks.append(("the order of an offer the rule takes: its buy_limit the bid in the page's record, its fair the row's "
+                   "(our list price)", (_o["buy_limit"], _o["fair"], _o["units"], _o["slot"], _o["seller_id"]),
+                   (8_000, 10_000, 4, 3, 4242)))
     room_crawler.SHOP_SINCE[0] = 1234.5
     room_crawler.buy_in_shop = fake_shop({2040000: ["bought"], 2040001: ["not bought: the row isn't the offer", "bought"]})
     got = buyer.spot_buy(cands, 0, 7, "Zain", None, None)

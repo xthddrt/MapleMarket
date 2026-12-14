@@ -154,20 +154,30 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     #                                                          Variants tab shows them, owner 2026-12-12)
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
     lq = math.log10(q) if q else None
-    fair_formula = 10 ** P.fair(K, s_med, ns, lq, nq)                 # step 1
+    fair_formula = round(10 ** P.fair(K, s_med, ns, lq, nq), 6)       # step 1 (round: 10 ** log10(4999) is not
+    # 4999 to the last bit, and a copy offered exactly at the fair is not an offer over it)
     asks = [p for p, s, c in group["a"] if other(s, c) and math.log10(p) <= s_med + math.log10(ASK_MAX)]
     # The chance's N (owner, 2026-12-13): the sales N as of the newest sale plus the quotes N as of the newest quote (the
     # table's own, not faded to now: flat between sales and quotes, so the bid doesn't slide down every hour)
     n_chance = n_new + (group.get("nq") or 0.0)
     chance = n_chance / (n_chance + CHANCE_A)
     # step 2 (pricing.list_fair): the table's credible low ("cl", the server's, over line0) and the cheapest identical
-    # copy listed now over line0
+    # copy listed now that is no bargain. A copy at or under pricing.bargain (what we would bid ourselves, or a
+    # giveaway) is no offer to go by, and the bid is on the list fair (owner, 2026-12-14; OWNER_DECISIONS 212): the two
+    # are settled in turns from the highest list fair down, never back up (a copy between the fair and the higher
+    # list fair's line made the two take turns for ever: 4 of 27,699 groups on 12-14; the lower stands).
     line0 = P.bargain(K, fair_formula, chance)
-    over0 = [a for a in asks if a > line0]
-    cl = group.get("cl")
-    sell = P.list_fair(K, fair_formula, 10 ** P.blend(K, s_med, ns, lq, nq), float(cl) if cl else None,
-                       min(over0) if over0 else None)
-    line = P.bargain(K, sell, chance)
+    cl = float(group["cl"]) if group.get("cl") else None
+    blend = round(10 ** P.blend(K, s_med, ns, lq, nq), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
+    line = sell = None
+    for _ in range(len(asks) + 2):
+        over = [a for a in asks if line is not None and a > line]
+        turn = P.list_fair(K, fair_formula, blend, cl, math.inf if line is None else min(over) if over else None)
+        sell = turn if sell is None else min(sell, turn)
+        settled = P.bargain(K, sell, chance)
+        if settled == line:
+            break
+        line = settled
     # the price-down's two (store.equip_fair after UNSOLD_H) over our line only (owner, 2026-12-10: "fix the 3h price down
     # that didn't remove bargain items"): a copy we'd buy ourselves is no price to sell at
     c1b = [a for a in asks if a > line]

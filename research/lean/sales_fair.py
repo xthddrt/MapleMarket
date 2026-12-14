@@ -638,7 +638,7 @@ FROM scans s CROSS JOIN listings l ON l.scan_id = s.id
 WHERE julianday(s.scanned_at) >= ? AND l.sold = 0 AND l.price > 0 AND l.stats IS NOT NULL AND
       l.item_id IN (SELECT value FROM json_each(?)) ORDER BY s.scanned_at"""
 TAB_COLS = ["seen", "pc", "ch", "rm", "seller", "item", "copy", "kind", "price", "fair", "c1", "w", "N", "src", "n",
-            "sigma_pct", "sold", "s24", "t", "cell", "sn", "kn", "iid", "shop", "ev"]
+            "sigma_pct", "sold", "s24", "t", "cell", "sn", "kn", "iid", "shop", "ev", "chance"]
 
 
 def _label(ck):
@@ -685,7 +685,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
                      label[ck], "copy", round(price), round(p["sell"]), p["c1"], p["stood"], round(p["N"], 3),
                      "sales", p["n"],
                      spread[(item, ck)], int(sold), day_sales[item], t, c, -1, -1, item,
-                     f"{seller}|{ch}|{rm}", {}])
+                     f"{seller}|{ch}|{rm}", {}, round(p["chance"], 4)])
     for jd, m, ch, rm, seller, item, price, serial, stats, exp in db.execute(
             TAB_LISTINGS, ((since / DAY) + 2440587.5, json.dumps(eq_ids))):
         if seller in trade_items.OUR_SELLERS:
@@ -717,8 +717,10 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
     _write_json(os.path.join(out, "equip_deviation_web", "quotes.json"), {
         "meta": {"since": when(since), "until": when(snap), "hours": TAB_H, "n": listed, "sales": sum(map(len, sales.values())),
                  "listed": listed, "n_unpriced": unpriced, "n_timed": timed,
-                 "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": 0.03, "last_n": EQ_LAST_N,
-                 "spread": {}, "fair_model": FAIR_MODEL},
+                 "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": P.FEE, "last_n": EQ_LAST_N,
+                 "spread": {}, "fair_model": FAIR_MODEL,
+                 "rule": dict({k: P.KINDS["Equipment"][k] for k in ("cap", "min_profit", "sales")}, fee=P.FEE,
+                              chance_a=EF.CHANCE_A, text=P.describe())},
         "cols": TAB_COLS, "rows": rows, "sales": sales, "cells": cells})
     return len(rows)
 

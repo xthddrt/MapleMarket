@@ -1,7 +1,9 @@
 """The buy decision (buyer.on_page) on made-up pages and a made-up pricing feed, as a dry run (nothing is clicked;
-the would-buy log goes to a temporary file), around the saved buy rule (buy_rule.SAVED, owner 2026-10-17: no other
-rule): only the traded items (stat scrolls, NX), never an NX item untradable after a transaction, never from our own
-store, at least buy_rule.MIN_SALES sales known; the mesos confirmation and the rush click.
+the would-buy log goes to a temporary file), around the buy rule (pricing.py, owner 2026-12-14, OWNER_DECISIONS 215:
+the bid, the lower of cap x our list price and what leaves the kind's minimum profit a unit; no other rule): only the
+traded items (stat scrolls, NX), never an NX item untradable after a transaction, never from our own store, at least
+the kind's sales known (pricing.KINDS's "sales"); the buyer's own check of an order (buyer.order_units: an item, an
+equipment copy, an NPC lot); the mesos confirmation and the rush click.
 (Retired 2026-10-17, owner: "retire any that isn't relevant": equipment pricing by stats, the feed's buy_limit and the
 item filters v2: production no longer buys by them.) Prints each case and ends with "FAILURES: n"."""
 import json
@@ -11,7 +13,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import buy_rule  # noqa: E402
+import pricing  # noqa: E402
 import buyer
 import orders
 # Never send real buy orders from these made-up pages (2026-10-11 night: run on desk1, whose config sends orders, they
@@ -25,11 +27,11 @@ CUTLUS, ORE, CHAIR = 1302010, 4010001, 3010003   # real game item ids (the buyer
 SLOTS = buyer.upgrade_slots(CUTLUS)   # (7: the game data's)
 CUTLUS_TYPICAL = 30 * math.log10(ev.ATTACK_FACTOR)   # its typical copy: 30 attack
 FEED = {
-    ORE: {"item_id": ORE, "kind": "stackable", "fair": 1000.0, "buy_limit": 700.0, "sell_at": 1000.0, "sigma_log10": 0.15,
+    ORE: {"item_id": ORE, "kind": "stackable", "group": "Etc", "fair": 1000.0, "buy_limit": 700.0, "sell_at": 1000.0, "sigma_log10": 0.15,
         "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3},
-    CUTLUS: {"item_id": CUTLUS, "kind": "equip piece", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
+    CUTLUS: {"item_id": CUTLUS, "kind": "equip piece", "group": "Equipment", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
         "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "stat_typical": CUTLUS_TYPICAL},
-    CHAIR: {"item_id": CHAIR, "kind": "equip piece", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
+    CHAIR: {"item_id": CHAIR, "kind": "equip piece", "group": "Setup", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
             "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "stat_typical": None},
 }
 FACTORS = {"attack": ev.ATTACK_FACTOR, "main": ev.MAIN_FACTOR, "wdef": ev.WDEF_FACTOR}   # (the feed's meta equip_factors)
@@ -55,7 +57,7 @@ def decide(items, feed=FEED, meta=META, seller="Tester"):
     for i, it in enumerate(items):
         it["position"] = i
     log = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl").name
-    buyer.DRY_LOG, buyer._held = log, {}
+    buyer.DRY_LOG = log
     buyer.feed = lambda: feed
     buyer._feed["meta"] = meta
     buyer.settings = lambda: (False, False)
@@ -72,8 +74,8 @@ def offer(item_id, name, price, quantity=1):
     return {"item_name": name, "item_id": item_id, "price": price, "bundle_size": 1, "quantity": quantity, "sold": 0,
             "name_checked": True, "price_checked": True, "item_id_checked": True}
 TF = dict(FEED)
-for iid, kind in ((SCROLL, "stackable"), (RING, "NX piece")):
-    TF[iid] = {"item_id": iid, "kind": kind, "fair": 100_000.0, "buy_limit": 14_000.0, "sell_at": 100_000.0,
+for iid, kind, group in ((SCROLL, "stackable", "Scroll"), (RING, "NX piece", "NX")):   # (group: the row's pricing kind)
+    TF[iid] = {"item_id": iid, "kind": kind, "group": group, "fair": 100_000.0, "buy_limit": 14_000.0, "sell_at": 100_000.0,
                "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 1, "n_sales": 50}
 checks.append(("traded list: ore (Etc) under its limit: not bought", decide([ore(600)], feed=TF), []))
 checks.append(("traded list: a typical Cutlus (regular equipment) under its limit: not bought",
@@ -90,10 +92,9 @@ _p15 = 15_000   # (a scroll at fair 39,999 bought here brings ~23.8k a unit: ove
 checks.append(("no piece floor since 2026-12-13 (OWNER_DECISIONS 201): a piece (Ilbi stars, NX in this feed) with fair 39,999 "
                "at 100: a buy; a stackable scroll at that fair, 2 at 15,000 (~23.8k a unit, over MIN_PROFIT 20,000): a buy",
                (decide([offer(STARS, "Subi Throwing Stars", 100)], feed=_lowF),
-                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _p15, 2)], feed=_lowF),
-                buy_rule.min_fair_ok(True, 39_999.0, SCROLL)),
-               ([(0, 1, None)], [(0, 2, None)], True)))
-_saved_feed, _saved_rp = buyer.feed, buyer.rule_params
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _p15, 2)], feed=_lowF)),
+               ([(0, 1, None)], [(0, 2, None)])))
+_saved_feed = buyer.feed
 buyer.feed = lambda: _lowF
 try:
     checks.append(("... and the buyer takes such an order",
@@ -102,21 +103,23 @@ try:
                    (1, "the rule buys it")))
 finally:
     buyer.feed = _saved_feed
-# A stackable is a buy only at a fair of 10,000 or more (owner, 2026-11-26: "for stackables the minimum is 10k";
-# buy_rule.STACK_MIN_FAIR)
+# No minimum fair (the floors of 2026-11-26, 10,000 a stackable and 40,000 a piece, went 2026-12-13, OWNER_DECISIONS 201,
+# and their code 2026-12-14): the minimum profit a unit decides alone
 _cheap, _ten = dict(TF), dict(TF)
 _cheap[SCROLL] = dict(TF[SCROLL], fair=9_999.0, sell_at=9_999.0)
 _ten[SCROLL] = dict(TF[SCROLL], fair=10_000.0, sell_at=10_000.0)
-# An offer is a buy only when ONE UNIT brings its kind's buy_rule.min_profit or more at our list (owner, 2026-12-10 ~17:00,
+# An offer is a buy only when ONE UNIT brings its kind's minimum profit (pricing.KINDS) or more at our list (owner, 2026-12-10 ~17:00,
 # OWNER_DECISIONS 163: "minimum profit needed per trip (by trip i mean per unit ...) 25k for NX, 50k for Scrolls and ETC
 # and all others, 100k+ for Equipments and Stars"; a whole lot's from 2026-12-03 to that day): a scroll at fair 10,000
 # never (one unit brings 9,599 at 100), however many units; one at fair 100,000 at _pm or under
-_one = buy_rule.list_profit(10_000, 100)
+_one = pricing.profit(10_000, 100)
+_WHY = "not a buy by the rule here (the feed changed since it was sent?): "   # (buyer.order_units's refusal)
 checks.append(("a stackable scroll with fair 9,999, 1,000 at 100: not a buy; at fair 10,000 not either (one unit brings 9,599, "
                "under MIN_PROFIT a unit, however many units)",
                (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 1_000)], feed=_cheap),
                 decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100, 1_000)], feed=_ten)), ([], [])))
-_pm = int(buy_rule.list_profit(100_000, 0) - buy_rule.MIN_PROFIT)   # (one unit at it brings MIN_PROFIT or a little more)
+MIN_PROFIT = pricing.KINDS["Scroll"]["min_profit"]   # (20,000 a unit; NX 10,000, equipment and stars 80,000)
+_pm = int(pricing.profit(100_000, 0) - MIN_PROFIT)   # (one unit at it brings MIN_PROFIT or a little more: the bid, 76,999)
 checks.append((f"... at fair 100,000: 3 at {_pm:,} a buy, all 3 (one unit brings MIN_PROFIT); 1 at {_pm + 1:,}: a mesos "
                f"under it: no order; 2 at {_pm + 1:,}: none either (no shop total since 2026-12-13)",
                (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", _pm, 3)], feed=TF),
@@ -128,8 +131,8 @@ try:
     checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip, whatever its units",
                    (buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
                                        "bundle_size": 1, "units": 1_000})),
-                   (0, f"a unit bringing {_one:,.0f} at our list (at 100, fair 10,000), under {buy_rule.MIN_PROFIT:,} a unit: "
-                       "not worth a trip")))
+                   (0, _WHY + f"a unit brings {_one:,.0f} at our list price 9,999, under the {MIN_PROFIT:,} a unit of Scroll "
+                       "needs; 100 each, our list price 10,000")))
 finally:
     buyer.feed = _saved_feed
 buyer.feed = lambda: TF
@@ -139,48 +142,88 @@ try:
                                       "bundle_size": 1, "units": 3}), (3, "the rule buys it")))
 finally:
     buyer.feed = _saved_feed
-# ... every kind, each its own: an NX piece at fair 40,000 under its bid but bringing under MIN_PROFIT_NX (25,000) at our
-# list, and an equipment copy under MIN_PROFIT_TOP (100,000)
+# ... every kind, each its own: an NX piece at fair 40,000 under 0.80 x it but bringing under an NX piece's 10,000 at our
+# list, and an equipment copy under equipment's 80,000
 _nx50 = dict(TF)
 _nx50[RING] = dict(TF[RING], fair=40_000.0, sell_at=40_000.0)
-_nx_one = buy_rule.list_profit(40_000, 29_000)
+_nx_one = pricing.profit(40_000, 29_000)
 buyer.feed = lambda: _nx50
 try:
     checks.append(("... and the buyer declines such an NX order before any trip",
                    buyer.order_units({"item_id": RING, "item_name": "Kitty Chat Ring", "price": 29_000, "bundle_size": 1,
                                       "units": 1}),
-                   (0, f"a unit bringing {_nx_one:,.0f} at our list (at 29,000, fair 40,000), under {buy_rule.MIN_PROFIT_NX:,} "
-                       "a unit: not worth a trip")))
-    checks.append(("... at 13,000 it brings MIN_PROFIT_NX (25,000) and more: taken, though under MIN_PROFIT (an NX piece's own)",
+                   (0, _WHY + f"a unit brings {_nx_one:,.0f} at our list price 39,999, under the "
+                       f"{pricing.KINDS['NX']['min_profit']:,} a unit of NX needs; 29,000 each, our list price 40,000")))
+    checks.append(("... at 13,000 it brings an NX piece's 10,000 and more (25,799): taken",
                    buyer.order_units({"item_id": RING, "item_name": "Kitty Chat Ring", "price": 13_000, "bundle_size": 1,
                                       "units": 1}), (1, "the rule buys it")))
 finally:
     buyer.feed = _saved_feed
-_is_equip, _live = buyer.is_equip, buyer.EQUIP_LIVE
-buyer.is_equip, buyer.EQUIP_LIVE = (lambda i: i == 1302000), True
+# (an equipment order: the same bid here on the list price it carries, the chance taken as 1, pricing.why_not, said by
+#  whichever line is the bid there; its chance and its list price are the server's. Until 2026-12-14 only the minimum
+#  profit was asked here: 160,000 on 200,000 was declined for bringing 33,999, as now; 800,000 on 1,000,000, which
+#  brings 169,999, went on to the server's rule and is over the cap now, 0.75 x 1,000,000)
+_is_equip = buyer.is_equip
+buyer.is_equip = lambda i: i == 1302000
 try:
-    _eq = buy_rule.list_profit(200_000, 160_000)
-    _eq_ok = int(buy_rule.list_profit(200_000, 0) - buy_rule.MIN_PROFIT_TOP) - 1_000   # (brings a little over MIN_PROFIT_TOP)
-    checks.append((f"... an equipment order bringing under MIN_PROFIT_TOP at our list (160,000 on a 200,000 sell): declined "
-                   f"before the trip; at {_eq_ok:,}: the sending PC's table decided it",
-                   (buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 160_000, "bundle_size": 1,
-                                       "units": 1, "fair": 200_000.0}),
-                    buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": _eq_ok, "bundle_size": 1,
-                                       "units": 1, "fair": 200_000.0})),
-                   ((0, f"an equipment copy bringing {_eq:,.0f} at our list (at 160,000, fair 200,000), under "
-                        f"{buy_rule.MIN_PROFIT_TOP:,}: not worth a trip"),
-                    (None, "equipment: the Equipment tab's rule decided it on the sending PC"))))
+    MIN_TOP = pricing.KINDS["Equipment"]["min_profit"]
+    _eq = pricing.profit(200_000, 120_000)
+    _eq_ok = int(pricing.profit(200_000, 0) - MIN_TOP) - 1_000   # (brings a little over equipment's 80,000)
+    _sword = lambda price: buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": price,   # noqa: E731
+                                              "bundle_size": 1, "units": 1, "fair": 200_000.0})
+    checks.append((f"... an equipment order bringing under equipment's 80,000 at our list (160,000 or 120,000 on 200,000), "
+                   f"or over 0.75 x its list price where that is the bid (800,000 on 1,000,000): declined before the trip; "
+                   f"at {_eq_ok:,} on 200,000: the server's rule decided it",
+                   (_sword(160_000), _sword(120_000), _sword(_eq_ok),
+                    buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 800_000, "bundle_size": 1,
+                                       "units": 1, "fair": 1_000_000.0})),
+                   ((0, f"not a buy at our list price: a unit brings {pricing.profit(200_000, 160_000):,.0f} at our list "
+                        f"price 199,999, under the {MIN_TOP:,} a unit of Equipment needs"),
+                    (0, f"not a buy at our list price: a unit brings {_eq:,.0f} at our list price 199,999, under the "
+                        f"{MIN_TOP:,} a unit of Equipment needs"),
+                    (None, "equipment: the server's rule decided it"),
+                    (0, "not a buy at our list price: over the bid 750,000: 0.75 x our list price 1,000,000 x chance 1.00"))))
 finally:
-    buyer.is_equip, buyer.EQUIP_LIVE = _is_equip, _live
+    buyer.is_equip = _is_equip
 buyer.feed = lambda: _cheap
 try:
     checks.append(("... and the buyer declines such an order, before any trip: no floor since 2026-12-13, its unit's profit",
                    buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
                                       "bundle_size": 1, "units": 1}),
-                   (0, f"a unit bringing {buy_rule.list_profit(9_999, 100):,.0f} at our list (at 100, fair 9,999), under "
-                       f"{buy_rule.MIN_PROFIT:,} a unit: not worth a trip")))
+                   (0, _WHY + f"a unit brings {pricing.profit(9_999, 100):,.0f} at our list price 9,999, under the "
+                       f"{MIN_PROFIT:,} a unit of Scroll needs; 100 each, our list price 9,999")))
 finally:
     buyer.feed = _saved_feed
+# The list price an order carries (the server's, cut when another seller offers it for less) decides when it is under
+# this PC's own (buyer.order_units: never above the order's): 3 scrolls at 70,000 are a buy at our 100,000 (bid 76,999),
+# not at an order's 90,000 (a unit brings 17,299); an order's higher one changes nothing
+buyer.feed = lambda: TF
+try:
+    _o70 = {"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 70_000, "bundle_size": 1, "units": 3}
+    checks.append(("order_units: judged at the order's list price when it is under ours (90,000: declined), at ours when "
+                   "it is over (200,000) or not given: all 3",
+                   (buyer.order_units(dict(_o70, fair=90_000.0)), buyer.order_units(dict(_o70, fair=200_000.0)),
+                    buyer.order_units(_o70)),
+                   ((0, _WHY + f"a unit brings {pricing.profit(90_000, 70_000):,.0f} at our list price 89,999, under the "
+                        f"{MIN_PROFIT:,} a unit of Scroll needs; 70,000 each, our list price 90,000"),
+                    (3, "the rule buys it"), (3, "the rule buys it"))))
+finally:
+    buyer.feed = _saved_feed
+# An NPC lot's order (purpose "npc", buyer.npc_offer's; or an item not on the buy list): the NPC rule, 25% or more under
+# its NPC price and 10,000 or more over its cost there, whatever the item; an equipment copy's too since 2026-12-14 (it
+# was judged by the equipment rule, its NPC price as the fair: never 80,000 a unit, so always declined)
+SHIELD, ORI = 1092020, 4010005   # Steel Ancient Shield (NPC 38,000), Orihalcon Ore (NPC 100; on the not-traded list)
+_npc = lambda iid, price, units=1, **kw: buyer.order_units(dict(   # noqa: E731
+    {"item_id": iid, "item_name": "x", "price": price, "bundle_size": 1, "units": units}, **kw))
+checks.append(("order_units, an NPC order: an equipment copy at half its NPC price a buy, at 0.80 of it not; 1,000 ores at "
+               "50 (NPC 100) a buy, with the purpose or without (not on the buy list), at 80 not",
+               (buyer.npc_price(SHIELD), buyer.is_equip(SHIELD), buyer.npc_price(ORI),
+                _npc(SHIELD, 19_000, purpose="npc", fair=38_000.0), _npc(SHIELD, 30_400, purpose="npc", fair=38_000.0),
+                _npc(ORI, 50, 1_000, purpose="npc"), _npc(ORI, 50, 1_000), _npc(ORI, 80, 1_000, purpose="npc")),
+               (38_000, True, 100,
+                (1, "a buy to sell to an NPC"), (0, "not a buy to sell to an NPC (1 x 30,400, NPC 38,000)"),
+                (1_000, "a buy to sell to an NPC"), (1_000, "a buy to sell to an NPC"),
+                (0, "not a buy to sell to an NPC (1000 x 80, NPC 100)"))))
 # NX items: bought only once their tooltip was read without "Untradable after transaction" (nx_trade.py, owner 2026-10-13)
 import nx_trade
 import tempfile
@@ -211,8 +254,12 @@ for iid, name in ((2430045, "Mystery Palette Exchange Coupon"), (5222001, "Found
     TF[iid] = dict(TF[RING], item_id=iid)
     checks.append((f"buy list: {name} (time-limited) under its limit: not bought",
                    decide([offer(iid, name, 13_000)], feed=TF), []))
+# ... nor a copy the shop's packet says expires, of an item we do buy (OWNER_DECISIONS 34)
+checks.append(("a time-limited copy (the packet's expires_at) of a scroll we buy, under its limit: not bought, not logged",
+               decide([dict(offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000), expires_at="2026-12-20T00:00:00")],
+                      feed=TF), []))
 
-# At least buy_rule.MIN_SALES sales of the item known (the saved parameter, owner 2026-10-17: kept)
+# At least the kind's sales of the item known (pricing.KINDS's "sales", 5; the saved parameter, owner 2026-10-17: kept)
 TF9 = dict(TF)
 TF9[SCROLL] = dict(TF[SCROLL], n_sales=4)   # (MIN_SALES 5 since 2026-12-13, OWNER_DECISIONS 201; 10 before)
 checks.append(("an item with 4 sales known (minimum 5): skipped",
@@ -221,6 +268,22 @@ checks.append(("an item with 4 sales known (minimum 5): skipped",
 TF9[SCROLL] = dict(TF[SCROLL], n_sales=5)
 checks.append(("...with 5 sales known: bought", decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF9),
                [(0, 1, None)]))
+# (the buyer's own check asks the sales too since 2026-12-14, as the scraper always did: pricing.units, the price first)
+_o13 = {"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 13_000, "bundle_size": 1, "units": 1}
+buyer.feed = lambda: {**TF9, SCROLL: dict(TF[SCROLL], n_sales=4)}
+try:
+    _few = buyer.order_units(_o13)
+    _dear = buyer.order_units(dict(_o13, price=90_000))
+    buyer.feed = lambda: TF9
+    checks.append(("order_units: an order of an item with 4 sales known here: declined for the sales; one over the bid: "
+                   "for its price (the price is asked first: no word of the sales); with 5 sales: taken",
+                   (_few, _dear, buyer.order_units(_o13)),
+                   ((0, _WHY + "fewer than 5 sales of the item known (4); 13,000 each, our list price 100,000"),
+                    (0, _WHY + "a unit brings 6,999 at our list price 99,999, under the 20,000 a unit of Scroll needs; "
+                               "90,000 each, our list price 100,000"),
+                    (1, "the rule buys it"))))
+finally:
+    buyer.feed = _saved_feed
 
 # Our other money account's store (AMWF / Thrifty) is never bought from, nor sent as an order (review L5, 2026-10-12)
 checks.append(("our own store (Thrifty): a scroll under its limit: not bought",
@@ -297,9 +360,9 @@ checks.append(("row_matches: a cut name whose small l reads as a capital I is st
 sr.exact_lines = real_lines
 
 # Equipment in the buy triggers (owner, 2026-11-25: "i want to be buying equipments as well that hit buy trigger"; "make
-# sure equipments are now in the buy triggers when a good deal comes"): a copy the Equipment tab's rule buys (its table:
-# 3 sales of copies with its stats) is decided for one unit and sent as a buy order by a PC that doesn't buy, with its
-# copy's fair; one over the bid isn't; and the buyer takes such an order as sent.
+# sure equipments are now in the buy triggers when a good deal comes"): a copy the equipment rule buys (equip_feed.decide
+# on its table: 3 sales of copies with its stats) is decided for one unit and sent as a buy order by a PC that doesn't
+# buy, with its copy's list price and its bid; one over the bid isn't; and the buyer takes such an order as sent.
 import equip_feed  # noqa: E402
 _group = {"s": [[200_000, "a", "01"], [210_000, "b", "02"], [190_000, "c", "03"]], "a": []}
 _table = {"items": {str(CUTLUS): {equip_feed.copy_key(cutlus(1, 30)["stats"]): _group}}}
@@ -307,47 +370,30 @@ _saved = buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, b
 sent = []
 buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
-_traded_min, buy_rule.TRADED_MIN = buy_rule.TRADED_MIN, 0   # (these cases are the bid's: the 1M filter's own below)
 try:
-    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 4 since 2026-12-13, bid ~65,700)
-    # a new item (first sold 3 h ago by the feed's row): the bid (65,731) cut 27% (buy_rule.NEW_CUTS) to ~48,000
+    # (3 sales without times: chance 3 / 4 since 2026-12-13; the bid 0.75 x 200,000 x 3 / 4 = 112,500, under what leaves
+    #  equipment's 80,000, 113,999. Until 2026-12-14 the equipment S-curve's ~65,700)
+    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)
+    # a new item (first sold 3 h ago by the feed's row): its list price cut 27% (pricing.KINDS's new_cut) to ~146,900,
+    # the bid what leaves 80,000 there, ~61,600: a copy at 100,000 (a buy were the item not new) isn't one
     TFN = {**TF, CUTLUS: dict(TF[CUTLUS], first_seen_ms=buyer.time.time() * 1000 - 3 * 3_600_000)}
     _sent = len(sent)
-    got_new = (decide([cutlus(55_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN))
+    got_new = (decide([cutlus(100_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN),
+               decide([cutlus(100_000, 30)], feed=TF))
     sent_new = [o["price"] for o in sent[_sent:]]
     del sent[_sent:]
-    # the 1M filter (owner, 2026-12-10: sales N x fair at most 1M, not traded; NX exempt; off since that day, the
-    # filter itself kept): when on, this copy, N 3 x ~200k
-    buy_rule.TRADED_MIN = 1_000_000
-    _sent = len(sent)
-    got_thin = decide([cutlus(30_000, 30)], feed=TF)
-    sent_thin = sent[_sent:]
-    del sent[_sent:]
 finally:
-    buy_rule.TRADED_MIN = _traded_min
     buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = _saved
-_fair = round(equip_feed.price(_group, "Tester", None)["fair"])
-checks.append(("equipment: a copy at 30,000 under the Equipment tab's bid: one unit, sent as a buy order with its copy's "
-               "fair; the same copy at 190,000: nothing",
-               (buyer.EQUIP_LIVE, got, [(o["item_id"], o["price"], o["units"], round(o["fair"])) for o in sent]),
-               (True, [(0, 1, None)], [(CUTLUS, 30_000, 1, _fair)])))
-checks.append(("... a new item's copy (first sold 3 h ago): at 55,000 over its cut bid, nothing; at 25,000 under it, sent",
-               (got_new, sent_new), (([], [(0, 1, None)]), [25_000])))
-checks.append(("... the same 30,000 copy with its sales N (3) x fair (~200k) under 1M: nothing, no order",
-               (got_thin, sent_thin), ([], [])))
-# the 1M filter on a feed row: an Etc item with sales N 5 x fair 150,000 (750k): no fair to buy by; N 10: as before;
-# an NX piece (group NX) at N 1 x 150,000: as before (no filter for NX)
-_etc = {"kind": "stackable", "group": "Etc", "fair": 150_000, "s_n": 5.0}
-buy_rule.TRADED_MIN = 1_000_000   # (the filter when on)
-checks.append(("1M filter: trigger_fair 0 for a non-NX item at N x fair <= 1M; the fair for N 10 and for an NX piece",
-               (buy_rule.trigger_fair(_etc), buy_rule.trigger_fair(dict(_etc, s_n=10.0)),
-                buy_rule.trigger_fair({"kind": "NX piece", "group": "NX", "fair": 150_000, "s_n": 1.0}),
-                buy_rule.trigger_fair({"kind": "NX piece", "group": "Throwing Stars", "fair": 150_000, "s_n": 1.0}),
-                buy_rule.trigger_fair(dict(_etc, s_n=None))),
-               (0.0, 150_000, 150_000, 0.0, 150_000)))
-buy_rule.TRADED_MIN = _traded_min
-checks.append(("1M filter off (owner, 2026-12-10: \"lets remove the 1 mil N * Fair filter. for all items\"): the thin Etc row keeps its fair",
-               (buy_rule.TRADED_MIN, buy_rule.trigger_fair(_etc)), (0, 150_000)))
+_p = equip_feed.price(_group, "Tester", None)
+_fair = round(_p["fair"])
+checks.append(("equipment: a copy at 30,000 under the equipment rule's bid: one unit, sent as a buy order with its copy's "
+               "list price (200,000) and its bid (0.75 x 200,000 x chance 3 / 4 = 112,500); the same copy at 190,000: nothing",
+               ((_fair, _p["chance"]), got,
+                [(o["item_id"], o["price"], o["units"], round(o["fair"]), round(o["buy_limit"])) for o in sent]),
+               ((200_000, 0.75), [(0, 1, None)], [(CUTLUS, 30_000, 1, _fair, 112_500)])))
+checks.append(("... a new item's copy (first sold 3 h ago): at 100,000 over its cut bid, nothing; at 25,000 under it, sent; "
+               "at 100,000 when the item isn't new: sent",
+               (got_new, sent_new), (([], [(0, 1, None)], [(0, 1, None)]), [25_000, 100_000])))
 checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 

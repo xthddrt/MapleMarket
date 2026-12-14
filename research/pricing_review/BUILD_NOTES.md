@@ -6,12 +6,25 @@ bullets are all one grouping. so everything follows that. so min 80k profit, sam
 good, lets do 60min for everything for c4. do everything listed above. and explain c5 what it means is simply so i can
 make a decision about it".
 
+Then: "yeah lets drop c5 number 2 the odd one out." and "also with the 80k profit rule we are not double the bit if we
+drop equipment s-curve. yes or no. again remove all S-curve".
+
 ## Readings built on (told to the owner; each one number to flip)
-- Equipment KEEPS its own bid curve, 0.75 cap and chance. The item curves (scroll, Use, Etc, stars, bullets, NX) go:
-  bid = 0.80 x list price, and the minimum profit.
+- No S-curve anywhere, equipment's included: every kind's bid = the lower of cap x list price (x chance, equipment) and
+  what leaves the kind's minimum profit. Equipment keeps its 0.75 cap and its chance N / (N + 1) (pricing.KINDS).
 - Stars and bullets join equipment's group for the minimum profit (80,000); their cap stays 0.80.
 - C4: the list cut reads 60 minutes (was 30). Equipment's 24 h credible low and its 3-day unsold window stay.
-- C5 explained to the owner, not built. C3 not asked for.
+- C5's rule 2 (under 10 identical sales, never list above the cheapest identical copy) removed. Equipment's list fair
+  and bargain line are still settled in turns: taking that out too moved 29 of 27,699 groups' list fairs (median 27%
+  lower) and 1 of 447 buys, so it stays (the review said the loop goes only if the prices stay the same).
+- The bargain line (pricing.bargain): the curves drew it too. Items 0.80 x list price (their curve's cap, where it
+  stood from a fair of 30,000); equipment the higher of our bid and 0.42 x list price x chance (its curve's floor).
+  The flat 0.75 for equipment was built first and measured: 2,262 groups' 3-hour price-down 50% higher. Not that.
+- C3 not asked for.
+
+## The replay (scratch scripts, not in git; 72 h of every PC's shop reads from /api/rows, 12-11..12-14)
+Three sides judge the same 1,085,286 distinct offers on the live feed and equipment table: main's code, main's with
+only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DECISIONS 215.
 
 ## Rules of the build
 - On branch pricing-consolidation; NOT merged to main, NOT deployed, no runner restarted until the owner's OK

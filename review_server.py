@@ -61,39 +61,13 @@ DEVIATION_PAGE = os.path.join(CODE, "review", "deviation.html")
 # The Equipment deviation tab (owner, 2026-11-17): every equipment copy listed in the last 24 h against the equipment
 # model's fair price (research/optimize/export_equip_deviation.py -> MARKET_ROOT/equip_deviation_web/quotes.json)
 EQUIP_DEVIATION = os.path.join(ROOT, "equip_deviation_web")
-# The Deviation tab's S-curve (owner, 2026-11-19: "have a button i can click for it to refit all those parameters"): its
-# fitted numbers (research/optimize/fit_bid_scurve.py --out) and the state of a refit asked for from the page. Not in
-# deviation_web, which every refresh replaces. The refit runs on a PC (research/optimize/refit_watch.py, over SSH): this
-# server has neither the memory nor the research code for it.
-CURVE_DIR = os.path.join(ROOT, "deviation_curve")
-CURVE_FILE = os.path.join(CURVE_DIR, "curve.json")
-REFIT_FILE = os.path.join(CURVE_DIR, "refit.json")
-REFIT_STALE_S = {"requested": 3 * 3600, "running": 3600}   # a request no PC took, or a run that never finished: asked again
-_refit_lock = threading.Lock()
-
-
-def refit_bounds(body):
-    """The ceiling and floors the page sent (its boxes), if they make sense: each in 0-1, the floors not over the ceiling;
-    else None (the refit keeps the last fit's)."""
-    try:
-        b = {k: float(body[k]) for k in ("ceiling", "floor_stackable", "floor_nonstackable")}
-    except (KeyError, TypeError, ValueError):
-        return None
-    ok = all(0 <= v <= 1 for v in b.values()) and b["floor_stackable"] <= b["ceiling"] and b["floor_nonstackable"] <= b["ceiling"]
-    return b if ok else None
-
-
-def ask_refit(body=None):
-    """The page's Refit: records a request (state "requested", with the page's ceiling and floors) unless one is waiting
-    or running and not stale; the refit PC takes it, sets "running", then "done" (with the new curve.json) or "failed".
-    Returns the state."""
-    return _ask(REFIT_FILE, REFIT_STALE_S, bounds=refit_bounds(body or {}))
+_ask_lock = threading.Lock()
 
 
 def _ask(path, stale, **more):
     """A request recorded in the state file at path (state "requested") unless one is waiting or running and not stale
     (stale: {state: seconds}); returns the state."""
-    with _refit_lock:
+    with _ask_lock:
         try:
             with open(path, encoding="utf-8") as fh:
                 cur = json.load(fh)
@@ -827,15 +801,12 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, ValueError, KeyError):
                     pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
-        elif url.path in ("/api/deviation/curve", "/api/deviation/refit", "/api/tabs/refresh"):   # the S-curve's fit, its
-            # refit's state, and the state of the two tabs' refresh
-            path = {"/api/deviation/curve": CURVE_FILE, "/api/deviation/refit": REFIT_FILE}.get(url.path, TABS_STATE)
+        elif url.path == "/api/tabs/refresh":   # the state of the two tabs' refresh (review/tabsrefresh.js)
             try:
-                with open(path, "rb") as fh:
+                with open(TABS_STATE, "rb") as fh:
                     self.send(fh.read())
             except OSError:
-                self.send({"error": "no fit yet"} if path == CURVE_FILE else {"state": "none"},
-                          code=404 if path == CURVE_FILE else 200)
+                self.send({"state": "none"})
         elif url.path in ("/api/deviation", "/api/equip-deviation"):   # as exported (JSON)
             path = os.path.join(EQUIP_DEVIATION if url.path == "/api/equip-deviation" else DEVIATION, "quotes.json")
             data = None
@@ -871,13 +842,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized():
             return
-        if urlparse(self.path).path == "/api/deviation/refit":
-            n = int(self.headers.get("Content-Length") or 0)
-            try:
-                body = json.loads(self.rfile.read(n)) if n else {}
-            except ValueError:
-                body = {}
-            return self.send(ask_refit(body if isinstance(body, dict) else {}))
         if urlparse(self.path).path == "/api/tabs/refresh":
             return self.send(ask_tabs())
         target = {"/api/feedback": FEEDBACK, "/api/spots/feedback": SPOT_FEEDBACK}.get(urlparse(self.path).path)

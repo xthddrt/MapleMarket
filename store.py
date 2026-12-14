@@ -941,10 +941,8 @@ def record_store_rows(rows, why, log=print):
 
 
 # ---------- stage 2: what goes into the store ----------
-SLOTS = 18          # listings a store gets (owner, 2026-11-28: "go back to 18"; 12 for a day, 2026-11-27); the NX and
-                    # scrolls first, equipment and throwing stars only in the slots they leave (owner, 2026-11-28:
-                    # "prioritize nx and scrolls ... only if theres space you list an equip item + stars"; "no cap for
-                    # equipments. but they are capped by space left after nx and scrolls")
+SLOTS = 18          # listings a store gets (owner, 2026-11-28: "go back to 18"; 12 for a day, 2026-11-27); which
+                    # stock gets them: list_order
 STORE_NAME = "Items"   # our store's name (store_name)
 PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "star", "other") of the plan made for the store being named (cleared once it opens): the name
 KIND_NAMES = {"equip": "Equips", "scroll": "Scrolls", "NX": "Nx"}   # a store listing only that kind is called this
@@ -988,6 +986,8 @@ LOWS_TIMEOUT_S = 20   # the server's answer to POST /api/lows: from memory, a fe
 def _could_be(row, price):
     """True when a store row at this price can be our listing of this feed row's item (pricing.could_list_at)."""
     return pricing.could_list_at(pricing.kind_of(row), pricing.row_list_fair(row), price)
+
+
 LIST_RULE_LOG = os.path.join(sr.ROOT, "logs", "list_rule.jsonl")
 
 

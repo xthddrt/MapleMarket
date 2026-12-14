@@ -18,7 +18,6 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 for _p in (HERE, REPO):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-import fair_formula as F  # noqa: E402
 import pricing  # noqa: E402
 import deviation  # noqa: E402  (the items that stack, kept between runs)
 import sales_fair as fair  # noqa: E402  (its state's meta, rnd, an item's line)

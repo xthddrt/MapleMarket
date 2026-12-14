@@ -51,6 +51,8 @@ import mm_paths  # noqa: E402
 import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 sys.path.insert(0, REPO)
 import equip_feed as EF  # noqa: E402
+
+IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's until 2026-12-14, OWNER_DECISIONS 215)
 import trade_items  # noqa: E402  (OUR_SELLERS)
 
 OUT = os.path.join(REPO, "central", "equip_deviation_web")
@@ -236,7 +238,7 @@ def run(db_path):
     ns, na = np.zeros(n, int), np.zeros(n, int)
     o = np.lexsort((np.arange(n), R["t"], R["cell"], R["item"]))
     b = np.r_[0, np.flatnonzero((np.diff(R["item"][o]) != 0) | (np.diff(R["cell"][o]) != 0)) + 1, n]
-    w0 = 0.5 ** (np.arange(10 ** 6)[::-1] / EF.IDENT_HL) if LAST_N is None else None
+    w0 = 0.5 ** (np.arange(10 ** 6)[::-1] / IDENT_HL) if LAST_N is None else None
     for a, z in zip(b[:-1], b[1:]):
         g = o[a:z]
         sold = g[real[g]]
@@ -250,7 +252,7 @@ def run(db_path):
             e = e[(R["seller"][e] != R["seller"][i]) & ~((R["serial"][e] == R["serial"][i]) & (R["serial"][i] >= 0))]
             ns[i] = len(e)
             if len(e) >= EF.IDENT_MIN:
-                S[i] = wmedian(y[e], 0.5 ** (np.arange(len(e))[::-1] / EF.IDENT_HL) if w0 is None else w0[-len(e):])
+                S[i] = wmedian(y[e], 0.5 ** (np.arange(len(e))[::-1] / IDENT_HL) if w0 is None else w0[-len(e):])
     ident = ns >= EF.IDENT_MIN
     # the identical live asks, the price, and the item's clean normal price then (for the factor)
     c1, base = np.full(n, np.nan), np.full(n, np.nan)
@@ -264,8 +266,8 @@ def run(db_path):
         p = P[(C == c) & (W != R["seller"][i])]
         if len(p):
             c1[i] = p.min()
-        if len(p) >= EF.MIN_ASKS:
-            A[i], na[i] = np.percentile(p, EF.ASK_Q), len(p)
+        if len(p) >= MIN_ASKS:
+            A[i], na[i] = np.percentile(p, ASK_Q), len(p)
         tg, yg = hist.get(item, ((), ()))
         k = np.searchsorted(tg, R["t"][i])
         if k:
@@ -443,8 +445,8 @@ def main(argv=None):
     os.replace(tmp, os.path.join(args.out, "quotes.json"))
     # the live buyer's table (equip_feed.py; owner, 2026-11-21: "whatever those logic would have said to bought we buy")
     t_end = int(np.max(m["t"]))
-    table = {"meta": {"snapshot_ms": t_end, "generated_ms": int(datetime.now().timestamp() * 1000), "curve": EF.CURVE,
-                      "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N, "last_n": LAST_N}, "items": equip_table(m, t_end + 1)}
+    table = {"meta": {"snapshot_ms": t_end, "generated_ms": int(datetime.now().timestamp() * 1000),
+                      "last_n": LAST_N}, "items": equip_table(m, t_end + 1)}
     with open(os.path.join(args.out, "equip_feed.json.tmp"), "w", encoding="utf-8") as fh:
         json.dump(table, fh, separators=(",", ":"))
     os.replace(os.path.join(args.out, "equip_feed.json.tmp"), os.path.join(args.out, "equip_feed.json"))

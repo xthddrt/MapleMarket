@@ -46,6 +46,8 @@ for _p in (os.path.join(RESEARCH, "equip_scrolled"), REPO):
         sys.path.insert(0, _p)
 import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 import equip_feed as EF  # noqa: E402
+
+IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's until 2026-12-14, OWNER_DECISIONS 215)
 import trade_items  # noqa: E402  (OUR_SELLERS)
 
 WINDOW_H = 24      # the Equipment deviation tab's hours
@@ -671,7 +673,7 @@ def _price(self, lo, hi, sales, fresh):
             e = e[(A_["seller"][e] != A_["seller"][i]) & ~((A_["serial"][e] == A_["serial"][i]) & (A_["serial"][i] >= 0))]
             ns[i] = len(e)
             if len(e) >= EF.IDENT_MIN:
-                S[i] = wmedian(y[e], 0.5 ** (np.arange(len(e))[::-1] / EF.IDENT_HL))
+                S[i] = wmedian(y[e], 0.5 ** (np.arange(len(e))[::-1] / IDENT_HL))
     ident = ns >= EF.IDENT_MIN
     c1, base, fb = np.full(n, np.nan), np.full(n, np.nan), np.zeros(n, int)
     hist = {}
@@ -686,8 +688,8 @@ def _price(self, lo, hi, sales, fresh):
         nx[i], p = len(p) - int(keep_.sum()), p[keep_]
         if len(p):
             c1[i] = p.min()
-        if len(p) >= EF.MIN_ASKS:
-            A[i], na[i] = pct(p, EF.ASK_Q), len(p)
+        if len(p) >= MIN_ASKS:
+            A[i], na[i] = pct(p, ASK_Q), len(p)
         tg, yg = hist.get(item, ((), ()))
         k = np.searchsorted(tg, A_["t"][i])
         if k:
@@ -926,8 +928,8 @@ def _write(self, out, hours=WINDOW_H):
         return f'"{item}":' + js(dict(groups.values())) if groups else None
     tmp = os.path.join(out, "equip_feed.json.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write('{"meta":' + js({"snapshot_ms": t_cut - 1, "generated_ms": int(datetime.now().timestamp() * 1000), "curve": EF.CURVE,
-                                  "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N, "last_n": LAST_N}) + ',"items":{')
+        fh.write('{"meta":' + js({"snapshot_ms": t_cut - 1, "generated_ms": int(datetime.now().timestamp() * 1000),
+                                  "last_n": LAST_N}) + ',"items":{')
         cur, last, count, n, done = None, {}, {}, 0, set()
 
         def flush():

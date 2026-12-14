@@ -2,9 +2,11 @@
 etc items i approve ... The S-curve parameters to use is the one we just fitted for ETC items 2% one"; "the items are:
 Mushmom Spore, Ancient Scroll, Scroll Crafting Catalyst, Armor Crafting Catalyst, Flaming Feather, Two-Handed Weapon
 Crafting Catalyst, One-Handed Weapon Crafting Catalyst. So only those items are traded and included, everything else
-isn't"), end to end and offline: the buy list (trade_items.ETC_IDS, buy_ids), their S-curve (buy_rule.S_CURVE_ETC), the
-scraper's buy order (buyer.on_page), the money account's check of it (buyer.order_units), our store listing what it
-bought (store.plan, never the NPC), and the Deviation tab (export_deviation's kind "E", its live curve, the page).
+isn't"), end to end and offline: the buy list (trade_items.is_etc, buy_ids), their rule (pricing.py's kinds "Etc" and
+"Use": cap 0.80, 20,000 a unit, 5 sales; their own S-curve, buy_rule.S_CURVE_ETC, went with every curve on 2026-12-14,
+OWNER_DECISIONS 215), the scraper's buy order (buyer.on_page), the money account's check of it (buyer.order_units), our
+store listing what it bought (store.plan, never the NPC), and the Deviation tab (export_deviation's kind "E", the rule's
+numbers, the page).
 Reads this PC's market.db (the game's item table). No game, no network.
 
     .venv/bin/python tests/test_etc_trading.py      ends with FAILURES: n
@@ -19,7 +21,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "research", "optimize"))
-import buy_rule as BR  # noqa: E402
+import pricing  # noqa: E402
 import trade_items as TI  # noqa: E402
 
 checks = []
@@ -54,47 +56,41 @@ check("is_etc: an id or its text yes, Iron Ore too (on the not-traded list: not_
       (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.not_traded(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
       (True, True, True, True, False, False))
 
-# ---- the curve: the 3.5% fit on the new fair (2026-12-08; was the 2% fit on the Etc items), under the cap (0.80 x our list price: 0.80 x fair since 2026-12-07)
-def etc_share(F):   # (written out again, as review/deviation.html's BUILTIN.E has it)
-    return min(BR.S_CEILING, 0.1478 + (1.2 - 0.1478) / (1 + (2461 / F) ** 8.0))
-
-
-def scroll_share(F):
-    return min(BR.S_CEILING, 0.4656 + (0.9472 - 0.4656) / (1 + (14423 / F) ** 1.1202))
-
-
-check("s_curve: an Etc or Use item's (Iron Ore too since 2026-12-06); any other the kind's as before",
-      (BR.s_curve(True, SPORE), BR.s_curve(True, SCROLL), BR.s_curve(True, ORE), BR.s_curve(False, None)),
-      ((0.1478, 1.2, 2_461, 8.0), (0.4656, 0.9472, 14_423, 1.1202), (0.1478, 1.2, 2_461, 8.0), (0.7869, 1.2, 337_403, 8.0)))
-FAIRS = (10_000, 15_000, 23_929, 38_809, 78_062, 91_102, 134_572, 356_789, 427_207)
-check("s_share of an Etc item = the formula, 10k .. 427k",
-      all(abs(BR.s_share(True, F, ONE_H) - etc_share(F)) < 1e-12 for F in FAIRS), True)
-check("... without the item (every caller before): the scroll curve, unchanged",
-      all(abs(BR.s_share(True, F) - scroll_share(F)) < 1e-12 for F in FAIRS), True)
-check("bid / fair at 15k, 29k, 100k: Etc the cap, 0.80, at each; scrolls 0.71, 0.79, 0.80",
-      ([round(BR.s_share(True, F, ONE_H), 2) for F in (15_000, 28_698, 100_000)],
-       [round(BR.s_share(True, F), 2) for F in (15_000, 28_698, 100_000)]), ([0.8, 0.8, 0.8], [0.71, 0.79, 0.8]))
-MF = dict(BR.SAVED)
+# ---- the rule: no curve of their own since 2026-12-14 (pricing.py, OWNER_DECISIONS 215; the Etc S-curve of 2026-11-30
+#      and its refits: git, buy_rule.py). An Etc or Use item is bid as a scroll is: the lower of 0.80 x our list price and
+#      what leaves 20,000 a unit after the fee, once 5 of its sales are known
+check("an Etc item's and a Use item's numbers: cap 0.80, 20,000 a unit, 5 sales, as a scroll's",
+      [(pricing.KINDS[k]["cap"], pricing.KINDS[k]["min_profit"], pricing.KINDS[k]["sales"]) for k in ("Etc", "Use", "Scroll")],
+      [(0.80, 20_000, 5)] * 3)
 F1 = 23_929   # (One-Handed Weapon Crafting Catalyst's fair, 2026-11-30)
-lim_e, lim_s = BR.limit_price(MF, True, F1, 4e6, item_id=ONE_H), BR.limit_price(MF, True, F1, 4e6)
-check("limit_price: the Etc bid (0.80 x 23,929 = 19,143) over the scroll curve's (18,495)",
-      (round(lim_e), round(lim_s)), (round(etc_share(F1) * F1), round(scroll_share(F1) * F1)))
-P = 18_800   # (between the two bids)
-check("is_buy at 18,800: the Etc item yes; the same numbers on the scroll curve no; a mesos over the Etc bid no",
-      (BR.is_buy(MF, True, F1, P, 4e6, item_id=ONE_H), BR.is_buy(MF, True, F1, P, 4e6),
-       BR.is_buy(MF, True, F1, int(lim_e) + 1, 4e6, item_id=ONE_H)), (True, False, False))
-check("units_trigger: the catalyst at 18,800 under its bid, but one unit brings ~4,400, under MIN_PROFIT a unit (per unit "
-      "since 2026-12-10): none; none over the bid; the Mushmom Spore (one unit ~70k): the whole stack",
-      (BR.units_trigger(MF, True, 37, F1, P, 4e6, item_id=ONE_H), BR.units_trigger(MF, True, 37, F1, 19_500, 4e6, item_id=ONE_H),
-       BR.units_trigger(MF, True, 3, 356_789, 275_000, 4e6, item_id=SPORE)),
+ROW1 = {"item_id": ONE_H, "kind": "stackable", "group": "Etc", "fair": float(F1), "n_sales": 1739}
+ROW_SPORE = {"item_id": SPORE, "kind": "stackable", "group": "Etc", "fair": 356_789.0, "n_sales": 870}
+# (until 2026-12-14 the bid was the Etc curve's, the cap alone at these fairs: 19,143; the minimum profit a check of its
+#  own, so the catalyst was no buy at any price over 3,182 then either)
+check("the bid: what leaves 20,000 a unit where that is under the cap (the catalyst, fair 23,929: 0.97 x 23,899 - 20,000 = "
+      "3,182; 0.80 x fair is 19,143); the cap where it is the lower (Mushmom Spore, 356,789: 285,431)",
+      (round(pricing.bid("Etc", F1)), round(0.80 * F1), round(pricing.bid("Etc", 356_789)), round(0.80 * 356_789)),
+      (3_182, 19_143, 285_431, 285_431))
+P = 18_800   # (under 0.80 x fair, far over what leaves 20,000)
+check("the catalyst at 18,800: under 0.80 x fair, no buy for its profit (a unit brings ~4,400), the line that is its bid; "
+      "the Mushmom Spore at 0.80 x its fair a buy, a mesos over it: over the bid (the cap, the bid there)",
+      (pricing.why_not("Etc", F1, P), pricing.why_not("Etc", 356_789, 285_431), pricing.why_not("Etc", 356_789, 285_432)),
+      ("a unit brings 4,382 at our list price 23,899, under the 20,000 a unit of Etc needs", None,
+       "over the bid 285,431: 0.8 x our list price 356,789"))
+check("pricing.units: the catalyst at 18,800 under 0.80 x fair, but one unit brings ~4,400, under the 20,000 a unit (per unit "
+      "since 2026-12-10): none; none over the cap; the Mushmom Spore (one unit ~70k): the whole stack",
+      (pricing.units(ROW1, 37, P)[0], pricing.units(ROW1, 37, 19_500)[0], pricing.units(ROW_SPORE, 3, 275_000)[0]),
       (0, 0, 3))
-check("no minimum fair since 2026-12-13 (OWNER_DECISIONS 201): an Etc item at fair 9,999 has its bid, 0.80 x",
-      (BR.is_buy(MF, True, 9_999, 1, 4e6, item_id=ONE_H), round(BR.limit_price(MF, True, 9_999, 4e6, item_id=ONE_H))),
-      (True, 7_999))
-check("s_describe says the Etc curve", "Etc items floor 0.1478, top 1.2, half-way 2,461, steepness 8" in BR.s_describe(),
-      True)
+check("no minimum fair since 2026-12-13 (OWNER_DECISIONS 201), the minimum profit alone: an Etc item at fair 9,999 has no "
+      "bid (no unit can bring 20,000 there), 100 at 1 mesos no buy for their profit",
+      (pricing.bid("Etc", 9_999), pricing.units(dict(ROW1, fair=9_999.0), 100, 1)[:2]),
+      (0.0, (0, "a unit brings 9,698 at our list price 9,999, under the 20,000 a unit of Etc needs")))
+check("... and only once 5 of its sales are known: the Spore with 4, a buy by its price, waits",
+      pricing.units(dict(ROW_SPORE, n_sales=4), 3, 275_000)[:2], (0, "fewer than 5 sales of the item known (4)"))
+check("pricing.describe says an Etc item's cap and its minimum profit",
+      ("Etc 0.8" in pricing.describe(), "Etc 20,000" in pricing.describe()), (True, True))
 
-# ---- the scraper: an Etc offer under its bid is a buy order with the Etc limit; Iron Ore isn't (not on the list)
+# ---- the scraper: an Etc offer under its bid is a buy order with that bid; Iron Ore isn't (not on the list)
 import buyer  # noqa: E402
 import orders  # noqa: E402
 import shop_reader as sr  # noqa: E402
@@ -124,7 +120,7 @@ def offer(iid, name, price, qty, pos):
 
 def decide(page):
     log = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl").name
-    buyer.DRY_LOG, buyer._held = log, {}
+    buyer.DRY_LOG = log
     buyer.feed = lambda: FEED
     buyer._feed["meta"] = {"snapshot_ms": 0}
     buyer.settings = lambda: (False, False)
@@ -141,19 +137,19 @@ try:
                    offer(ORE, "Iron Ore", 2_000, 100, 3)])
 finally:
     pass
-check("on_page: the catalyst at 18,800 (under the Etc bid, but ~4,400 a unit, under MIN_PROFIT): nothing; at 19,500: "
+check("on_page: the catalyst at 18,800 (under 0.80 x fair, but ~4,400 a unit, under the 20,000): nothing; at 19,500: "
       "nothing; Mushmom Spore at 275,000 (bid 285,431): all 3; Iron Ore at 2,000 (fair 30,000): not ours, no trigger",
       [(r["slot"], r["units"], r["skipped"]) for r in recs], [(3, 3, None)])
-check("... logged with the Etc limit and the profit at our list",
-      [(r["rule_limit"], r["expected_profit"]) for r in recs],
-      [(round(etc_share(356_789) * 356_789, 1), round(BR.list_profit(356_789, 275_000, 3)))])
-check("... and sent as a buy order: item, slot, price, units, limit (the Etc bid), no NPC purpose",
-      [(o["item_id"], o["slot"], o["price"], o["units"], round(o["buy_limit"]), o.get("purpose")) for o in sent],
-      [(SPORE, 3, 275_000, 3, round(etc_share(356_789) * 356_789), None)])
+check("... logged with its bid (0.80 x 356,789), our list price and the profit at our list",
+      [(r["buy_limit"], r["fair"], r["expected_profit"]) for r in recs],
+      [(285_431.2, 356_789.0, round(pricing.profit(356_789, 275_000, 3)))])
+check("... and sent as a buy order: item, slot, price, units, limit (its bid), our list price, no NPC purpose",
+      [(o["item_id"], o["slot"], o["price"], o["units"], round(o["buy_limit"]), o["fair"], o.get("purpose")) for o in sent],
+      [(SPORE, 3, 275_000, 3, round(pricing.bid("Etc", 356_789)), 356_789.0, None)])
 check("... with its shop owner's account number (the packets' key for the shop: room_crawler.order_click)",
       [o.get("seller_id") for o in sent], [4242])
 
-# ---- the money account: takes the order with its own check, the same Etc curve
+# ---- the money account: takes the order with its own check, the same rule
 buyer.feed = lambda: FEED
 try:
     check("order_units: the catalyst order at 18,800: declined for its unit's profit; the Mushmom Spore's at 275,000: all 3",
@@ -164,7 +160,7 @@ try:
     check("... at 19,500 (fair moved since?): declined",
           buyer.order_units({"item_id": ONE_H, "item_name": "One-Handed Weapon Crafting Catalyst", "price": 19_500,
                              "bundle_size": 1, "units": 37})[0], 0)
-    check("... an Iron Ore order (an older PC's): not ours, never by the S-curve",
+    check("... an Iron Ore order (an older PC's): not ours, never by the item rule",
           "the rule buys it" in buyer.order_units({"item_id": ORE, "item_name": "Iron Ore", "price": 2_000,
                                                    "bundle_size": 1, "units": 100})[1], False)
 finally:
@@ -174,24 +170,23 @@ finally:
 # ---- our store: lists what it bought (Etc tab), at our list price, never to the NPC
 import store  # noqa: E402
 import store_policy  # noqa: E402
-_sp = (store_policy._buys, store.partner_held_ids)
+_sp = store_policy._buys
 buys = [{"outcome": "bought", "item_id": SPORE, "units": 3, "cost": 840_000, "price_each": 280_000.0,
          "at": "2026-11-30T20:00:00-06:00", "order_id": 9001, "fair": 356_789.0, "purpose": None}]
 store_policy._buys = lambda: buys
-store.partner_held_ids = lambda: set()
 store._BOUGHT_FOR["mtime"] = -1   # (read again)
 try:
     got, notes = store.plan({"etc": [{"slot": 0, "name": "Mushmom Spore", "count": 3, "item_id": SPORE}]},
-                            {SPORE: {"fair": 356_789.0}}, buys)
-    check("store.plan: the Mushmom Spore bought by order is listed (3 at our list price, 2% under fair), not for the NPC",
+                            {SPORE: {"fair": 356_789.0, "group": "Etc"}}, buys)
+    check("store.plan: the Mushmom Spore bought by order is listed (3 at our list price: fair, rounded down), not for the NPC",
           [(e["item_id"], e["count"], e["price"], e["npc"]) for e in got],
-          [(SPORE, 3, BR.store_price(356_789.0, BR.LIST_AT), False)])
+          [(SPORE, 3, pricing.store_price(356_789.0), False)])
     check("... npc_sell: no", store.npc_sell("etc", SPORE), False)
     check("... the store's names know it (a listed row read back by name)", store.traded_name_ids().get("Mushmom Spore"),
           [SPORE])
-    # the slots' tiers (owner, 2026-11-30: "nx and scrolls first if there nx and scrolls to sell, then equipments,
-    # stars/bullets and etc are the second group. and of course third group is items originally bought to sell to npc but
-    # if fair is higher than npc price and you have a space then list it")
+    # the slots (owner, 2026-11-30: "... third group is items originally bought to sell to npc but if fair is higher than
+    # npc price and you have a space then list it"; the kinds' order: 2026-12-09, below. The tiers of 2026-11-30, NX and
+    # scrolls first, store.KIND_TIERS, were off from 2026-12-02 and their code went 2026-12-14)
     ORE2, STARS = 4003004, 2070006   # (an NPC buy of an item traded later (Piece of Ice, named Black Crystal Ore here: that
     #  one is on the not-traded list since 2026-12-06, always to the NPC); Ilbi Throwing Stars, a set)
     npc_buy = {"outcome": "bought", "item_id": ORE2, "units": 45, "cost": 9_000, "price_each": 200.0, "purpose": "npc",
@@ -202,8 +197,8 @@ try:
     buyer.npc_price = lambda iid: NPCP.get(iid, 0)
     B = [i for i in range(2040000, 2050000) if not TI.not_traded(i)][:18]   # (scrolls we buy: a cut one goes to an NPC)
     scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": B[i]} for i in range(18)]
-    feed2 = {SPORE: {"fair": 356_789.0}, STARS: {"fair": 45_000.0}, ORE2: {"fair": 3_119.0},
-             **{B[i]: {"fair": 50_000.0 + i} for i in range(18)}}
+    feed2 = {SPORE: {"fair": 356_789.0, "group": "Etc"}, STARS: {"fair": 45_000.0, "group": "Throwing Stars"},
+             ORE2: {"fair": 3_119.0, "group": "Etc"}, **{B[i]: {"fair": 50_000.0 + i, "group": "Scroll"} for i in range(18)}}
     inv = lambda n: {"use": scrolls[:n] + [{"slot": 30, "name": "Subi Throwing Stars", "count": 1, "item_id": STARS}],
                      "etc": [{"slot": 0, "name": "Mushmom Spore", "count": 3, "item_id": SPORE},
                              {"slot": 1, "name": "Black Crystal Ore", "count": 45, "item_id": ORE2}]}
@@ -217,23 +212,13 @@ try:
         check("equipment and stars first, then scrolls, then Etc, each the cheapest first (owner, 2026-12-09 22:20): the stars "
               "and the 17 cheapest scrolls take the 18 slots; the dearest scroll and the Mushmom Spore (Etc, though more back "
               "than any) left out, saying why; the NPC buy none",
-              (store.KIND_TIERS, STARS in ids_, sorted(i for i in ids_ if i in B) == B[:17], SPORE in ids_, ORE2 in ids_,
+              (STARS in ids_, sorted(i for i in ids_ if i in B) == B[:17], SPORE in ids_, ORE2 in ids_,
                len(got), out_),
-              (False, True, True, False, False, 18, ["Mushmom Spore", "Scroll 17"]))
+              (True, True, False, False, 18, ["Mushmom Spore", "Scroll 17"]))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
               sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))
-        store.KIND_TIERS = True   # (the tiers before 2026-12-02: these checks below)
-        got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
-        check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 346,999) brings more back than any; "
-              "the stars and the ore get none",
-              (sorted(e["item_id"] for e in got) == B,
-               [n.split(":")[0] for n in notes if "only in the slots the NX and scrolls leave" in n]),
-              (True, ["Mushmom Spore", "Subi Throwing Stars"]))
-        got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
-        check("15 scrolls: the 3 slots left go to the Mushmom Spore and the stars (second tier), then the NPC buy, its "
-              "45 nets 3,025 each in our store against 2,000 at the NPC (third tier)",
-              sorted(e["item_id"] for e in got if e["item_id"] < 2040000 or e["item_id"] > 2049999), sorted([SPORE, STARS, ORE2]))
+        # (the NPC buy, 45 that net 3,025 each in our store against 2,000 at the NPC: only in a slot nothing else needs)
         got, notes = store.plan(inv(16), feed2, buys + [npc_buy])
         check("16 scrolls: the Mushmom Spore and the stars, the NPC buy none (sold to the NPC)",
               (sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999),
@@ -246,38 +231,53 @@ try:
               (False, ["Black Crystal Ore: sold to an NPC, bought to sell there (3,100 each there, 3,025 in our store)"]))
     finally:
         buyer.npc_price = _np
-        store.KIND_TIERS = False
 finally:
-    store_policy._buys, store.partner_held_ids = _sp
+    store_policy._buys = _sp
 
-# ---- the Deviation tab: kind "E", the live Etc curve in its meta, the page drawing it
+# ---- the Deviation tab: kind "E", priced as the game's table says (Etc or Use), the rule's numbers in its meta, the
+# page working out pricing.bid from them (no bid curve since 2026-12-14: pricing.py)
 import export_deviation as XD  # noqa: E402
-lc = XD.live_curve()
-check("export_deviation.live_curve: S and N as before, and E the Etc curve",
-      (lc["hi"], lc["S"], lc["N"], lc["E"]),
-      (0.8, {"lo": 0.4656, "top": 0.9472, "mid": 14_423, "g": 1.1202}, {"lo": 0.7869, "top": 1.2, "mid": 337_403, "g": 8.0},
-       {"lo": 0.1478, "top": 1.2, "mid": 2_461, "g": 8.0}))
-check("... the live minimum fair: none since 2026-12-13 (OWNER_DECISIONS 201)", XD.LIVE_MIN, {"S": 0, "N": 0, "E": 0})
+import pricing  # noqa: E402
+rm = XD.rule_meta()
+check("export_deviation.rule_meta: the fee and each kind's cap, minimum profit and sales needed, pricing.py's; equipment's not here",
+      (rm["fee"], rm["kinds"], rm["text"]),
+      (pricing.FEE, {k: {c: v[c] for c in ("cap", "min_profit", "sales")} for k, v in pricing.KINDS.items() if k != "Equipment"},
+       pricing.describe()))
+MANO = ids["Black Sack: Mano"]   # (a Use item)
 _tmp = tempfile.mkdtemp()
 with open(os.path.join(_tmp, "items.json"), "w", encoding="utf-8") as fh:
-    json.dump({"meta": {}, "items": [{"key": str(i), "fair": 50_000, "sigma_pct": 10} for i in (SPORE, ONE_H, ORE, SCROLL)]}, fh)
+    json.dump({"meta": {"first_ms": 0}, "items": [{"key": str(i), "fair": 50_000, "sigma_pct": 10, "first_seen": 1}
+                                                  for i in (SPORE, ONE_H, ORE, SCROLL, MANO)]}, fh)
 _fair = XD.FAIR
 XD.FAIR = _tmp
 try:
     fi = XD.items(db, {int(i) for i in buy})
 finally:
     XD.FAIR = _fair
-check("export_deviation.items: the Etc items kind E, a scroll S, Iron Ore left out",
-      {i: (fi.get(i) or {}).get("kind") for i in (SPORE, ONE_H, ORE, SCROLL)}, {SPORE: "E", ONE_H: "E", ORE: None, SCROLL: "S"})
+check("export_deviation.items: the Etc and Use items kind E, a scroll S, Iron Ore left out",
+      {i: (fi.get(i) or {}).get("kind") for i in (SPORE, ONE_H, ORE, SCROLL, MANO)},
+      {SPORE: "E", ONE_H: "E", ORE: None, SCROLL: "S", MANO: "E"})
+check("... each priced as the kind the game's table gives it (the pricing feed's group)",
+      {i: fi[i]["pkind"] for i in (SPORE, ONE_H, SCROLL, MANO)}, {SPORE: "Etc", ONE_H: "Etc", SCROLL: "Scroll", MANO: "Use"})
+d_row = dict(zip(XD.COLS, XD.row("2026-12-14T10:00:00", "pc", "Mushmom Spore", fi[SPORE], 30_000, 50_000.0, 0.04, 3, 0)))
+check("... a row: our list price, the ROI at it after the fee, no cut for an item known all along, its pricing kind last",
+      (d_row["list"], d_row["roi"], d_row["cut"], d_row["sold"], d_row["pkind"], XD.COLS[-1]),
+      (49_999, round(100 * ((1 - pricing.FEE) * 49_999 - 30_000) / 30_000, 1), 1.0, 0, "Etc", "pkind"))
+d_new = dict(fi[SPORE], new_seen=XD.iso_ms("2026-12-14T10:00:00"))   # (first sold as the offer was seen)
+check("... a new item's list price cut by its own kind's share (pricing.new_share)",
+      dict(zip(XD.COLS, XD.row("2026-12-14T10:00:00", "pc", "Mushmom Spore", d_new, 30_000, 50_000.0, 0.04, 3, 0)))["cut"],
+      round(pricing.new_share("Etc", 1, 1), 3))
 lean = open(os.path.join(ROOT, "research", "lean", "deviation.py"), encoding="utf-8").read()
-check("the lean refresh's Deviation tab: the same live curve (E too)", '"live_curve": XD.live_curve()' in lean, True)
+check("the lean refresh's Deviation tab: the same rows and meta, nothing of the old rule",
+      ("XD.row(" in lean, "XD.meta_of(" in lean, "BR." in lean or "buy_rule" in lean), (True, True, False))
 page = open(os.path.join(ROOT, "review", "deviation.html"), encoding="utf-8").read()
-m = re.search(r"E: \{lo: ([\d.]+), top: ([\d.]+), mid: (\d+), g: ([\d.]+)\}", page)
-check("the page's built-in Etc curve is buy_rule's", m and tuple(float(x) for x in m.groups()),
-      (BR.S_CURVE_ETC[0], BR.S_TOP_ETC, float(BR.S_CURVE_ETC[1]), BR.S_CURVE_ETC[2]))
-check("... an Etc kind to filter by, its own curve boxes, its bid from its own curve",
-      ('<option value="E">Etc</option>' in page, all(f'id="{b}E"' in page for b in ("cfl", "ctop", "cmid", "cgam")),
-       'r.kind === "E" ? etcOf(C)' in page), (True, True, True))
+built_in = {k: {"cap": float(c), "min_profit": int(m), "sales": int(n)}
+            for k, c, m, n in re.findall(r"(\w+): \{cap: ([\d.]+), min_profit: (\d+), sales: (\d+)\}", page)}
+check("the page's built-in numbers (a file without the meta's) are pricing.py's", built_in, rm["kinds"])
+check("... an Etc and a Use kind to filter by, the meta's numbers taken, the bid as pricing.bid, no curve left",
+      ('<option value="Etc">Etc</option>' in page, '<option value="Use">Use</option>' in page, "m.rule.kinds" in page,
+       "Math.max(0, Math.min(K.cap * lp, (1 - RULE.fee) * storePrice(lp) - K.min_profit))" in page, "curve" in page.lower()),
+      (True, True, True, True, False))
 
 bad = 0
 for name, got, want in checks:

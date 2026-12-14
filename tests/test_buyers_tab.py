@@ -491,7 +491,7 @@ finally:
 # the Trades rows the buy rule as it stands wouldn't take (owner, 2026-12-14: "Yes, filter them"): rule_skips by its
 # kind's minimum profit a unit, and an equipment copy by its identical sales on the buyers' table; view and edge_view leave
 # them out, a bought order stays
-import buy_rule  # noqa: E402
+import pricing  # noqa: E402
 sk = lambda c=None, t=None, **k: buyers.rule_skips(dict({"kind": "equipment", "item_id": 1302000, "fair": 200_000,  # noqa: E731
                                                           "each": 50_000, "serial": None, "seller": "S"}, **k), c, t)
 cc = sqlite3.connect(":memory:")
@@ -505,7 +505,11 @@ checks.append(("rule_skips: equipment at 80k+ a copy kept, under it skipped; NX 
                (sk(), sk(fair=100_000), sk(kind="NX", fair=30_000, each=15_000),
                 sk(kind="stat scroll", fair=30_000, each=15_000), sk(cc, tab(2), serial="abc"),
                 sk(cc, tab(3), serial="abc"), sk(cc, tab(2), serial="zzz")),
-               (False, buy_rule.MIN_PROFIT_TOP > 47_000, False, True, True, False, False)))
+               (False, pricing.KINDS["Equipment"]["min_profit"] > 47_000, False, True, True, False, False)))
+checks.append(("... a star or bullet set (the tab's \"stars\") at equipment's 80k a set; any other kind at 20k",
+               (sk(kind="stars", item_id=2330000, fair=100_000), sk(kind="stars", item_id=2070005, fair=200_000),
+                sk(kind="etc", item_id=4000000, fair=100_000), sk(kind=None, item_id=4000000, fair=60_000)),
+               (True, False, False, True)))
 fk = sqlite3.connect(":memory:")
 fk.executescript(db.execute("SELECT group_concat(sql, ';') FROM sqlite_master WHERE type = 'table' AND name IN "
                             "('buy_orders', 'traders', 'inventory')").fetchone()[0])

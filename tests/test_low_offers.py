@@ -10,6 +10,7 @@ sys.path.insert(0, ROOT)
 import equip_feed  # noqa: E402
 import fair_formula  # noqa: E402
 import low_offers as L  # noqa: E402
+import pricing  # noqa: E402
 import trade_items  # noqa: E402
 
 checks = []
@@ -37,6 +38,8 @@ checks.append(("the buy line: over 0.875 x the lowest of the 60 minutes (700) is
 checks.append(("... exactly 12.5% under is bought", L.over_line(612.5, s.lows("5", T)), False))
 checks.append(("... the 60 minutes' lowest, not the 30's (1,000): 800 refused", L.over_line(800, s.lows("5", T)), True))
 checks.append(("... nothing to compare against: bought as now", L.over_line(10 ** 9, s.lows("6", T)), False))
+checks.append(("the line and its window are pricing's: 0.875 x the lowest other offer of the 60 minutes (low_of)",
+               (pricing.BUY_LINE, L.LINE_WINDOW, L.low_of(s.lows("5", T)), L.low_of(s.lows("6", T))), (0.875, "60", 700.0, None)))
 checks.append(("the snapshot for the history: every key with an offer in the hour",
                s.snapshot(T), {"5": ((1000.0, 2), (700.0, 4))}))
 
@@ -102,9 +105,10 @@ WANTED = [(1579, 14, 16999999, 5), (1743, 17, 14499999, 1), (3000, 26, 13999999,
           (4326, 31, 16999999, 1), (4548, 16, 15000000, 1), (4775, 16, 16899999, 1), (4828, 20, 16499999, 1)]
 
 
-def crash(line):
-    """The night's orders through the store at this line: the prices let through. The server has what was read a minute
-    before an order (the replay's lag; live a median ~25 s); an order let through takes its offer."""
+def crash(line=None):
+    """The night's orders through the store at this line (None: the buy line as it stands, over_line): the prices let
+    through. The server has what was read a minute before an order (the replay's lag; live a median ~25 s); an order let
+    through takes its offer."""
     s, bought, j = L.Store(), [], 0
     for t, who, price, n in WANTED:
         while j < len(READS) and READS[j][0] + 60 <= t:
@@ -112,14 +116,16 @@ def crash(line):
             s.add_scan(T + rt * 1000, rw, None, [li(STEELY, rp, 800)] * rn)
             j += 1
         for _ in range(n):
-            if not L.over_line(price, s.lows(str(STEELY), T + t * 1000, seller_id=who), line):
+            lows = s.lows(str(STEELY), T + t * 1000, seller_id=who)
+            low = L.low_of(lows)
+            if not (L.over_line(price, lows) if line is None else bool(low) and price > line * low):
                 bought.append(price)
                 s.take(T + t * 1000, who, None, str(STEELY), float(price))
     return bought
 
 
 checks.append(("the crash night's Steely orders, as read: at 12.5% only the 14.5M and then the 14.0M are bought, as the replay had it",
-               crash(0.875), [14499999, 13999999]))
+               (crash(), crash(0.875)), ([14499999, 13999999], [14499999, 13999999])))
 
 # the credible low (owner, 2026-12-10: the fair is the lower of the formula's and it): each other seller's cheapest offer
 # of the hour, not read sold since, over our buy limit, the cheapest with another within 10% over it

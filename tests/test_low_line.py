@@ -15,10 +15,10 @@ TMP = tempfile.mkdtemp(prefix="mm_lowline_")
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 os.environ.pop("REVIEW_PASSWORD", None)
-import buy_rule  # noqa: E402
 import buyers  # noqa: E402
 import central_server as cs  # noqa: E402
 import low_offers  # noqa: E402
+import pricing  # noqa: E402
 import sales  # noqa: E402
 import trade_items  # noqa: E402
 
@@ -171,12 +171,38 @@ checks.append(("the switch file gone: the line stops refusing at once", row(off)
 odd, = cs.post_orders({"orders": [order(13, 700, "Kim", 29, low_key=["not", "a", "key"])]})["ids"]
 checks.append(("a key that is no text: the order is kept all the same", row(odd)[0], "open"))
 
+# the rule asked here at our list price (central_server._rule; a feed row for the item): an order it refuses is kept, closed
+# with why, and never takes its offer (Bob's 2,400 for 2: 1,200 each on a list price of 1,300)
+real_feed = cs._feed_load
+cs._feed_load = lambda: {"rows": {SCROLL: {"item_id": SCROLL, "group": "Scroll", "kind": "stackable", "fair": 1_300.0,
+                                           "n_sales": 50}}, "fair": {}, "snapshot_ms": None}
+no, = cs.post_orders({"orders": [order(15, 2400, "Bob", 12, bundle_size=2)]})["ids"]
+cs._feed_load = real_feed
+st, result, lows = row(no)
+checks.append(("an order the buy rule refuses at our list price: kept, closed, with why; the Buyers tab's verdict for it",
+               (st, result, lows["cut"], buyers.no_trip(result)),
+               ("done", "skipped: not a buy at our list price: a unit brings 60 at our list price 1,299, under the 20,000 a "
+                        "unit of Scroll needs; 1,200 each, our list price 1,300", True, "list_cut")))
+checks.append(("... and its offer stays another seller's lowest: we didn't buy it",
+               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
+
 # a restart: the scans and the offers our orders took come back; without the equipment list nothing is judged
 before = cs.post_lows({"keys": [str(SCROLL), KA]})["lows"]
 cs.LOWS = low_offers.Store()
 cs.lows_start()
 checks.append(("a restart keeps what our orders of the hour took out of the others' lowest (Alice's 1,000 stays ours)",
                (cs.post_lows({"keys": [str(SCROLL), KA]})["lows"], before[str(SCROLL)]["30"]), (before, [1200.0, 1])))
+# ... and takes nothing for an order the line or the rule refused (lows_start: Bob's 1,200 above stands), whichever of
+# the rule's two wordings closed it (a server on the code before 2026-12-14 wrote "over the bid at our cut list price")
+with cs.ops_lock:
+    cs.ops().execute("UPDATE buy_orders SET result = 'skipped: over the bid at our cut list price: 1,200 each, bid 1,040 "
+                     "on our list price 1,300' WHERE id = ?", (no,))
+    cs.ops().commit()
+cs.LOWS = low_offers.Store()
+cs.lows_start()
+checks.append(("... an order the rule refused took nothing, by its older wording too: Bob's 1,200 is still the lowest",
+               (before[str(SCROLL)]["60"], cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["60"]),
+               ([1200.0, 1], [1200.0, 1])))
 real, held = cs._equip_ids, set(cs.LOW_EQUIP)
 
 
@@ -195,15 +221,16 @@ cs._equip_ids = real
 cs.LOW_EQUIP.update(held)
 
 # the fair the buyers and stores go by (owner, 2026-12-10): the feed with each item's fair the lower of the formula's and
-# its credible low (feed_cl); an NX item (a cash item: no credible low since 12-10 ~17:00, OWNER_DECISIONS 164) and an
-# equipment row as they are; a star set (an NX piece of another group) has one; served while fresh
-CL = {"10": 70_000.0, "11": 200_000.0, "12": 30_000.0, "13": None, "15": 80_000.0, "16": 1_000.0}
+# its credible low (feed_cl), by the row's "group" (pricing.kind_of); an NX item (a cash item: no credible low since 12-10
+# ~17:00, OWNER_DECISIONS 164; a row without a group is NX) and an equipment row as they are; a star set (an NX piece of
+# another group) has one; served while fresh
+CL = {"10": 70_000.0, "11": 200_000.0, "12": 30_000.0, "13": None, "14": 30_000.0, "15": 80_000.0, "16": 1_000.0}
 fd = {"meta": {"snapshot_ms": 1}, "items": [
-    {"item_id": 10, "kind": "stackable", "fair": 100_000.0},
-    {"item_id": 11, "kind": "stackable", "fair": 100_000.0},                       # (credible low over fair: fair)
-    {"item_id": 12, "kind": "NX piece", "fair": 100_000.0, "fair_floor": 50_000.0},  # (never under the floor)
-    {"item_id": 13, "kind": "NX piece", "fair": 100_000.0},
-    {"item_id": 14, "kind": "equip piece", "fair": 100_000.0},
+    {"item_id": 10, "kind": "stackable", "group": "Scroll", "fair": 100_000.0},
+    {"item_id": 11, "kind": "stackable", "group": "Scroll", "fair": 100_000.0},       # (credible low over fair: fair)
+    {"item_id": 12, "kind": "NX piece", "group": "NX", "fair": 100_000.0},
+    {"item_id": 13, "kind": "NX piece", "fair": 100_000.0},                          # (no group: NX)
+    {"item_id": 14, "kind": "equip piece", "group": "Equipment", "fair": 100_000.0},
     {"item_id": 15, "kind": "NX piece", "group": "Throwing Stars", "fair": 100_000.0},   # (a star set: its credible low)
     {"item_id": 16, "kind": "stackable", "group": "NX", "fair": 100_000.0}]}            # (a Megaphone: NX, none)
 asked = []
@@ -214,13 +241,17 @@ checks.append(("feed_cl: fair the lower of the formula's and the credible low; N
                [(10, 70_000.0, 100_000.0, 70_000.0), (11, 100_000.0, 100_000.0, 200_000.0), (12, 100_000.0, None, None),
                 (13, 100_000.0, None, None), (14, 100_000.0, None, None), (15, 80_000.0, 100_000.0, 80_000.0),
                 (16, 100_000.0, None, None)]))
-checks.append(("... asked over our buy limit on the formula's fair (the S-curve), at the time given",
-               asked[0], ("10", 123, round(buy_rule.s_share(True, 100_000.0, 10) * 100_000.0))))
+checks.append(("... asked over the bargain line on the formula's fair (pricing.bargain: 0.80 x fair), at the time given",
+               asked[0], ("10", 123, round(pricing.bargain("Scroll", 100_000.0)))))
+cheap = []
+cs.feed_cl({"items": [{"item_id": 20, "kind": "stackable", "group": g, "fair": 10_000.0} for g in ("Scroll", "Etc", "Bullets")]},
+           123, credible=lambda k, at, over: cheap.append(round(over)))
+checks.append(("... the same 0.80 x fair on a cheap item of every kind (no S-curve: OWNER_DECISIONS 215)", cheap, [8_000] * 3))
 checks.append(("... the feed's meta says so", (out["meta"]["cl_at_ms"], out["meta"]["cl_lower"], out["meta"]["snapshot_ms"]), (123, 2, 1)))
 checks.append(("... only the rows that have one asked", [a[0] for a in asked], ["10", "11", "15"]))
 # the stores' list fair (owner, 2026-12-13, OWNER_DECISIONS 207): the credible low and the cheapest offer both over the
 # formula's fair: the lower of the feed's blend and the credible low; the buyers' fair stays the formula's
-fb = {"meta": {}, "items": [{"item_id": i, "kind": "stackable", "fair": 100_000.0, "blend": b}
+fb = {"meta": {}, "items": [{"item_id": i, "kind": "stackable", "group": "Scroll", "fair": 100_000.0, "blend": b}
                             for i, b in ((11, 150_000.0), (17, 250_000.0), (18, 150_000.0), (10, 150_000.0), (19, None))]}
 CL2 = {"11": 200_000.0, "17": 200_000.0, "18": 200_000.0, "10": 70_000.0, "19": 200_000.0}
 C1 = {"11": 180_000.0, "17": 210_000.0, "18": 90_000.0, "10": 60_000.0, "19": 180_000.0}

@@ -1274,7 +1274,7 @@ def _rule(row, key, each, lows, now):
             return None, None
         lf, lp = p["sell"], p["list"]
     else:
-        if frow is None or pricing.kind_of(frow) == "Equipment":
+        if frow is None or not frow.get("fair") or pricing.kind_of(frow) == "Equipment":
             return None, None
         n, why, p = pricing.units(frow, int(row.get("units") or row.get("bundle_size") or 1), each, low, now)
         ok, lf, lp = n > 0, pricing.row_list_fair(frow), p["list"]

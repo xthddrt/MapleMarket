@@ -180,7 +180,7 @@ orders.send = lambda o: sent.append(o)
 orders.sends_orders = lambda: True
 buyer.traded = lambda item_id: True
 buyer.DRY_LOG = os.path.join(TMP, "would_buy.jsonl")
-row = {"item_id": 2040001, "kind": "stackable", "fair": 100000.0, "buy_limit": 70000.0, "sell_at": 100000.0,
+row = {"item_id": 2040001, "kind": "stackable", "group": "Scroll", "fair": 100000.0, "buy_limit": 70000.0, "sell_at": 100000.0,
        "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 100, "n_sales": 50}
 buyer.feed = lambda: {2040001: row}
 buyer._feed["meta"] = {"snapshot_ms": 0, "buy_filter_net": 10_000, "buy_filter_slot_gain": 5_000, "buy_filter_roi": 0.25}
@@ -193,9 +193,13 @@ want = {"channel": 7, "room": 3, "seller": "Bob", "title": "cheap scrolls", "sig
         "item_id": 2040001, "price": 5000, "units": 1}
 checks.append(("a buy on a PC without the mesos: one order with where the shop is",
                [{k: o[k] for k in want} for o in sent], [want]))
-import buy_rule  # noqa: E402
-checks.append(("...its buy_limit the rule's limit that decided it, not the feed's 70,000 (order 319, 2026-11-28)",
-               round(sent[0]["buy_limit"]), round(buy_rule.limit_price(None, True, buy_rule.trigger_fair(row), 0))))
+import pricing  # noqa: E402
+# (the bid: the lower of 0.80 x our list price and what leaves a scroll's 20,000 a unit after the fee, 0.97 x 99,999 -
+#  20,000 = 76,999; until 2026-12-14 the S-curve's 80,000, the minimum profit a check of its own)
+checks.append(("...its buy_limit the rule's bid that decided it (76,999), not the feed's 70,000 (order 319, 2026-11-28); "
+               "its fair our list price",
+               (round(sent[0]["buy_limit"]), round(pricing.bid("Scroll", row["fair"])), sent[0]["fair"]),
+               (76_999, 76_999, 100_000.0)))
 sent.clear()
 buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("an offer over the limit: no order", sent, []))

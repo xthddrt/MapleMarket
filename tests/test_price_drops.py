@@ -16,7 +16,6 @@ import store  # noqa: E402
 
 checks = []
 TMP = tempfile.mkdtemp()
-store._live_factors = lambda: None
 store.STORE_LOCATION = os.path.join(TMP, "store_location.json")
 
 # the groups
@@ -72,9 +71,9 @@ feed = {S1: {"item_id": S1, "fair": 40_000}, S2: {"item_id": S2, "fair": 400_000
 buys = [{"outcome": "bought", "item_id": S1, "units": 1, "cost": 10_000},
         {"outcome": "bought", "item_id": S2, "units": 1, "cost": 300_000},
         {"outcome": "bought", "item_id": 1002000, "units": 1, "cost": 600_000, "serial": "aaaaaaaaaa000000"}]
-_ef, _lh = store.equip_fair, store.listed_hours
+_ef, _ls = store.equip_fair, store.listed_spans
 store.equip_fair = lambda iid, copy, listed_h=0.0, ours=(): 300_000 if listed_h >= store.UNSOLD_H else 500_000
-store.listed_hours = lambda since: {}
+store.listed_spans = lambda: {}
 _active = price_drops.active
 try:
     price = lambda ds: (setattr(price_drops, "active", lambda *a, **k: ds),
@@ -108,7 +107,7 @@ try:
                                                                     "Red Hat": 449_999}
                    and any("price drops asked by hand" in n and "#4" in n for n in notes), True))
 finally:
-    price_drops.active, store.equip_fair, store.listed_hours = _active, _ef, _lh
+    price_drops.active, store.equip_fair, store.listed_spans = _active, _ef, _ls
 
 # the tool: a drop written in a checkout, listed, cleared; no relist file with --no-relist
 import price_drop  # noqa: E402
