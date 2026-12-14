@@ -219,10 +219,10 @@ SF.run(dbc, stc, oc6, log=lambda m: None)
 g6 = grp6()
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
 checks.append(("...440,000 with 470,000 within 15%: the credible low; it and the cheapest copy over the formula's fair "
-               "(427,273): the list fair the blend, under the credible low (OWNER_DECISIONS 207); the bid on the list fair "
-               "(OWNER_DECISIONS 212), 0.75 x 440,000 x chance, over the bid without the credible low",
+               "(427,273): the list fair the blend, under the credible low (OWNER_DECISIONS 207); the bid never over the "
+               "formula's fair (OWNER_DECISIONS 216): 0.75 x 427,273 x chance, the bid without the credible low",
                (g6.get("cl"), round(f6["fair"]), round(p6["fair"]), p6["fair_formula"] == f6["fair"],
-                abs(p6["bid"] - 0.75 * 440_000 * p6["chance"]) < 1e-6, p6["bid"] > f6["bid"]),
+                abs(p6["bid"] - 0.75 * p6["fair_formula"] * p6["chance"]) < 1e-6, p6["bid"] == f6["bid"]),
                (440_000, 427_273, 440_000, True, True, True)))
 checks.append(("...the price to sell at is that list fair with under 10 sales too: the copy listed at 430,000, the cheapest "
                "over the bargain line, no longer lowers it (OWNER_DECISIONS 215); it stays the cheapest ask over our line (c1b)",

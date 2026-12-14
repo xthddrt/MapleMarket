@@ -11,7 +11,8 @@ simplicity"; OWNER_DECISIONS 215; research/pricing_review).
                                 last OFFERS_MIN minutes (NX never); store_price() rounds it for the store
   4. bid          bid()         the most we pay for one unit: the lower of cap x the list price (x the chance it sells,
                                 an equipment copy's) and what leaves the kind's minimum profit after the fee; a new
-                                item's list price cut first (new_share)
+                                item's list price cut first (new_share). On the list price, never over fair: step 2's
+                                blend raises what we list at, never what we pay (bid_on)
   5. buy line     over_line()   never over BUY_LINE x the lowest other offer of the last OFFERS_MIN minutes
 
 "Another seller's offer" is one we would not buy ourselves and no giveaway: an offer at or under bargain() is a
@@ -118,7 +119,9 @@ def bargain(k, list_price, chance=1.0):
     """The price at or under which another seller's offer is a bargain, no price to go by (the credible low, the
     cheapest other offer, the store's 3-hour price-down): what we would bid for it ourselves (bid()), and never under the
     kind's "bargain" share of our list price (x chance): that far under it is a giveaway even where the minimum profit
-    keeps us from buying it. Items: 0.80 x the price (their cap). Equipment: our bid, at least 0.42 x the price x chance."""
+    keeps us from buying it. Items: 0.80 x the price (their cap). Equipment: our bid, at least 0.42 x the price x chance.
+    The bid on this price as it is, not capped at fair (bid_on): the line is step 2's, and step 2 stays as it was when
+    the bid was capped (owner, 2026-12-14: only the listing goes by the blend; OWNER_DECISIONS 216)."""
     row = KINDS[k]
     lp = list_price or 0.0
     return max(bid(k, lp, chance), (row["bargain"] or 0.0) * lp * (chance if row["chance"] else 1.0))
@@ -219,36 +222,48 @@ def new_share(k, first_seen_ms, at_ms):
     return 1 - a * 0.5 ** (h / h1) - slow
 
 
-def bid(k, list_price, chance=1.0, new=1.0):
+def bid_on(list_price, fair=None):
+    """The price step 4 bids on: our list price, never over fair (the formula's fair of step 1, or the feed row's
+    "fair", which is no higher; None: our list price). Step 2's blend lifts the list fair over fair, and with it what
+    our store lists at, never what we pay (owner, 2026-12-14: "our buy trigger is based off of lower of sales and
+    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 216).
+    The credible low and the list cut still lower it with the list price, as before."""
+    return fair if fair and list_price and fair < list_price else list_price
+
+
+def bid(k, list_price, chance=1.0, new=1.0, fair=None):
     """Step 4. The most we pay for one unit of kind k that our store would list at list_price (before rounding; the
     list fair, or the cut one when the server knows another seller's lower offer): the lower of cap x list price x
     chance and what leaves min_profit at our store's price after the fee, both on the list price x new (new_share: a
-    new item's cut). 0: never a buy. chance: an equipment copy's (equip_feed.price); 1 for every other kind."""
+    new item's cut). 0: never a buy. chance: an equipment copy's (equip_feed.price); 1 for every other kind. fair: the
+    formula's fair, the most the list price is taken at (bid_on; None: the list price as it is)."""
     row = KINDS[k]
-    lp = (list_price or 0.0) * new
+    lp = (bid_on(list_price, fair) or 0.0) * new
     if lp <= 0:
         return 0.0
     return max(0.0, min(row["cap"] * lp * (chance if row["chance"] else 1.0), (1 - FEE) * store_price(lp) - row["min_profit"]))
 
 
-def why_not(k, list_price, price, chance=1.0, new=1.0):
+def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
     """Why a unit at price is no buy at this list price, in words (None: it is a buy): by whichever of the two lines is
-    the bid, the cap or the minimum profit."""
+    the bid, the cap or the minimum profit. fair: bid()'s (the bid never on more than it)."""
     row = KINDS[k]
-    lp = (list_price or 0.0) * new
+    on = bid_on(list_price, fair)
+    lp = (on or 0.0) * new
     if lp <= 0:
         return "no list price for it"
     if not price or price <= 0:
         return "no price read"
-    if price <= bid(k, list_price, chance, new):
+    if price <= bid(k, list_price, chance, new, fair):
         return None
     cap = row["cap"] * lp * (chance if row["chance"] else 1.0)
     new_txt = f", a new item's list price cut {(1 - new) * 100:.0f}%" if new < 1 else ""
+    what, listed = ("our list price", "") if on == list_price else ("fair", f" (we list at {list_price:,.0f})")
     if cap <= (1 - FEE) * store_price(lp) - row["min_profit"]:
-        return (f"over the bid {cap:,.0f}: {row['cap']:g} x our list price {lp:,.0f}"
-                + (f" x chance {chance:.2f}" if row["chance"] else "") + new_txt)
-    return (f"a unit brings {profit(lp, price):,.0f} at our list price {store_price(lp):,}, under the "
-            f"{row['min_profit']:,} a unit of {k} needs" + new_txt)
+        return (f"over the bid {cap:,.0f}: {row['cap']:g} x {what} {lp:,.0f}"
+                + (f" x chance {chance:.2f}" if row["chance"] else "") + new_txt + listed)
+    return (f"a unit brings {profit(lp, price):,.0f} at {what} {store_price(lp):,}, under the "
+            f"{row['min_profit']:,} a unit of {k} needs" + new_txt + listed)
 
 
 def over_line(price, low):
@@ -267,12 +282,13 @@ def row_list_fair(row):
 
 def row_price(row, low=None, at_ms=None):
     """{"kind", "list": the list price before rounding (cut when low, the lowest other offer of the last OFFERS_MIN
-    minutes, is under the list fair), "step": the cut in words, "new": a new item's share, "bid"} of a feed row."""
+    minutes, is under the list fair), "step": the cut in words, "new": a new item's share, "bid": on the list price,
+    never over the row's fair (bid_on: its "fair" is the formula's whenever "list_fair" is over it)} of a feed row."""
     import time
     k = kind_of(row)
     lp, step = cut(k, row_list_fair(row), low)
     new = new_share(k, row.get("first_seen_ms"), at_ms or time.time() * 1000)
-    return {"kind": k, "list": lp, "step": step, "new": new, "bid": bid(k, lp, new=new)}
+    return {"kind": k, "list": lp, "step": step, "new": new, "bid": bid(k, lp, new=new, fair=row.get("fair"))}
 
 
 def units(row, qty, price, low=None, at_ms=None):
@@ -281,7 +297,7 @@ def units(row, qty, price, low=None, at_ms=None):
     2026-10-12: "there should be no limit"), one of anything else; nothing before the kind's `sales` are known (then
     "sales_short": True in the numbers: a buy by its price, waiting for sales)."""
     p = dict(row_price(row, low, at_ms), sales_short=False)
-    why = why_not(p["kind"], p["list"], price, new=p["new"])
+    why = why_not(p["kind"], p["list"], price, new=p["new"], fair=row.get("fair"))
     if why:
         return 0, why, p
     need = KINDS[p["kind"]]["sales"]
@@ -294,8 +310,9 @@ def describe():
     """The buy rule in one line (logs, the website)."""
     by = lambda col: ", ".join(f"{k} {KINDS[k][col]:,}" for k in KINDS)   # noqa: E731
     return (f"bid = the lower of cap x our list price (x the chance it sells, equipment) and what leaves the minimum "
-            f"profit after the {FEE:.0%} fee; cap: {by('cap')}; minimum profit a unit: {by('min_profit')}; never over "
-            f"{BUY_LINE:g} x the lowest other offer of the last {OFFERS_MIN} minutes")
+            f"profit after the {FEE:.0%} fee, on our list price never over fair (the blend lifts the list price only); "
+            f"cap: {by('cap')}; minimum profit a unit: {by('min_profit')}; never over {BUY_LINE:g} x the lowest other "
+            f"offer of the last {OFFERS_MIN} minutes")
 
 
 def self_check():
@@ -348,8 +365,17 @@ def self_check():
     row = {"fair": 100_000, "group": "Scroll", "kind": "stackable", "n_sales": 9}
     assert units(row, 7, 70_000)[0] == 7 and units(row, 7, 78_000)[0] == 0 and units(dict(row, n_sales=4), 7, 1)[0] == 0
     assert units(dict(row, n_sales=4), 7, 1)[2]["sales_short"] and not units(dict(row, n_sales=4), 7, 78_000)[2]["sales_short"]
+    # the bid never over fair: a list fair over it (the blend) lifts the list price, not the bid; under it, the bid follows
+    assert bid_on(120_000, 100_000) == 100_000 and bid_on(90_000, 100_000) == 90_000 and bid_on(120_000, None) == 120_000
+    assert bid("Scroll", 1_200_000, fair=1_000_000) == 800_000 and bid("Equipment", 1_000_000, 0.5, fair=500_000) == 187_500
+    over = dict(row, fair=1_000_000, list_fair=1_200_000)
+    assert units(over, 7, 800_000)[0] == 7 and units(over, 7, 800_001)[0] == 0
+    assert units(over, 7, 1)[2]["list"] == 1_200_000 and units(over, 7, 1)[2]["bid"] == 800_000
+    assert units(over, 7, 800_001)[1] == "over the bid 800,000: 0.8 x fair 1,000,000 (we list at 1,200,000)"
+    assert units(dict(over, list_fair=900_000), 7, 1)[2]["bid"] == 720_000   # (a list fair under fair: the bid on it)
     assert "fewer than 5 sales" in units(dict(row, n_sales=4), 7, 1)[1] and "under the 20,000" in units(dict(row, n_sales=4), 7, 78_000)[1]
-    assert units(dict(row, group="NX", kind="NX piece"), 7, 80_000)[0] == 1 and units(dict(row, list_fair=120_000), 7, 90_000)[0] == 7
+    assert units(dict(row, group="NX", kind="NX piece"), 7, 80_000)[0] == 1
+    assert units(dict(row, list_fair=120_000), 7, 76_999)[0] == 7 and units(dict(row, list_fair=120_000), 7, 77_000)[0] == 0   # (bid on fair)
     assert units(row, 7, 74_000)[0] == 7 and units(row, 7, 74_000, low=96_000)[0] == 0 and units(row, 7, 74_000, low=96_000)[2]["list"] == 96_000   # (the cut list price)
     assert units(dict(row, group="NX", kind="NX piece"), 1, 78_000, low=90_000)[0] == 1   # (NX: no cut)
     assert units(dict(row, first_seen_ms=1), 7, 30_000, at_ms=1)[0] == 0 and units(dict(row, first_seen_ms=1), 7, 5_000, at_ms=1)[0] == 7

@@ -2328,3 +2328,25 @@ this file behind the live code); each cites the commit that carries the owner's 
        kind tiers and location factors, the feed's old strategy fields (the ones older PC code still reads stay until
        every PC is past this commit: buy_limit, sell_at, sigma_log10, stock_cap; and the server's 30-minute lows).
      - Not asked for and not done: one scroll premium (C3).
+216. **The bid never over the formula's fair; the blend lifts only what we list at (2026-12-14 ~15:00 CST, HOME-2).**
+     Owner: "ok so to clarify the only one change you are proposing is that our buy trigger is based off of lower of
+     sales and quotes/premium median value. and only our listing logic is affected by the blended-fair if the credible
+     low and 60min/24h min offer is higher than the (lower of sales and qutoes median / premium)", then "yes build it".
+     Every kind (pricing.bid_on): the bid on our list price (the list fair, cut as before), never over the formula's
+     fair of step 1: an item's feed row "fair" (the formula's whenever "list_fair" is over it), an equipment copy's
+     "fair_formula". The credible low and the list cut still lower the bid along with the list price. Step 2 is as it
+     was: the blend (207) is still what our store lists at when the credible low and the cheapest other offer are both
+     over fair, and the bargain line stays on the list price (pricing.bargain), so no list fair moves. This replaces
+     212's bid on the blend ("the bid is always a direct reflection of what the immediate listing sell price is") in
+     that one case. NX is unchanged (it lists at its fair). A refusal by the cap says "x fair F (we list at L)".
+     - **Checked on 7 days of every PC's reads (12-07..12-14)**, each offer and sale judged on the item as it stood
+       then, the 60-minute cut and the buy line applied: equipment offers 778 -> 646 copies bought (188.5M -> 138.6M
+       spent; expected profit at our list price 201.5M -> 175.5M, ROI 107% -> 127%), sales seen 235 -> 209; the 132
+       dropped all had a list fair over the formula's (median 1.33x, 18 at 2x or more), 19 of them priced at or over
+       the formula's fair. Scrolls, Use, Etc, stars: offers 688 -> 662 (54.1M -> 50.4M), sales seen 449 -> 436; the 26
+       dropped all the blend's (median 1.48x). Nothing added anywhere.
+     - Measured and not taken: the bid on the formula's fair whatever we list at. It added 152 equipment copies and 130
+       items where the credible low is under the formula's fair; at the price we would list them at, 117 and 105 of
+       them bring under their kind's minimum profit (a Steely at 14.5M on the star-crash evening of 12-08 among them).
+     - Not decided and not built: equipment's 100,000 minimum and its chance on sales N + quotes N / 10 (measured the
+       same day).

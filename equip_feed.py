@@ -125,8 +125,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     not sell an item").
     fair = sell: our list fair. line0: the bargain line on the formula's fair (an ask at or under it we would buy
     ourselves: not counted for the credible low or the cheapest copy). line: the same on our list fair (the
-    price-down's c1b and stoodb count only copies over it). bid: the most we pay (pricing.bid, before a new item's cut).
-    base: sell x chance."""
+    price-down's c1b and stoodb count only copies over it). bid: the most we pay (pricing.bid, before a new item's cut):
+    on sell, never over fair_formula (OWNER_DECISIONS 216). base: what the bid is on x chance."""
     skip = (set(ours) | {serial_key(serial)}) - {None}   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     other = lambda s, c: s != seller and serial_key(c) not in skip   # noqa: E731
     used = [(p, t) for p, s, c, *t in group["s"] if other(s, c)]
@@ -163,9 +163,10 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     chance = n_chance / (n_chance + CHANCE_A)
     # step 2 (pricing.list_fair): the table's credible low ("cl", the server's, over line0) and the cheapest identical
     # copy listed now that is no bargain. A copy at or under pricing.bargain (what we would bid ourselves, or a
-    # giveaway) is no offer to go by, and the bid is on the list fair (owner, 2026-12-14; OWNER_DECISIONS 212): the two
-    # are settled in turns from the highest list fair down, never back up (a copy between the fair and the higher
-    # list fair's line made the two take turns for ever: 4 of 27,699 groups on 12-14; the lower stands).
+    # giveaway) is no offer to go by, and the line is on the list fair (owner, 2026-12-14; OWNER_DECISIONS 212; the bid
+    # itself never over the formula's fair since 216, the line and so the list fair as before): the two are settled in
+    # turns from the highest list fair down, never back up (a copy between the fair and the higher list fair's line made
+    # the two take turns for ever: 4 of 27,699 groups on 12-14; the lower stands).
     line0 = P.bargain(K, fair_formula, chance)
     cl = float(group["cl"]) if group.get("cl") else None
     blend = round(10 ** P.blend(K, s_med, ns, lq, nq), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
@@ -185,8 +186,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     stoodb = [p for p in stood if p > line]
     return {"n": n, "na": len(asks), "fair": sell, "sell": sell, "c1": min(asks) if asks else None,
             "stood": min(stood) if stood else None, "c1b": min(c1b) if c1b else None, "stoodb": min(stoodb) if stoodb else None,
-            "fair_formula": fair_formula, "cl": cl, "line0": line0, "line": line, "bid": P.bid(K, sell, chance),
-            "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": sell * chance,
+            "fair_formula": fair_formula, "cl": cl, "line0": line0, "line": line, "bid": P.bid(K, sell, chance, fair=fair_formula),
+            "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": P.bid_on(sell, fair_formula) * chance,
             "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
             "s_half": s_half, "s_used": s_used}
 
@@ -249,7 +250,8 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None, first
     the scraper's, the server's and the buyer's alike. first_seen_ms: the item's first sale if it is new (the feed
     row's; pricing.new_share). low: the lowest other offer of an identical copy in the last pricing.OFFERS_MIN minutes
     (the server's: the store's list cut, pricing.cut); None: not known, the list fair. now_ms: now, for a test. The
-    price dict carries "list" (the list price the bid stood on), "new" and "bid_now" (the bid on it). An excluded item
+    price dict carries "list" (the list price), "new" and "bid_now" (the bid: on the list price, never over
+    "fair_formula", OWNER_DECISIONS 216). An excluded item
     (equip_excluded.json) never: no price dict either, as for a copy the table doesn't price (the buyer's NPC check
     still sees it: buyer.npc_offer)."""
     if int(item_id) in excluded():
@@ -273,8 +275,8 @@ def decide_key(table, item_id, key, price_each, seller, serial, now_ms=None, fir
     now = time.time() * 1000 if now_ms is None else now_ms
     p["list"], p["step"] = P.cut(K, p["sell"], low)
     p["new"] = P.new_share(K, first_seen_ms, now)
-    p["bid_now"] = P.bid(K, p["list"], p["chance"], p["new"])
-    why = P.why_not(K, p["list"], price_each, p["chance"], p["new"])
+    p["bid_now"] = P.bid(K, p["list"], p["chance"], p["new"], fair=p["fair_formula"])   # (never over the formula's fair: 216)
+    why = P.why_not(K, p["list"], price_each, p["chance"], p["new"], fair=p["fair_formula"])
     if why:
         return False, f"{why} (sales + quotes N {p['chance_n']:.1f}, {p['n']} identical sales)", p
     return True, "the equipment rule buys it", p
@@ -416,11 +418,13 @@ def self_check():
     assert lowcl["sell"] == 900_000 and abs(lowcl["bid"] - cap * lowcl["base"]) < 1e-6
     assert price(dict(cg, cl=3_000_000), "x", None, now_ms=0)["fair"] == base["fair"]
     # the blend (owner, 2026-12-13): the credible low and the cheapest copy over our line both over the formula's fair (2.5M,
-    # the sales side; the quotes' 3.3M / 1.10 = 3.0M): the list fair the blend, w = 5 / (5 + 0.1 x 50) = 0.5; the bid on it
+    # the sales side; the quotes' 3.3M / 1.10 = 3.0M): the list fair the blend, w = 5 / (5 + 0.1 x 50) = 0.5; the bid
+    # still on the formula's fair, as with no credible low (owner, 2026-12-14; OWNER_DECISIONS 216)
     bq = dict(cg, q=3_300_000, nq=50.0, nqt=0, cl=3_200_000, a=[[1_000_000, "z", "90"], [3_250_000, "y", "91"]])
     pb = price(bq, "x", None, now_ms=0)
     assert round(pb["fair_formula"]) == 2_500_000 and round(pb["fair"]) == 2_738_613 and pb["sell"] == pb["fair"]
-    assert abs(pb["base"] - pb["sell"] * pb["chance"]) < 1e-6 and pb["bid"] > price(dict(bq, cl=None), "x", None, now_ms=0)["bid"]
+    assert abs(pb["base"] - pb["fair_formula"] * pb["chance"]) < 1e-6 and pb["bid"] == price(dict(bq, cl=None), "x", None, now_ms=0)["bid"]
+    assert abs(pb["bid"] - cap * 2_500_000 * pb["chance"]) < 1e-3 and pb["line"] > pb["bid"]   # (the line on the list fair, as before)
     assert round(price(dict(bq, cl=None), "x", None, now_ms=0)["fair"]) == 2_500_000   # (no credible low: the formula's)
     assert round(price(dict(bq, cl=2_600_000), "x", None, now_ms=0)["fair"]) == 2_600_000   # (the blend under the credible low)
     assert round(price(dict(bq, a=[[2_400_000, "y", "91"]]), "x", None, now_ms=0)["fair"]) == 2_500_000   # (a cheaper copy: no blend)
@@ -439,6 +443,12 @@ def self_check():
     assert not ok and abs(q["new"] - 0.38) < 1e-9 and "cut 62%" in why and decide(t5, 1, st_, 500_000, "x", None, now_ms=0, first_seen_ms=1)[0]
     assert decide_key(t5, 1, key, 1_500_000, "x", None, now_ms=0)[0] and decide_key(t5, 1, "nope", 1, "x", None)[2] is None
     assert decide(t5, 1, {"Weapon Attack": {"value": 7}}, 1, "x", None)[1] == "its stats or slots left not read"
+    # the blend's copy (bq): listed at 2,738,613, bid on the formula's 2,500,000 (OWNER_DECISIONS 216)
+    tb, b0 = {"items": {"1": {key: bq}}}, cap * 2_500_000 * pb["chance"]
+    ok, _, q = decide(tb, 1, st_, math.floor(b0), "x", None, now_ms=0)
+    assert ok and round(q["list"]) == 2_738_613 and abs(q["bid_now"] - b0) < 1e-3
+    ok, why, q = decide(tb, 1, st_, math.floor(b0) + 1, "x", None, now_ms=0)
+    assert not ok and "x fair 2,500,000" in why and "(we list at 2,738,613)" in why
     print("equip_feed self-check ok")
 
 

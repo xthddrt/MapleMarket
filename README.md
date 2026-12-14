@@ -267,10 +267,10 @@ Everything is under `research/` (code and notes in git; caches, pickles, exports
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
-**THE PRICES (2026-12-14, OWNER_DECISIONS 215): `pricing.py`.** Every item goes through the same five steps (fair, list
-fair, list price, bid, buy line); every number that differs by kind is one row of `pricing.KINDS`. The bid of every
+**THE PRICES (2026-12-14, OWNER_DECISIONS 215, 216): `pricing.py`.** Every item goes through the same five steps (fair,
+list fair, list price, bid, buy line); every number that differs by kind is one row of `pricing.KINDS`. The bid of every
 kind is the lower of cap x our list price (x the chance it sells, equipment) and what leaves the kind's minimum profit
-after the fee. The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
+after the fee, on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
 (`buyer.order_units`) ask the same functions; the store lists at steps 2 and 3 (`store.plan`). Tests:
 `tests/test_pricing.py`. What follows in this section is the history that led there: `buy_rule.py`, `list_rule.py` and
 every S-curve are gone (git has them).

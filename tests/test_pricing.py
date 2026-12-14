@@ -380,10 +380,16 @@ for g in ("Throwing Stars", "Bullets"):
 check("a feed row without a group is NX: the cap 80,000 of 100,000, 10,000 a unit; the whole offer if it stacks",
       (P.units({"fair": 100_000, "kind": "stackable", "n_sales": 9}, 7, 80_000)[0],
        P.units({"fair": 100_000, "kind": "stackable", "n_sales": 9}, 7, 80_000)[2]["kind"]), (7, "NX"))
-check("the row's list fair when the server chose the blend (120,000 on a fair of 100,000): the bid on it, the cap's 96,000",
-      (P.units(dict(scroll, list_fair=120_000), 7, 90_000)[0], P.units(dict(scroll, list_fair=120_000), 7, 90_000)[2]["list"],
-       r2(P.units(dict(scroll, list_fair=120_000), 7, 90_000)[2]["bid"]), P.units(dict(scroll, list_fair=120_000), 7, 96_001)[0]),
-      (7, 120_000, 96_000.0, 0))
+check("the row's list fair when the server chose the blend (120,000 on a fair of 100,000): we list at it, the bid stays "
+      "on the fair (OWNER_DECISIONS 216): 76,999.03, the minimum profit's at 100,000; the refusal names both",
+      (P.units(dict(scroll, list_fair=120_000), 7, 76_999)[0], P.units(dict(scroll, list_fair=120_000), 7, 90_000)[2]["list"],
+       r2(P.units(dict(scroll, list_fair=120_000), 7, 90_000)[2]["bid"]), P.units(dict(scroll, list_fair=120_000), 7, 77_000)[:2]),
+      (7, 120_000, 76_999.03, (0, "a unit brings 19,999 at fair 99,999, under the 20,000 a unit of Scroll needs (we list at 120,000)")))
+check("... a list fair under the row's fair (a credible low, or the order's lower list price at the buyer): the bid on it",
+      r2(P.units(dict(scroll, list_fair=90_000), 7, 1)[2]["bid"]), r2(P.bid("Scroll", 90_000)))
+check("bid_on: the list price, never over fair; no fair or no list price: the list price as it is",
+      (P.bid_on(120_000, 100_000), P.bid_on(90_000, 100_000), P.bid_on(120_000, None), P.bid_on(None, 100_000), P.bid_on(0, 5)),
+      (100_000, 90_000, 120_000, None, 0))
 # the sales needed: checked after the price ("sales_short": a buy by its price, waiting for sales)
 short = dict(scroll, n_sales=4)
 check("the sales needed: a buy by its price with 4 sales known is not bought yet, and says so (sales_short)",
@@ -481,9 +487,9 @@ turns = {"s": [[2_500_000, k, f"{i:02d}", 0] for i, k in enumerate("abcde")], "n
 p = EF.price(dict(turns, a=[[1_950_000, "z", "90"], [3_250_000, "y", "91"]]), "x", None, now_ms=0)
 check("... a copy at 1,950,000 is under the line on the list fair (0.75 x 2,738,613 x 55 / 56 = 2,017,282), though over the "
       "line on the formula's fair (1,841,518): a bargain, so the cheapest copy to go by is the 3,250,000 one, over fair: "
-      "the list fair the blend, the bid on it",
+      "the list fair the blend; the bid on the formula's fair (OWNER_DECISIONS 216), the line on the list fair as before",
       (round(p["sell"]), round(p["line"]), round(p["line0"]), p["c1"], p["c1b"], round(p["bid"])),
-      (2_738_613, 2_017_282, 1_841_518, 1_950_000, 3_250_000, 2_017_282))
+      (2_738_613, 2_017_282, 1_841_518, 1_950_000, 3_250_000, 1_841_518))
 p = EF.price(dict(turns, a=[[2_100_000, "z", "90"], [3_250_000, "y", "91"]]), "x", None, now_ms=0)
 check("... a copy at 2,100,000 is over that line and under the formula's fair: an offer to go by, so no blend: the list "
       "fair 2,500,000, the line and the bid 0.75 x 2,500,000 x 55 / 56 = 1,841,518",

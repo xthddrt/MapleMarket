@@ -195,7 +195,8 @@ def order_units(order):
     now_ms, each = time.time() * 1000, order["price"] / order["bundle_size"]
     if iid is not None and is_equip(iid):
         # (an equipment copy: its list price and its chance are the server's, from the table of identical copies; here
-        #  the same bid on the list price the order carries, the chance taken as 1: what must hold whatever the chance)
+        #  the same bid on the list price the order carries, the chance taken as 1: what must hold whatever the chance;
+        #  the server's own bid is never over the formula's fair either, OWNER_DECISIONS 216, which the order doesn't carry)
         if not order.get("fair"):
             return None, "equipment: the server's rule decided it"
         new = pricing.new_share("Equipment", (row or {}).get("first_seen_ms"), now_ms)
