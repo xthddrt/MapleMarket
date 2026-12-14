@@ -1807,6 +1807,8 @@ def refresh_items(item_id, log=print):
     if stamp is None or stamp == _ITEMS_BUILT_FOR[0]:
         return False
     _ITEMS_BUILT_FOR[0] = stamp
+    if sr.GAME_ITEMS_FROM[0] == build_game_items.stamp_text(stamp):
+        return False   # (what was read in is built from this data already: the data hasn't the item)
     log(f"      item {item_id} isn't in game_items: building it again from the game's data (build_game_items.py)")
     t0 = time.time()
     n = build_game_items.refresh(sr.DB_PATH)

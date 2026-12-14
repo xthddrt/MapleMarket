@@ -527,6 +527,12 @@ def selfcheck():
     assert judge(o, [])["verdict"] == "no_mesos"
     o["result"] = "not seen: the shop or the offer wasn't there"
     assert judge(o, [])["verdict"] == "no_packets"
+    for turned_down in ("not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)",   # (5103)
+                        "an equipment copy bringing 10,206 at our list (at 8,999, fair 19,800), under 40,000: not worth "
+                        "a trip", "a throwing-star set at 84% of fair (3,222,222, fair 3,837,042): stars are bought only "
+                        "at 60% of fair or under for now (buy_rule.STAR_CEILING)"):
+        o["result"] = turned_down   # (the buyer's own no before a trip: not tried, never a missed buy, buyers.TURNED_DOWN)
+        assert judge(o, [])["verdict"] == "not_tried", turned_down
     # own_buy: Illusionists in TwilySpark's shop, 2026-12-07 00:35 (slots from 0): the Syringe (slot 4) first, the
     # Slippers (3), then three identical gloves (0, 1, 5) and the shoes (2); each order its own click, not the last
     g, sh, sy, sl = 1087075, 1077089, 1702260, 1077234

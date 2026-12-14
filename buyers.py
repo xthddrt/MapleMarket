@@ -66,9 +66,18 @@ def iso(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime(TS) if t is not None else None
 
 
+# The buyer's own "no" before any trip (buyer.order_units, room_mover's declined; and the texts of older code): not
+# tried. Was judged "no_packets" (no recording of a trip there was never meant to be) and counted a missed buy: 298 orders
+# 12-07..12-14, 271 of them star sets under the old 60% rule (owner, 2026-12-14, order 5103: "do your proposed fix").
+TURNED_DOWN = ("not worth a trip", "not an item we buy", "not a buy to sell to an npc", "equipment buying is off",
+               "never bought", "too little traded", "stars are bought only at", "declined by the buy rule")
+
+
 def no_trip(result):
     """The verdict of an order its result says we never went for (buyer_report.py's too), else None."""
     r = (result or "").lower()
+    if any(t in r for t in TURNED_DOWN):
+        return "not_tried"
     if "can't afford" in r or "cannot afford" in r:
         return "no_mesos"
     if r.startswith("skipped: seen"):

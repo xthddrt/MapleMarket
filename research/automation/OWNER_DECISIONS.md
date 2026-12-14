@@ -2245,3 +2245,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      every PC's reads the stores list by (central_server._list_cut). Over the bid there, or under its kind's profit at
      it: refused ("skipped: over the bid at our cut list price", the Buyers tab's "over bid at cut list", out of Trades
      and the edge like the low line's). Still a buy: the order's fair and profit at the cut list price.
+214. **Every runner's item list follows its game data; a buyer learns an order's new item; a turned-down order is "not
+     tried" (2026-12-14 ~10:20 CST, HOME-2).** Order 5103 (Ascetic Path at 66,666, fair 209,999) was turned down by
+     Brahma as "not an item we buy": its game_items had 7,581 items, every other display's 8,463, missing the 12-08
+     patch's 884 for 6 days (a runner rebuilt it only when empty or for a shop's unknown item). Owner: "do your proposed
+     fix. make sure traders can trade what scrapers send and all new items are automatically included". Now:
+     build_game_items.refresh keeps the data's stamp beside game_items (game_items_stamp); shop_reader.require_game_data
+     (every pass, every order batch) builds it again when this display's game data is newer than what was read in
+     (game_items_current, ~1 s); buyer.order_units first learns an order's item game_items hasn't (buyer.know_item ->
+     packet_shop.refresh_items), and the buy lists made from it are made again (buyer.traded, store_policy.traded_ids);
+     the server never replaces its game_items with a list missing items it has (central_server.replace_reference). The
+     buyer's own "no" before a trip (buyers.TURNED_DOWN: not worth a trip, not an item we buy, ...) is judged
+     "not_tried", not "no_packets" (298 orders 12-07..12-14 counted as missed buys); re-judged.

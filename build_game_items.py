@@ -214,9 +214,34 @@ def data_stamp():
     return (max(s.st_mtime_ns for s in stats), sum(s.st_size for s in stats)) if stats else None
 
 
+STAMP_TABLE = "game_items_stamp"   # (one row: the data's stamp_text a refresh built game_items from)
+
+
+def stamp_text(stamp=None):
+    """data_stamp() (or the stamp given) as kept in STAMP_TABLE: "mtime_ns:size"; None without game data."""
+    stamp = data_stamp() if stamp is None else stamp
+    return f"{stamp[0]}:{stamp[1]}" if stamp else None
+
+
+def built_stamp(db_path):
+    """The game data's stamp_text game_items in db_path was last built from (refresh), None if not known (a table built
+    before 2026-12-14, or by hand)."""
+    try:
+        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            row = db.execute(f"SELECT stamp FROM {STAMP_TABLE}").fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
+
+
 def refresh(db_path):
     """Rebuild game_items in db_path from the game's data: built into a file beside it, then swapped in one transaction
-    (readers never see the table empty or half-built). Returns its number of rows."""
+    (readers never see the table empty or half-built), with the data's stamp it was built from (STAMP_TABLE: a runner
+    builds it again when the game's data is newer, shop_reader.game_items_current). Returns its number of rows."""
+    stamp = stamp_text()   # (taken first: data changed during the build is built again next time)
     tmp = db_path + ".game_items-new"
     if os.path.exists(tmp):
         os.remove(tmp)
@@ -233,6 +258,9 @@ def refresh(db_path):
                 for sql in schema:
                     db.execute(sql)
                 db.execute("INSERT INTO main.game_items SELECT * FROM new.game_items")
+                db.execute(f"CREATE TABLE IF NOT EXISTS main.{STAMP_TABLE} (stamp TEXT)")
+                db.execute(f"DELETE FROM main.{STAMP_TABLE}")
+                db.execute(f"INSERT INTO main.{STAMP_TABLE} (stamp) VALUES (?)", (stamp,))
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")

@@ -395,7 +395,8 @@ other = sqlite3.connect(cs.DB_PATH)
 gi = other.execute("SELECT * FROM game_items ORDER BY rowid").fetchall()
 cols = ["item_id", "name", "category", "item_type", "is_cash", "req_level", "nx_price", "nx_period_days"]
 try:
-    cs.replace_reference({"table": "game_items", "columns": cols, "rows": [[9, "New", "Etc", "Etc", 0, 0, None, None], [10, "Short"]]})
+    cs.replace_reference({"table": "game_items", "columns": cols, "rows": [list(x) for x in gi]
+                          + [[9, "New", "Etc", "Etc", 0, 0, None, None], [10, "Short"]]})
     res = "taken"
 except sqlite3.Error:
     res = "refused"
@@ -410,6 +411,11 @@ try:
 except ValueError:
     res = "refused"
 checks.append(("game_items column names checked", (res, count("SELECT COUNT(*) FROM scans")), ("refused", 1)))
+# an older list (a PC that missed a patch's items: Brahma's 7,581 of 8,463, 2026-12-14) never replaces a newer one
+older = cs.replace_reference({"table": "game_items", "columns": cols, "rows": [list(x) for x in gi[1:]]})
+checks.append(("game_items without an item we have: ours kept, said so, no rebuild",
+               (older.get("kept", "")[:5], other.execute("SELECT * FROM game_items ORDER BY rowid").fetchall() == gi,
+                older["sales_rebuild"]), ("ours:", True, False)))
 cs.state["rebuild"] = False
 r = pc.sync()   # same contents: not sent (sync_state), and if it were, no rebuild
 cs.replace_reference({"table": "game_items", "columns": cols, "rows": [list(x) for x in gi]})

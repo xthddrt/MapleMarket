@@ -1867,6 +1867,22 @@ def decide_cut_name(it, prefix, endings):
 
 ITEM_CATEGORIES = {}   # item_id -> category (Equip, Use, Etc, Setup, Cash, Pet), filled by load_game_items
 ITEM_IS_CASH = {}     # item_id -> True for an NX (cash) item, filled by load_game_items (nx_trade, buyer.nx_blocked)
+GAME_ITEMS_FROM = [None]   # the game data's stamp the game_items read in was built from (build_game_items.built_stamp)
+GAME_ITEMS_GEN = [0]       # +1 each time game_items is read in again: lists made from it (buyer.traded) are made again
+_CURRENT_TRIED = [None]    # the data's stamp game_items_current last built for (a failed build isn't tried every call)
+
+
+def _built_stamp():
+    """build_game_items.built_stamp(DB_PATH), read here (that module isn't imported at start: it needs wz_reader)."""
+    try:
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            row = db.execute("SELECT stamp FROM game_items_stamp").fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
 
 
 def load_game_items():
@@ -1905,6 +1921,33 @@ def reload_game_items():
     for table, load in ((UPGRADE_SLOTS, load_upgrade_slots), (ITEM_TYPES, load_item_types), (BASE_STATS, load_base_stats)):
         table.clear()
         table.update(load())
+    GAME_ITEMS_FROM[0] = _built_stamp()
+    GAME_ITEMS_GEN[0] += 1
+
+
+def game_items_current(log=lambda s: print(s, flush=True)):
+    """game_items built again from this display's game data when that is newer than what was read in, and read in
+    everywhere (owner, 2026-12-14: "make sure traders can trade what scrapers send and all new items are automatically
+    included": Brahma's table had 7,581 items, the other displays' 8,463, missing the 12-08 patch's 884 for 6 days
+    since its runner rebuilt it only for a shop's unknown item, and its buyer turned down order 5103, an Ascetic Path at
+    66,666 on a 209,999 fair, as "not an item we buy"). Once per change of the data files. True when read in again."""
+    import build_game_items
+    want = build_game_items.stamp_text()
+    if want is None or want == GAME_ITEMS_FROM[0] or want == _CURRENT_TRIED[0]:
+        return False
+    _CURRENT_TRIED[0] = want
+    if build_game_items.built_stamp(DB_PATH) != want:
+        log(f"  game item data in {DB_PATH} not built from this display's game data as it is now: building it again "
+            f"({build_game_items.DATA})")
+        t0 = time.time()
+        try:
+            n = build_game_items.refresh(DB_PATH)
+        except Exception as e:   # noqa: BLE001  (said; the table as it was is used)
+            log(f"  ... the build failed: {type(e).__name__}: {e}")
+            return False
+        log(f"  game_items: {n} items ({time.time() - t0:.1f}s)")
+    reload_game_items()
+    return True
 
 
 def require_game_data(log=lambda s: print(s, flush=True)):
@@ -1913,8 +1956,10 @@ def require_game_data(log=lambda s: print(s, flush=True)):
     A table missing or empty (a new display's market.db starts empty) is built first from this display's own game data
     and read in everywhere (build_game_items.refresh, as packet_shop after a game update), so the runner's first pass
     goes on (owner, 2026-12-03: "Yes, add it"; mini-4 :8 stopped every pass here until the table was built by hand and
-    the runner started again, as it loaded the table once, and the keeper waits 10 min between restarts)."""
+    the runner started again, as it loaded the table once, and the keeper waits 10 min between restarts). A table built
+    from older game data is built again first (game_items_current)."""
     if GAME_ITEMS:
+        game_items_current(log)
         return
     import build_game_items
     if build_game_items.data_stamp() is not None:
@@ -3289,6 +3334,7 @@ def main():
 
 
 GAME_ITEMS = load_game_items()
+GAME_ITEMS_FROM[0] = _built_stamp()
 GAME_SORTED = sorted(GAME_ITEMS)
 for _n in GAME_SORTED:
     GAME_BY_GLYPHS.setdefault(_glyphs(_n), []).append(_n)

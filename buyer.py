@@ -218,6 +218,7 @@ def order_units(order):
     #  taken at buy_rule.SHOP_SHARE of the minimum; the shop's total isn't asked again, owner 2026-12-10: "if some are gone
     #  you still buy what you agreed to go buy")
     share = buy_rule.SHOP_SHARE if order.get("purpose") == "shop" else 1.0
+    know_item(order.get("item_id"))
     if order.get("item_id") is not None and is_equip(order["item_id"]):
         if not EQUIP_LIVE:
             return 0, "equipment buying is off (buyer.EQUIP_LIVE)"
@@ -747,14 +748,31 @@ def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):
           f"(NPC {npc:,}, {(npc - each) * units:,.0f} more there)", flush=True)
 
 
+_trade_gen = [None]   # (the game_items read-in _trade was made from: shop_reader.GAME_ITEMS_GEN)
+
+
 def traded(item_id):
     """True if we buy this item (trade_items.buy_ids: NX items and the stat scrolls we buy, owner 2026-10-11 / 12; stars
-    and bullets, 2026-11-19; the Etc and Use items, trade_items.is_etc, 2026-12-06; less trade_items.NOT_TRADED)."""
-    if not _trade:
+    and bullets, 2026-11-19; the Etc and Use items, trade_items.is_etc, 2026-12-06; less trade_items.NOT_TRADED). Made
+    again when game_items is read in again (a game patch's new items: shop_reader.game_items_current)."""
+    if not _trade or _trade_gen[0] != sr.GAME_ITEMS_GEN[0]:
         import sqlite3
         import trade_items
+        _trade.clear()
         _trade.update(trade_items.buy_ids(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
+        _trade_gen[0] = sr.GAME_ITEMS_GEN[0]
     return item_id in _trade
+
+
+def know_item(item_id):
+    """An order's item our game_items hasn't (the sending PC's has: a game patch since ours was built): game_items built
+    again from this display's game data, once per change of it (packet_shop.refresh_items), so the order is decided on
+    the item as the scraper saw it (owner, 2026-12-14: "make sure traders can trade what scrapers send and all new items
+    are automatically included"; order 5103, an Ascetic Path, turned down as "not an item we buy"). True when known."""
+    if item_id is None or item_id in sr.ITEM_CATEGORIES or item_id in sr.ITEM_IS_CASH:   # (both read in together)
+        return True
+    import packet_shop
+    return packet_shop.refresh_items(item_id, log=lambda s: print(s, flush=True))
 
 
 def is_equip(item_id):

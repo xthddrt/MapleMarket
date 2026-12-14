@@ -111,10 +111,13 @@ _TRADED = []
 def traded_ids():
     """The traded items' ids (stat scrolls, NX, stars, the owner's Etc items: trade_items.py), from this PC's database
     (once)."""
-    if not _TRADED:
+    import sys
+    sr = sys.modules.get("shop_reader")   # (a runner's: game_items read in again, shop_reader.game_items_current)
+    gen = sr.GAME_ITEMS_GEN[0] if sr is not None else 0
+    if not _TRADED or _TRADED[1] != gen:   # (made again when game_items is read in again)
         import sqlite3
         import trade_items
-        _TRADED.append(set(trade_items.tradeable_ids(sqlite3.connect(os.path.join(ROOT, "market.db")), etc=True)))
+        _TRADED[:] = [set(trade_items.tradeable_ids(sqlite3.connect(os.path.join(ROOT, "market.db")), etc=True)), gen]
     return _TRADED[0]
 
 

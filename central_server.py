@@ -546,6 +546,17 @@ def replace_reference(body):
     changed = False
     with write_lock:
         db = DB
+        if tbl == "game_items" and "item_id" in cols:
+            # (an older list never replaces a newer one: a PC whose table missed a patch's items, Brahma's 7,581 of
+            #  8,463 on 2026-12-14, would take them off every other PC's orders and the sales; owner, 2026-12-14: "make
+            #  sure traders can trade what scrapers send and all new items are automatically included")
+            k = cols.index("item_id")
+            sent = {r[k] for r in rows}
+            have = ({r[0] for r in db.execute("SELECT item_id FROM game_items")} if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_items'").fetchone() else set())
+            if have - sent:
+                return {"ok": True, "rows": len(rows), "kept": f"ours: {len(have - sent)} of our items not in it",
+                        "sales_rebuild": False}
         before = table_hash(db, tbl)
         db.execute("BEGIN")
         try:
