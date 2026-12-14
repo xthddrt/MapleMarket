@@ -2213,3 +2213,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      rule as for any listing. Dearer copies wait for their 3 listed hours as before. A standing rule at every store's
      plan; Illusionists relisted on it at once. On its 07:15 listing, 10 of its 18 equipment listings come down (Sai
      49,999 -> 24,999, Blue Sauna Robe 69,999 -> 50,000, Pansy Earrings 215,999 -> 165,000).
+210. **Price drops asked by hand, by kind and fair range (2026-12-14 ~07:45 CST, HOME-2).** Owner: "make it so i can
+     manually request a price drop at any time for any items by fair price grouping. so in future you can easily
+     implement it". tools/price_drop.py N... writes a standing drop into each named runner checkout's store_drops.json
+     (price_drops.py; git-ignored) and asks a quick relist (tools/relist.py) unless --no-relist: a group by --kind
+     (equip, NX, stars, use, etc, any), --fair-min / --fair-max (the listing's fair, equipment the copy's own) and
+     optionally --cost-min / --cost-max (a unit's cost), taken down by --down (equipment: the 3 h price-down's price at
+     once) and/or --pct N (at most fair x (1 - N%), rounded as our prices); --hours H for a while, else until --clear.
+     --list shows them. store.plan reads them at every plan; a listing in several groups takes the lowest price; a file
+     that can't be read is no drop. Each runner takes it from its next start (code), each drop at its next plan.

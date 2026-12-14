@@ -1351,6 +1351,9 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     listed_h = listed_hours(bought_at) if inventory.get("equip") else {}
     paid_copy = copy_costs(buys) if inventory.get("equip") else {}   # (EQUIP_DOWN_NOW: each copy's own cost)
     down_now = []
+    import price_drops
+    drops = price_drops.active()   # (the price drops asked by hand: tools/price_drop.py, OWNER_DECISIONS 210)
+    dropped = []
     out = []
     for tab, slots in inventory.items():
         for s in slots:
@@ -1378,6 +1381,10 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
                 if lh > listed_h.get(iid, 0.0):
                     down_now.append(f"{s['name']} ({paid:,.0f})")
                 fair_copy = equip_fair(iid, s.get("copy"), lh, ours)
+                d = price_drops.down(drops, "equip", fair_copy, paid) if fair_copy is not None and lh < UNSOLD_H else None
+                if d:   # (a drop asked by hand: the copy's price-down at once)
+                    fair_copy = equip_fair(iid, s.get("copy"), UNSOLD_H, ours)
+                    dropped.append(f"{s['name']} (#{d['id']}: its {UNSOLD_H} h price-down)")
                 npc = npc_sell(tab, iid, s.get("copy"), ours)
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (bought to sell there)" if npc else
@@ -1426,6 +1433,11 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
                 except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
                     notes.append(f"{s['name']}: the list rule gave no price ({type(e).__name__}): listed at fair")
             price = list_rule.listed(rule, at_fair)
+            dk = price_drops.kind_of(tab, iid, kind)
+            p_drop, d = price_drops.pct(drops, dk, row["fair"], (paid if tab == "equip" else cost_each) or None)
+            if d and sell_price(row["fair"] * (1 - p_drop / 100), kind=kind) < price:   # (a drop asked by hand)
+                price = sell_price(row["fair"] * (1 - p_drop / 100), kind=kind)
+                dropped.append(f"{s['name']} (#{d['id']}: {p_drop:g}% under fair, {price:,})")
             # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
             #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
@@ -1530,6 +1542,8 @@ def plan(inventory, feed, buys, listed=(), split=(), lows=None, spares=None):
     # sacks just above the scrolls (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above scrolls. not under
     # it": Brahma's Black Sacks: Mano and Stumpy were shown under its 15 scrolls; OWNER_DECISIONS 197)
     chosen.sort(key=store_order)
+    if dropped:   # (the drops asked by hand, whether in the slots or not)
+        notes.append("price drops asked by hand (store_drops.json, tools/price_drop.py): " + ", ".join(dropped))
     if down_now:   # (EQUIP_DOWN_NOW: the copies priced down from the start, whether in the slots or not)
         notes.append(f"priced at the {UNSOLD_H} h price-down from the start (cost {EQUIP_DOWN_NOW:,} or less): "
                      + ", ".join(down_now))
