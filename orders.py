@@ -463,13 +463,16 @@ def outcomes(batch, since):
         pass
     out = {}
     for o in batch:
+        # (a record of another order's buy is never this one's: 2026-12-14 05:39, 11 Snowball orders in one shop, the
+        #  shop closed after 3 were bought and the 7 never tried were each reported "bought 4", the others' buys)
+        free = [r for r in recs if r.get("order_id") in (None, o["id"]) and r.get("test_order") in (None, o["id"])]
         mine = ([r for r in recs if r.get("test_order") == o["id"]]       # (a test order: its own record)
                 or [r for r in recs if r.get("order_id") == o["id"]]       # (the order's own buy: buy_order_now)
                 # (else that seller's item in the order's slot, then anywhere: two orders for the same item in one shop,
                 # 2026-10-13 orders 319/320, Bunny Ears in slots 7 and 8, were each reported "bought 2")
-                or [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]
+                or [r for r in free if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]
                     and r.get("slot") == o.get("slot")]
-                or [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]])
+                or [r for r in free if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]])
         bought = [r for r in mine if r.get("outcome") == "bought"]
         if bought:
             out[o["id"]] = f"bought {sum(r['units'] for r in bought)} at {bought[-1]['price_each']:g}"

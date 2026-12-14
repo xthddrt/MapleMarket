@@ -1700,8 +1700,10 @@ def _spent(hwnd, anchor, before):
             _cancel(hwnd)
             time.sleep(0.2)
             continue
-        a = sr.find_anchor(f) or anchor
-        if _box_changed(_coin_box(f, a), before) or _digits_down(f, a, before):
+        a = sr.find_anchor(f)
+        # (no shop window: its coin box isn't there to read, and what shows at its place isn't our mesos; 2026-12-14 the
+        #  seller closed the shop under our click and that change was read as our mesos spent: two buys that weren't)
+        if a is not None and (_box_changed(_coin_box(f, a), before) or _digits_down(f, a, before)):
             return True, said
         time.sleep(0.1)
     return False, said
@@ -1729,8 +1731,33 @@ def _box_mesos(box):
     return read_mesos(pad, (4, 0), right=box.shape[1] - 4)
 
 
-def _confirm_bought(hwnd, anchor, before):
-    """'bought' if our mesos changed, else the outcome of a row that greyed out under another buyer."""
+def _game_bought(since, expect, wait_s=0.0):
+    """Our buy on a try started at since by the game's own messages: True (our buy request, then the item in our
+    inventory: _server_bought), False (the client's messages are recorded and it asked no shop to buy: nothing could
+    have been bought, whatever the screen shows), None (not told: the screen decides). Never stops a buy: guarded."""
+    if _server_bought(since, expect):
+        return True
+    try:
+        import packet_shop
+        asked = packet_shop.buy_asked_since(since, wait_s)
+    except Exception:   # noqa: BLE001
+        return None
+    return False if asked is False else None
+
+
+def _confirm_bought(hwnd, anchor, before, since=None, expect=None):
+    """'bought' if our mesos changed, else the outcome of a row that greyed out under another buyer. since (time.time()
+    before the try): the game's own messages first (_game_bought): no buy request of ours since then is never a buy
+    (2026-12-14 05:39: Brahma's 4th Snowball and Illusionists' 1st were logged bought, 2 of the 3 the game had, when the
+    seller's shop closed under the double-click and the screen at the shop window's place changed)."""
+    if since is not None:
+        game = _game_bought(since, expect, 0.5)
+        if game is not None:
+            if game:
+                return "bought"
+            note("our client asked no shop to buy (the game's messages): not bought")
+            return "sold before the click: our client asked no shop to buy (the game's messages; the shop closed, or " \
+                   "another buyer got it first)"
     spent, said = _spent(hwnd, anchor, before)
     if spent:
         return "bought"
@@ -1764,7 +1791,7 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
         if outcome == "bought" and _server_bought(t_try, expect, 0.3):
             return outcome
         if outcome == "bought":
-            outcome = _confirm_bought(hwnd, anchor, before)
+            outcome = _confirm_bought(hwnd, anchor, before, t_try, expect)
             if outcome != "bought":
                 _shot(hwnd, f"slot{row}_greyed_not_spent", frames)
             return outcome
@@ -2006,7 +2033,7 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             _tr("bought: the game's messages have our buy and the item in our inventory", None)
             return outcome
         if outcome == "bought":   # (no such messages: only if our mesos changed, _confirm_bought)
-            outcome = _confirm_bought(hwnd, anchor, before)
+            outcome = _confirm_bought(hwnd, anchor, before, t_try, expect)
             _tr(f"mesos check: {outcome}", sr.grab(hwnd))
             if outcome != "bought":
                 _shot(hwnd, f"rush_slot{row}_greyed_not_spent", frames)
@@ -2014,9 +2041,11 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         if outcome.startswith(("sold before", "row ", "buying stopped", "a message box", "message:")):
             return outcome
         f1 = sr.grab(hwnd)
-        if _box_changed(_coin_box(f1, sr.find_anchor(f1) or anchor), before):
+        a1, game = sr.find_anchor(f1), _game_bought(t_try, expect, 0.3)
+        if game or (game is None and a1 is not None and _box_changed(_coin_box(f1, a1), before)):
+            # (the shop window still there: a window gone, closed by its seller, leaves no coin box to compare)
             _tr("our mesos changed after all: confirming", f1)
-            return _confirm_bought(hwnd, anchor, before)   # (our mesos went down: it bought; never bought twice)
+            return _confirm_bought(hwnd, anchor, before, t_try, expect)   # (it bought; never bought twice)
         _close_boxes(hwnd)
         _tr("boxes closed after a try that didn't buy", sr.grab(hwnd))
         where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)

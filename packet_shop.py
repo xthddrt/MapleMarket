@@ -500,6 +500,29 @@ def takeouts_since(since):
     return [o for o in FEED.takeouts if o[0] / 1e9 > since] if FEED.client_seen else None
 
 
+def buy_asked_since(since, wait_s=0.0):
+    """Whether our client asked a shop to buy since (time.time() before the row's double-click), by the recording of
+    its own messages (Feed.buys: shop_buy, u32 3): True as soon as one shows; False when the fresh recording keeps the
+    client's side and none came by since + wait_s (the game had no buy of ours to make: 2026-12-14 05:39, orders 5039
+    and 5036, the seller's shop closed under the double-click of Brahma and of Illusionists, no box, and the screen read
+    as our mesos spent); None: not known (no fresh recording, or not of the client's side)."""
+    end = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        if not FEED.client_seen:
+            return None
+        if any(t >= since * 1e9 for t, *_ in FEED.buys):
+            return True
+        if time.time() >= end:
+            return False
+        time.sleep(0.02)
+
+
 def client_recorded():
     """Whether the fresh recording keeps the client's side (a client message read): its put-in-store messages then
     tell what each OK listed."""

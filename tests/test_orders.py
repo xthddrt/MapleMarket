@@ -240,6 +240,17 @@ recs = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")]
 checks.append(("test order logged with its order id", [(r["test_order"], r["outcome"]) for r in recs], [(99, "bought")]))
 orders_out = orders.outcomes([torder], "2000")
 checks.append(("test order outcome reported from its own record", orders_out, {99: "bought 1 at 40"}))
+# 2026-12-14 05:39: 11 Snowball orders in one shop, 3 bought (each its own record), the shop closed: the 8 others,
+# never tried, were each reported "bought 4" from the others' records. Another order's record is never this one's.
+snow = [{"id": 5036 + k, "seller": "omny", "item_id": 2070008, "slot": 2 + k, "price": 23999} for k in range(5)]
+with open(buyer.BUY_LOG, "a", encoding="utf-8") as f:
+    for k in range(3):
+        f.write(json.dumps({"at": "2026-12-14T05:39:3%d" % k, "seller": "omny", "item_id": 2070008, "slot": 2 + k,
+                            "outcome": "bought", "units": 1, "price_each": 23999.0, "order_id": 5036 + k}) + "\n")
+got = orders.outcomes(snow, "2026-12-14T05:39")
+checks.append(("orders in one shop: each its own buy; the ones never tried aren't given the others' (not seen)",
+               [got[5036 + k][:10] for k in range(5)],
+               ["bought 1 a", "bought 1 a", "bought 1 a", "not seen: ", "not seen: "]))
 tries.clear()
 buyer.TEST_ORDERS[:] = [dict(torder, price=60)]
 buyer.on_page([dict(cheap, price=60)], 0, None, (0, 0), "Bob", 3)
