@@ -2315,6 +2315,11 @@ this file behind the live code); each cites the commit that carries the owner's 
        order's; an equipment copy at the list price the order carries (the cap, a new item's cut and the 80,000; the
        chance is the server's); an NPC order by the NPC rule first (an equipment copy's NPC orders were judged by the
        equipment rule: 2 of 3 turned down since 12-07).
+     - **A new item's cut is its kind's row**: a new pet or stackable of the NX group takes NX's, a Setup item
+       Etc's (they had none; no pet or Setup item is on the buy list, and no NX buy was lost in the replay).
+       The scraper still sends a "sold before we read it" row for a sold slot whatever the sales known, says
+       nothing of a stack with less than one bundle left, and an order sent as an NPC buy of a traded item with
+       no NPC price goes by the item's own rule: all three as before.
      - **Every store plan lists at the same price**: a count, the NPC-or-store choice and the set-up all bring the
        server's lowest offers (store.plan_now).
      - After a server restart the offers the rule refused are no longer taken for bought (lows_start).
