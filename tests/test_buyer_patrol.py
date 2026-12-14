@@ -219,8 +219,11 @@ finally:
 import buyer   # noqa: E402
 calls = []
 saved_b = (room_crawler.buy_in_shop, buyer.buy_order_now, buyer._row_ref, buyer.clear_box, orders.log_bought, orders.send,
-           sync_client.load_config, sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID)
+           sync_client.load_config, sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID, sync_client.post)
 sync_client.load_config = lambda: {"machine": "pc-b"}
+asked_lows = []
+LOWS_NOW = {"lows": {}}   # (the server's lowest other offers: none known unless a check sets some)
+sync_client.post = lambda cfg, path, body, timeout=None: asked_lows.append((path, body, timeout)) or LOWS_NOW
 sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID = (300, 400), 12, "cheap", 4242
 buyer._row_ref = lambda hwnd, anchor, position: "img"
 buyer.clear_box = lambda hwnd: None
@@ -264,6 +267,34 @@ try:
                    ([c for c in calls if c[0] == "sent"], [x[1] for x in got]),
                    ([("sent", 2040000, None), ("sent", 2040001, None)],
                     ["not bought: sold (sent as an order)", "not reached (sent as an order)"])))
+    # (owner, 2026-12-13, order 4884 bought on the spot over the low line: "Yes, add the check")
+    calls.clear()
+    asked_lows.clear()
+    LOWS_NOW["lows"] = {"2040000": {"30": None, "60": [5_500.0, 3]}, "2040001": {"30": [6_000.0, 2], "60": [6_000.0, 4]}}
+    room_crawler.buy_in_shop = fake_shop({2040000: ["bought"], 2040001: ["bought"]})
+    got = buyer.spot_buy(cands[:2], 0, 7, "Zain", None, None)
+    checks.append(("the low line asked first (the shop's seller left out): 5,000 each over 0.875 x 5,500 isn't bought, "
+                   "its order sent for the server to refuse; 5,000 under 0.875 x 6,000 bought",
+                   (list(asked_lows), [c for c in calls if c[0] in ("shop", "sent")], [x[1] for x in got]),
+                   ([("/api/lows", {"keys": ["2040000", "2040001"], "exclude": 4242}, buyer.SPOT_LOWS_TIMEOUT_S)],
+                    [("shop", [(-2, 12, "Zain", 4242)], 1234.5, 7), ("sent", 2040000, None)],
+                    ["over the low line: not bought (sent as an order, for the server to refuse)", "bought"])))
+    calls.clear()
+    asked_lows.clear()
+    sr.CURRENT_SELLER_ID = None
+    got = buyer.spot_buy(cands[:1], 0, 7, "Zain", None, None)
+    checks.append(("...no seller account number: not asked (the shop's own listing could be its lowest), bought as before",
+                   (list(asked_lows), [x[1] for x in got]), ([], ["bought"])))
+    sr.CURRENT_SELLER_ID = 4242
+
+    def lows_down(*a, **k):
+        raise OSError("refused")
+    sync_client.post = lows_down
+    calls.clear()
+    got = buyer.spot_buy(cands[:1], 0, 7, "Zain", None, None)
+    checks.append(("...the server out of reach: bought as before", [x[1] for x in got], ["bought"]))
+    LOWS_NOW["lows"] = {}
+    sync_client.post = lambda cfg, path, body, timeout=None: asked_lows.append((path, body, timeout)) or LOWS_NOW
     calls.clear()
     buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False, after=None: calls.append(
         ("row", o["slot"], r)) or after({"outcome": "bought", "units": 4, "price_each": 5000.0, "order_id": o["id"]}) and "bought"
@@ -272,7 +303,7 @@ try:
                    ([("row", 13, 3), ("logged", 2040007, 4, "bought 4 at 5000")], ["bought"])))
 finally:
     (room_crawler.buy_in_shop, buyer.buy_order_now, buyer._row_ref, buyer.clear_box, orders.log_bought, orders.send,
-     sync_client.load_config, sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID) = saved_b
+     sync_client.load_config, sr.CURRENT_SIGN, sr.CHANNEL, sr.CURRENT_TITLE, sr.CURRENT_SELLER_ID, sync_client.post) = saved_b
 
 # ...buy_order_now's own hook: a skip calls it too, before the record is logged (buying off on this PC)
 saved_bo = (buyer.settings, buyer.BUY_LOG, buyer._new_trace)

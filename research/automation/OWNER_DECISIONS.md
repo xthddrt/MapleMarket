@@ -2148,3 +2148,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      goes as a scraper's order for the server to route. NPC lots and a shop's-total offers still go as orders. A buy
      order for us still ends the walk between two shops. The buyer asks every 10 s, once a minute while the switch is
      off. The traders from their next start.
+204. **The patrol's spot buy asks the low line first (2026-12-13 ~18:30 CST, HOME-1).** Order 4884 (Cape DEX Scroll: Lesser,
+     89,999, the hour's lowest other offer 100,000: 0.90 of it) was bought on the spot though the line (12.5% under) would
+     have refused it: the line lives on the server, which judged the spot buy only after the fact (203). Owner: "Yes, add
+     the check", then "Push and restart". buyer.over_low_line: before a spot buy the patrol asks the server's lowest
+     other offers (POST /api/lows, as a store does; the shop's seller left out by account number), each order's key and
+     price each as central_server._order_key takes them; one over low_offers.over_line isn't bought and its order goes
+     out as any order, for the server to refuse (the Buyers tab's Low 60m). No answer in 3 s, or no seller account
+     number: bought as before. PC side only (the traders, from their next start).

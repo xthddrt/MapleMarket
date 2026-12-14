@@ -619,6 +619,39 @@ def order_of(rec, it, row, units, each, room, seller, ref):
          "low_key": low_key(it, row), "ref_image": ref() if callable(ref) else ref}
 
 
+SPOT_LOWS_TIMEOUT_S = 3   # the patrol's ask of the server's lowest offers before a spot buy (from memory, a few ms)
+
+
+def over_low_line(batch):
+    """The ids of the spot-buy orders (batch: order_of's, each with its "id") the server's low line would refuse (owner,
+    2026-12-13, order 4884 bought on the spot at 0.90 of the hour's lowest other offer: "Yes, add the check"; the line:
+    low_offers.over_line, 12.5% under the lowest other offer of the last 60 minutes), asked of the server's memory as a
+    store asks it (POST /api/lows), each order's key and price each as the server takes an order's
+    (central_server._order_key). None: no answer within SPOT_LOWS_TIMEOUT_S, or no seller account number to leave the
+    shop's own offers out by (bought as before; the server still writes the line's verdict on its order)."""
+    import low_offers
+    sid = batch[0].get("seller_id") if batch else None
+    if sid is None:   # shortcut: /api/lows leaves a seller out by account number only; without it the shop's own listing
+        return set()  # could be its "lowest other offer"
+    keys = {}
+    for o in batch:
+        iid = int(o["item_id"])
+        each = low_offers.price_each(iid, o["price"], o["bundle_size"])
+        lk = str(o.get("low_key") or "")
+        if each is not None:
+            keys[o["id"]] = (lk if lk.startswith(f"{iid}|") else str(iid), each)
+    if not keys:
+        return set()
+    try:
+        import sync_client
+        d = sync_client.post(sync_client.load_config(), "/api/lows",
+                             {"keys": sorted({k for k, _ in keys.values()}), "exclude": sid}, timeout=SPOT_LOWS_TIMEOUT_S)
+        lows = d["lows"]
+    except (Exception, SystemExit):   # noqa: BLE001  (no server, no config: never in the way of the buy)
+        return set()
+    return {i for i, (k, each) in keys.items() if low_offers.over_line(each, lows.get(k) or {})}
+
+
 def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
     """The buyer's patrol (owner, 2026-12-13, OWNER_DECISIONS 203: "BUY on the SPOT. but add it as a buy order so server
     logs it after the fact"): the offers the rule takes in the shop being read, cands [(rec, it, row, units, each)],
@@ -627,7 +660,8 @@ def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
     list, the list turned to its page, the most profitable first); on a later page read from the screen, from the rows
     shown (buy_order_now). Then each one's order goes to the server: done with its result when bought
     (orders.log_bought; its id in the buy record), else, unless the server's list says it's gone, as any order for the
-    server to route (orders.send). Returns [(order, outcome)]."""
+    server to route (orders.send). One over the server's low line (over_low_line) isn't bought: its order goes out as
+    any order, for the server to refuse. Returns [(order, outcome)]."""
     import orders
     import room_crawler
     import trade_items
@@ -639,6 +673,8 @@ def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
         by_id[k] = order_of(rec, it, row, units, each, room, seller, lambda it=it: _row_ref(hwnd, anchor, it["position"]))
         batch.append(dict(by_id[k], id=k))
         rows[k] = it
+    over = over_low_line(batch)
+    batch = [o for o in batch if o["id"] not in over]
     tried = {}
 
     def after(r):   # (each try's record: only a buy sends now; a miss waits for buy_in_shop's second try)
@@ -647,9 +683,7 @@ def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
         if k in by_id and r.get("outcome") == "bought":
             return orders.log_bought(by_id[k], f"bought {r['units']} at {r['price_each']:g}")
         return None
-    if not batch:
-        return []
-    if first_slot == 0:
+    if first_slot == 0 and batch:
         left = {o["id"] for o in room_crawler.buy_in_shop(hwnd, anchor, batch, room_crawler.SHOP_SINCE[0], room,
                                                           after=after)}
     else:
@@ -660,7 +694,10 @@ def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
     out = []
     for k, o in by_id.items():
         got = tried.get(k, [])
-        if "bought" in got:
+        if k in over:
+            orders.send(o)   # (the server refuses it: "skipped: over the line", the Buyers tab's Low 60m)
+            out.append((o, "over the low line: not bought (sent as an order, for the server to refuse)"))
+        elif "bought" in got:
             out.append((o, "bought"))
         elif not got and k not in left:   # (the server's list of this shop has no such offer now: sold, nothing sent)
             out.append((o, "not bought: gone by the server's list"))
