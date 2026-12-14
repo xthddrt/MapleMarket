@@ -5346,8 +5346,18 @@ def buyers_api(url):
         central = _central_ro()   # (held equipment at its copy's fair now: its order's copy on the buyers' table)
         try:
             table = _equip_table()
+            skips = lambda r: buyers.rule_skips(r, central, table)   # noqa: E731  (rows the rule as it stands wouldn't take)
             out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of,
-                              copy_fair=lambda oid: buyers.order_copy_fair(db, central, table, oid))
+                              copy_fair=lambda oid: buyers.order_copy_fair(db, central, table, oid), skips=skips)
+            out["edge"] = None
+            if os.path.exists(EDGE_DB_PATH):
+                edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
+                try:
+                    out["edge"] = buyers.edge_view(edge, db, hours, _group_of, untradable=nx_untradable(), skips=skips)
+                except sqlite3.OperationalError:   # (made but not filled yet)
+                    pass
+                finally:
+                    edge.close()
         finally:
             central.close()
         st = trader_state(db)   # (each account's role now and the last swap: owner, 2026-12-05, "if they are designated
@@ -5355,15 +5365,6 @@ def buyers_api(url):
             a["role"] = st["roles"].get(a["account"])
         out["swap"], out["dual"] = st["swap"], st.get("dual")
         out["turns"], out["next_turn"] = st.get("turns"), st.get("next_turn")   # (dual sellers taking turns)
-        out["edge"] = None
-        if os.path.exists(EDGE_DB_PATH):
-            edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
-            try:
-                out["edge"] = buyers.edge_view(edge, db, hours, _group_of, untradable=nx_untradable())
-            except sqlite3.OperationalError:   # (made but not filled yet)
-                pass
-            finally:
-                edge.close()
         # (every Trades row's seconds since its room was visited before: the buy orders by when the scraper saw the shop,
         #  the no-orders by when it first saw the listing; owner, 2026-12-09: "lets just have that value for all buy
         #  orders and no trades")

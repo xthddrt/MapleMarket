@@ -588,8 +588,9 @@ def beat_tabs(t, rep, rep_at, up, taken_at):
     return live_tabs(dict(t, store_open=0), rep, rep_at)
 
 
-def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
-    """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
+def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
+    """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view). skips(row): an order
+    not bought that the buy rule as it stands wouldn't take (rule_skips) is left out; a bought one stays (a real trade)."""
     now = now or time.time()
     lo = now - hours * 3600
     # (tabs: the beat's slots used by tab, a column central_server added 2026-12-05; an older table has none)
@@ -628,6 +629,9 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None):
         o["verdict"] = o["verdict"] or from_result(o)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])
+        if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") and o.get("purpose") != "npc" \
+                and o["price"] and skips(dict(o, each=o["price"] / max(o["bundle_size"] or 1, 1))):
+            continue   # (an NPC lot goes by its own NPC rule, not this one)
         made = utc(o["created_at"])
         gap = lambda t: round(utc(t) - made, 1) if t and made else None
         # FIRST_TIMES (owner, 2026-12-11: "buyers tab should just show the total time from first account that went for
@@ -723,6 +727,31 @@ def never_bought(iid, why=None, untradable=()):
     return trade_items.not_traded(iid) or iid in untradable or (why or "").endswith("never bought")
 
 
+def rule_skips(r, central=None, table=None):
+    """True for a Trades row the buy rule as it stands would not take (owner, 2026-12-14: "Yes, filter them", after
+    OWNER_DECISIONS 208 raised equipment to 3 identical sales and 80,000 a copy while rows judged before it, and orders
+    from PCs still on older code, stayed on the tab): one unit at r["each"] brings under its kind's minimum profit at our
+    list (buy_rule.lot_pays at r["fair"]), or an equipment copy whose identical copies have under equip_feed.IDENT_MIN
+    sales by other sellers on the buyers' table (central, table: its stats by its serial; not known: kept).
+    r: kind (group_of's), item_id, fair, each, serial, seller.
+    shortcut: the table and minimums as of now, not the row's time: a group that reaches IDENT_MIN shows its rows again."""
+    import buy_rule
+    import equip_feed
+    kind = r.get("kind")
+    if r.get("fair") and r.get("each") and not buy_rule.lot_pays(False, r["fair"], r["each"], item_id=r.get("item_id"),
+                                                                  nx=kind == "NX", equip=kind == "equipment"):
+        return True
+    if kind != "equipment" or not table or central is None or not r.get("serial"):
+        return False
+    stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC LIMIT 1",
+                            (r["serial"],)).fetchone()
+    key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
+    if key is None:
+        return False
+    group = ((table.get("items") or {}).get(str(r["item_id"])) or {}).get(key)
+    return group is None or equip_feed.price(group, r.get("seller"), r["serial"]) is None
+
+
 def no_orders(edge, rows, group_of, untradable=()):
     """The scrapers' "no order" offers (buyer.no_order, sent with the orders: POST /api/orders) into edge.offers, one row
     an offer (offer_key): first seen at its first sending, sold_at once a scraper read it sold, why the first reason
@@ -755,7 +784,7 @@ def no_orders(edge, rows, group_of, untradable=()):
     edge.commit()
 
 
-def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
+def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
     """{unordered: every listing the buy rule would take, first seen in the window, that had no buy order of ours, sold or
     not, newest first, at its whole listing's profit, with the low line's numbers at its first sighting (lows); since}.
     The market is everything we would buy (owner, 2026-12-05: "the market edge should be based on everything that we
@@ -775,6 +804,9 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=()):
             f"{col('why')}, {col('lows')} FROM offers WHERE last_seen >= ? AND first_seen >= ?", (lo, lo)):
         if key in ordered or never_bought(iid, why, untradable):   # (the not-traded list: owner, 2026-12-06)
             continue
+        serial = key.rsplit("|", 1)[1] if kind == "equipment" else None   # (offer_key's: an equipment copy's serial)
+        if skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial, "seller": seller}):
+            continue   # (one the buy rule as it stands wouldn't take: rule_skips)
         u = units or 1
         try:
             lows = json.loads(lows) if lows else None

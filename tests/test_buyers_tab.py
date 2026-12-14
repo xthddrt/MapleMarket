@@ -474,6 +474,47 @@ try:
 finally:
     sr.grab, sr.capture_path = grab, cpath
 
+# the Trades rows the buy rule as it stands wouldn't take (owner, 2026-12-14: "Yes, filter them"): rule_skips by its
+# kind's minimum profit a unit, and an equipment copy by its identical sales on the buyers' table; view and edge_view leave
+# them out, a bought order stays
+import buy_rule  # noqa: E402
+sk = lambda c=None, t=None, **k: buyers.rule_skips(dict({"kind": "equipment", "item_id": 1302000, "fair": 200_000,  # noqa: E731
+                                                          "each": 50_000, "serial": None, "seller": "S"}, **k), c, t)
+cc = sqlite3.connect(":memory:")
+cc.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT)")
+cc.execute("INSERT INTO listings (serial, stats) VALUES ('abc', ?)",
+           (json.dumps({"Weapon Def.": {"value": 47}, "Remaining Enhancements": {"value": 7}}),))
+gk = json.dumps([[["WDEF", 47]], 7])
+tab = lambda n: {"items": {"1302000": {gk: {"s": [[100_000, f"o{i}", f"s{i}"] for i in range(n)], "a": []}}}}  # noqa: E731
+checks.append(("rule_skips: equipment at 80k+ a copy kept, under it skipped; NX at its 10k, a scroll at 20k; a copy with "
+               "under IDENT_MIN identical sales by others skipped, enough or stats unknown kept",
+               (sk(), sk(fair=100_000), sk(kind="NX", fair=30_000, each=15_000),
+                sk(kind="stat scroll", fair=30_000, each=15_000), sk(cc, tab(2), serial="abc"),
+                sk(cc, tab(3), serial="abc"), sk(cc, tab(2), serial="zzz")),
+               (False, buy_rule.MIN_PROFIT_TOP > 47_000, False, True, True, False, False)))
+fk = sqlite3.connect(":memory:")
+fk.executescript(db.execute("SELECT group_concat(sql, ';') FROM sqlite_master WHERE type = 'table' AND name IN "
+                            "('buy_orders', 'traders', 'inventory')").fetchone()[0])
+fk.executescript(buyers.SCHEMA)
+for oid, price, result in ((1, 50_000, "not bought: sold before the click"), (2, 150_000, "not bought: sold before the click"),
+                           (3, 150_000, "bought 1 at 150000")):
+    fk.execute("INSERT INTO buy_orders (id, created_at, seller, item_id, item_name, price, bundle_size, units, fair, status, "
+               "result) VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'), 'S', 1302000, 'Sword', ?, 1, 1, "
+               "200000, 'done', ?)", (oid, price, result))
+fe = sqlite3.connect(":memory:")
+fe.executescript(buyers.EDGE_SCHEMA)
+for seller, each in (("A", 50_000), ("B", 150_000)):
+    fe.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, first_seen, last_seen) VALUES "
+               "(?, 1302000, 'Sword', 'equipment', ?, ?, 1, 200000, ?, ?)",
+               (buyers.offer_key(seller, 1302000, each, None), seller, each, iso(nowt - H), iso(nowt - H)))
+rs = lambda r: buyers.rule_skips(r)  # noqa: E731
+checks.append(("view and edge_view with skips: the not-bought order and the no-order under the minimum left out, the "
+               "bought one kept; without skips all shown",
+               ([o["id"] for o in buyers.view(fk, 12, lambda i: None, lambda i: "equipment", skips=rs)["orders"]],
+                [r["seller"] for r in buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]],
+                len(buyers.view(fk, 12, lambda i: None, lambda i: "equipment")["orders"])),
+               ([3, 1], ["A"], 3)))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
