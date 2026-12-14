@@ -75,6 +75,8 @@ def no_trip(result):
         return "too_old"
     if r.startswith("skipped: over the line"):   # (the server's low-offer line: central_server._judge_order)
         return "over_line"
+    if r.startswith("skipped: over the bid at our cut list"):   # (the stores' 30-min cut on the bid: central_server._list_cut)
+        return "list_cut"
     if r.startswith("skipped") or "passed" in r or "login" in r or "declined" in r:
         return "not_tried"
     return None
@@ -526,7 +528,8 @@ ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine",
               "item_id", "item_name", "price", "bundle_size", "units", "fair", "expected_profit", "status",
               "claimed_by", "result", "serial", "lows")
 # lows: the lowest other offers beside the order when it came, {"30" / "60": [price each, offers read] or null, "at",
-# "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line refused then} (central_server._judge_order)
+# "scans_30", "each", "over": the low-offer line's verdict, "on": whether the line refused then, "list": our list price
+# after the stores' 30-min cut when it applied, "cut": whether the bid on it refused the offer} (central_server._judge_order)
 
 
 def _store_rows(rep, rep_at):
@@ -812,6 +815,8 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
             lows = json.loads(lows) if lows else None
         except ValueError:
             lows = None
+        if isinstance(lows, dict) and lows.get("list"):   # (the price our store would have listed it at: central_server._list_cut)
+            fair = lows["list"]
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,
                           "seller": seller, "each": each, "units": u, "fair": fair, "channel": ch, "room": room, "why": why,
                           "lows": lows, "profit": round(buy_rule.list_profit(fair, each, u)) if fair else 0})

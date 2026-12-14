@@ -2231,3 +2231,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      store.copy_buys) and a stackable whose item was bought again after it. A listing in several drops takes the lowest
      single price (a percent off the copy's own fair, never off its price-down). 209's request done as such a one-off:
      price_drop.py 8 9 11 --kind equip --cost-max 250000 --down, on the stock held then.
+212. **The bid on our list price, every kind (2026-12-14, HOME-1).** Owner: "base = formula fair x chance. -> formula
+     fair should be Sell price instead. and that should be applied to all items we buy or sell. the bid is always a
+     direct reflection of what the immediate listing sell price is", and "the fair column in the buyers tab should always
+     reflect what the actual listed price would be on immediate list". Items: buy_rule.trigger_fair on list_fair (the
+     feed's "list_fair", the blend of 207, else its fair); the bid and the profit both on it, no separate bid on the
+     formula's fair and no credible-low cap of its own (179's). Equipment: equip_feed.price's base = sell x chance, bid and
+     sell settled in turns. The Buyers tab's and the stock's fair: the list price (central_server._feed_load).
+213. **The stores' 30-minute cut in the bid too (2026-12-14, HOME-1).** Owner: "whatever the store lists thats the list
+     price and we should accurately use that for our buy trigger. so all logic flow that way. now fix the one gap and then
+     deploy it". The server asks the buy rule again on every order (and no-order) at our list price cut by list_rule
+     (another seller's offer under it in the last 30 minutes: 2.5% to 5% under; NX never), with the same 30 minutes of
+     every PC's reads the stores list by (central_server._list_cut). Over the bid there, or under its kind's profit at
+     it: refused ("skipped: over the bid at our cut list price", the Buyers tab's "over bid at cut list", out of Trades
+     and the edge like the low line's). Still a buy: the order's fair and profit at the cut list price.
