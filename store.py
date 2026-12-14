@@ -720,7 +720,7 @@ def npc_bound(inventory, listing=()):
 
 def list_fair(row):
     """A feed row's fair to list at: its "list_fair" when the server gave one (the blend: central_server.feed_cl; owner,
-    2026-12-13, OWNER_DECISIONS 207), else its fair."""
+    2026-12-13, OWNER_DECISIONS 207; none since 2026-12-14, the fair itself the blend), else its fair."""
     return row.get("list_fair") or row["fair"]
 
 

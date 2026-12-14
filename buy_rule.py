@@ -271,7 +271,7 @@ def cut_group(row):
 
 
 # Traded enough to buy (owner, 2026-12-10: "for all items we don't trade it if sales N * fair <= 1mil", "the filter is
-# for all non-nx items. nx items doesnt have a 1M filter"): the item's sales N (4-day half-life, as of now) x its fair
+# for all non-nx items. nx items doesnt have a 1M filter"): the item's sales N (1-day half-life since 2026-12-14, 4 before; as of now) x its fair
 # over TRADED_MIN; equipment by its copy's (equip_feed.decide). Backtest (all_7d.db, 12-05..12-09, on the credible-low fair
 # with the price-down over our limit): 72 of 1,343 buys cut (42 equipment, 26 NX, 4 scrolls; 2.75M spent, +0.97M on
 # what sold, 1.70M unsold), +0.7M revenue less spent, 47 fewer lots unsold.
@@ -296,8 +296,8 @@ def is_nx(row):
 
 def list_fair(row):
     """A feed row's list fair, what our store lists it at (before the 30-minute offer cut, list_rule): its "list_fair"
-    when the server gave one (the blend: central_server.feed_cl, OWNER_DECISIONS 207), else its fair (the lower of the
-    formula's and the credible low; NX: the blend). The bid and the profit are both on it (owner, 2026-12-14: "the bid
+    when the server gave one (the blend: central_server.feed_cl, OWNER_DECISIONS 207; none since 2026-12-14), else its
+    fair (the lower of the formula's, the blend, and the credible low; NX: the blend). The bid and the profit are both on it (owner, 2026-12-14: "the bid
     is always a direct reflection of what the immediate listing sell price is"; OWNER_DECISIONS 212)."""
     return row.get("list_fair") or row.get("fair")
 

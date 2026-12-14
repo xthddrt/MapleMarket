@@ -24,7 +24,6 @@ for _p in (HERE, REPO):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 import buy_rule  # noqa: E402
-import fair_formula as F  # noqa: E402
 import deviation  # noqa: E402  (the items that stack, kept between runs)
 import sales_fair as fair  # noqa: E402  (its state's meta, rnd, an item's line)
 import trade_items  # noqa: E402
@@ -67,15 +66,6 @@ def floor_of(r, floor):
     return floor if floor and r["kind"] == "NX" and iid // 10000 not in RECHARGE and iid != PALETTE_COUPON else None
 
 
-def blend_of(r):
-    """fair_formula.fair's blend of r's two medians (its kind's premium), or None without both (owner, 2026-12-13;
-    OWNER_DECISIONS 207: the stores list at it when the credible low and the cheapest offer are over the fair)."""
-    if not r.get("s_med") or not r.get("q_med"):
-        return None
-    prem = F.PREMIUM[F.kind(int(r["key"]), r.get("category"), r.get("kind") == "NX")]
-    return fair.rnd(10 ** F.fair(math.log10(r["s_med"]), r.get("s_n") or 0.0, math.log10(r["q_med"]), r.get("q_n") or 0.0, prem), 6)
-
-
 def build(db, st, fair_out):
     table = json.load(open(os.path.join(fair_out, "items.json"), encoding="utf-8"))
     R = strategy_rules()
@@ -101,7 +91,6 @@ def build(db, st, fair_out):
             "avg_units_12h": fair.rnd(r["units_24h"] / 2, 4), "net_24h": None, "roi_24h": None, "sales_24h": r["sales_24h"],
             "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None,
             "s_n": r.get("s_n"), "fair_floor": floor_of(r, floor),   # (buy_rule.traded_enough; central_server.feed_cl)
-            "blend": blend_of(r),   # (the stores' list fair when the offers are over fair: central_server.feed_cl)
             "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"])})   # (buy_rule.trigger_fair)
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",

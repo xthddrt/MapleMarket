@@ -4,12 +4,13 @@ the data of the last 1 hour. not something you need to recompute the previously 
 
 The rule since 2026-12-07, one for every group (an item; an equipment copy's group also its item, stats and slots left),
 is fair_formula.py's (owner: "lets keep this one formula. lets implement this across all aspects of the code"):
-  fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq): S the group's sales median and Q its quote
-         median (weighted medians of the side's last points, half every N / 8 points, 3-20 for sales and 3-50 for
-         quotes), Ns and Nq the side's points, each halving every 4 days; a quote: an unsold listing of the first read
+  fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq): S the group's sales median and Q its quote
+         median (weighted medians of the side's last 60 sales / 300 quotes, half every N / 8 points, 2-10 for sales and
+         3-50 for quotes), Ns and Nq the side's points, each halving every day (every kind the blend, the settings
+         since 2026-12-14: fair_formula.py); a quote: an unsold listing of the first read
          of a shop (one opening: the game's seller and shop ids), our own stores' left out
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
-Each group keeps its recent sales (the last 24 h, at least 120), its misses and, in the state's quote table, its last
+Each group keeps its recent sales (the last 24 h, at least 60), its misses and, in the state's quote table, its last
 300 quotes; each run reads the sales and the scans added since the last one (by id), in time order, and works out again
 only the groups that got one (a group's quote points are read only when it gets a new one). An equipment item's own
 row (its copies' sales as its normal copy's) has no quotes: its sales median. An equipment copy's fair is worked out by
@@ -65,24 +66,27 @@ from trade_items import RECHARGE  # noqa: E402
 
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
 
-KEEP_MIN, KEEP_Q = F.keep(F.SALES), F.keep(F.QUOTES)   # (all a median can ask for: 120 sales, or the last 24 h's if more; 300 quotes)
+KEEP_MIN, KEEP_Q = F.keep(F.SALES), F.keep(F.QUOTES)   # (what a median reads: 60 sales, 300 quotes; the last 24 h's sales
+#                                                         kept too if more, for the Fair tab's 24 h change)
 QUOTES_HELD = 3_000     # groups' quote points in memory at once (a run from the first scan writes out the half used
 #                         longest ago as it goes; 8,000, all written at once, took ~250 MB and 21 of its 25 minutes
 #                         on the local copy, the PC out of memory at the 24th, 2026-12-07)
 LINES_HELD = 50_000     # sales' Fair tab rows in memory at once (the same)
 LINE_STEP = math.log10(1.01)   # the Fair tab's line gets a point when quotes alone moved an item's fair this far
-MODEL = "four_fair_4"   # (the state's and the Fair tab files' model: one made by another is never read on, see run;
+MODEL = "four_fair_5"   # (the state's and the Fair tab files' model: one made by another is never read on, see run;
 #                          _3: the 1M cap of fair_formula.PRICE_MAX and the 2-sale copies are in the kept points, so a
 #                          state built before them is refused, not seeded; _4: c = 0.1 and the premiums 1.05 / 1.04 /
 #                          1.10 / 1.10, every Fair tab line built again from the first sale (owner, 2026-12-09: "fully
-#                          refit everything with it and publish it"))
+#                          refit everything with it and publish it")); _5: the blend for every kind, N halving every day,
+#                          sales H 2-10, C 20, the newest 60 sales / 300 quotes, every line built again from the first sale
+#                          (owner, 2026-12-14: "i want new fair to fully reflect this"; OWNER_DECISIONS 215)
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" (equip_feed.price weighs them itself)
 DAY = 86_400_000
-FAIR_MODEL = ("every kind but NX (owner 2026-12-10): fair = min(S, Q / premium), the one there is when only one; NX: "
-              "fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.1 Nq) (owner 2026-12-07, c = 0.1 2026-12-09); the buyers and "
-              "stores then take the lower of this and the credible low (15% band, none for NX); S the sales median, Q the quote median (first-scan asks; weighted medians, half every N / 8 "
-              "points, 3-20 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 4-day half-life; premium "
+FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq), the one there is "
+              "when only one; the buyers and stores then take the lower of this and the credible low (15% band, none for NX); S the "
+              "sales median, Q the quote median (first-scan asks; weighted medians of the newest 60 sales / 300 quotes, half every "
+              "N / 8 points, 2-10 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
               "1.05 stackables, 1.04 scrolls, 1.10 NX and equipment (owner 2026-12-09); sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
 SCHEMA = """
@@ -176,8 +180,8 @@ def new_group(first):
 
 def fair_at(g, q, prem, now, kind=None):
     """The group's fair (log) as of now: fair_formula's on its sales median and N and its quote side q ([median, N, N's
-    time], None: no quotes), prem its kind's premium. kind (fair_formula.kind): its kind's rule (fair_formula.fair_of:
-    NX the blend, every other kind the lower of the two medians, owner 2026-12-10); None: the blend on prem (research)."""
+    time], None: no quotes), prem its kind's premium. kind (fair_formula.kind): its kind's premium (fair_formula.fair_of:
+    the blend, every kind since 2026-12-14); None: the blend on prem (research)."""
     s, ns, qm, nq = g["S"], F.n_at(g["N"], g["Nt"], now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0
     return F.fair_of(kind, s, ns, qm, nq) if kind is not None else F.fair(s, ns, qm, nq, prem)
 
@@ -203,7 +207,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     k, n24, cut = len(s), 0, s[-1][0] - DAY
     while n24 < k and s[k - 1 - n24][0] > cut:
         n24 += 1
-    g["S"] = F.wmedian([r[1] for r in s], F.half_n(g["N"], F.SALES))
+    g["S"] = F.wmedian([r[1] for r in s[-KEEP_MIN:]], F.half_n(g["N"], F.SALES))
     g["f"] = fair_at(g, q, prem, g["Nt"], kind)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes its part of them)
@@ -544,9 +548,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
 def table_sales(g, before=None):
     """An equipment group's sales as the buyer's table holds them: "s" its last EQ_LAST_N [price, seller, serial, t]
     (every rule of equip_feed.price but the sales median reads these alone, as before the formula), "s0" the ones before
-    them that the median's window takes at the group's N (none under N 27). before: only the sales earlier than this."""
+    them that the median reads (the newest KEEP_MIN in all). before: only the sales earlier than this."""
     rows = [[round(10 ** r[1]), r[3], r[4], r[0]] for r in g["s"] if before is None or r[0] < before]
-    rows = rows[-max(EQ_LAST_N, int(6 * F.half_n(g["N"], F.SALES))):]
+    rows = rows[-KEEP_MIN:]
     return {"s": rows[-EQ_LAST_N:], **({"s0": rows[:-EQ_LAST_N]} if len(rows) > EQ_LAST_N else {})}
 
 

@@ -177,10 +177,6 @@ class Store:
         of our orders, an expiring copy of a lasting item left out, over above (our buy limit); None: no such pair."""
         return F.credible_low(self._sellers(key, at, window_min).values(), above)
 
-    def cheapest(self, key, at, above, window_min=None):
-        """The cheapest of those offers (credible's) over above, or None (central_server.feed_cl's blend)."""
-        return min((p for p in self._sellers(key, at, window_min).values() if p > above), default=None)
-
     def _sellers(self, key, at, window_min=None):
         """{seller: their cheapest offer of this key} as credible counts them."""
         w = min(window_min or F.CL_ITEM_MIN, KEEP_MS // MIN) * MIN

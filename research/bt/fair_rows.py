@@ -10,7 +10,7 @@ The live fair's numbers (research/four_metrics/fair_table.py's recipe, its code 
 Groups: an item; an equipment copy its item + equip_feed.copy_key (a copy whose slots weren't read is left out).
 Quotes: unsold listings of each shop session's first read, our stores' left out (market_tape.quotes).
 
-    .venv/bin/python research/bt/fair_rows.py <out folder>
+    .venv/bin/python research/bt/fair_rows.py <out folder> [--window n]
 Writes <out>/fair_{items,equip}.npz: g, item, kind (0 other stackable, 1 scroll, 2 NX, 3 equipment), t (julian day),
 lp, m (the sale's mesos), S, Ns, ks, Q, Nq, kq, qage (S / Q NaN when none): research/premium/*.py read them.
 """
@@ -26,6 +26,18 @@ HALF_D, N_PER = 4.0, 8.0                    # (research/four_metrics/build.py: t
 SALES, QUOTES = (3.0, 20.0), (3.0, 50.0)
 ELEMS = 1_500_000                           # a chunk's rows x window (memory)
 BIG = 1000.0                                # days: more than the data's span
+WINDOW = "live"                             # the points a median reads: "live" max(6H, 20); "n" max(3, N) (--window n)
+
+
+def window(cnt, H, N):
+    """How many of the newest points the median reads: live max(6H, 20); "n" (owner, 2026-12-14: "why isn't it just N
+    and why isn't it just N's minimum of 3") max(3, N), cut at 20 H (a point 20 half-lives back weighs under a
+    millionth: the same median, a bounded window)."""
+    if WINDOW == "live":
+        n = np.floor(np.maximum(6 * H, 20))
+    else:
+        n = np.minimum(np.maximum(3, np.round(N)), np.ceil(20 * H))
+    return np.minimum(cnt, n).astype(np.int64)
 
 
 def side(g, t, lp):
@@ -35,10 +47,13 @@ def side(g, t, lp):
     n = len(g)
     new = np.ones(n, bool)
     new[1:] = g[1:] != g[:-1]
-    start = np.maximum.accumulate(np.where(new, np.arange(n), 0))
-    e = np.exp2((t - t[start]) / HALF_D)
-    C = np.cumsum(e)
-    return o, g, t, lp, (C - (C[start] - e[start])) / e
+    starts = np.flatnonzero(new)
+    ends = np.append(starts[1:], n)
+    N = np.ones(n)
+    for a, b in zip(starts[ends - starts > 1], ends[ends - starts > 1]):   # a sum per group: one sum over all groups
+        e = np.exp2((t[a:b] - t[a]) / HALF_D)                              # loses the small ones to rounding at a
+        N[a:b] = np.cumsum(e) / e                                          # short half-life (2026-12-14)
+    return o, g, t, lp, N
 
 
 def wmed_rows(lp, r, n, w):
@@ -53,9 +68,10 @@ def wmed_rows(lp, r, n, w):
     return vals[rows, o[rows, pos]]
 
 
-def line_at(lp, rows, H, cnt):
-    """The median before each of `rows` (positions in lp's order) at its own half-life H, over cnt points at most."""
-    n = np.minimum(cnt, np.floor(np.maximum(6 * H, 20))).astype(np.int64)
+def line_at(lp, rows, H, cnt, N, win=None):
+    """The median before each of `rows` (positions in lp's order) at its own half-life H, over (win or window)(cnt, H, N)
+    points."""
+    n = (win or window)(cnt, H, N)
     o = np.argsort(n, kind="stable")
     out = np.empty(len(rows), np.float32)
     a = 0
@@ -69,9 +85,9 @@ def line_at(lp, rows, H, cnt):
     return out
 
 
-def asof(g, t, lp, N, qg, qt, limits, t0):
+def asof(g, t, lp, N, qg, qt, limits, t0, per=N_PER, win=None):
     """Per query (group, time), from the side's rows strictly before it: (median, N faded to the time, count, days
-    since the group's first row)."""
+    since the group's first row). per: H = N / per inside limits; win: line_at's window (None: window)."""
     ug = np.unique(g)
     gi = np.searchsorted(ug, g)
     key = gi * BIG + (t - t0)
@@ -83,8 +99,8 @@ def asof(g, t, lp, N, qg, qt, limits, t0):
     med, Nn, age = np.full(len(qg), np.nan, np.float32), np.zeros(len(qg), np.float32), np.zeros(len(qg), np.float32)
     r = np.nonzero(cnt >= 1)[0]
     last = pos[r] - 1
-    H = np.clip(N[last] / N_PER, *limits)
-    med[r] = line_at(lp, pos[r], H, cnt[r])
+    H = np.clip(N[last] / per, *limits)
+    med[r] = line_at(lp, pos[r], H, cnt[r], N[last], win)
     Nn[r] = N[last] * 0.5 ** ((qt[r] - t[last]) / HALF_D)
     age[r] = qt[r] - t[first[r]]
     return med, Nn, cnt.astype(np.int32), age
@@ -127,8 +143,16 @@ def self_check():
     med, Nn, cnt, age = asof(sg, st, slp, N, np.array([7, 7, 7, 8, 9]), np.array([2.0, 6.0, 1.0, 4.0, 9.0]), SALES, 0.0)
     assert cnt.tolist() == [1, 4, 0, 0, 1] and med[0] == 1.0 and np.isnan(med[2]) and np.isnan(med[3])
     assert abs(Nn[1] - N[3] * 0.5 ** (1 / 4)) < 1e-6 and abs(age[1] - 5.0) < 1e-6
+    global HALF_D
+    old, HALF_D = HALF_D, 0.25          # a group after a long one at a short half-life: exact (was rounded away)
+    _, _, _, _, N2 = side(np.array([1] * 400 + [2, 2]), np.append(np.linspace(0, 35, 400), [10.0, 10.25]), np.zeros(402))
+    HALF_D = old
+    assert abs(N2[-1] - 1.5) < 1e-9 and abs(N2[-2] - 1.0) < 1e-12, N2[-2:]
     print("ok")
 
 
 if __name__ == "__main__":
+    if "--window" in sys.argv:
+        WINDOW = sys.argv.pop(sys.argv.index("--window") + 1)
+        sys.argv.remove("--window")
     self_check() if sys.argv[1] == "--check" else main(sys.argv[1])

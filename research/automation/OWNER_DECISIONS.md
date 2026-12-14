@@ -2257,3 +2257,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      the server never replaces its game_items with a list missing items it has (central_server.replace_reference). The
      buyer's own "no" before a trip (buyers.TURNED_DOWN: not worth a trip, not an item we buy, ...) is judged
      "not_tried", not "no_packets" (298 orders 12-07..12-14 counted as missed buys); re-judged.
+215. **The fair: the blend for every kind, N halving every day, sales H 2-10, C 20, no window (2026-12-14, HOME-1).**
+     Owner: "for proposed fair, i want equipment buy chance to use the 1 day as well. and i'll tune it accordingly";
+     "build this in. i want new fair to fully reflect this and push and merge when done". fair_formula: fair =
+     S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq), every kind (was: every kind but NX min(S, Q / premium), 164);
+     N each point 1 when new, halving every day (was 4); the sales median's half N / 8 inside 2-10 (was 3-20), the
+     quotes' 3-50 as before; each median reads the newest kept points, 60 sales / 300 quotes (was the newest
+     max(6 H, 20)); premiums 1.05 / 1.04 / 1.10 / 1.10 as before. Equipment's chance N (equip_feed) on the same 1-day
+     N. 207's separate list fair (the blend when the credible low and the cheapest offer are over the fair) gone: the
+     fair is the blend. Backtest (market tape, every sale of a traded item 11-10..12-14, mesos-weighted miss of the next
+     sale; research/bt/half_life_grid.py): 10.58% -> 10.14%; fitted on the first half of the days, scored on the
+     second, 11.06 -> 10.68%. The refresh's model four_fair_5: its state is rebuilt from the first sale with --whole
+     (the owner's word). The S-curves were fitted on the fair before: the owner tunes them.

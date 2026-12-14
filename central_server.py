@@ -1167,16 +1167,13 @@ FEED_CL = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "feed_cl.json"
 FEED_CL_S, FEED_CL_MAX_S = 300, 900
 
 
-def feed_cl(feed, now_ms, credible=None, cheapest=None):
+def feed_cl(feed, now_ms, credible=None):
     """The feed with each item's fair the lower of the formula's and its credible low as of now_ms (credible: key, at,
     over -> the credible low; LOWS.credible). An equipment row (its copies go by the equipment table) and an NX item
     (buy_rule.is_nx: a cash item, star sets not; owner, 2026-12-10 ~17:00: "NX has no credible low either ... its just fair + s-curve";
-    OWNER_DECISIONS 164) as they are. "list_fair", the stores' (owner, 2026-12-13, OWNER_DECISIONS 207: "you can do the
-    same for all items not just equipments"): with the credible low and the cheapest offer (cheapest: key, at, over ->
-    it; LOWS.cheapest) both over the formula's fair, the lower of the blend of the two medians (the feed's "blend") and the
-    credible low; the buyers' fair stays the formula's."""
+    OWNER_DECISIONS 164) as they are. (OWNER_DECISIONS 207's "list_fair", the blend over the lower of the two medians
+    when the credible low and the cheapest offer were both over it: none since the fair is the blend, 2026-12-14.)"""
     credible = credible or LOWS.credible
-    cheapest = cheapest or LOWS.cheapest
     rows, lower = [], 0
     for r in feed.get("items") or ():
         r = dict(r)
@@ -1189,12 +1186,10 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
             if cl is not None and cl < f:
                 r["fair"] = max(cl, r.get("fair_floor") or 0)
                 lower += r["fair"] < f
-            elif cl is not None and r.get("blend") and (cheapest(str(iid), now_ms, over) or 0) > f:
-                r["list_fair"] = min(r["blend"], cl)
         rows.append(r)
     meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
-                fair_rule="every item but NX: the lower of the formula's fair (fair_formula.fair_min) and the credible low of "
-                          "the hour, 15% band; NX: the formula's blend alone (owner, 2026-12-10)")
+                fair_rule="every item but NX: the lower of the formula's fair (fair_formula.fair, the blend) and the credible "
+                          "low of the hour, 15% band; NX: the formula's fair alone (owner, 2026-12-10)")
     return {"meta": meta, "items": rows}
 
 
@@ -5329,13 +5324,13 @@ def variants_list():
     if table is None:
         return None
     if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
-        kept = {}   # (the quotes kept of the groups under a quote N of 20: what their median read, variants.q_used; ~0.5 s)
+        kept = {}   # (the quotes kept of the groups under a quote N of 300: what their median read, variants.q_used)
         try:
             st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
             try:
                 for iid, groups in (table.get("items") or {}).items():
                     for vk, g in groups.items():
-                        if g.get("q") and (g.get("nq") or 0) < 20:
+                        if g.get("q") and (g.get("nq") or 0) < 300:   # (fair_formula.keep(QUOTES))
                             r = st.execute("SELECT json_array_length(pts) FROM quote WHERE key = ?", (f"{iid}|{vk}",)).fetchone()
                             if r:
                                 kept[f"{iid}|{vk}"] = r[0]
