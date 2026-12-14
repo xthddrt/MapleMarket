@@ -414,6 +414,25 @@ checks.append(("no orders: a sold slot the rule takes (slot 1) and an offer skip
                ([(o["slot"], o.get("no_order"), o.get("sold")) for o in sent], [r[0] for r in _logged], _logged8),
                ([(1, "sold before we read it", True), (3, None, None), (4, None, None),
                  (1, "fewer than 5 sales of the item known (4)", False)], [2, 3], [(0, 1, "fewer than 5 sales of the item known (4)")])))
+# as before the one pricing module (2026-12-14): a sold slot the rule takes by its price is a "sold before we read it" row
+# whatever the sales known; less than one bundle left of a stack is nothing to buy: no log line, nothing sent
+del sent[:]
+_logged = decide([dict(offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000), sold=1)], feed=TF8)
+_part = dict(offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 5 * 13_000, quantity=3), bundle_size=5)
+_logged += decide([_part], feed=TF)
+checks.append(("a sold slot of an item with 4 sales known: a \"sold before we read it\" row all the same; 3 left of a "
+               "5-bundle at a buy's price: nothing logged, nothing sent",
+               ([(o["slot"], o.get("no_order"), o.get("sold")) for o in sent], _logged),
+               ([(1, "sold before we read it", True)], [])))
+# an order sent as an NPC buy of something we trade that has no NPC price here: the item's own rule decides (not "not
+# an item we buy")
+_untradable, nx_trade.untradable = nx_trade.untradable, (lambda iid: False)
+checks.append(("order_units, purpose npc, a traded item without an NPC price here: its own rule",
+               (buyer.npc_price(RING) > 1,
+                buyer.order_units({"item_id": RING, "item_name": "Kitty Chat Ring", "price": 13_000, "bundle_size": 1,
+                                   "units": 1, "purpose": "npc"})),
+               (False, (1, "the rule buys it"))))
+nx_trade.untradable = _untradable
 orders.sends_orders, orders.send = (lambda: False), (lambda order: None)
 
 for name, got, want in checks:

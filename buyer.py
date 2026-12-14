@@ -179,9 +179,11 @@ def order_units(order):
         units, each = int(order.get("units") or order["bundle_size"]), order["price"] / order["bundle_size"]
         if npc_buy(iid, each, units):   # (an item we sell to an NPC: npc_buy)
             return units, "a buy to sell to an NPC"
-        return 0, (f"not a buy to sell to an NPC ({units} x {each:,.0f}, NPC {npc_price(iid):,})"
-                   if npc_price(iid) > 1 else
-                   "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)")
+        if npc_price(iid) > 1:
+            return 0, f"not a buy to sell to an NPC ({units} x {each:,.0f}, NPC {npc_price(iid):,})"
+        if not is_equip(iid) and not traded(iid):
+            return 0, "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)"
+        # (sent as an NPC buy of something we trade, and no NPC price for it here: the rule below)
     if iid is not None and sr.ITEM_IS_CASH.get(iid):
         import nx_trade
         if nx_trade.untradable(iid):
@@ -824,15 +826,14 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # THE RULE for an item (pricing.units): the whole offer of a stackable, one of anything else
             want, why, p = pricing.units(row, available, each, at_ms=now_ms)
             row, bid = dict(row, fair=p["list"]), p["bid"]   # (its fair, the order's too: our list price)
-            if not want and not p["sales_short"]:
-                if not gone:
-                    near_miss(it, slot, each, bid, row["fair"], why)
+            if not want and not p["sales_short"] or row["kind"] == "stackable" and available < it["bundle_size"]:
+                if not gone:   # (not a buy; or less than one bundle left of a stack: nothing to buy)
+                    near_miss(it, slot, each, bid, row["fair"], why or "less than one bundle left")
                 continue
             short = None if want else why   # (a buy but for the sales known: logged, and a "no order" row)
             units = (int(available // it["bundle_size"]) if row["kind"] == "stackable" else 1) * it["bundle_size"]
         if gone:
-            if not short:
-                no_order(it, first_slot, room, seller, row, units or available, "sold before we read it")
+            no_order(it, first_slot, room, seller, row, units or available, "sold before we read it")
             continue
         rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
                "seller": seller, "slot": slot, "item_id": it["item_id"], "name": it["item_name"],

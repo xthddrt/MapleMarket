@@ -2308,9 +2308,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The four items that are neither NX nor equipment and don't stack (two exchange coupons, two chairs; none
        bought) now take their kind's credible low like any Use or Etc item; the feed skipped them.
      - **The server is the one judge of every order**: it asks the same rule as the scraper at the price our store
-       would list at now (central_server._rule), cut included; refusal "skipped: not a buy at our list price". The
-       buyer asks it once more before the trip on its own feed (buyer.order_units), an NPC order by the NPC rule first
-       (an equipment copy's NPC orders were judged by the equipment rule: 2 of 3 turned down since 12-07).
+       would list at now (central_server._rule), cut included; refusal "skipped: not a buy at our list price". So a
+       PC on older code can no longer get an order through that the rule of the day refuses (12-14: 37 of 93 equipment
+       orders bought brought under the 80,000 set that morning, sent by scrapers not yet restarted). The buyer asks it
+       once more before the trip (buyer.order_units): an item on its own feed at the lower of its list fair and the
+       order's; an equipment copy at the list price the order carries (the cap, a new item's cut and the 80,000; the
+       chance is the server's); an NPC order by the NPC rule first (an equipment copy's NPC orders were judged by the
+       equipment rule: 2 of 3 turned down since 12-07).
      - **Every store plan lists at the same price**: a count, the NPC-or-store choice and the set-up all bring the
        server's lowest offers (store.plan_now).
      - After a server restart the offers the rule refused are no longer taken for bought (lows_start).
