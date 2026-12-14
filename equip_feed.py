@@ -41,7 +41,8 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
 # "lets choose 2+ identical sales with new fair and 60k minimum for fair as the equipment buying requirements. of course
 # 15k profit and excluding the ones in the list of not traded"; 3 before): in 14 days 5 buys from 2-sale groups made
 # +3.9M with no loser; 13 from 1-sale groups lost 7.5M net, the worst the highest fairs, so no fair floor saves them.
-IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 2, 5, 3, 10   # IDENT_MIN 2 since 2026-12-13 (owner: "lets reduce equipment to atleast 2
+IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10   # IDENT_MIN 3 again since 2026-12-14 (owner: "lets bring equipments back
+#   up to 3 identical sales minimum"; OWNER_DECISIONS 208); 2 from 2026-12-13 (owner: "lets reduce equipment to atleast 2
 #   identical sales from 3"; OWNER_DECISIONS 201; 3 before). (The other three were the fair
 # before 2026-12-07's, half every 5 sales and the 10th percentile of 3+ asks: only its replays in research/ read them)
 MIN_FAIR, CONS_N = 0, 10    # MIN_FAIR 0, no floor, since 2026-12-13 (owner: "lets remove minimum fair floors rule"; OWNER_DECISIONS 201); was
@@ -334,7 +335,7 @@ def self_check():
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None   # (3 others' sales: IDENT_MIN 3)
-    assert price(g, "a", "03")["n"] == 2 and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 left: IDENT_MIN 2; 1: under it)
+    assert price(g, "a", "03") is None and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 and 1 left: under IDENT_MIN 3)
     # a copy we hold whose stats never sold: the nearest group's fair (each stat over its spread), the lower of a tie
     item = {key_of({"WATK": 60}, 5): {"s": [[15_000, "a", "11"], [15_000, "b", "12"]], "a": []},
             key_of({"WATK": 64}, 6): {"s": [[90_000, "a", "21"]], "a": [[70_000, "c", "22"]]},

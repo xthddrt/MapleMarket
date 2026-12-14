@@ -2194,3 +2194,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      credible low when the credible low and the cheapest offer of the hour over our buy limit (low_offers.Store.cheapest)
      are both over the formula's fair; store.plan lists at it (then the 30-min list rule as before). The bids stay on
      the formula's fair. 206's hold and its "reviewed" config removed. Not replayed for items.
+208. **Equipment again needs 3 identical sales and 80,000 a copy (2026-12-14 ~07:30 CST, HOME-2).** Owner, after asking
+     whether we buy too much equipment against NX, scrolls and Etc: "lets bring equipments back up to 3 identical sales
+     minimum and have it raised to 80k min profit". equip_feed.IDENT_MIN 2 -> 3 (201's 3 back; the equipment fair's
+     first sales left out with it) and buy_rule.MIN_PROFIT_TOP 40,000 -> 80,000 (star sets stay with equipment, as in
+     199 and 201). In the week 12-07..12-14 equipment was the best kind (434 lots, 61.7M paid, 99.4M realized, 85% sold, a
+     median 6.5 h to sale) and NX the one piling up (286 units not on the hold list, 209 never listed: the store lists
+     NX last); the 40-80k copies were 75 lots, 2.0M paid, 2.5M realized, 10.6k profit a store hour (NX 15k, scrolls
+     38.6k). Since 201, 16 copies of 2-4 identical sales were bought (6.1M), their last identical sale ~9-10 days before.
+     The Buyers tab's text with them (a server deploy); every PC's scrapers and traders judge offers and orders with
+     them from their next start.

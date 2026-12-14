@@ -61,11 +61,12 @@ check("... under the old count at fair (0.97 x fair - price)", BR.list_profit(47
 # ~17:00, decision 163: "minimum profit needed per trip (by trip i mean per unit, so for stackable 1 unit is 1) ... 25k
 # for NX, 50k for Scrolls and ETC and all others, 100k+ for Equipments and Stars"): by list_profit, so it follows LIST_AT
 M = BR.MIN_PROFIT
-check("MIN_PROFIT 20,000, MIN_PROFIT_NX 10,000, MIN_PROFIT_TOP 40,000 (equipment, star sets; bullets and scrolls the 20,000; "
-      "owner, 2026-12-13, decision 201: \"10k, 20k, 40k nx, scrolls/etc/others, equips\")",
+check("MIN_PROFIT 20,000, MIN_PROFIT_NX 10,000, MIN_PROFIT_TOP 80,000 (equipment, star sets; bullets and scrolls the 20,000; "
+      "owner, 2026-12-13, decision 201: \"10k, 20k, 40k nx, scrolls/etc/others, equips\"; 2026-12-14, decision 208: "
+      "\"have it raised to 80k min profit\")",
       (M, BR.MIN_PROFIT_NX, BR.MIN_PROFIT_TOP, BR.min_profit(), BR.min_profit(nx=True), BR.min_profit(equip=True),
        BR.min_profit(item_id=2070005), BR.min_profit(item_id=2330000), BR.min_profit(item_id=2040000)),
-      (20_000, 10_000, 40_000, 20_000, 10_000, 40_000, 40_000, 20_000, 20_000))
+      (20_000, 10_000, 80_000, 20_000, 10_000, 80_000, 80_000, 20_000, 20_000))
 F, P = 100_000, 40_000   # (a scroll at fair 100,000 bought at 40,000: one unit brings ~57k, a buy)
 one = BR.list_profit(F, P)
 check("one unit bringing MIN_PROFIT+ at our list: a buy, all its units", (one >= M, BR.units_trigger(MF, True, 3, F, P, 4e6)),
