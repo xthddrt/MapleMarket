@@ -3,12 +3,13 @@ expecting some sort of build out for each point in time there are 3 more additio
 now, lowest ask in the last 30min and lowest ask in the last 60min. and we can build off that"; later that day: "lets
 remove the 10min, lets just keep 30min and 60min").
 
-  the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most LINE x the
-                  lowest other offer of the last LINE_WINDOW (60) minutes (over_line); none known: bought as now
-  the list price  list_rule.py on the selling PCs, through POST /api/lows
-  the fair        an item's credible low of the hour (Store.credible; fair_formula.credible_low): the server's feed
-                  lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10):
-                  the stores' list fair, the buyers' bid on it (buy_rule.trigger_fair; OWNER_DECISIONS 212) and the line
+  the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most
+                  pricing.BUY_LINE x the lowest other offer of the last hour (over_line); none known: bought as now
+  the list price  pricing.cut on the selling PCs (through POST /api/lows) and in the server's order check
+  the fair        an item's credible low of the hour (Store.credible; pricing.credible_low): the server's feed
+                  lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
+The rules and their numbers are pricing.py's (one window for all three, pricing.OFFERS_MIN, since 2026-12-14); this
+file holds the offers.
 
 An offer: an unsold listing (sold 0, a price) of another seller's shop, EVERY read of it (a later read is fresh proof
 it still stands; so the count beside a price is offers read: one listing read by two passes counts twice), counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it
@@ -23,7 +24,8 @@ the PC's and the server's clocks and the order's few seconds); one read later st
 An expiring copy is left out once the item was seen without an expiry (the last hour at a server start, then every
 scan): shortcut: right after a restart one may count until then, which only makes both rules more careful; read the
 fair's own list (sales_fair's meta "perm") if that ever shows.
-Windows: read in the last 30 and 60 minutes before the moment asked about.
+Windows: read in the last 30 and 60 minutes before the moment asked about (the 30: only a store on the code before
+2026-12-14 still lists by it; to go once every PC is past it).
 
 Why in memory and not a job on the database: the star crash of 2026-12-08 came in steps minutes apart (five Steely at
 17.0M at 18:26, one at 14.5M at 18:29); the line holds only if the first are known when the next is judged. Counted 5
@@ -38,18 +40,13 @@ import threading
 from collections import deque
 
 import fair_formula as F
+import pricing
 import trade_items
 
 MIN = 60_000
 KEEP_MS = 60 * MIN
 WINDOWS = (("30", 30), ("60", 60))   # (name, minutes; owner, 2026-12-09: "lets just keep 30min and 60min")
-LINE = 0.875           # the buy line, 12.5% under (owner, 2026-12-10 ~20:30 CST: "lets set it to .125 instead of .2 and 60 min
-                       # we'll still keep", decision 176; 20% for an hour that evening, decision 174; 12.5% from 2026-12-09
-                       # late, "lets set the discount needed to be at .125"; 15% before: OWNER_DECISIONS 117). No floor: an
-                       # order the line refuses keeps its offer in the low, so asks falling in steps under 12.5% walk it
-                       # down for the hour (owner, 2026-12-10: "no i like this")
-LINE_WINDOW = "60"     # (owner, 2026-12-10: "and extend it to 60min", decision 174, kept by 176; 30 from 2026-12-09, "ok so
-                       # lets use plain 30min")
+LINE_WINDOW = str(pricing.OFFERS_MIN)   # the window the buy line and the list cut read, as lows() names it ("60")
 SWEEP_EVERY = 500      # scans between two clean-ups of what has aged out
 TAKE_SLACK_MS = 2 * MIN
 
@@ -74,12 +71,18 @@ def key_of(item_id, stats=None, equip=False):
     return None if ck is None else f"{int(item_id)}|{ck}"
 
 
-def over_line(price, lows, line=LINE):
-    """True when the buy line refuses this price each: over line x the lowest other offer of the last LINE_WINDOW minutes.
-    lows: Store.lows' answer. No such offer: False (bought as now; owner, 2026-12-09: "buy now, when nothing to compare
-    against")."""
-    low = lows.get(LINE_WINDOW)
-    return bool(low) and price > line * low[0]
+def low_of(lows):
+    """The lowest other offer of the last pricing.OFFERS_MIN minutes in Store.lows' answer (price each), or None."""
+    low = (lows or {}).get(LINE_WINDOW)
+    return low[0] if low else None
+
+
+def over_line(price, lows):
+    """True when the buy line refuses this price each (pricing.over_line: 12.5% under the lowest other offer of the last
+    hour; owner, 2026-12-10, OWNER_DECISIONS 176). lows: Store.lows' answer. No such offer: False (bought as now; owner,
+    2026-12-09: "buy now, when nothing to compare against"). No floor: an order the line refuses keeps its offer in the
+    low, so asks falling in steps under 12.5% walk it down for the hour (owner, 2026-12-10: "no i like this")."""
+    return pricing.over_line(price, low_of(lows))
 
 
 def _who(seller_id, seller):
@@ -172,10 +175,10 @@ class Store:
         return {name: (b if b[1] else None) for (name, _), b in zip(WINDOWS, best)}
 
     def credible(self, key, at, above, window_min=None):
-        """The credible low of this key as of at (fair_formula.credible_low): each other seller's cheapest offer read in
-        the last window_min minutes (fair_formula.CL_ITEM_MIN; at most KEEP_MS), not read sold since, not taken by one
-        of our orders, an expiring copy of a lasting item left out, over above (our buy limit); None: no such pair."""
-        return F.credible_low(self._sellers(key, at, window_min).values(), above)
+        """The credible low of this key as of at (pricing.credible_low): each other seller's cheapest offer read in
+        the last window_min minutes (pricing.OFFERS_MIN; at most KEEP_MS), not read sold since, not taken by one
+        of our orders, an expiring copy of a lasting item left out, over above (pricing.bargain); None: no such pair."""
+        return pricing.credible_low(self._sellers(key, at, window_min).values(), above)
 
     def cheapest(self, key, at, above, window_min=None):
         """The cheapest of those offers (credible's) over above, or None (central_server.feed_cl's blend)."""
@@ -183,7 +186,7 @@ class Store:
 
     def _sellers(self, key, at, window_min=None):
         """{seller: their cheapest offer of this key} as credible counts them."""
-        w = min(window_min or F.CL_ITEM_MIN, KEEP_MS // MIN) * MIN
+        w = min(window_min or pricing.OFFERS_MIN, KEEP_MS // MIN) * MIN
         best = {}
         with self.lock:
             q = self.by.get(key)

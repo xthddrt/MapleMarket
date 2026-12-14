@@ -59,6 +59,7 @@ for _p in (HERE, REPO):
         sys.path.insert(0, _p)
 import equip_feed as EF  # noqa: E402
 import fair_formula as F  # noqa: E402
+import pricing as P  # noqa: E402  (each kind's fair rule and premium, the credible low)
 import trade_items  # noqa: E402
 from fair_item import line_since  # noqa: E402,F401  (deviation.py reads an item's line with it)
 from trade_items import RECHARGE  # noqa: E402
@@ -176,10 +177,10 @@ def new_group(first):
 
 def fair_at(g, q, prem, now, kind=None):
     """The group's fair (log) as of now: fair_formula's on its sales median and N and its quote side q ([median, N, N's
-    time], None: no quotes), prem its kind's premium. kind (fair_formula.kind): its kind's rule (fair_formula.fair_of:
-    NX the blend, every other kind the lower of the two medians, owner 2026-12-10); None: the blend on prem (research)."""
+    time], None: no quotes), prem its kind's premium. kind (pricing.fair_kind): its kind's rule (pricing.fair: NX the
+    blend, every other kind the lower of the two medians, owner 2026-12-10); None: the blend on prem (research)."""
     s, ns, qm, nq = g["S"], F.n_at(g["N"], g["Nt"], now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0
-    return F.fair_of(kind, s, ns, qm, nq) if kind is not None else F.fair(s, ns, qm, nq, prem)
+    return P.fair(kind, s, ns, qm, nq) if kind is not None else F.fair(s, ns, qm, nq, prem)
 
 
 def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None):
@@ -367,8 +368,8 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
     one = same_item(db, groups)   # (an NX id's sales and quotes: its item's)
-    fkind = lambda item: F.kind(item, *gi.get(item, (None, None, None))[1:])   # noqa: E731  (the fair's kind)
-    premium = lambda item: F.PREMIUM[fkind(item)]   # noqa: E731
+    fkind = lambda item: P.fair_kind(item, *gi.get(item, (None, None, None))[1:])   # noqa: E731  (the fair's kind)
+    premium = lambda item: P.KINDS[fkind(item)]["premium"]   # noqa: E731
     # the items seen listed without an expiry: their copies with one are another product (left out)
     perm = set(meta(st, "perm", []))
     last_listing = (db.execute("SELECT MAX(id) FROM listings").fetchone()[0] if upto_scan is None else
@@ -528,13 +529,13 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             # CL_EQUIP_H hours not seen sold, each seller's cheapest, over our buy limit on the formula's fair (the group
             # as priced before "cl"); equip_feed.price takes the lower of it and the formula's fair
             p = EF.price(e, None, None, now_ms=now, min_n=1) if c else None
-            cl = p and F.credible_low([x for x in c if x <= p["s_med"] * EF.ASK_MAX], p["bid"])
+            cl = p and P.credible_low([x for x in c if x <= p["s_med"] * EF.ASK_MAX], p["line0"])
             if cl:
                 e["cl"] = round(cl)
     del asks
     t_asks = time.time() - t1
     _write_json(os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
-        "meta": {"snapshot_ms": snap, "generated_ms": gen, "curve": EF.CURVE, "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N,
+        "meta": {"snapshot_ms": snap, "generated_ms": gen, "rule": P.describe(),
                  "last_n": EQ_LAST_N, "fair_model": FAIR_MODEL}, "items": eq})
     log(f"sales fair: {n:,} new sales and {nq:,} new quotes, {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment "
         f"groups ({n_asks:,} new listings of copies, {t_asks:.1f} s) in {time.time() - t0:.1f} s")
@@ -598,7 +599,7 @@ def asks_of(st):
     the ask table has: w the group's copies read in the last STOOD_D days (not seen sold; our own stores' left out: no
     offer to us), each seller's cheapest, 3 sellers (the buyer leaves out the offering seller's and the offered copy's, so
     3 cover it); a its copies read in the last LIVE_H hours (our own too: a real offer buyers pick from); c the prices of
-    the copies read in the last fair_formula.CL_EQUIP_H hours, each other seller's cheapest (the credible low's).
+    the copies read in the last 24 hours (pricing.KINDS, equipment's "offers"), each other seller's cheapest (the credible low's).
     shortcut: a copy counts as listed now if read in the last LIVE_H hours, not if in its shop's latest reading
     (equip.py's); a copy taken down shows as a sale and leaves anyway."""
     now, out = meta(st, "ask_now", 0), {}
@@ -607,7 +608,7 @@ def asks_of(st):
         a, w, c = out.setdefault(f"{item}|{ck}", ([], {}, {}))
         if seller not in trade_items.OUR_SELLERS:
             w.setdefault(seller, [round(price), seller, serial])
-            if t >= now - F.CL_EQUIP_H * 3_600_000:
+            if t >= now - P.KINDS["Equipment"]["offers"] * 60_000:
                 c.setdefault(seller, round(price))
         if t >= now - LIVE_H * 3_600_000:
             a.append([round(price), seller, serial])

@@ -64,9 +64,8 @@ import buyers          # noqa: E402  (the Buyers tab)
 import variants        # noqa: E402  (the Variants tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
-import buy_rule        # noqa: E402  (feed_cl: our buy limit, over which an offer counts for the credible low)
-import list_rule       # noqa: E402  (the stores' 30-minute offer cut: _list_cut)
-import equip_feed      # noqa: E402  (an equipment copy's list price and chance: _list_cut)
+import pricing         # noqa: E402  (the five steps every item is priced by: feed_cl's step 2, _rule's steps 3 and 4)
+import equip_feed      # noqa: E402  (an equipment copy's steps: _rule)
 import market_rows     # noqa: E402  (/api/rows: any window's scans, listings and sales, streamed)
 
 DB_PATH = os.environ["MARKET_DB"]
@@ -1031,7 +1030,7 @@ ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_
 
 
 # ---------- the lowest other offers of the last hour (low_offers.py; owner, 2026-12-09) ----------
-# One number for two rules: the buy line here (_judge_order) and the stores' list price (POST /api/lows; list_rule.py).
+# One number for two rules: the buy line here (_judge_order) and the stores' list price (POST /api/lows; pricing.cut).
 LOWS = low_offers.Store()
 LOW_EQUIP = set()   # regular equipment, _equip_ids() as last read (_low_equip): its offers and orders go by the copy,
 #                     not the item; a plain set, so an order never waits for the big database. Empty (game_items not
@@ -1111,7 +1110,10 @@ def lows_start():
             took = ops().execute(
                 "SELECT created_at, seller_id, seller, item_id, price, bundle_size, low_key FROM buy_orders WHERE id > "
                 "(SELECT MAX(id) FROM buy_orders) - 2000 AND julianday(created_at) > julianday('now') - ? AND "
-                "(result IS NULL OR result NOT LIKE 'skipped: over the line%')", (low_offers.KEEP_MS / 86_400_000,)).fetchall()
+                "(result IS NULL OR (result NOT LIKE 'skipped: over the line%' AND result NOT LIKE 'skipped: over the bid at our cut list%' "
+                "AND result NOT LIKE 'skipped: not a buy at our list price%'))", (low_offers.KEEP_MS / 86_400_000,)).fetchall()   # (an
+        #  order the line or the rule refused here never took its offer: _judge_order; before 2026-12-14 the rule's
+        #  refusals were taken again at a restart, the lowest offers an hour too high)
         for at, seller_id, seller, *o in took:
             key, each = _order_key(dict(zip(("item_id", "price", "bundle_size", "low_key"), o)))
             if key is not None and _ms(at) is not None:
@@ -1156,45 +1158,45 @@ def post_lows(body):
 
 
 # ---------- the fair: the lower of the formula's and the credible low (owner, 2026-12-10) ----------
-# The refresh writes the formula's feed (FEED_RAW, every 15 min); every FEED_CL_S this rewrites it with each item's fair
-# at the lower of the formula's and its credible low of the hour (LOWS.credible over our buy limit on the formula's fair:
-# fair_formula.credible_low, 15% band), keeping "fair_formula" and "cl" beside it; an NX item (buy_rule.is_nx) has no
-# credible low since 2026-12-10 ~17:00 (OWNER_DECISIONS 164), so its floor ("fair_floor", the palette coupon's / 5; it
-# only ever held a credible low up) no longer comes in. /api/feed, the claims' prices (with_prices) and the Buyers tab read it (_feed_path): the
-# buyers buy and the stores list on that fair. Missing or older than FEED_CL_MAX_S (the loop stopped): the formula's.
+# The refresh writes the formula's feed (FEED_RAW, every 15 min: step 1); every FEED_CL_S this rewrites it with step 2
+# (pricing.list_fair on the hour's offers in LOWS), keeping "fair_formula" and "cl" beside it. /api/feed, the claims'
+# prices (with_prices) and the Buyers tab read it (_feed_path): the buyers buy and the stores list on that fair. Missing
+# or older than FEED_CL_MAX_S (the loop stopped): the formula's.
 FEED_RAW = os.path.join(ROOT, "feed_web", "items.json")
 FEED_CL = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "feed_cl.json")
 FEED_CL_S, FEED_CL_MAX_S = 300, 900
 
 
 def feed_cl(feed, now_ms, credible=None, cheapest=None):
-    """The feed with each item's fair the lower of the formula's and its credible low as of now_ms (credible: key, at,
-    over -> the credible low; LOWS.credible). An equipment row (its copies go by the equipment table) and an NX item
-    (buy_rule.is_nx: a cash item, star sets not; owner, 2026-12-10 ~17:00: "NX has no credible low either ... its just fair + s-curve";
-    OWNER_DECISIONS 164) as they are. "list_fair", the stores' (owner, 2026-12-13, OWNER_DECISIONS 207: "you can do the
-    same for all items not just equipments"): with the credible low and the cheapest offer (cheapest: key, at, over ->
-    it; LOWS.cheapest) both over the formula's fair, the lower of the blend of the two medians (the feed's "blend") and the
-    credible low; the buyers' fair stays the formula's."""
+    """The feed after step 2 as of now_ms (pricing.list_fair): each item's "fair" the lower of the formula's and its
+    credible low (credible: key, at, over -> the credible low; LOWS.credible), and "list_fair", the stores' and the
+    bid's, when the credible low and the cheapest other offer (cheapest: key, at, over -> it; LOWS.cheapest) are both
+    over the formula's fair: the lower of the blend of the two medians (the feed's "blend") and the credible low (owner,
+    2026-12-13; OWNER_DECISIONS 207). `over`: pricing.bargain, the price at or under which an offer is a bargain. An
+    equipment row as it is (its copies go by the equipment table, equip_feed.price); a kind other sellers' offers never
+    move (NX: pricing.KINDS) as it is."""
     credible = credible or LOWS.credible
     cheapest = cheapest or LOWS.cheapest
     rows, lower = [], 0
     for r in feed.get("items") or ():
         r = dict(r)
-        f = r.get("fair")
-        if f and r.get("item_id") is not None and r.get("kind") != "equip piece" and not buy_rule.is_nx(r):
+        f, k = r.get("fair"), pricing.kind_of(r)
+        if f and r.get("item_id") is not None and k != "Equipment" and pricing.KINDS[k]["offers"] is not None:
             iid = int(r["item_id"])
-            over = buy_rule.s_share(r.get("kind") == "stackable", f, iid) * f
-            cl = credible(str(iid), now_ms, over)
+            over = pricing.bargain(k, f)
+            cl = credible(str(iid), now_ms, over)   # (the last pricing.OFFERS_MIN minutes: every item kind's window)
+            lf = pricing.list_fair(k, f, r.get("blend"), cl,
+                                   cheapest(str(iid), now_ms, over) if cl is not None and cl >= f and r.get("blend") else None)
             r["fair_formula"], r["cl"] = f, cl
-            if cl is not None and cl < f:
-                r["fair"] = max(cl, r.get("fair_floor") or 0)
-                lower += r["fair"] < f
-            elif cl is not None and r.get("blend") and (cheapest(str(iid), now_ms, over) or 0) > f:
-                r["list_fair"] = min(r["blend"], cl)
+            if lf < f:
+                r["fair"] = lf
+                lower += 1
+            elif lf > f:
+                r["list_fair"] = lf
         rows.append(r)
     meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
-                fair_rule="every item but NX: the lower of the formula's fair (fair_formula.fair_min) and the credible low of "
-                          "the hour, 15% band; NX: the formula's blend alone (owner, 2026-12-10)")
+                fair_rule="every item but NX: the lower of the formula's fair and the credible low of the hour, 15% band; "
+                          "NX: the formula's blend alone (pricing.py)")
     return {"meta": meta, "items": rows}
 
 
@@ -1227,11 +1229,11 @@ def feed_cl_loop():
 
 
 def _judge_order(row):
-    """A new order beside the lowest other offers: (the numbers kept on it or None, the result that closes it or None).
-    The line (low_offers.over_line: 12.5% under the lowest other offer of the last 60 minutes; owner, 2026-12-10) refuses
-    only while LOW_LINE_ON exists; without it the verdict is only written ("over"). Not judged: an order bought for an
-    NPC; one without a key (_order_key). An order let through takes its offer out of the others' "lowest" (it is ours
-    now)."""
+    """A new order judged by the server, the one judge of every PC's orders: (the numbers kept on it or None, the result
+    that closes it or None). Step 5, the buy line (low_offers.over_line: 12.5% under the lowest other offer of the last
+    60 minutes; owner, 2026-12-10), refuses only while LOW_LINE_ON exists; without it the verdict is only written
+    ("over"). Then steps 3 and 4 (_rule). Not judged: an order bought for an NPC; one without a key (_order_key). An
+    order let through takes its offer out of the others' "lowest" (it is ours now)."""
     key, each = _order_key(row)
     if key is None:
         return None, None
@@ -1240,66 +1242,50 @@ def _judge_order(row):
     over = row["purpose"] != "npc" and low_offers.over_line(each, lows)
     lows.update(at=now, scans_30=LOWS.scans_30(now), each=each, over=over, on=os.path.exists(LOW_LINE_ON))
     if over and lows["on"]:
-        low = lows[low_offers.LINE_WINDOW][0]
+        low = low_offers.low_of(lows)
         return lows, (f"skipped: over the line: {each:,.0f} each is {each / low:.2f} of the lowest other offer of the "
                       f"last {low_offers.LINE_WINDOW} min, {low:,.0f}")
     if row["purpose"] != "npc":
-        why = _list_cut(row, key, each, lows, now)
+        why, lp = _rule(row, key, each, lows, now)
         if why:
             return lows, why
-        if lows.get("list"):   # (still a buy: the order's fair and profit at the price our store will list it at)
-            row["fair"] = lows["list"]
-            row["expected_profit"] = round(buy_rule.list_profit(lows["list"], each, int(row["units"] or 1)))
+        if lp:   # (the order's fair and profit: the price our store will list it at)
+            row["fair"] = round(lp, 1)
+            row["expected_profit"] = round(pricing.profit(lp, each, int(row["units"] or 1)))
     LOWS.take(now, row["seller_id"], row["seller"], key, each)
     return lows, None
 
 
-def _list_cut(row, key, each, lows, now):
-    """The buy rule asked again at the price our store would list this at now: our list fair cut by the stores' rule
-    (list_rule.target: another seller's offer under it in the last 30 minutes, 2.5% to 5% under; NX never), so the bid
-    and the profit stand on what the store really lists at (owner, 2026-12-14: "whatever the store lists thats the list
-    price and we should accurately use that for our buy trigger. so all logic flow that way"; OWNER_DECISIONS 213). The
-    sending PC decided on the list fair before the cut; only the server holds the 30 minutes of every PC's reads. When the
-    cut applies, lows["list"] is the cut list price and lows["cut"] whether the bid on it refuses the offer; returns why it
-    refuses, or None. An equipment copy: its list price and chance from the buyers' table (equip_feed.price), the bid on
-    the cut price x chance; an item: the feed's row (trigger_fair, units_trigger) on it."""
-    low = lows.get(list_rule.WINDOW)
-    if list_rule.MODE != "on" or not low:
-        return None
-    low, iid = low[0], int(row["item_id"])
-    share = buy_rule.SHOP_SHARE if row.get("purpose") == "shop" else 1.0
+def _rule(row, key, each, lows, now):
+    """THE BUY DECISION asked by the server at the price our store would list this at now (owner, 2026-12-14: "whatever
+    the store lists thats the list price and we should accurately use that for our buy trigger. so all logic flow that
+    way"; OWNER_DECISIONS 213): the same functions the scraper decided by (pricing.units for an item's feed row,
+    equip_feed.decide_key for a copy on the buyers' table), with what only the server holds, the lowest other offer of
+    every PC's last 60 minutes (step 3's cut). Returns (why it refuses or None, the list price it judged on or None:
+    nothing to judge by, no feed row or no group for it, the sending PC's decision stands). lows["list"]: the list price
+    when the cut lowered it; lows["cut"]: whether the rule refused."""
+    low, iid = low_offers.low_of(lows), int(row["item_id"])
     frow = _feed_load()["rows"].get(iid)
     if "|" in key:
-        group = (((_equip_table() or {}).get("items") or {}).get(str(iid)) or {}).get(key.split("|", 1)[1])
-        p = equip_feed.price(group, row.get("seller"), row.get("serial"), now_ms=now) if group else None
+        ok, why, p = equip_feed.decide_key(_equip_table() or {}, iid, key.split("|", 1)[1], each, row.get("seller"),
+                                            row.get("serial"), now_ms=now, first_seen_ms=(frow or {}).get("first_seen_ms"),
+                                            low=low)
         if p is None:
-            return None
-        lf = p["sell"]
-        cut = list_rule.target(lf, low)[0]
-        if not lf or cut >= lf:
-            return None
-        new = buy_rule.new_share("Equipment", (frow or {}).get("first_seen_ms"), now)
-        base = cut * p["chance"]
-        bid = equip_feed.share(base) * base * new if base > 0 else 0.0
-        ok = each <= bid and buy_rule.lot_pays(False, cut * new, each, equip=True, share=share)
+            return None, None
+        lf, lp = p["sell"], p["list"]
     else:
-        if frow is None:
-            return None
-        lf = buy_rule.list_fair(frow)
-        nx = buy_rule.is_nx(frow)
-        cut = list_rule.target(lf, low, nx)[0]
-        if not lf or cut >= lf:
-            return None
-        stackable = frow.get("kind") == "stackable"
-        tf = buy_rule.trigger_fair(dict(frow, list_fair=cut), now)
-        bid = buy_rule.limit_price(None, stackable, tf, None, item_id=iid)
-        ok = buy_rule.units_trigger(None, stackable, int(row.get("units") or row.get("bundle_size") or 1), tf, each,
-                                    None, item_id=iid, nx=nx, share=share) > 0
-    lows.update(list=round(cut, 1), cut=not ok)
+        if frow is None or pricing.kind_of(frow) == "Equipment":
+            return None, None
+        n, why, p = pricing.units(frow, int(row.get("units") or row.get("bundle_size") or 1), each, low, now)
+        ok, lf, lp = n > 0, pricing.row_list_fair(frow), p["list"]
+    if lp and lf and lp < lf:
+        lows["list"] = round(lp, 1)
+    lows["cut"] = not ok
     if ok:
-        return None
-    return (f"skipped: over the bid at our cut list price: {each:,.0f} each, bid {bid:,.0f} on our list price "
-            f"{cut:,.0f} ({lf:,.0f} before the cut: another seller's offer of {low:,.0f} in the last {list_rule.WINDOW} min)")
+        return None, lp
+    return (f"skipped: not a buy at our list price: {why}; {each:,.0f} each, our list price {lp:,.0f}"
+            + (f" ({lf:,.0f} before the cut: another seller's offer of {low:,.0f} in the last {low_offers.LINE_WINDOW} min)"
+               if lp < lf else "")), lp
 
 
 def _judge_no_order(o):
@@ -1317,7 +1303,7 @@ def _judge_no_order(o):
     lows = LOWS.lows(key, now, row["seller_id"], row["seller"])
     lows.update(at=now, scans_30=LOWS.scans_30(now), each=each, over=low_offers.over_line(each, lows),
                 on=os.path.exists(LOW_LINE_ON))
-    _list_cut(dict(row, units=o.get("units"), serial=o.get("serial")), key, each, lows, now)   # (lows "list" / "cut")
+    _rule(dict(row, units=o.get("units"), serial=o.get("serial")), key, each, lows, now)   # (lows "list" / "cut")
     return lows
 
 
@@ -3919,7 +3905,7 @@ _FEED_CACHE = {"mtime": None, "fair": {}}
 
 
 def _feed_fair():
-    """{item_id: our list price (buy_rule.list_fair)} from the published feed (cached until the file changes); {} without one."""
+    """{item_id: our list fair (pricing.row_list_fair)} from the published feed (cached until the file changes); {} without one."""
     return _feed_load()["fair"]
 
 
@@ -3936,7 +3922,7 @@ def _feed_load():
             d = json.load(fh)
         _FEED_CACHE["items"] = d["items"]
         _FEED_CACHE["rows"] = {int(r["item_id"]): r for r in d["items"] if r.get("item_id") is not None}
-        _FEED_CACHE["fair"] = {i: float(buy_rule.list_fair(r) or 0.0) for i, r in _FEED_CACHE["rows"].items()}   # (our
+        _FEED_CACHE["fair"] = {i: float(pricing.row_list_fair(r) or 0.0) for i, r in _FEED_CACHE["rows"].items()}   # (our
         #  list price, the Buyers tab's and the stock's fair: owner, 2026-12-14, "the fair column in the buyers tab should
         #  always reflect what the actual listed price would be on immediate list"; OWNER_DECISIONS 212)
         _FEED_CACHE["snapshot_ms"] = (d.get("meta") or {}).get("snapshot_ms")

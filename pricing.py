@@ -1,0 +1,326 @@
+"""THE PRICES. Every item goes through the same five steps; a kind differs only in its numbers, and every such number is
+in one table, KINDS (owner, 2026-12-14: "i want to try to simplify the logic as there are alot of moving parts and each
+category is slightly different ... consolidation that makes sense and logically is correct while maintaining maximum
+simplicity"; OWNER_DECISIONS 215; research/pricing_review).
+
+  1. fair         fair()        the lower of the sales median and the quote median over the kind's premium; NX: the blend
+                                of the two (fair_formula.py holds the medians and the two formulas)
+  2. list fair    list_fair()   the credible low when it is under fair; the blend when the credible low and the cheapest
+                                other offer are both over fair; else fair. NX: fair as it is
+  3. list price   cut()         the list fair, or 2.5% to 5% under it when another seller offered it for less in the
+                                last OFFERS_MIN minutes (NX never); store_price() rounds it for the store
+  4. bid          bid()         the most we pay for one unit: the lower of cap x the list price (x the chance it sells,
+                                an equipment copy's) and what leaves the kind's minimum profit after the fee; a new
+                                item's list price cut first (new_share)
+  5. buy line     over_line()   never over BUY_LINE x the lowest other offer of the last OFFERS_MIN minutes
+
+"Another seller's offer" is one we would not buy ourselves: an offer at or under cap x fair (bargain()) is a bargain, no
+price to go by. The server's feed does steps 1 and 2 for items (research/lean, central_server.feed_cl); equip_feed.price
+does them for an equipment copy (same item, stats and slots left); the scraper, the server's order check and the buyer
+all ask step 4 here, and the store lists at step 3. The owner's numbers change only at the owner's word.
+
+Standard library only: no game, no network.
+
+    python pricing.py      its self-check
+"""
+import fair_formula as F
+
+FEE = 0.03            # the market's fee on a sale
+OFFERS_MIN = 60       # every rule that reads other sellers' offers reads the last 60 minutes (owner, 2026-12-14: "One
+#                       window for the offer rules looks good, lets do 60min for everything"; the list cut read 30 until
+#                       then); an equipment copy's credible low alone reads longer (its KINDS row: identical copies are rare)
+CL_BAND = 0.15        # the credible low: the cheapest other offer with another within 15% over it (OWNER_DECISIONS 164)
+LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # the list cut: 2.5% under an offer below our list fair, never more than 5%
+#                                             (owner, 2026-12-09 and 12-10; OWNER_DECISIONS 118, 135)
+BUY_LINE = 0.875      # the buy line: 12.5% under the lowest other offer (owner, 2026-12-10; OWNER_DECISIONS 176)
+NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
+NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
+
+# THE TABLE: every number that differs by kind.
+#   fair        "lower": min(sales median, quote median / premium); "blend": S^w x (Q / premium)^(1 - w) (fair_formula)
+#   premium     how far the kind's quotes run over its next sale (owner, 2026-12-09: "1.05 1.04 1.1 1.1")
+#   offers      the minutes of other sellers' offers its credible low reads; None: other sellers' offers never move its
+#               list price (NX: no credible low and no list cut; owner, 2026-12-10 and 12-11; OWNER_DECISIONS 164, 195)
+#   cap         the bid is never over this x the list price (owner: 0.80 since 2026-10-14, equipment 0.75 since 12-13)
+#   chance      True: the bid also x the chance the copy sells, N / (N + 1) (equip_feed.price; owner, 2026-12-13)
+#   min_profit  what one unit must bring at our list price, the fee taken (owner, 2026-12-13 and 12-14: 10,000 NX, 20,000
+#               scrolls and the rest, 80,000 equipment; star and bullet sets with equipment, 2026-12-14: "equipments
+#               stars and bullets are all one grouping ... so min 80k profit")
+#   sales       the sales needed before it is bought: of the item (5; owner, 2026-12-13), or of identical copies by
+#               other sellers (equipment, 3; owner, 2026-12-14)
+#   new_cut     a new item's cut (a, h1, b, h2, k): cut(h) = a x 0.5^(h / h1) + b x 0.5^(h / h2) x (1 - (h / 120)^k), h the
+#               hours since its first sale (h2 None: the slow part doesn't halve; k None: no easing); None: no cut.
+#               Fitted per kind to the median new item's fair a day later (owner, 2026-12-09; research/new_item_cuts)
+# No bid curve: every kind's bid is cap x list price and the minimum profit (owner, 2026-12-14: "lets just delete the
+# S-curve and have it where min .8 * list_price as a filter and the min profit. for all items", then "again remove all
+# S-curve": equipment's too). The curves' history: git, buy_rule.py and equip_feed.py before this file.
+KINDS = {
+    "NX":        {"fair": "blend", "premium": 1.10, "offers": None,    "cap": 0.80, "chance": False, "min_profit": 10_000,
+                  "sales": 5, "new_cut": (0.20, 2, 0.16, 16, None)},     # 36 / 15 / 10 / 6 / 2 / 0% at 0 / 6 / 12 / 24 / 48 / 96 h
+    "Scroll":    {"fair": "lower", "premium": 1.04, "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 20_000,
+                  "sales": 5, "new_cut": (0.56, 3, 0.13, None, 2)},      # 69 / 27 / 16 / 13 / 11 / 5%
+    "Use":       {"fair": "lower", "premium": 1.05, "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 20_000,
+                  "sales": 5, "new_cut": (0.03, 12, 0.22, 16, None)},    # 25 / 19 / 15 / 9 / 3 / 0%
+    "Etc":       {"fair": "lower", "premium": 1.05, "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 20_000,
+                  "sales": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
+    "Stars":     {"fair": "lower", "premium": 1.05, "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 80_000,
+                  "sales": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
+    "Equipment": {"fair": "lower", "premium": 1.10, "offers": 24 * 60, "cap": 0.75, "chance": True,  "min_profit": 80_000,
+                  "sales": 3, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
+}
+# What an item is (trade_items.item_group, the one place that says so) -> its row. A pet is NX; a Setup item is priced
+# as Etc (never bought: not on the buy list); an item the game's table doesn't have is priced as NX (never bought).
+GROUP_KIND = {"NX": "NX", "Pet": "NX", "Unknown": "NX", "Scroll": "Scroll", "Use": "Use", "Etc": "Etc", "Setup": "Etc",
+              "Throwing Stars": "Stars", "Bullets": "Stars", "Equipment": "Equipment"}
+# One-off: the Mystery Palette Exchange Coupon is traded as NX (trade_items.NX_LIKE) but is a Use item in the game, and
+# its fair has always been a Use item's (the lower of the two medians, premium 1.05); the NX floor stands on it.
+FAIR_AS = {2430045: "Use"}
+
+
+def kind(group):
+    """The KINDS row of an item of this group (trade_items.item_group's word; the feed row's "group")."""
+    return GROUP_KIND.get(group, "NX")
+
+
+def kind_of(row):
+    """A feed row's kind."""
+    return kind(row.get("group"))
+
+
+def fair_kind(item_id, category, is_cash):
+    """The kind an item's FAIR is worked out as (step 1), from the game's table (category, is_cash; None: not in it)."""
+    import trade_items
+    if item_id is not None and int(item_id) in FAIR_AS:
+        return FAIR_AS[int(item_id)]
+    if category is None and is_cash is None:
+        return kind("Unknown")
+    return kind(trade_items.item_group(item_id, category, is_cash))
+
+
+def fair(k, s, ns, q, nq):
+    """Step 1. The fair (log10) of a group of kind k from its sales median s and quote median q (log10; None: none) and
+    their N's as of now."""
+    row = KINDS[k]
+    return F.fair(s, ns, q, nq, row["premium"]) if row["fair"] == "blend" else F.fair_min(s, q, row["premium"])
+
+
+def blend(k, s, ns, q, nq):
+    """The blend of the two medians (log10) at kind k's premium: step 2's higher list fair."""
+    return F.fair(s, ns, q, nq, KINDS[k]["premium"])
+
+
+def bargain(k, fair_, chance=1.0):
+    """The price at or under which another seller's offer is a bargain (we would buy it ourselves), no price to go by:
+    cap x fair (x chance)."""
+    return KINDS[k]["cap"] * (fair_ or 0.0) * chance
+
+
+def credible_low(prices, above):
+    """The credible low of these offers (each seller's cheapest, any order): the cheapest one over `above` (bargain())
+    with another within CL_BAND over it; None without such a pair."""
+    return F.credible_low(prices, above, CL_BAND)
+
+
+def list_fair(k, fair_, blend_=None, credible=None, cheapest=None):
+    """Step 2. What our store lists at before the list cut, from the formula's fair: the credible low when it is under
+    fair; the lower of the blend and the credible low when the credible low and the cheapest other offer (both over
+    bargain(k, fair_)) are over fair (owner, 2026-12-13; OWNER_DECISIONS 207); else fair. A kind whose price other
+    sellers' offers never move (NX): fair."""
+    if KINDS[k]["offers"] is None or not fair_ or credible is None:
+        return fair_
+    if credible < fair_:
+        return credible
+    if blend_ and cheapest and cheapest > fair_:
+        return min(blend_, credible)
+    return fair_
+
+
+def cut(k, list_fair_, low):
+    """Step 3. (the list price before rounding, why) for something of this list fair whose lowest other offer of the
+    last OFFERS_MIN minutes is low (None: none read). NX: always its list fair (OWNER_DECISIONS 195)."""
+    if not list_fair_ or list_fair_ <= 0:
+        return list_fair_, "no fair"
+    if KINDS[k]["offers"] is None:
+        return list_fair_, "fair: NX lists at fair, whatever another seller offers"
+    if not low:
+        return list_fair_, f"fair: no other offer read in the {OFFERS_MIN} minutes"
+    if low >= list_fair_:
+        return list_fair_, "fair: no other offer under it"
+    if low >= LIST_UNDER * list_fair_:
+        return LIST_UNDER * list_fair_, f"2.5% under fair: another seller's offer under fair in the {OFFERS_MIN} minutes"
+    if low <= LIST_MOST_UNDER * list_fair_:
+        return LIST_MOST_UNDER * list_fair_, (f"5% under fair: another seller's offer 5% or more under fair in the "
+                                              f"{OFFERS_MIN} minutes")
+    return low, f"{100 * (1 - low / list_fair_):.1f}% under fair: at another seller's offer in the {OFFERS_MIN} minutes"
+
+
+def store_price(p):
+    """The price our store shows for a list price p: ROUNDED DOWN to 3 leading digits followed by 9s (owner, 2026-11-27:
+    "right now we do 2 digits before 9s. i want 3 now"; always down, 2026-11-16): 188,600 -> 187,999; 1,880,000 ->
+    1,879,999; 47,682 -> 47,599; 5,996 -> 5,989; under 1,000 the whole mesos."""
+    p = int(p)
+    step = 10 ** max(len(str(p)) - 3, 0)
+    if step == 1:
+        return max(1, p)
+    return (p + 1) // step * step - 1          # (the nearest such price at or under p)
+
+
+def profit(list_price, price, units=1):
+    """What units bought at price each bring when our store sells them at list_price (rounded as the store rounds it),
+    after the fee."""
+    return units * ((1 - FEE) * store_price(list_price) - price)
+
+
+def first_seen_new(first_seen_ms, data_first_ms):
+    """When a new item was first seen (ms), or None for one that isn't new as far as our data tells: first seen in the
+    data's first NEW_DATA_DAYS days (the feed's first_seen_ms)."""
+    if not first_seen_ms or data_first_ms is None or first_seen_ms <= data_first_ms + NEW_DATA_DAYS * 86_400_000:
+        return None
+    return first_seen_ms
+
+
+def new_share(k, first_seen_ms, at_ms):
+    """The share of its list price a new item of kind k is bid on at at_ms (owner, 2026-11-25 and 12-09: a new item's
+    fair starts high and drifts down for days): 1.0 for an item that isn't new (first_seen_ms None), from 5 days after
+    its first sale, or of a kind with no cut."""
+    c = KINDS[k]["new_cut"]
+    if not first_seen_ms or c is None:
+        return 1.0
+    h = max(0.0, (at_ms - first_seen_ms) / 3_600_000)
+    if h >= NEW_CUT_END_H:
+        return 1.0
+    a, h1, b, h2, e = c
+    slow = b * (0.5 ** (h / h2) if h2 else 1.0) * (1 - (h / NEW_CUT_END_H) ** e if e else 1.0)
+    return 1 - a * 0.5 ** (h / h1) - slow
+
+
+def bid(k, list_price, chance=1.0, new=1.0):
+    """Step 4. The most we pay for one unit of kind k that our store would list at list_price (before rounding; the
+    list fair, or the cut one when the server knows another seller's lower offer): the lower of cap x list price x
+    chance and what leaves min_profit at our store's price after the fee, both on the list price x new (new_share: a
+    new item's cut). 0: never a buy. chance: an equipment copy's (equip_feed.price); 1 for every other kind."""
+    row = KINDS[k]
+    lp = (list_price or 0.0) * new
+    if lp <= 0:
+        return 0.0
+    return max(0.0, min(row["cap"] * lp * (chance if row["chance"] else 1.0), (1 - FEE) * store_price(lp) - row["min_profit"]))
+
+
+def why_not(k, list_price, price, chance=1.0, new=1.0):
+    """Why a unit at price is no buy at this list price, in words (None: it is a buy)."""
+    row = KINDS[k]
+    lp = (list_price or 0.0) * new
+    if lp <= 0:
+        return "no list price for it"
+    if price <= bid(k, list_price, chance, new):
+        return None
+    cap = row["cap"] * lp * (chance if row["chance"] else 1.0)
+    new_txt = f", a new item's list price cut {(1 - new) * 100:.0f}%" if new < 1 else ""
+    if price > cap:
+        return (f"over the bid {cap:,.0f}: {row['cap']:g} x our list price {lp:,.0f}"
+                + (f" x chance {chance:.2f}" if row["chance"] else "") + new_txt)
+    return (f"a unit brings {profit(lp, price):,.0f} at our list price {store_price(lp):,}, under the "
+            f"{row['min_profit']:,} a unit of {k} needs" + new_txt)
+
+
+def over_line(price, low):
+    """Step 5. True when the buy line refuses this price each: over BUY_LINE x the lowest other offer of the last
+    OFFERS_MIN minutes (low; None: none known, never refused)."""
+    return bool(low) and price > BUY_LINE * low
+
+
+# A FEED ROW (a non-equipment item): the server's feed gives each item's fair (steps 1 and 2 done: the lower of the
+# formula's and the credible low), "list_fair" when step 2 chose the blend, its "group", its sales known ("n_sales"),
+# its first sale if it is new ("first_seen_ms") and whether it stacks ("kind": "stackable").
+def row_list_fair(row):
+    """A feed row's list fair (step 2's answer)."""
+    return row.get("list_fair") or row.get("fair")
+
+
+def row_price(row, low=None, at_ms=None):
+    """{"kind", "list": the list price before rounding (cut when low, the lowest other offer of the last OFFERS_MIN
+    minutes, is under the list fair), "step": the cut in words, "new": a new item's share, "bid"} of a feed row."""
+    import time
+    k = kind_of(row)
+    lp, step = cut(k, row_list_fair(row), low)
+    new = new_share(k, row.get("first_seen_ms"), at_ms or time.time() * 1000)
+    return {"kind": k, "list": lp, "step": step, "new": new, "bid": bid(k, lp, new=new)}
+
+
+def units(row, qty, price, low=None, at_ms=None):
+    """THE BUY DECISION for an item (the scraper, the server and the buyer alike): (units of an offer of qty at price
+    each to buy, why not when 0, row_price's numbers). The whole offer of a stackable when one unit is a buy (owner,
+    2026-10-12: "there should be no limit"), one of anything else; nothing before the kind's `sales` are known."""
+    p = row_price(row, low, at_ms)
+    need = KINDS[p["kind"]]["sales"]
+    if row.get("n_sales") is not None and row["n_sales"] < need:
+        return 0, f"fewer than {need} sales of the item known ({row['n_sales']})", p
+    why = why_not(p["kind"], p["list"], price, new=p["new"])
+    if why:
+        return 0, why, p
+    return (int(qty) if row.get("kind") == "stackable" else 1), None, p
+
+
+def describe():
+    """The buy rule in one line (logs, the website)."""
+    by = lambda col: ", ".join(f"{k} {KINDS[k][col]:,}" for k in KINDS)   # noqa: E731
+    return (f"bid = the lower of cap x our list price (x the chance it sells, equipment) and what leaves the minimum "
+            f"profit after the {FEE:.0%} fee; cap: {by('cap')}; minimum profit a unit: {by('min_profit')}; never over "
+            f"{BUY_LINE:g} x the lowest other offer of the last {OFFERS_MIN} minutes")
+
+
+def self_check():
+    assert store_price(188_600) == 187_999 and store_price(1_880_000) == 1_879_999 and store_price(47_682) == 47_599
+    assert store_price(5_996) == 5_989 and store_price(2_809) == 2_809 and store_price(999) == 999 and store_price(0.4) == 1
+    assert kind("Pet") == "NX" and kind("Bullets") == "Stars" and kind("Throwing Stars") == "Stars" and kind(None) == "NX"
+    assert kind_of({"group": "Scroll"}) == "Scroll" and kind_of({}) == "NX"
+    # the kind a fair is worked out as: the game's table, the coupon a Use item, an item not in the table NX
+    assert fair_kind(2040000, "Use", 0) == "Scroll" and fair_kind(4000000, "Etc", 0) == "Etc" and fair_kind(2070000, "Use", 0) == "Stars"
+    assert fair_kind(1002000, "Equip", 0) == "Equipment" and fair_kind(1002000, "Equip", 1) == "NX" and fair_kind(1, None, None) == "NX"
+    assert fair_kind(2430045, "Use", 0) == "Use" and fair_kind(5000000, "Pet", 1) == "NX"
+    import math
+    lg = math.log10
+    assert fair("Scroll", 5.0, 5, 6.0, 50) == 5.0 and abs(fair("Equipment", 6.0, 5, 6.0, 50) - (6.0 - lg(1.1))) < 1e-12
+    assert fair("NX", 5.0, 5, 6.0 + lg(1.1), 50) == F.fair(5.0, 5, 6.0 + lg(1.1), 50, 1.1) == blend("NX", 5.0, 5, 6.0 + lg(1.1), 50)
+    # step 2: the credible low under fair; the blend when the credible low and the cheapest offer are over fair; NX never
+    assert list_fair("Scroll", 100_000, 120_000, 90_000, 85_000) == 90_000
+    assert list_fair("Scroll", 100_000, 120_000, 130_000, 125_000) == 120_000 and list_fair("Scroll", 100_000, 140_000, 130_000, 125_000) == 130_000
+    assert list_fair("Scroll", 100_000, 120_000, 130_000, 95_000) == 100_000 and list_fair("Scroll", 100_000, None, 130_000, 125_000) == 100_000
+    assert list_fair("Scroll", 100_000, 120_000, None, None) == 100_000 and list_fair("NX", 100_000, 120_000, 90_000, 85_000) == 100_000
+    assert credible_low([100, 115], 0) == 100 and credible_low([100, 116], 0) is None and credible_low([5_000, 70_000, 75_000], 54_191) == 70_000
+    # step 3: 2.5% under an offer below the list fair, at the offer between 2.5% and 5%, never more than 5%; NX never
+    assert cut("Scroll", 1_000_000, 999_999)[0] == 975_000 and cut("Scroll", 1_000_000, 1_000_000)[0] == 1_000_000
+    assert cut("Etc", 1_000_000, 960_000)[0] == 960_000 and cut("Equipment", 1_000_000, 1)[0] == 950_000
+    assert cut("Stars", 1_000_000, None)[0] == 1_000_000 and cut("NX", 85_524, 65_000)[0] == 85_524 and cut("Use", 0, 5)[1] == "no fair"
+    # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
+    assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 375_000
+    assert bid("Scroll", 50_000) == 0.97 * 49_999 - 20_000 and bid("Scroll", 20_000) == 0 and bid("NX", 0) == 0
+    assert bid("Stars", 300_000) == 0.97 * 299_999 - 80_000 and bid("Equipment", 300_000, 0.9) == 0.75 * 300_000 * 0.9
+    assert bid("NX", 1_000_000, 0.5) == 800_000   # (a chance only where the kind has one)
+    # where each line decides: NX under ~59k of list price the profit, over it the cap; equipment under ~364k (chance 1)
+    assert bid("NX", 58_000) < 0.8 * 58_000 and bid("NX", 60_000) == 48_000
+    assert bid("Equipment", 360_000) < 270_000 and bid("Equipment", 370_000) == 277_500
+    assert why_not("NX", 100_000, 80_000) is None and "over the bid 80,000" in why_not("NX", 100_000, 80_001)
+    assert "under the 20,000" in why_not("Scroll", 50_000, 30_000) and "chance 0.50" in why_not("Equipment", 1_000_000, 400_000, 0.5)
+    # a new item: its list price cut by its kind's curve; none for stars, none 5 days on
+    h = 3_600_000
+    assert new_share("NX", None, 0) == 1.0 and new_share("Stars", 1, 2) == 1.0 and new_share("NX", 1, 1 + 120 * h) == 1.0
+    assert abs(new_share("NX", 1, 1) - 0.64) < 1e-9 and abs(new_share("Equipment", 1, 1) - 0.38) < 1e-9
+    assert abs(new_share("Scroll", 1, 1) - 0.31) < 1e-9 and 0.80 < new_share("NX", 1, 1 + 6 * h) < 0.90
+    assert abs(bid("NX", 100_000, new=0.64) - 0.8 * 64_000) < 1e-6 and "cut 36%" in why_not("NX", 100_000, 60_000, new=0.64)
+    assert first_seen_new(None, 0) is None and first_seen_new(5, 0) is None and first_seen_new(4 * 86_400_000, 0) == 4 * 86_400_000
+    # step 5
+    assert over_line(880, 1_000) and not over_line(875, 1_000) and not over_line(880, None)
+    # a feed row: the whole offer of a stackable, one of a piece, none under the sales needed or over the bid
+    row = {"fair": 100_000, "group": "Scroll", "kind": "stackable", "n_sales": 9}
+    assert units(row, 7, 70_000)[0] == 7 and units(row, 7, 78_000)[0] == 0 and units(dict(row, n_sales=4), 7, 1)[0] == 0
+    assert units(dict(row, group="NX", kind="NX piece"), 7, 80_000)[0] == 1 and units(dict(row, list_fair=120_000), 7, 90_000)[0] == 7
+    assert units(row, 7, 74_000)[0] == 7 and units(row, 7, 74_000, low=96_000)[0] == 0 and units(row, 7, 74_000, low=96_000)[2]["list"] == 96_000   # (the cut list price)
+    assert units(dict(row, group="NX", kind="NX piece"), 1, 78_000, low=90_000)[0] == 1   # (NX: no cut)
+    assert units(dict(row, first_seen_ms=1), 7, 30_000, at_ms=1)[0] == 0 and units(dict(row, first_seen_ms=1), 7, 5_000, at_ms=1)[0] == 7
+    assert "cap" in describe()
+    print("pricing self-check ok")
+
+
+if __name__ == "__main__":
+    self_check()
