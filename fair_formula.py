@@ -16,7 +16,7 @@ our stores list at (pricing.store_fair) and what step 2 takes when the other sel
   S, Q     the sales median and the quote median: the weighted median of the side's kept points (price each, in logs),
            each counting half as much as the one H points newer; H an eighth of that side's N, 2 to 10 for sales and
            3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
-           max(6 H, 20) or at N missed the same)
+           max(6 H, 20) or at N missed the same). One group's sales H is a fixed 20, a one-off: SALES_HALF_FIXED
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
   premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, the ask cap's refit)
   ASK_CAP  a quote over 3x its group's sales median as of its time is left out of Q and Nq (none before the group's first
@@ -57,6 +57,15 @@ LOG_CAP = math.log10(ASK_CAP)               # (worked out once: the refresh chec
 # One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
 # 1mil. one off exception"): Gloves Accuracy Scroll: Intermediate sells at 200-240k beside a cluster of 1.5-1.8M asks.
 PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote of it counts at, each
+# One-off (owner, 2026-12-15: "i think we can create a one off rule for this item just like gloves for accuracy
+# intermdiate scroll", "i like longer half life more", and of 10x today's 2 or a flat 20: "lets just do fixed 20 then";
+# OWNER_DECISIONS 244): Work Gloves WDEF 6, CR 2, 5 slots left. A third of its sales are throwaways (1,500-300,000 beside
+# 0.9-1.3M), and a median halving every 2 sales follows them down: 259,999 for a 1.1M glove, the bid 172k, the 3x ask
+# cap then leaving every real offer out. Halving every 20: 950,000, the bid 756k, the fair never under half its offers
+# since 11-20 (8% of that time at 2, 37% of the last week), the next sale missed 7.1% (7.3% at 2). 12 to 20 score alike,
+# under 10 it still collapses, 30 starts to lag (research/adaptive_depth/replay6.py; replay7.py the rule as built). The
+# owner looked through every equipment: this one alone.
+SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
 
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "fair = lower of today's and the credible low"; pricing.list_fair): the cheapest
@@ -93,6 +102,12 @@ def keep(limits):
 def half_n(n, limits):
     """How many points newer a point counts double: an eighth of the side's N, inside the side's limits."""
     return min(limits[1], max(limits[0], n / N_PER))
+
+
+def half_fixed(key):
+    """A group's one-off for whoever puts its table group together ({"sh": its SALES_HALF_FIXED}; none: {}):
+    equip_feed.price takes "sh" as the sales median's H in place of half_n's."""
+    return {"sh": SALES_HALF_FIXED[key]} if key in SALES_HALF_FIXED else {}
 
 
 def over_cap(lp, s):
@@ -160,6 +175,11 @@ def fair_of(kind_, s, ns, q, nq):
 def self_check():
     assert half_n(1.0, SALES) == 2.0 and half_n(40.0, SALES) == 5.0 and half_n(1e4, SALES) == 10.0 and half_n(1e4, QUOTES) == 50.0
     assert keep(SALES) == 60 and keep(QUOTES) == 300
+    glove = next(iter(SALES_HALF_FIXED))
+    assert half_fixed(glove) == {"sh": 20.0} and half_fixed("1082000") == {} and half_fixed(glove.replace("5]", "4]")) == {}
+    # (the glove's week: 1 throwaway in 3 the newest two. Halving every 2 the median is a throwaway, every 20 a real sale)
+    week = [6.0, 6.0, 3.3] * 6 + [3.3, 3.3]
+    assert wmedian(week, half_n(8.0, SALES)) == 3.3 and wmedian(week, SALES_HALF_FIXED[glove]) == 6.0
     assert over_cap(math.log10(301), 2.0) and not over_cap(math.log10(299), 2.0) and not over_cap(9.0, None)
     assert wmedian([1.0, 5.0], 3.0) == 5.0 and wmedian([3.0, 1.0, 2.0], 3.0) == 2.0
     assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (the 9s 20+ points back weigh 1% of the rest: the newest decide)

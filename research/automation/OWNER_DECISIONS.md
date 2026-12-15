@@ -2737,3 +2737,29 @@ this file behind the live code); each cites the commit that carries the owner's 
      - `room_crawler.buy_in_shop`: asked of the server's newest list before each order and again after a page turn. Sold:
        the order ends at once ("sold before the click"), no page turned, nothing read; its picture after the last buy.
        Which order goes first, the buys themselves and their pace are as before; with no list the screen decides, as before.
+
+244. **One glove's sales median halves every 20 sales, a one-off (2026-12-15, HOME-1).** Owner, on Work Gloves WDEF 6,
+     CR 2, 5 slots left (1082000): "i manually checked all equipments and it really just that one item. so i think we can
+     create a one off rule for this item just like gloves for accuracy intermdiate scroll"; over a price floor (its sales
+     under 500k not counting): "no i don't like that i like longer half life more"; then "lets do 10x the current half
+     life for this glove. which at 2 today is 20", and, shown that 10x becomes 100 when the glove sells a lot: "lets just
+     do fixed 20 then".
+     - Why: a third of its sales of the week are throwaways (1,500-300,000 beside 0.9-1.3M ones). Its sales median
+       halves every 2 sales (N / 8 inside 2-10, decision 215), so the newest two decide it: 259,999 for a 1.1M glove,
+       our bid 172k, the fair we bid on anywhere from 2,000 to 1.22M in a week; the 3x ask cap (216) on that median then
+       left out every real offer (1.1-1.35M), which is why its chart showed none.
+     - The rule: `fair_formula.SALES_HALF_FIXED`, a group (item|copy key) and 20: its sales median halves every 20
+       sales whatever its N (60 sales kept, as for every group). Nothing else of its fair, chance or bid changes, and no
+       other group has one.
+     - Where it is read: the refresh's own median of the group (the ask cap, the item's stat adjustment), the buyers'
+       table (the group's "sh", which `equip_feed.price` takes as the half-life: every bid, store price and the Variants
+       tab), the buy level's replay and the Variants tab's fair line. A PC bids by it from its next runner restart.
+     - On its history (every sale and offer since 11-11, the fair before each sale against that sale;
+       research/adaptive_depth/replay6.py, replay7.py the rule as built): the median is 950,000 and the bid 755,842; the
+       fair is never under half the offers (at 2: 37% of the last week, 18% of the last two, 8% since 11-20) and stays
+       700,000-1,000,000 through the week (2,000-1.22M at 2). The next sale's typical miss: 49.5% on the week (88.9%),
+       10.4% on two (9.7%), 7.1% since 11-20 (7.3%). 12 to 20 score alike, under 10 it still collapses, 30 starts to
+       lag; 10x (20 to 100 with its N) scored 7.7%. The throwaways still count, so the week's typical miss stays near
+       49% at any half-life; the price floor fitted closer (11% on the sales over it) and was not taken.
+     - A real move takes about 20 of its sales to move the median halfway (2-3 days at 8 sales a day); a fall is
+       followed at once all the same, equipment bidding on the lower of the sales median and the offers.

@@ -125,7 +125,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold, each
     at its latest listing; "s0": its sales before those of "s", for the sales median alone (a group whose N asks for
     more than the last 20); "ns", "nt": its sales N and that N's time; "q", "nq", "nqt": its quote median, N and time;
-    "cl": its credible low}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
+    "cl": its credible low; "sh": its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
     (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: IDENT_MIN to buy (decide); 1 for a copy we
     hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you shouldn't use that a filter to
     not sell an item").
@@ -153,7 +153,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     if nt is None:
         nt = max((t[0] for _, t in used if t), default=None)
     n_new = ns if nt is None else ns * 2 ** (max(0.0, now - nt) / F.HALF_MS)
-    s_half = F.half_n(n_new, F.SALES)
+    s_half = group.get("sh") or F.half_n(n_new, F.SALES)   # ("sh": a one-off group's, fair_formula.SALES_HALF_FIXED)
     s_med = F.wmedian((older + [math.log10(p) for p in sales])[-F.keep(F.SALES):], s_half)
     s_used = min(len(older) + n, F.keep(F.SALES))   # (the sales the median read: the newest 60 since 2026-12-14, the
     #                                                  server's kept; the Variants tab shows them, owner 2026-12-12)
@@ -420,6 +420,11 @@ def self_check():
     p = price(busy, "x", None, now_ms=0)
     assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9 and abs(p["chance"] - ch(200, p["fair_formula"])) < 1e-12
     assert round(price(busy, "x", None, now_ms=8 * 86_400_000)["s_med"]) == 800_000   # (8 quiet days: the same median)
+    # the one-off group (fair_formula.SALES_HALF_FIXED: "sh" 20): one sale in three a throwaway and the newest two of them,
+    # as that glove's week: its median is a throwaway at the formula's H 2.5, a real sale at H 20, and the bid with it
+    odd = {"s": [[2_000 if i % 3 == 2 or i > 17 else 1_000_000, "abc"[i % 3], f"{i:02d}", 0] for i in range(20)], "a": [], "ns": 20.0, "nt": 0}
+    p, px = price(odd, "x", None, now_ms=0), price(dict(odd, sh=20.0), "x", None, now_ms=0)
+    assert (p["s_half"], round(p["s_med"])) == (2.5, 2_000) and (px["s_half"], round(px["s_med"])) == (20.0, 1_000_000) and px["bid"] > 700_000 > p["bid"]
     # step 2. The credible low (owner, 2026-12-10): the table's "cl" under the formula's fair is our list fair, the bid
     # on it; over the formula's fair, nothing changes
     cg = {"s": [[2_500_000, k, f"{i:02d}", 0] for i, k in enumerate("abcde")], "a": [[1_000_000, "z", "90"], [2_005_000, "y", "91"]],

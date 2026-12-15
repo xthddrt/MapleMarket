@@ -100,6 +100,7 @@ NEVER = {"pay": 0.0, "why": "never", "on": None, "chance": None}
 # ---------- the past ----------
 class Group:
     """The sales and quotes of one thing as known so far: each side's median and N (sales_fair's groups and Quotes)."""
+    half = None   # (a one-off group's fair_formula.SALES_HALF_FIXED: Copy sets it)
 
     def __init__(self):
         self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot]
@@ -143,7 +144,7 @@ class Group:
 
     def S(self):
         if self._s is None and self.s:
-            self._s = F.wmedian([r[0] for r in self.s], F.half_n(self.ns, F.SALES))
+            self._s = F.wmedian([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES))
         return self._s
 
     def Q(self):
@@ -239,6 +240,7 @@ class Copy(Item):
     def __init__(self, info, ck):
         super().__init__(info)
         self.ck, self.key = ck, f"{info['item_id']}|{ck}"
+        self.g.half = F.SALES_HALF_FIXED.get(self.key)
         self.asks = {}       # serial -> (t, seller, price): each copy's latest unsold listing (sales_fair's ask table)
         self.quoted = {}     # (serial, price) -> [(t, listing id)]
         self._key = self._p = None
@@ -278,7 +280,7 @@ class Copy(Item):
         """The table's group as of t (sales_fair.run: table_sales, quote_fields, asks_of, the credible low)."""
         g, (a, c) = self.g, offers or self._offers(t)
         rows = [[round(p), who, sk, at] for _, p, who, sk, at, _ in g.s]
-        e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt}
+        e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt, **F.half_fixed(self.key)}
         if g.q:
             e.update(q=10 ** g.Q(), nq=g.nq, nqt=g.nqt)
         e["a"] = sorted(a)

@@ -377,6 +377,26 @@ for i in range(16, 40):
 SF.run(db10, SF.open_state(os.path.join(TMP, "n")), os.path.join(TMP, "on"), log=lambda m: None)
 checks.append(("the one-off ceiling: Gloves Accuracy's sales and quotes over 1M left out", table(os.path.join(TMP, "on"))["2040809"][:2], (200_000, 12)))
 
+# the one-off half-life (fair_formula.SALES_HALF_FIXED: Work Gloves WDEF 6, CR 2, 5 left; owner, 2026-12-15): a sale in three
+# a throwaway and the newest two of them. Its table group says "sh" 20 and the buyer's median is a real sale; the same
+# glove with 4 slots left has no "sh" and its median is a throwaway
+dbw = make_db(os.path.join(TMP, "wg.db"))
+dbw.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (1082000, 'Work Gloves', 'Equip', 0, '1')")
+for left, base in ((5, 0), (4, 100)):
+    glove = json.dumps({"Weapon Def.": {"value": 6}, "Critical Rate": {"value": 2}, "Remaining Enhancements": {"value": left}})
+    for i in range(20):
+        sale(dbw, base + i, 1082000, 2_000 if i % 3 == 2 or i > 17 else 1_000_000, seller=f"w{i}", stats=glove, serial=f"{base + i:016x}")
+SF.run(dbw, SF.open_state(os.path.join(TMP, "wg")), os.path.join(TMP, "owg"), log=lambda m: None)
+gw = json.load(open(os.path.join(TMP, "owg", "equip_deviation_web", "equip_feed.json")))["items"]["1082000"]
+(k5, g5), (k4, g4) = [(k, g) for left in (5, 4) for k, g in gw.items() if k.endswith(f", {left}]")]
+checks.append(("the one-off glove: its group is the one named, with its half-life of 20 sales; its 4-slot twin has none",
+               (f"1082000|{k5}" in F.SALES_HALF_FIXED, g5.get("sh"), g4.get("sh")), (True, 20.0, None)))
+checks.append(("...the buyer's sales median: a real sale for it, a throwaway for the twin",
+               [round(EF.price(g, "someone", "ffff", now_ms=g["s"][-1][3])["s_med"]) for g in (g5, g4)], [1_000_000, 2_000]))
+stw = SF.open_state(os.path.join(TMP, "wg"))
+checks.append(("...and the refresh's own (the ask cap's)", [round(10 ** json.loads(stw.execute("SELECT g FROM grp WHERE key = ?", (f"1082000|{k}",)).fetchone()[0])["S"])
+                                                          for k in (k5, k4)], [1_000_000, 2_000]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

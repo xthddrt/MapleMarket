@@ -194,9 +194,9 @@ def fair_at(g, q, prem, now, kind=None):
     return F.fair(s, ns, qm, nq, prem)
 
 
-def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None):
+def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None, half=None):
     """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem, kind:
-    fair_at's."""
+    fair_at's. half: the group's fair_formula.SALES_HALF_FIXED (its sales median's H; None: the formula's)."""
     before = fair_at(g, q, prem, t, kind)
     s = g["s"]
     if slot is not None:   # (the same slot read again: this read's sale replaces the kept one)
@@ -215,7 +215,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     k, n24, cut = len(s), 0, s[-1][0] - DAY
     while n24 < k and s[k - 1 - n24][0] > cut:
         n24 += 1
-    g["S"] = F.wmedian([r[1] for r in s[-KEEP_MIN:]], F.half_n(g["N"], F.SALES))
+    g["S"] = F.wmedian([r[1] for r in s[-KEEP_MIN:]], half or F.half_n(g["N"], F.SALES))
     g["f"] = fair_at(g, q, prem, g["Nt"], kind)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes its part of them)
@@ -478,7 +478,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             gc = groups.get(f"{item}|{ck}") or groups.setdefault(f"{item}|{ck}", new_group(t))
             gn = gc if ck == top[0] else groups[f"{item}|{top[0]}"]
             adj = (0.0 if gc is gn else gn["f"] - gc["f"] if gc["n"] >= EF.IDENT_MIN and gn["f"] is not None else None)
-            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False)
+            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False, half=F.SALES_HALF_FIXED.get(f"{item}|{ck}"))
             changed.add(f"{item}|{ck}")
             if gc["n"] > top[1] or ck == top[0]:
                 top[:] = [ck, gc["n"]]
@@ -570,7 +570,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         if "|" in k and g["s"]:
             item, ck = k.split("|", 1)
             a, w, c = asks.get(k, ((), (), ()))
-            e = eq.setdefault(item, {})[ck] = {**table_sales(g), "a": list(a), "w": list(w),
+            e = eq.setdefault(item, {})[ck] = {**table_sales(g), **F.half_fixed(k), "a": list(a), "w": list(w),
                                                "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k))}
             # the credible low (fair_formula.credible_low; owner, 2026-12-10): the other sellers' copies of the last
             # CL_EQUIP_H hours not seen sold, each seller's cheapest, over our buy limit on the formula's fair (the group
@@ -771,7 +771,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
         nonlocal unpriced
         g = groups.get(f"{item}|{ck}")
         a, w, _ = asks.get(f"{item}|{ck}", ((), (), ()))   # (the tab on the formula's fair: no credible low)
-        p = EF.price({**(table_sales(g, t) if g else {"s": []}), "a": a, "w": w, **(qf or {}).get(f"{item}|{ck}", {})},
+        p = EF.price({**(table_sales(g, t) if g else {"s": []}), **F.half_fixed(f"{item}|{ck}"), "a": a, "w": w, **(qf or {}).get(f"{item}|{ck}", {})},
                      seller, serial, now_ms=t)
         if p is None:
             unpriced += 1

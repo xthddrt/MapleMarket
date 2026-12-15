@@ -76,10 +76,10 @@ def index(table, names, kept=None, level=None, now_ms=None):
     return rows
 
 
-def fair_line(sales, quotes):
+def fair_line(sales, quotes, key=None):
     """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
     ([[t, fair]], each sale's fair just before it). sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in
-    time order."""
+    time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
     ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
     known, q_lps, line, before = [], [], [], [None] * len(sales)
     ns = nt = nqt = None
@@ -89,7 +89,7 @@ def fair_line(sales, quotes):
         if not known:
             return None
         q = 10 ** F.wmedian(q_lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if q_lps else None
-        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt}
+        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt, **F.half_fixed(key)}
         p = EF.price(g, None, None, t, (), min_n=1)
         return p and p.get("blend")
 
@@ -120,7 +120,7 @@ def chart(st, table, key, names, now_ms=None):
         return None
     sales = [(t, round(10 ** lp), seller, serial, qty) for t, lp, qty, seller, serial, *_ in (json.loads(r[0])["s"] if r else [])]
     quotes = [(t, round(10 ** lp)) for t, _, lp in (json.loads(q[0]) if q else [])]
-    line, before = fair_line([s[:4] for s in sales], quotes)
+    line, before = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
     now = time.time() * 1000 if now_ms is None else now_ms
     if p and p.get("blend"):
