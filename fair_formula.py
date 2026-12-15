@@ -8,7 +8,11 @@ OWNER_DECISIONS 215) every kind, NX too, takes the blend:
            3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
            max(6 H, 20) or at N missed the same)
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
-  premium  how far quotes run over the next sale, by kind
+  premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, the ask cap's refit)
+  ASK_CAP  a quote over 3x its group's sales median as of its time is left out of Q and Nq (none before the group's first
+           sale: kept); since 2026-12-15 (owner: "lets implement the 3x cap for all items as new fair with premium (1.06
+           1.04 1.1 1.09)"; OWNER_DECISIONS 216). On the tape (11-10 to 12-15) a wash on the miss: 10.17% either way, the
+           holdout 10.74 vs 10.72%; it drops 1.5-6% of the quotes, the junk asks on thin items (research/bt/cap_dashboard.py)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)
 Backtest (research/bt/half_life_grid.py on the market tape, tools/market_tape.py: every sale of a traded item 11-10 to
 12-14, the mesos-weighted miss of the next sale): the fair before 10.58% -> 10.14%; C and the premiums fitted on the
@@ -34,7 +38,10 @@ HALF_MS = HALF_D * 86_400_000
 N_PER = 8.0                                 # half every N / 8 points ...
 SALES, QUOTES = (2.0, 10.0), (3.0, 50.0)    # ... inside these limits (sales 3-20 until 2026-12-14)
 Q_SAY = 0.05                                # a quote's say in the weight, in sales (every kind; 0.1 until 2026-12-14)
-PREMIUM = {"stackable": 1.050, "scroll": 1.040, "NX": 1.100, "equipment": 1.100}   # (stackable: Etc, Use, stars too)
+PREMIUM = {"stackable": 1.060, "scroll": 1.040, "NX": 1.100, "equipment": 1.090}   # (stackable: Etc, Use, stars too)
+# (owner, 2026-12-15, with the ask cap: 1.06 1.04 1.1 1.09, its refit on all days; 1.05 / 1.04 / 1.10 / 1.10 before)
+ASK_CAP = 3.0                               # a quote over this x its group's sales median is left out (owner, 2026-12-15)
+LOG_CAP = math.log10(ASK_CAP)               # (worked out once: the refresh checks every quote)
 # (owner, 2026-12-09: "lets keep it just by kind. and best on all data is the new fit 1.05 1.04 1.1 1.1": the premium
 #  that misses the next sale least at c = 0.1, every sale 11-10 to 12-09; was 1.043 / 1.041; research/premium)
 # One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
@@ -90,6 +97,11 @@ def half_n(n, limits):
     return min(limits[1], max(limits[0], n / N_PER))
 
 
+def over_cap(lp, s):
+    """True for a quote (log price) over ASK_CAP x its group's sales median s (log) as of its time; never before a sale."""
+    return s is not None and lp > s + LOG_CAP
+
+
 def wmedian(lps, half):
     """The weighted median of the log prices (all of them, oldest first), each counting half as much as the one `half`
     newer: the value where the weights, the values sorted, first reach half."""
@@ -141,6 +153,7 @@ def fair_of(kind_, s, ns, q, nq):
 def self_check():
     assert half_n(1.0, SALES) == 2.0 and half_n(40.0, SALES) == 5.0 and half_n(1e4, SALES) == 10.0 and half_n(1e4, QUOTES) == 50.0
     assert keep(SALES) == 60 and keep(QUOTES) == 300
+    assert over_cap(math.log10(301), 2.0) and not over_cap(math.log10(299), 2.0) and not over_cap(9.0, None)
     assert wmedian([1.0, 5.0], 3.0) == 5.0 and wmedian([3.0, 1.0, 2.0], 3.0) == 2.0
     assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (the 9s 20+ points back weigh 1% of the rest: the newest decide)
     assert wmedian([9.0] * 3 + [1.0] * 2, 1.0) == 1.0 and wmedian([9.0] * 3 + [1.0] * 2, 9.0) == 9.0
@@ -159,9 +172,9 @@ def self_check():
     assert kind(5000000, "Cash", 1) == "NX" and kind(1, None, None) == "NX" and kind(1002000, "Equip", 1) == "NX"
     # every kind the blend on its premium: Dark Cleave's variant 12-10 (S 3,299,999, Q 2,599,999) at even weights
     lg = math.log10
-    assert abs(fair_of("equipment", lg(3_299_999), 5, lg(2_599_999), 100) - (lg(3_299_999) + lg(2_599_999 / 1.1)) / 2) < 1e-12
+    assert abs(fair_of("equipment", lg(3_299_999), 5, lg(2_599_999), 100) - (lg(3_299_999) + lg(2_599_999 / PREMIUM["equipment"])) / 2) < 1e-12
     assert fair_of("NX", 5.0, 5, 6.0 + lg(1.1), 100) == fair(5.0, 5, 6.0 + lg(1.1), 100, 1.1)
-    assert fair_of("scroll", 5.0, 5, None, 0) == 5.0 and abs(fair_of("stackable", None, 0, 5.0, 3) - (5.0 - lg(1.05))) < 1e-12
+    assert fair_of("scroll", 5.0, 5, None, 0) == 5.0 and abs(fair_of("stackable", None, 0, 5.0, 3) - (5.0 - lg(PREMIUM["stackable"]))) < 1e-12
     # the credible low, within 15%: Dark Cleave 12-10 (1,799,999 with 2,005,000 11.4% over it); Blue Sauna Robe (the
     # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)
     assert credible_low([2_200_000, 1_799_999, 2_005_000, 2_149_999], 1_592_127) == 1_799_999

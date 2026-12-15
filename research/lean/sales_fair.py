@@ -8,7 +8,8 @@ is fair_formula.py's (owner: "lets keep this one formula. lets implement this ac
          median (weighted medians of the side's last 60 sales / 300 quotes, half every N / 8 points, 2-10 for sales and
          3-50 for quotes), Ns and Nq the side's points, each halving every day (every kind the blend, the settings
          since 2026-12-14: fair_formula.py); a quote: an unsold listing of the first read
-         of a shop (one opening: the game's seller and shop ids), our own stores' left out
+         of a shop (one opening: the game's seller and shop ids), our own stores' left out, and one over 3x the group's
+         sales median as of its time (fair_formula.ASK_CAP, since 2026-12-15; none before its first sale)
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
 Each group keeps its recent sales (the last 24 h, at least 60), its misses and, in the state's quote table, its last
 300 quotes; each run reads the sales and the scans added since the last one (by id), in time order, and works out again
@@ -385,13 +386,18 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     quotes = Quotes(st)
     st.execute("BEGIN")
     qit = new_quotes(db, st, gi, perm, last_scan, max_scan, one)
-    nq, pending = 0, next(qit, None)
+    nq, ncap, pending = 0, 0, next(qit, None)
 
     def quotes_to(t):
-        """The new quotes seen before t (None: all of them) into their groups: a sale meets the quotes there were before it."""
-        nonlocal nq, pending
+        """The new quotes seen before t (None: all of them) into their groups: a sale meets the quotes there were before it.
+        One over fair_formula.ASK_CAP x its group's sales median as of then is left out (owner, 2026-12-15)."""
+        nonlocal nq, ncap, pending
         while pending is not None and (t is None or pending[1] < t):
-            quotes.add(*pending)
+            g = groups.get(pending[0])
+            if F.over_cap(pending[3], g and g["S"]):
+                ncap += 1
+            else:
+                quotes.add(*pending)
             nq += 1
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
@@ -540,9 +546,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     _write_json(os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
         "meta": {"snapshot_ms": snap, "generated_ms": gen, "curve": EF.CURVE, "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N,
                  "last_n": EQ_LAST_N, "fair_model": FAIR_MODEL}, "items": eq})
-    log(f"sales fair: {n:,} new sales and {nq:,} new quotes, {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment "
+    log(f"sales fair: {n:,} new sales and {nq:,} new quotes ({ncap:,} over the ask cap, left out), {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment "
         f"groups ({n_asks:,} new listings of copies, {t_asks:.1f} s) in {time.time() - t0:.1f} s")
-    return {"sales": n, "quotes": nq, "items": len(rows), "s": time.time() - t0}
+    return {"sales": n, "quotes": nq, "capped": ncap, "items": len(rows), "s": time.time() - t0}
 
 
 def table_sales(g, before=None):

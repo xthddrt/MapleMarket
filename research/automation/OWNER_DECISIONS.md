@@ -2269,3 +2269,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      sale; research/bt/half_life_grid.py): 10.58% -> 10.14%; fitted on the first half of the days, scored on the
      second, 11.06 -> 10.68%. The refresh's model four_fair_5: its state is rebuilt from the first sale with --whole
      (the owner's word). The S-curves were fitted on the fair before: the owner tunes them.
+216. **The fair: a 3x ask cap on the quote side, premiums 1.06 / 1.04 / 1.10 / 1.09 (2026-12-15, HOME-1).**
+     Owner: "lets implement the 3x cap for all items as new fair with premium (1.06 1.04 1.1 1.09) push merge and
+     deploy"; "make sure this doesn't slow server operations". fair_formula.ASK_CAP: a quote over 3x its group's sales
+     median as of its time is left out of the quote median and Nq, every kind (an equipment copy against its own copy
+     group's); a group's quotes before its first sale are kept. The refresh (research/lean/sales_fair.quotes_to) checks
+     each new quote as it comes in, against the sales median it already holds: ~0.4 us a quote, ~2 ms of a 35-s run,
+     and a quote left out skips its write. Premiums stackable 1.06 / scroll 1.04 / NX 1.10 / equipment 1.09 (was
+     1.05 / 1.04 / 1.10 / 1.10): the cap's refit on all days (C 20 as before). Backtest (market tape 11-10..12-15,
+     research/bt/half_life_grid.py, cap_dashboard.py): the miss a wash, 10.17% either way, holdout 10.74 vs 10.72%; it
+     drops 1.5% of the quotes of the traded items at 100k+ and 3.3% of those of equipment copies at 250k+, the junk
+     asks on thin groups. Same model (four_fair_5): the kept quotes from before stay until newer ones push them out,
+     unless the state is rebuilt with --whole (the owner's word).

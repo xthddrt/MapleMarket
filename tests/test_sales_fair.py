@@ -183,8 +183,8 @@ checks.append(("a group's unsold copies: each seller's cheapest, ours left out; 
 checks.append(("...the cheapest unsold copy is kept, and no longer caps the bid (owner, 2026-12-09: the bid on our list price)",
                (p["stood"], abs(p["bid"] - EF.share(p["sell"] * p["chance"]) * p["sell"] * p["chance"]) < 1e-6), (200_000, True)))
 checks.append(("...under 10 sales the price to sell at the lower of the fair and the cheapest other ask; the fair the blend of "
-               "S 500,000 and Q / 1.10 (owner, 2026-12-14)", (round(p["sell"]), abs(p["fair"] - 500_000 ** p["s_w"] *
-               (200_000 / 1.1) ** (1 - p["s_w"])) < 1, p["c1"]), (200_000, True, 200_000)))
+               "S 500,000 and Q / premium (owner, 2026-12-14)", (round(p["sell"]), abs(p["fair"] - 500_000 ** p["s_w"] *
+               (200_000 / F.PREMIUM["equipment"]) ** (1 - p["s_w"])) < 1, p["c1"]), (200_000, True, 200_000)))
 SF.tabs(db4, st4, o4, log=lambda m: None)
 q = json.load(open(os.path.join(o4, "equip_deviation_web", "quotes.json")))
 row = next(dict(zip(q["cols"], r)) for r in q["rows"] if r[q["cols"].index("seller")] == "dear")
@@ -216,7 +216,7 @@ g6 = grp6()
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
 checks.append(("...440,000 with 470,000 within 15%: the credible low, under the formula's fair (the blend): the fair; the "
                "bid the same (our list price the cheapest copy, ours at 430,000, either way)",
-               (g6.get("cl"), abs(f6["fair"] - f6["s_med"] ** f6["s_w"] * (f6["q_med"] / 1.1) ** (1 - f6["s_w"])) < 1,
+               (g6.get("cl"), abs(f6["fair"] - f6["s_med"] ** f6["s_w"] * (f6["q_med"] / F.PREMIUM["equipment"]) ** (1 - f6["s_w"])) < 1,
                 f6["fair"] > 440_000, round(p6["fair"]), p6["fair_formula"] == f6["fair"], p6["bid"] == f6["bid"]),
                (440_000, True, True, 440_000, True, True)))
 
@@ -236,6 +236,18 @@ checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"],
                (3, 150, 3, 4)))
 checks.append(("...the fair: the blend of S and Q / premium", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - w5) < 2e-3),
                (True, True)))
+# the ask cap (owner, 2026-12-15): a quote over 3x the group's sales median as of its time is left out of Q and Nq; one
+# before the group's first sale is kept
+dbk = make_db(os.path.join(TMP, "cap.db"))
+listing(dbk, 1, 4000000, 999, "early", None, None, shop=9)
+for i in range(2, 6):
+    sale(dbk, i, 4000000, 100, seller=f"x{i}")
+for i, (price, shop) in enumerate(((150, 1), (299, 2), (301, 3), (5_000, 4))):
+    listing(dbk, 10 + i, 4000000, price, f"k{i}", None, None, shop=shop)
+rk = SF.run(dbk, SF.open_state(os.path.join(TMP, "cap")), os.path.join(TMP, "ocap"), log=lambda m: None)
+rowk = next(r for r in json.load(open(os.path.join(TMP, "ocap", "fair_web", "items.json")))["items"] if r["key"] == "4000000")
+checks.append(("the ask cap: 301 and 5,000 over 3 x 100 left out; 299 kept, and 999 seen before the first sale",
+               (rk["quotes"], rk["capped"], round(rowk["q_n"])), (5, 2, 3)))   # (kept: 999, 150, 299)
 # ...an NX item the same numbers: still the blend, S^w x (Q / 1.10)^(1 - w) (owner, 2026-12-10: "for all items except NX")
 dbx = make_db(os.path.join(TMP, "x.db"))
 dbx.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (5000000, 'Kitty', 'Cash', 1, '1')")

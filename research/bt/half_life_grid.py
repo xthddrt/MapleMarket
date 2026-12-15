@@ -9,7 +9,11 @@ A spec overrides live's settings, comma-separated:
   sc, qc   H's cap (live 20, 50; inf: none)
   hd       N's half-life in days, both sides (live 4)
   sh, qh   N's half-life in days for the sales / quotes side only (overrides hd for that side)
-  w        the window: live max(6H, 20); 6h: 6H, no 20 floor (a point 6 half-lives back weighs 1.6%)
+  w        the window: live max(6H, 20); 6h: 6H, no 20 floor (a point 6 half-lives back weighs 1.6%); k: the newest 6 x the
+           side's cap (the fair of 2026-12-14, OWNER_DECISIONS 215: 60 sales, 300 quotes)
+  qx       the ask cap (WORK for the owner, 2026-12-14: "ask it to backtest all data with it across all items we trade"): a
+           quote over qx x its group's sales median as of its time (this spec's sales settings; none before a sale) is
+           dropped, out of the quote median and Nq
 e.g. "sd16,sf1.5" or "hd2". Each spec's medians and N's are saved in <out>/<spec>.npz (a spec already there is not worked
 out again), then every spec in <out> is scored: the blended fair (C 10, live premiums) against each sale of a traded
 item, mesos-weighted at the going price of live's sales median: mean / 95th pct / bias, by kind, and on the first and
@@ -32,7 +36,7 @@ import fair_rows as R  # noqa: E402
 import premium as P  # noqa: E402
 
 T = R.T
-LIVE = {"sd": 8.0, "sf": 3.0, "sc": 20.0, "qd": 8.0, "qf": 3.0, "qc": 50.0, "hd": 4.0, "sh": 0.0, "qh": 0.0, "w": "live"}
+LIVE = {"sd": 8.0, "sf": 3.0, "sc": 20.0, "qd": 8.0, "qf": 3.0, "qc": 50.0, "hd": 4.0, "sh": 0.0, "qh": 0.0, "w": "live", "qx": 0.0}
 TINY = 1e-3   # (a floor of 0: H this small reads the newest point alone)
 
 
@@ -47,9 +51,11 @@ def parse(spec):
     return p
 
 
-def win_of(kind):
+def win_of(kind, cap=None):
     if kind == "live":
         return None
+    if kind == "k":
+        return lambda cnt, H, N: np.minimum(cnt, int(6 * cap)).astype(np.int64)
     return lambda cnt, H, N: np.minimum(cnt, np.maximum(1, np.ceil(6 * H))).astype(np.int64)
 
 
@@ -60,7 +66,8 @@ class Data:
         q, s = T.quotes(), T.sales()
         with T.meta() as db:
             cash = {i for (i,) in db.execute("SELECT item_id FROM game_items WHERE COALESCE(is_cash, 0) != 0")}
-        self.raw, self.qry = {}, {}
+        self.raw, self.qry, self.drops = {}, {}, {}
+        self.cash = np.array(sorted(cash), np.int64)
         rows = {"g": [], "item": [], "kind": [], "t": [], "lp": [], "m": []}
         for name, ss, qs in (("items", ~s["equip"], ~q["equip"]),
                              ("equip", s["equip"] & (s["group"] != 0), q["equip"] & (q["group"] != 0))):
@@ -88,19 +95,24 @@ class Data:
         return self.sides[k][1]
 
 
-def work(data, p):
+def work(data, p, spec=""):
     """{S, Ns, Q, Nq} of every sale under spec p (a side at live's settings worked out already in this run: reused)."""
     out = {}
     for side, (d_, f_, c_), cols, h in ((0, (p["sd"], p["sf"], p["sc"]), ("S", "Ns"), p["sh"] or p["hd"]),
                                         (1, (p["qd"], p["qf"], p["qc"]), ("Q", "Nq"), p["qh"] or p["hd"])):
         key = (side, d_, f_, c_, h, p["w"])
+        if side == 1 and p["qx"]:
+            key += (p["qx"], p["sd"], p["sf"], p["sc"], p["sh"] or p["hd"])
         if key not in data.cache:
             parts = []
             for name in ("items", "equip"):
-                g, t, lp, N = data.side(name, side, h)
+                if side == 1 and p["qx"]:
+                    g, t, lp, N = capped(data, name, p, h, spec)
+                else:
+                    g, t, lp, N = data.side(name, side, h)
                 sg, st = data.qry[name]
                 R.HALF_D = h                     # (asof fades N to the sale's time at R.HALF_D)
-                med, Nn, _, _ = R.asof(g, t, lp, N, sg, st, (max(f_, TINY), c_), data.raw[name][2], d_, win_of(p["w"]))
+                med, Nn, _, _ = R.asof(g, t, lp, N, sg, st, (max(f_, TINY), c_), data.raw[name][2], d_, win_of(p["w"], c_))
                 parts.append((med, Nn))
             r = tuple(np.concatenate([x[i] for x in parts]) for i in (0, 1))
             live = (LIVE["sd"], LIVE["sf"], LIVE["sc"]) if side == 0 else (LIVE["qd"], LIVE["qf"], LIVE["qc"])
@@ -110,6 +122,85 @@ def work(data, p):
             data.cache[key] = r
         out[cols[0]], out[cols[1]] = data.cache[key]
     return out
+
+
+def capped(data, name, p, h, spec):
+    """The quote side (g, t, lp, N sorted) of `name` with the ask cap: each quote over p["qx"] x its group's sales median as
+    of its time (strictly earlier sales, this spec's sales settings) left out; the dropped share by kind into data.drops."""
+    hs = p["sh"] or p["hd"]
+    data.sides.pop((name, 1), None)   # (memory: the uncapped quote side goes)
+    g0, t0s, lp0, N0 = data.side(name, 0, hs)
+    qg, qt, qlp = data.raw[name][1]
+    R.HALF_D = hs
+    keep, step = np.ones(len(qg), bool), 2_000_000   # (memory: asof's arrays per query, in chunks)
+    for a in range(0, len(qg), step):
+        sq = R.asof(g0, t0s, lp0, N0, qg[a:a + step], qt[a:a + step], (max(p["sf"], TINY), p["sc"]), data.raw[name][2],
+                    p["sd"], win_of(p["w"], p["sc"]))[0]
+        keep[a:a + step] = np.isnan(sq) | (qlp[a:a + step] <= sq + np.log10(p["qx"]))
+    kq = (np.full(len(qg), 3) if name == "equip" else
+          np.where(np.isin(qg, data.cash), 2, np.where(qg // 10000 == 204, 1, 0)))
+    d = data.drops.setdefault(spec, {})
+    for k in np.unique(kq):
+        sel = kq == k
+        d[int(k)] = (int((~keep[sel]).sum()), int(sel.sum()))
+    R.HALF_D = h
+    out = R.side(qg[keep], qt[keep], qlp[keep])[1:]
+    return out
+
+
+def score_cap(folder, rows, base, specs):
+    """The new fair (C 20, live premiums) against each sale of a traded item, base vs each capped spec: the mesos-weighted
+    miss (all, by kind, the two halves of the days), the 95th percentile, the median sale / fair; then by item: how many
+    improve or worsen and the 10 that move the total most each way."""
+    lp, kind, item = rows["lp"].astype(np.float64), rows["kind"], rows["item"]
+    S0 = np.load(os.path.join(folder, "live.npz"))["S"].astype(np.float64)
+    keep = c_grid.traded(dict(rows, S=S0))
+    m = np.where(np.isnan(S0), rows["m"], rows["m"] / 10 ** lp * 10 ** np.nan_to_num(S0))
+    day = np.floor(rows["t"])
+    half = day < np.median(day[keep])
+    prem = np.log10(np.array(P.LIVE))[kind]
+    pc = P.pc
+    errs = {}
+    for spec in [base] + specs:
+        v = np.load(os.path.join(folder, spec + ".npz"))
+        S, Q, Ns, Nq = (v[k].astype(np.float64) for k in ("S", "Q", "Ns", "Nq"))
+        w = np.where(np.isnan(S), 0.0, np.where(np.isnan(Q), 1.0, Ns / np.maximum(Ns + 0.05 * Nq, 1e-12)))
+        errs[spec] = lp - (w * np.nan_to_num(S) + (1 - w) * np.nan_to_num(Q - prem))
+    ok = keep & ~np.isnan(errs[base]) & ~(np.isnan(np.load(os.path.join(folder, base + ".npz"))["S"]) &
+                                         np.isnan(np.load(os.path.join(folder, base + ".npz"))["Q"]))
+    print(f"\n=== ask cap on the new fair (C 20, premiums 1.05/1.04/1.10/1.10): {ok.sum():,} sales of traded items, "
+          f"{m[ok].sum() / 1e9:.1f}B mesos; mean miss %, mesos-weighted")
+    print(f"{'spec':<30} {'all':>6} {'1st hf':>6} {'2nd hf':>6} {'p95':>6} {'sale/fair':>9} | "
+          + " ".join(f"{n[:9]:>9}" for n in P.KINDS) + " | quotes dropped by kind")
+    for spec in [base] + specs:
+        a = np.abs(errs[spec])
+        mean = lambda sel: pc((a[sel] * m[sel]).sum() / m[sel].sum())   # noqa: E731
+        d = data_drops.get(spec, {})
+        dr = " ".join(f"{P.KINDS[k][:5]} {x / max(n, 1):.1%}" for k, (x, n) in sorted(d.items())) if d else ""
+        print(f"{spec:<30} {mean(ok):6.2f} {mean(ok & half):6.2f} {mean(ok & ~half):6.2f} {pc(P.wq(a[ok], m[ok], .95)):6.1f} "
+              f"{10 ** P.wq(errs[spec][ok], m[ok], .5):9.3f} | " + " ".join(f"{mean(ok & (kind == k)):9.2f}" for k in range(4))
+              + f" | {dr}", flush=True)
+    with T.meta() as db:
+        names = dict(db.execute("SELECT item_id, name FROM game_items"))
+    tot = m[ok].sum()
+    for spec in specs:
+        ids, inv = np.unique(item[ok], return_inverse=True)
+        mb = np.bincount(inv, m[ok] * np.abs(errs[base][ok]))
+        mc = np.bincount(inv, m[ok] * np.abs(errs[spec][ok]))
+        mm = np.bincount(inv, m[ok])
+        gain = mb - mc
+        better, worse = gain > 1e-9 * mm, gain < -1e-9 * mm
+        print(f"\n--- {spec} vs {base}, by item: {better.sum():,} better ({mm[better].sum() / tot:.0%} of mesos), "
+              f"{worse.sum():,} worse ({mm[worse].sum() / tot:.0%}), {(~better & ~worse).sum():,} the same; "
+              f"total {pc(gain.sum() / tot):+.3f} pts (positive: the cap misses less)")
+        for lab, o in (("most better", np.argsort(-gain)[:10]), ("most worse", np.argsort(gain)[:10])):
+            print(f"  {lab}: item, pts of the total, its miss % before -> after, its share of mesos")
+            for i in o:
+                print(f"    {ids[i]:>8} {str(names.get(int(ids[i]), '?'))[:34]:<34} {pc(gain[i] / tot):+7.3f}  "
+                      f"{pc(mb[i] / mm[i]):6.2f} -> {pc(mc[i] / mm[i]):6.2f}  {mm[i] / tot:6.2%}")
+
+
+data_drops = {}
 
 
 def score_all(folder, rows):
@@ -196,7 +287,7 @@ def fit_specs(folder, rows, specs):
     half = day < np.median(day[keep])
     pc = P.pc
     print(f"\n=== C + premiums refit, then a shift per kind (fit on the 1st half of the days, scored on the 2nd)")
-    print(f"{'spec':<24} | {'C10 live p':>10} {'2nd hf':>6} | {'refit C':>7} {'all':>6}  premiums                | "
+    print(f"{'spec':<24} | {'C20 live p':>10} {'2nd hf':>6} | {'refit C':>7} {'all':>6}  premiums                | "
           f"{'1st-hf C':>8} {'2nd hf':>6} | {'+shift':>6}  shifts % (stack/scroll/NX/equip)")
     for spec in specs:
         v = np.load(os.path.join(folder, spec + ".npz"))
@@ -217,7 +308,7 @@ def fit_specs(folder, rows, specs):
             c = min(r, key=lambda x: r[x][1])
             return c, r[c][0]
 
-        f0 = fair(10, P.LIVE)
+        f0 = fair(20, P.LIVE)   # (live: C 20, Q_SAY 0.05, since 2026-12-14)
         c, ps = best(ok)
         c1, ps1 = best(ok & half)
         f1 = fair(c1, ps1)
@@ -228,6 +319,8 @@ def fit_specs(folder, rows, specs):
 
 
 def main(folder, specs):
+    caps = specs[specs.index("--cap") + 1:] if "--cap" in specs else []
+    specs = specs[:specs.index("--cap")] if "--cap" in specs else specs
     fits = specs[specs.index("--fit") + 1:] if "--fit" in specs else []
     specs = specs[:specs.index("--fit")] if "--fit" in specs else specs
     os.makedirs(folder, exist_ok=True)
@@ -237,11 +330,15 @@ def main(folder, specs):
         if os.path.exists(path):
             continue
         p = parse("" if spec == "live" else spec)
-        r = work(data, p)
+        r = work(data, p, spec)
         np.savez(path, **{k: v.astype(np.float32) for k, v in r.items()})
         print(f"worked out {spec}", flush=True)
-    score_all(folder, data.rows)
-    score_sides(folder, data.rows)
+    data_drops.update(data.drops)
+    if caps:   # (--cap base spec ...: only the cap's table, then --fit's)
+        score_cap(folder, data.rows, caps[0], caps[1:])
+    else:
+        score_all(folder, data.rows)
+        score_sides(folder, data.rows)
     if fits:
         fit_specs(folder, data.rows, fits)
 
