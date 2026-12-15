@@ -2,7 +2,9 @@
 have a tracker with packet data during the selling only logic where if more than 6 slots of the 12 has been sold and no
 one is in the shop for 2 min or more, you restart the shop"; then "lets set it to 4 instead of 6"): who is in our store by the game server's member messages
 (a list as someone comes in: slot 0 ours, 1-3 visitors; one's slot as they leave; :8's store 2026-12-05 06:19-06:20),
-and the slots sold by its list (stubbed here). Made-up messages in the 2026-11-24 build's numbers. No game.
+and the slots sold by its list (stubbed here). And the restart for its time (owner, 2026-12-15: "shops automatically
+relist every 30min its been set up when atleast 1min has passed and nobody is inside"; OWNER_DECISIONS 230).
+Made-up messages in the 2026-11-24 build's numbers. No game.
 
     python tests/test_sell_only_restart.py      ends with FAILURES: n
 """
@@ -80,6 +82,46 @@ checks.append(("no fresh recording: not known, no restart", store_policy.sell_on
 f.fresh = lambda: True
 ps.store_list = lambda since: None
 checks.append(("its list not known: no restart", store_policy.sell_only_restart(S0, now=S0 + 9999), (False, 0)))
+
+# the restart for its time: 30 minutes since it was opened (its opening rows' time), nobody in it for a minute
+import json  # noqa: E402
+
+import pricing  # noqa: E402
+import store  # noqa: E402
+
+tmp = tempfile.mkdtemp()
+store_policy.OPEN_ROWS = os.path.join(tmp, "store_open_rows.json")
+
+
+def opened(t):
+    json.dump({"opened_at": t, "rows": []}, open(store_policy.OPEN_ROWS, "w"))
+
+
+O = S0 + 2000          # (opened then, its set-up begun 130 s before: the runner's own time for it)
+since, MIN = O - 130, 60.0
+opened(O)
+f.visitors = None
+due = lambda at, asked=0.0, since=since: store_policy.timed_relist(since, asked, now=at)[0]   # noqa: E731
+checks.append(("up 29.9 min, nobody came: not yet (from its opening, not its set-up's start)", due(O + 29.9 * MIN), False))
+checks.append(("up 30 min and 5 s, nobody came: relisted", store_policy.timed_relist(since, now=O + 1805), (True, 1805.0)))
+f._take(msg(int((O + 1790) * 1e9), members("xWave")))
+checks.append(("someone in it at 30 min: not while they're in", [due(O + 1805), due(O + 45 * MIN)], [False, False]))
+f._take(msg(int((O + 2400) * 1e9), left(1)))
+checks.append(("they left at 40 min: 59 s after not yet, 60 s after relisted", [due(O + 2459), due(O + 2460)], [False, True]))
+checks.append(("asked for and the store left standing (put off): again after 5 min, not at once",
+               [due(O + 2520, O + 2460), due(O + 2760, O + 2460)], [False, True]))
+f._take(msg(int((O + 2470) * 1e9), members("xWave")[:60]))
+checks.append(("who is in it not known: no restart", due(O + 9999), False))
+f.visitors = None
+checks.append(("a runner started again with the store up 50 min: its opening's time kept, a minute of nobody from the start",
+               [due(O + 3000 + 30, since=O + 3000), due(O + 3000 + 60, since=O + 3000)], [False, True]))
+opened(O + 3200)
+checks.append(("opened again: the 30 minutes from the new opening", [due(O + 3200 + 29 * MIN, O + 3060, O + 3070),
+                                                                    due(O + 3200 + 31 * MIN, O + 3060, O + 3070)], [False, True]))
+os.remove(store_policy.OPEN_ROWS)
+checks.append(("its opening's time not kept: by the runner's own", [due(since + 29 * MIN), due(since + 31 * MIN)], [False, True]))
+checks.append(("what stood from the opening to the earliest such restart, its closing logged to the second below, is due one cut",
+               pricing.cuts_due(store.time_stood([(O + 0.999, int(O + 0.999 + store_policy.RELIST_STOOD_S))], None, {O + 0.999})), 1))
 
 bad = 0
 for name, g, want in checks:

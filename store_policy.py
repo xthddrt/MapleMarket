@@ -28,6 +28,8 @@ import os
 import time
 from datetime import datetime, timedelta
 
+import pricing
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DECISIONS = os.path.join(ROOT, "logs", "store_policy.jsonl")
 SESSIONS = os.path.join(ROOT, "logs", "store_sessions.jsonl")
@@ -453,6 +455,37 @@ def sell_only_restart(since, now=None):
     empty = packet_shop.store_empty_since(since)
     now = time.time() if now is None else now
     return sold > SELL_ONLY_SOLD and empty is not None and now - empty >= SELL_ONLY_EMPTY_S, sold
+
+
+# Our store closed and opened again once it has stood this long since it was set up, as soon as nobody has been in it for
+# SELL_ONLY_EMPTY_S (owner, 2026-12-15: "shops automatically relist every 30min its been set up when atleast 1min has passed
+# and nobody is inside. because i see we aren't relisting our items for cheaper due to cut"; OWNER_DECISIONS 230): the cuts'
+# own 30 minutes (pricing.CUT_EVERY_MIN), so what stood through it lists one cut lower. 5 s more: a closing is logged to
+# the whole second, and 29:59 in the store is no cut
+RELIST_STOOD_S = pricing.CUT_EVERY_MIN * 60 + 5
+RELIST_AGAIN_S = 300      # one asked for that left the store standing (the server out of reach: put off): asked again then
+
+
+def opened_at():
+    """When our store now standing was opened (epoch s: its opening rows', kept through a runner's restart), or None."""
+    try:
+        with open(OPEN_ROWS, encoding="utf-8") as f:
+            return float(json.load(f)["opened_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def timed_relist(since, asked=0.0, now=None):
+    """(due, seconds it has stood): our store to be closed and opened again for its time (RELIST_STOOD_S), by the game
+    server's data only. since: the runner's own time for it (its set-up's start, or when a runner started again took it
+    over); asked: when the last one was asked for. Not due while someone is in it, or that isn't known."""
+    import packet_shop
+    now = time.time() if now is None else now
+    stood = now - (opened_at() or since)
+    if stood < RELIST_STOOD_S or now - asked < RELIST_AGAIN_S:
+        return False, stood
+    empty = packet_shop.store_empty_since(since)
+    return empty is not None and now - empty >= SELL_ONLY_EMPTY_S, stood
 
 
 def store_gone(since, hwnd):

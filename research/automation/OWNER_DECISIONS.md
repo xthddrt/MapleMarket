@@ -2585,3 +2585,15 @@ this file behind the live code); each cites the commit that carries the owner's 
        its first 8 hours while the other is up and only selling; with nobody else up it buys and sells.
      - A PC's own role ("buyer_only", "seller_only") still goes before the server's. The Buyers tab: "seller only until".
      - The server alone: no change in the runners.
+
+230. **Our store is relisted by itself once it has stood 30 minutes and nobody has been in it for a minute (2026-12-15
+     ~05:00 CST, HOME-2).** Owner: "i want you to add that shops automatically relist every 30min its been set up when atleast
+     1min has passed and nobody is inside. because i see we aren't relisting our items for cheaper due to cut", "make sure
+     after 30min of listing (when items get a cut) you relist pretty soon". Illusionists' store, only selling, had stood 3
+     hours at its first prices: a cut (227) is taken at a set-up, and nothing closed it but 5 sold slots.
+     - store_policy.timed_relist, looked at every 2 s on every buyer/seller beside the 5-sold rule (which stays): 30 minutes
+       (pricing.CUT_EVERY_MIN, and 5 s) from the store's opening, kept through a runner's restart. The quick relist
+       (store_reprice.txt): the same spot, the inventory only, one cut at most. Someone in it: a minute after they leave.
+     - The 34 relists of the three days before all got their spot back; one takes about 2 minutes, the store shut meanwhile.
+     - A one-off the same night, by hand and in no rule: Illusionists' Dark Pilfer and Golden Pride (listed at 8,149 and
+       6,419) sold to the NPC for 4,200 and 1,900 ("i want you to npc the dark piler and golden price the two items under 10k").

@@ -27,7 +27,8 @@ OUR STORE'S PRICE is one rule for every kind, and nothing else moves it (owner, 
 other listing price logic in terms of price adjustments. you just list at blended fair. and then use this to cut every
 30min"; OWNER_DECISIONS 227): store_fair(), the blend, for something's first CUT_EVERY_MIN minutes in our store; then a cut
 of list_cut() of its price at the first set-up after each further CUT_EVERY_MIN minutes there (cuts_due(): one cut a
-set-up, no store closed for it), never under LIST_FLOOR of the blend, nor an NX piece under the palette floor:
+set-up, our store relisted by itself after CUT_EVERY_MIN minutes up: store_policy.timed_relist), never under LIST_FLOOR of
+the blend, nor an NX piece under the palette floor:
 list_price(), rounded down by store_price(). No other seller's offer is in it.
 
 "Another seller's offer" is one we would not buy ourselves: an offer at or under bargain(), cap x our list price (x the

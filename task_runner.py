@@ -534,7 +534,8 @@ try:
         # (this account's store permit, owner 2026-12-01: "its 18 for brahma and 12 for counterfeits"; config store_slots)
         store.SLOTS = store_policy.SLOTS = traders.slots()
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
-        RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rule looked at this often: store_policy.sell_only_restart)
+        RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rules looked at this often: store_policy.sell_only_restart,
+        last_timed = 0.0                             #  timed_relist; when it last asked for one)
         RELIST_FULL = "store_relist_full.txt"   # (a full relist asked for: tools/relist.py N --full)
         last_trader, next_close = 0.0, 0.0
         next_full_look = 0.0   # (a full tab while our store stands looked at every 30 s: storage_policy.full_tab)
@@ -903,11 +904,16 @@ try:
                     #  the 10-s sales look it came up to 10 s late)
                     last_relist_look = time.time()
                     due, sold = store_policy.sell_only_restart(store_since)
-                    if due:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD)
-                        print(f"=== {sold} of our store's slots sold and nobody in it for "
-                              f"{store_policy.SELL_ONLY_EMPTY_S} s: our store relisted", flush=True)
+                    timed, stood = (False, 0) if due else store_policy.timed_relist(store_since, last_timed)
+                    if due or timed:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD,
+                        #                 RELIST_STOOD_S: 30 minutes up, what's due a cut listed at it; owner, 2026-12-15)
+                        why = f"{sold} of our store's slots sold" if due else f"our store up for {stood / 60:.0f} min"
+                        print(f"=== {why} and nobody in it for {store_policy.SELL_ONLY_EMPTY_S} s: our store relisted",
+                              flush=True)
+                        if timed:
+                            last_timed = time.time()
                         with open(os.path.join(ROOT, "store_reprice.txt"), "w", encoding="utf-8") as fh:
-                            fh.write(f"{sold} slots sold, nobody in it\n")
+                            fh.write(f"{why}, nobody in it\n")
                 orders.wait(0.3)   # (or less: the moment the poll sees an order)
             except login.GameRestarted:
                 hwnd = login._game_window()
