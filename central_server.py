@@ -44,6 +44,8 @@ import re
 import shutil
 import tempfile
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -61,6 +63,7 @@ review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers 
 import sales           # noqa: E402
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
+import buy_level       # noqa: E402  (our buy level, the Fair and Variants tabs' line; feed_cl's step 2)
 import variants        # noqa: E402  (the Variants tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
@@ -1178,25 +1181,10 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
     over the formula's fair: the lower of the blend of the two medians (the feed's "blend") and the credible low (owner,
     2026-12-13; OWNER_DECISIONS 207). `over`: pricing.bargain, the price at or under which an offer is a bargain. An
     equipment row as it is (its copies go by the equipment table, equip_feed.price); a kind other sellers' offers never
-    move (NX: pricing.KINDS) as it is."""
+    move (NX: pricing.KINDS) as it is. One row: buy_level.feed_row."""
     credible, cheapest = credible or LOWS.credible, cheapest or LOWS.cheapest
-    rows, lower = [], 0
-    for r in feed.get("items") or ():
-        r = dict(r)
-        f, k = r.get("fair"), pricing.kind_of(r)
-        if f and r.get("item_id") is not None and k != "Equipment" and pricing.KINDS[k]["offers"] is not None:
-            iid = int(r["item_id"])
-            over = pricing.bargain(k, f, pricing.row_chance(r))   # (our buy level on the formula's fair: OWNER_DECISIONS 223, 224)
-            cl = credible(str(iid), now_ms, over)   # (the last pricing.OFFERS_MIN minutes: every item kind's window)
-            lf = pricing.list_fair(k, f, r.get("blend"), cl,
-                                   cheapest(str(iid), now_ms, over) if cl is not None and cl >= f and r.get("blend") else None)
-            r["fair_formula"], r["cl"] = f, cl
-            if lf < f:
-                r["fair"] = lf
-                lower += 1
-            elif lf > f:
-                r["list_fair"] = lf
-        rows.append(r)
+    made = [buy_level.feed_row(r, now_ms, credible, cheapest) for r in feed.get("items") or ()]
+    rows, lower = [r for r, _ in made], sum(down for _, down in made)
     meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
                 fair_rule="every item but NX: the lower of the formula's fair and the credible low of the hour, 15% band; "
                           "NX: the formula's blend alone (pricing.py)")
@@ -5325,6 +5313,14 @@ class Handler(review_server.Handler):
             except (ValueError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
             return self.send(d) if d else self.send({"error": "no such variant"}, code=404)
+        if url.path in ("/api/buy-level", "/api/buy-level/now"):   # our buy level: the Fair and Variants tabs' line and column
+            if not self.authorized():
+                return None
+            try:
+                d = buy_levels_now() if url.path.endswith("/now") else buy_level_api(parse_qs(url.query))
+            except (ValueError, sqlite3.Error, RuntimeError) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+            return self.send(d) if d else self.send({"error": "no such item"}, code=404)
         if url.path == "/api/buyers/todo":   # for the buyer PCs: the orders they took to judge (buyer_report.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
@@ -5390,11 +5386,119 @@ def variants_list():
                 st.close()
         except sqlite3.Error:
             kept = None   # (no state: those groups' count shown as not known)
-        rows = variants.index(table, _item_names(), kept)
+        first, now = {i: r.get("first_seen_ms") for i, r in _feed_load()["rows"].items()}, int(time.time() * 1000)
+        rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
+                              buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)))
         cols = list(rows[0]) if rows else []
         body = {"generated_ms": int(_EQUIP_TABLE["mtime"] * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
         _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=_EQUIP_TABLE["mtime"])
     return _VARIANTS["body"]
+
+
+# ---------- our buy level (buy_level.py; owner, 2026-12-15) ----------
+# The most we'd pay now: by the functions the orders are judged with, on the feed, the buyers' table and the hour's offers
+# this server judges them on. Its past: a process of its own at low priority, one at a time (a busy item is 70,000 offers a
+# week), kept LEVELS_S, or 60 times what it took if that is longer.
+LEVELS_S, LEVELS_MOST_S, LEVELS_KEPT = 300, 100, 200
+_LEVELS, _LEVELS_LOCK, _LEVELS_RUN = {}, threading.Lock(), threading.BoundedSemaphore(1)   # (key, days) -> (good until, history)
+_BUY_IDS = {"ids": None, "at": 0.0}
+
+
+def _buy_ids():
+    """The items we buy (trade_items.buy_ids less the NX items untradable after a trade), read again every 10 min."""
+    if _BUY_IDS["ids"] is None or time.time() - _BUY_IDS["at"] > 600:
+        import trade_items
+        db = _central_ro()
+        try:
+            _BUY_IDS["ids"] = set(trade_items.buy_ids(db)) - set(nx_untradable())
+        finally:
+            db.close()
+        _BUY_IDS["at"] = time.time()
+    return _BUY_IDS["ids"]
+
+
+def buy_level_now(iid, ck=None):
+    """The most we'd pay now for one of an item, or for an equipment copy of this key (buy_level.item_level, copy_level)."""
+    now, row = int(time.time() * 1000), _feed_load()["rows"].get(iid) or {}
+    if ck is not None:
+        if iid in equip_feed.excluded():
+            return buy_level.NEVER
+        g = (((_equip_table() or {}).get("items") or {}).get(str(iid)) or {}).get(ck)
+        return buy_level.copy_level(g and equip_feed.price(g, None, None, now), low_offers.low_of(LOWS.lows(f"{iid}|{ck}", now)), now,
+                                    row.get("first_seen_ms"))
+    if iid not in _buy_ids():
+        return buy_level.NEVER
+    if not row.get("fair"):
+        return {"pay": 0.0, "why": "sales", "on": None, "chance": None}
+    return buy_level.item_level(row, low_offers.low_of(LOWS.lows(str(iid), now)), now)
+
+
+def _level_row(v):
+    """A level as the pages read it, as a point of the history without its time: [pay, why, on, chance]."""
+    return [round(v["pay"]), v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3)]
+
+
+def buy_levels_now():
+    """{"at", "levels": {item id: [pay, why, on, chance]}} of every item of the feed (the Fair tab's column); equipment
+    goes by the copy: the Variants tab's."""
+    return {"at": int(time.time() * 1000),
+            "levels": {str(i): _level_row(buy_level_now(i)) for i, r in _feed_load()["rows"].items() if pricing.kind_of(r) != "Equipment"}}
+
+
+def buy_level_past(key, days):
+    """buy_level.history of a key over the last days (None: all), from a process of its own; RuntimeError: it failed."""
+    k = (key, days)
+
+    def kept():
+        with _LEVELS_LOCK:
+            got = _LEVELS.get(k)
+        return got and time.time() < got[0] and got
+    got = kept()
+    if got:
+        return got[1]
+    if not _LEVELS_RUN.acquire(timeout=LEVELS_MOST_S):
+        raise RuntimeError("busy with other items: try again")
+    try:
+        got = kept()   # (the second to ask for the same one finds it made)
+        if got:
+            return got[1]
+        t0 = time.time()
+        cmd = [sys.executable, os.path.join(review_server.CODE, "buy_level.py"), "--db", DB_PATH, "--ops", OPS_DB_PATH, "--state", LEAN_STATE,
+               "--feed", _feed_path(), "--cache", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "buy_level_floor.json"), key]
+        try:
+            r = subprocess.run((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd + ([str(days)] if days else []),
+                               capture_output=True, timeout=LEVELS_MOST_S)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"not worked out in {LEVELS_MOST_S} s: try fewer days") from None
+        if r.returncode:
+            raise RuntimeError((r.stderr.decode(errors="replace").strip().splitlines() or ["it failed"])[-1][:300])
+        d = json.loads(r.stdout)
+        with _LEVELS_LOCK:
+            _LEVELS[k] = (time.time() + max(LEVELS_S, 60 * (time.time() - t0)), d)
+            for old in sorted(_LEVELS, key=lambda x: _LEVELS[x][0])[:-LEVELS_KEPT]:
+                del _LEVELS[old]
+        return d
+    finally:
+        _LEVELS_RUN.release()
+
+
+def buy_level_api(query):
+    """GET /api/buy-level?key=<item id, or "item id|copy key">&days=<n>: {"key", "ck", "label" (the copy a bare equipment id
+    stands for: its most-sold variant), "since", "until", "step_ms", "pts": [[t, pay, why, on, chance]], "now": the same of
+    this moment}; None: no such item."""
+    key = query.get("key", [""])[0]
+    iid, _, ck = key.partition("|")
+    if not iid.isdigit() or len(key) > 400:
+        return None
+    if ck:
+        json.loads(ck)   # (ValueError: no copy key)
+    days = float(query.get("days", [""])[0] or 0)
+    days = days if math.isfinite(days) and 0 < days <= buy_level.MOST_D else None
+    d = buy_level_past(key, days)
+    if d is None:
+        return None
+    return dict(d, label=variants.label(d["ck"]) + f", {json.loads(d['ck'])[1]} slots left" if d["ck"] and not ck else None,
+                now=[int(time.time() * 1000), *_level_row(buy_level.NEVER if d["pts"][-1][2] == "never" else buy_level_now(int(iid), d["ck"]))])
 
 
 BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")

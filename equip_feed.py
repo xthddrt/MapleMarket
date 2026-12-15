@@ -264,6 +264,16 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None, first
     return decide_key(table, item_id, key, price_each, seller, serial, now_ms, first_seen_ms, low)
 
 
+def bid_now(p, first_seen_ms, low, now_ms):
+    """Steps 3 and 4 on price()'s numbers p, in place: "list" and "step" (the cut under low, another seller's lower offer),
+    "new" (a new item's share) and "bid_now", the most we pay for the copy now, the buy line aside (the Variants tab's buy
+    level is worked out with it too: buy_level.copy_level). Returns p."""
+    p["list"], p["step"] = P.cut(K, p["sell"], low)
+    p["new"] = P.new_share(K, first_seen_ms, now_ms)
+    p["bid_now"] = P.bid(K, p["list"], p["chance"], p["new"], fair=p["fair_formula"])   # (never over the formula's fair: 220)
+    return p
+
+
 def decide_key(table, item_id, key, price_each, seller, serial, now_ms=None, first_seen_ms=None, low=None):
     """decide() for a copy whose group key is known (the server's: an order's low_key)."""
     if int(item_id) in excluded():
@@ -274,10 +284,7 @@ def decide_key(table, item_id, key, price_each, seller, serial, now_ms=None, fir
     p = price(group, seller, serial, now_ms)
     if p is None:
         return False, f"fewer than {IDENT_MIN} identical sales by other sellers", None
-    now = time.time() * 1000 if now_ms is None else now_ms
-    p["list"], p["step"] = P.cut(K, p["sell"], low)
-    p["new"] = P.new_share(K, first_seen_ms, now)
-    p["bid_now"] = P.bid(K, p["list"], p["chance"], p["new"], fair=p["fair_formula"])   # (never over the formula's fair: 220)
+    bid_now(p, first_seen_ms, low, time.time() * 1000 if now_ms is None else now_ms)
     why = P.why_not(K, p["list"], price_each, p["chance"], p["new"], fair=p["fair_formula"])
     if why:
         return False, f"{why} (sales + quotes N {p['chance_n']:.1f}, {p['n']} identical sales)", p

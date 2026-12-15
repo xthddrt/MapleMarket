@@ -97,6 +97,7 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
   ["left", "Slots left", r => fmt(r.left), "num", -1],
   ["fair", "Fair", r => each(r.fair), "num", -1],
+  ["pay", "We'd pay", r => payCell(r.pay, r.pay_why), "num", -1],   // (the most we'd pay for a copy: buy_level.py; owner, 2026-12-15)
   ["low", "Cheapest offer", r => each(r.low), "num", 1],
   // the fair's numbers, as the Fair tab shows them (owner, 2026-12-12: "can you on variants tab include sales N, sales
   // median, quotes N, quotes median"): each N counts a newer point more (fair_formula's half-life), so it isn't "Sales"
@@ -117,6 +118,7 @@ const LEGEND = `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
       <span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair</span>
+      ${PAY_LEGEND}
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (“All points” shows the ones below)</span>
     </div>`;
 // ?embed#key=: one variant's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner,
@@ -131,9 +133,10 @@ async function embed() {
   const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
   S.meta.window_ms = [Math.max(first, d.now - 7 * 864e5), d.now];
   S.meta.context_ms = S.meta.window_ms[0];
-  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · fair now</span> <b>${each(d.fair_now)}</b> <span class="muted">· 7 days</span>
+  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · fair now</span> <b>${each(d.fair_now)}</b> <span class="muted">· 7 days</span>${PAY_LINE}
     <a href="/variants#key=${encodeURIComponent(key)}" target="_blank">open in Variants ↗</a></div><div class="chartwrap" id="chart"></div>${LEGEND}`;
   drawChart(d);
+  loadPay(d, key, 7, () => { S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
@@ -145,7 +148,7 @@ async function start() {
   $("#main").innerHTML = `
     <div class="card">
       <h3>Equipment variants</h3>
-      <p class="def">Each row is one variant: an item's copies with the same stats and slots left. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores left out; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores left out; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by today; back in time, those same rules on what was known at each moment, not what we really paid then. No line: we wouldn't have bought (3 identical sales are needed, and 80,000 profit). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">
@@ -212,7 +215,7 @@ async function showItem(key) {
       <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>
     <div class="stats">
-      ${st("Fair now", each(d.fair_now))}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
+      ${st("Fair now", each(d.fair_now))}${PAY_TILE}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
       ${st("Sales", `${fmt(d.sales.length)}${ours ? ` · ${fmt(ours)} ours` : ""}`)}${st("Offers", fmt(d.q.length))}
       ${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}
     </div>
@@ -225,6 +228,8 @@ async function showItem(key) {
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
   drawChart(d);
+  loadPay(d, key, Math.max(1, Math.ceil((d.now - S.meta.window_ms[0]) / 864e5)), () => {
+    S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
 }
 start();
 </script>

@@ -350,6 +350,7 @@ before the window being tested. Each 12 h window is its own run, scored only on 
 | `research/CODE_REVIEW.md`, `research/optimize/RERUN_RESULTS.md` | the code review (fixed) and the results after the fixes |
 | `research/automation/DESIGN.md` | the design for the 3-account trader (the next work) |
 | `review/backtest.html`, `review/scalp.html`, `review/chart.js` | the Backtest and Scalp tabs (routes in review_server.py) |
+| `buy_level.py` | our buy level, the most we'd pay for one, on the Fair and Variants tabs: now, and back in time by today's rules (OWNER_DECISIONS 238); `/api/buy-level?key=&days=` |
 | `research/fairprice/export_fair.py`, `review/fair.html` | the Fair price tab: every item's fair price and ±1σ band over its whole history, every sale and offer |
 | `research/equip_scrolled/model.py`, `research/optimize/export_equip_deviation.py`, `review/equip_deviation.html` | the equipment fair model on the website (owner, 2026-11-17; not used by buying) and the Equipment deviation tab, below |
 

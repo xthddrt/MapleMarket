@@ -41,13 +41,15 @@ def q_used(g, kept=None):
     return (min(kept, most) if kept is not None else None), half
 
 
-def index(table, names, kept=None):
+def index(table, names, kept=None, level=None):
     """Every variant of the buyers' table (equip_feed.json: the ones with a sale): [{key, item, name, variant, left,
     fair (what we'd list a copy at now), sales, last_sale, last_price, q_med (quote median), low (its cheapest live
     offer), s_n, s_med, q_n (the fair's sales N, sales median and quotes N, its own group's: equip_feed.price's, as the
     Fair tab shows them; None when its fair is a nearer variant's), s_used, s_half, q_used, q_half (the points each
     median read and its half: q_used)}] (owner, 2026-12-12: "can you on variants tab include sales N, sales median,
-    quotes N, quotes median"). kept: {key: quotes kept} (the refresh's state's, for the groups under a quote N of 300)."""
+    quotes N, quotes median"). kept: {key: quotes kept} (the refresh's state's, for the groups under a quote N of 300).
+    level: (item id, copy key, its own equip_feed.price numbers or None) -> buy_level.copy_level's answer: "pay" the most
+    we'd pay for a copy and "pay_why" what sets it (owner, 2026-12-15); None: both None."""
     rows = []
     for iid, groups in ((table or {}).get("items") or {}).items():
         for vk, g in groups.items():
@@ -56,6 +58,7 @@ def index(table, names, kept=None):
             key = f"{iid}|{vk}"
             own = p if p and not p.get("near") else None   # (a nearer variant's fair: its N and medians aren't this one's)
             qu, qh = q_used(g, (kept or {}).get(key))
+            lv = level(int(iid), vk, own) if level else None
             rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk),
                          "left": json.loads(vk)[1], "fair": round(p["blend"]) if p and p.get("blend") else None,
                          "sales": len(s), "last_sale": s[-1][3] if s else None,
@@ -64,7 +67,7 @@ def index(table, names, kept=None):
                          "s_n": own and round(own["s_n"], 2), "s_med": own and round(own["s_med"]),
                          "q_n": own and own["q_n"] and round(own["q_n"], 2),
                          "s_used": own and own.get("s_used"), "s_half": own and own.get("s_half") and round(own["s_half"], 2),
-                         "q_used": qu, "q_half": qh and round(qh, 2)})
+                         "q_used": qu, "q_half": qh and round(qh, 2), "pay": lv and round(lv["pay"]), "pay_why": lv and lv["why"]})
     return rows
 
 

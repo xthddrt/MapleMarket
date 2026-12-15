@@ -106,6 +106,8 @@ const COLS = [
   ["group", "Group", r => esc(r.group || r.kind), "", 1],
   ["tags", "Tags", r => (r.tags || []).map(t => `<span class="flag">${esc(t)}</span>`).join(" ") || "–", "", 1],
   ["fair", "Fair", r => each(r.fair), "num", -1],
+  // the most we'd pay for one now (buy_level.py; owner, 2026-12-15); equipment goes by the copy: the Variants tab
+  ["pay", "We'd pay", r => (r.group || r.kind) === "Equipment" ? '<span class="muted" title="Equipment is bought by the copy: see the Variants tab, or click it for its most-sold copy">by copy</span>' : payCell(r.pay, r.pay_why), "num", -1],
   ["lo", "±1σ range", r => r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`, "num", -1],
   ["sigma_pct", "σ", r => r.sigma_pct == null ? "–" : `±${r.sigma_pct.toLocaleString(undefined, {maximumFractionDigits: 1})}%`, "num", -1],
   ["chg_24h", "Fair 24 h", r => chg(r.chg_24h), "num", -1],
@@ -128,6 +130,7 @@ const legend = () => `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
       <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair${S.meta.fair_model ? " " + esc(S.meta.fair_model) : ""} ±1σ</span>
+      ${PAY_LEGEND}
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
     </div>`;
 // ?embed#key=: one item's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner,
@@ -142,9 +145,10 @@ async function embed() {
   catch (e) { $("#main").innerHTML = `<p class="flag">Couldn't load the chart of ${esc(key)}: ${esc(e.message)}.</p>`; return; }
   setWindow(d);
   const now = d.fair.length ? d.fair[d.fair.length - 1][1] : null, n = d.s.filter(p => p[0] >= S.meta.window_ms[0]).length;
-  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name || key)}</b> <span class="muted">fair now</span> <b>${each(now)}</b> <span class="muted">· ${fmt(n)} sales in 7 days</span>
+  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name || key)}</b> <span class="muted">fair now</span> <b>${each(now)}</b> <span class="muted">· ${fmt(n)} sales in 7 days</span>${PAY_LINE}
     <a href="/fair#key=${encodeURIComponent(key)}" target="_blank">open in Fair price ↗</a></div><div class="chartwrap" id="chart"></div>${legend()}`;
   drawChart(d);
+  loadPay(d, key, 7, () => { setWindow(d); drawChart(d); });
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
@@ -156,6 +160,7 @@ async function start() {
     return;
   }
   render();
+  loadLevels();
   const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
   const first = S.items.find(r => r.key === want) ? want : S.view[0] && S.view[0].key;
   if (first) select(first);
@@ -164,6 +169,15 @@ async function reloadItems() {
   const d = await getJSON(`${API}/items`);
   S.meta = d.meta; S.items = d.items; S.cache = {}; S.reloaded = Date.now();
   render();
+  loadLevels();
+}
+// Every item's buy level now into its row (the table is up before it)
+async function loadLevels() {
+  try {
+    const {levels} = await getJSON("/api/buy-level/now");
+    for (const r of S.items) [r.pay, r.pay_why] = levels[r.key] || [null, null];
+    drawTable();
+  } catch (e) { /* (the column stays empty; the item's own number says why) */ }
 }
 function render() {
   const m = S.meta, tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -180,6 +194,7 @@ function render() {
       </div>
       <details style="margin-top:8px"><summary class="muted">Definitions</summary>
         <p class="def" style="margin-top:4px">Fair: the price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). Every kind: the blend of the sales median and the quote median ÷ its premium (scrolls 1.04, Etc and Use 1.05, NX and equipment 1.10), the sales median's share N<sub>s</sub> ÷ (N<sub>s</sub> + 0.05 N<sub>q</sub>); with only one of them, that one. Each median weighs its newest points most, a point counting half as much as the one N ÷ 8 points newer (sales 2 to 10, quotes 3 to 50), over the newest 60 sales and 300 quotes; N counts each point 1 when new, halving every day (owner, 2026-12-14). The buyers and stores then go by the lower of this and the <b>credible low</b> (the cheapest other seller's offer over our buy limit with another within 15% over it, last 60 min; equipment copies 24 h; none for NX). Equipment: the fair of its typical copy (stats as most sold copies); a copy with better or worse stats sits above or below the line, priced on its own identical sales (3 or more). ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31). Refreshed every 15 minutes.</p>
+        <p class="def" style="margin-top:4px"><b>We'd pay</b> (the green line): the most we'd give for one, by the rules our buyers go by today. Back in time it is those same rules on what was known at each moment (the sales, the quotes and the other sellers' offers up to then), not what we really paid on that day. It is the lowest of: 80% of the careful price × the chance it sells; what leaves the minimum profit after the fee; 12.5% under the cheapest other offer of the last hour. Hover the line to see which one set it. No line: we wouldn't have bought. “Now” is worked out again every minute from the live prices.</p>
         <p class="def" style="margin-top:4px">Fair 24 h: how much the fair price moved over the last 24 hours. Offers now: offers seen on each room's latest visit. Sales: every sale seen, including sold on first sight (already sold when the shop was first seen). Quantities are exact except where marked “qty assumed” (one bundle: a lower bound); sales read from the game server's own data are always exact. Time-limited copies (they expire) are another product: listed apart under each item, never in its fair price.</p></details>
     </div>
     <div class="card" id="detail"><span class="muted">Click an item below to see its chart.</span></div>
@@ -246,7 +261,7 @@ function step(d) {
 }
 // the chart's time range: drawChart draws S.meta.window_ms
 function setWindow(d) {
-  const end = S.meta.snapshot_ms, first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), end - 36e5);
+  const end = Math.max(S.meta.snapshot_ms, d.payNow ? d.payNow[0] : 0), first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), end - 36e5);
   S.meta.window_ms = [S.range == null ? first : Math.max(first, end - S.range * 864e5), end];
   S.meta.context_ms = S.meta.window_ms[0];
 }
@@ -303,7 +318,7 @@ async function showItem(key) {
         ${d.eq ? tog("tadj", S.adj, "Stat-adjusted") : ""}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>
     <div class="stats">
-      ${st("Fair now", each(r.fair))}${st(`±1<span style="text-transform:none">σ</span> now`, r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`)}${st("Fair 24 h", chg(r.chg_24h))}
+      ${st("Fair now", each(r.fair))}${PAY_TILE}${st(`±1<span style="text-transform:none">σ</span> now`, r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`)}${st("Fair 24 h", chg(r.chg_24h))}
       ${st(`Sales (${esc(rangeLabel)})`, `${fmt(sr.length)} · ${fmt(units)} u`)}${st(`Mesos (${esc(rangeLabel)})`, short(mesos || 0))}
       ${st("Median sale 24 h", each(r.med_24h))}${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}${st("First seen", when(r.first_seen))}
     </div>
@@ -315,6 +330,7 @@ async function showItem(key) {
   if (d.eq) $("#tadj").onclick = () => { S.adj = !S.adj; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
   drawChart(d);
+  loadPay(d, key, S.range, () => { setWindow(d); drawChart(d); });
 }
 start();
 </script>

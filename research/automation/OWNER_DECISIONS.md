@@ -2676,3 +2676,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      - 4 days of the three stores' openings (274, about 3 in 4 up under 30 minutes) replayed with one clock for all a store
        holds: 33 minutes listed a cut on average before, 59 at most, 30 now; 349 such relists against 258. One in 10 comes
        within 5 minutes of the store's opening; a least time up of 5 minutes offered: "No minimum".
+
+238. **The Fair and Variants tabs show our buy level: the most we'd pay for one, now and back in time (2026-12-15 ~07:00 CST,
+     HOME-2; nothing about buying changes).** Owner: "create for me a visualization in the fair and variants tab which
+     indicates our buy level. i want to be able to actively see what we are buying at at each point in time given our live
+     rules. and see historically what it would have been as well".
+     - A green line on the chart (none where we wouldn't buy), "We'd pay now" above it with what set it, a "We'd pay" column
+       in both lists, and the line in the Buyers tab's rows. An equipment item on the Fair tab: its most-sold copy's.
+     - `buy_level.py`. Now: the served feed, the buyers' table and the hour's offers the server judges orders on. Back in
+       time: today's rules (pricing.py's own functions) on the sales, quotes and offers known at each moment, worked out when
+       asked from the database, nothing stored: a rule change changes the whole line. It is not what we paid that day. An
+       offer those rules would have bought counts as ours at once, as the server does when it sends an order.
+     - Held against a separate replay of 386 of a trader's real buys (12-07 to 12-15): the same buy or not on 359, the
+       level within 1% on 263 of the 328 with one.

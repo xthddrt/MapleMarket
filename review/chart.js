@@ -20,7 +20,10 @@ const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 60 ?
 async function getJSON(url) {
   let r;
   try { r = await fetch(url, {cache: "no-store"}); } catch (e) { throw new Error(`network error (${e.message})`); }
-  if (!r.ok) { const err = new Error(r.status === 404 ? "not found (404)" : `HTTP ${r.status}`); err.status = r.status; throw err; }
+  if (!r.ok) {
+    const why = r.status === 404 ? null : await r.json().then(j => j.error, () => null);   // (the server's own words, when it gives any)
+    const err = new Error(r.status === 404 ? "not found (404)" : why || `HTTP ${r.status}`); err.status = r.status; throw err;
+  }
   try { return await r.json(); } catch (e) { throw new Error("the answer was not JSON"); }
 }
 // An item's series no newer than the items.json shown: every file carries its run's generated_ms; an item file newer
@@ -61,6 +64,57 @@ function tradesTable(d, fairName, runFair) {
     <tbody>${[...buys.map((h, i) => [d.buys[i].t, h]), ...fills.map((h, i) => [d.fills[i].t, h])].sort((a, b) => a[0] - b[0]).map(x => x[1]).join("")}</tbody></table></div>
     <p class="muted" style="margin:4px 0 0;font-size:12px">Threshold: the buy limit fair×10^(−aσ) as the run computed it. Next best: the cheapest other offer after the buy.
       A fill is credited when the sale was seen (its time here); P&amp;L is after the ${esc(S.meta.params.fee ? 100 * S.meta.params.fee + "%" : "")} fee.</p></details>`;
+}
+
+// ---------- our buy level: the most we'd pay, now and back in time by today's rules (owner, 2026-12-15) ----------
+// buy_level.py, /api/buy-level: points [t, pay, why, on, chance], each holding until the next; pay 0: we wouldn't buy.
+// Drawn on the Fair and Variants tabs once it is worked out (the chart doesn't wait for it), kept up while the page is open.
+const PAY_EVERY = 60e3;
+let payTimer = null;
+function payWhy(p, rule) {   // what sets the level, in words
+  const [, pay, why, on, chance] = p, r = rule || {};
+  const few = `fewer than ${r.sales ?? "enough"} sales known`;
+  return why === "never" ? "not something we buy" : why === "sales" ? few
+    : why === "line" ? `${fmt(100 * (1 - r.line), 1)}% under the cheapest other offer of the hour, ${each(Math.round(pay / r.line))}`
+    : why === "cap" ? `${fmt(100 * r.cap)}% of ${each(on)} × ${fmt(100 * chance, 1)}% chance it sells`
+    : pay > 0 ? `leaves ${fmt(r.min_profit)} profit, selling at ${each(on)}` : `can't bring ${r.min_profit ? fmt(r.min_profit) : "the minimum"} profit`;
+}
+const payCell = (pay, why) => pay == null ? "–" : pay > 0 ? each(pay)
+  : `<span class="muted" title="${esc({never: "not something we buy", sales: "too few sales known", profit: "can't bring the minimum profit"}[why] || "")}">no buy</span>`;
+const payAt = (d, t) => { const a = d.pay; if (!a || !a.length || t < a[0][0]) return null;
+  let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m][0] <= t) lo = m; else hi = m - 1; } return a[lo]; };
+const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">working it out…</span></div>`;
+const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay now: working it out…</span>`;   // (an embed's one line)
+const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay, by today's rules (no line: no buy)</span>`;
+// The level of the item shown, fetched again every minute while the page is in front; d: the chart's data (S.item), key and
+// days the server's (a long history in two goes: the last week first), redraw: () => the chart drawn again
+async function loadPay(d, key, days, redraw) {
+  clearTimeout(payTimer);
+  const week = !d.payNow && !(days <= 7);
+  const tile = html => { const el = $("#paytile"); if (el) el.innerHTML = html; };
+  const again = () => { payTimer = setTimeout(() => S.item !== d ? null : document.hidden ? again() : loadPay(d, key, days, redraw), PAY_EVERY); };
+  if (d.payNow) payTile(d);   // (shown at once when the item was opened before)
+  else await new Promise(f => setTimeout(f, 300));   // (the arrow keys run past items: nothing asked for those)
+  if (S.item !== d) return;
+  try {
+    const n = week ? 7 : days, got = await getJSON(`/api/buy-level?key=${encodeURIComponent(key)}` + (n ? `&days=${n}` : ""));
+    if (S.item !== d) return;
+    d.payLive = (d.payLive || []).filter(p => p[0] > got.until).concat([got.now]);   // (since the history's end: each minute's live level)
+    d.pay = got.pts.filter(p => p[0] < d.payLive[0][0]).concat(d.payLive);
+    d.payNow = got.now; d.payRule = got.rule; d.payLabel = got.label;
+    payTile(d); redraw();
+    if (week) loadPay(d, key, days, redraw); else again();
+  } catch (e) {
+    if (S.item !== d) return;
+    if (!d.payNow) tile(`<b>We'd pay now</b><span class="flag" style="font-size:12px">not worked out: ${esc(e.message)}</span>`);
+    again();
+  }
+}
+function payTile(d) {
+  const p = d.payNow, el = $("#paytile");
+  if (el && el.dataset.line) el.innerHTML = `· we'd pay now <b style="color:var(--ink)">${p[1] > 0 ? each(p[1]) : "no buy"}</b> (${payWhy(p, d.payRule)})`;
+  else if (el) el.innerHTML = `<b>We'd pay now</b><span>${p[1] > 0 ? each(p[1]) : "no buy"}</span>
+    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br><span title="${esc(d.payLabel)}">for its most-sold copy (${esc(d.payLabel.split(", ").pop())})</span>` : ""}</div>`;
 }
 
 // ---------- the chart: inline SVG, redrawn on resize ----------
@@ -122,7 +176,9 @@ function drawChart(d) {
     return `<br>copy: ${esc(cd || "stats not known")}${cf ? ` · ×${cf.toFixed(2)} the typical copy` : " · not priced by its stats"}`
       + (cfair ? `<br>copy fair ${each(cfair)} · price ${price < cfair ? `${Math.round(100 * (1 - price / cfair))}% under` : `${Math.round(100 * (price / cfair - 1))}% over`} it` : "")
       + (adj && cf ? `<br><span class="h">drawn at ${each(price / cf)} (its typical-copy price)</span>` : ""); };
-  const ours = [...d.buys.filter(b => inX(b.t)).map(b => av(b.price, b.cf)), ...d.fills.filter(f => inX(f.t)).map(f => av(f.ask, f.cf))];
+  // our buy level: each point holds until the next; the one before the chart's start carries into it
+  const pay = (d.pay || []).map((p, i, a) => [Math.max(p[0], x0), p[1], i + 1 < a.length ? a[i + 1][0] : p[0]]).filter(p => p[2] >= x0 && p[0] <= x1);
+  const ours = [...pay.map(p => p[1]).filter(v => v > 0), ...d.buys.filter(b => inX(b.t)).map(b => av(b.price, b.cf)), ...d.fills.filter(f => inX(f.t)).map(f => av(f.ask, f.cf))];
   const minPos = Math.min(...[...q.map(p => av(p[1], p.cf)), ...s.map(p => av(p[2], p.cf)), ...ours].filter(v => v > 0));
   const log = S.log && isFinite(minPos);
   const [lo, hi] = yRange(q.map(p => [p[0], av(p[1], p.cf)]), s.map(p => [p[0], p[1], av(p[2], p.cf)]), fair, ours, !S.robust, log);
@@ -208,6 +264,16 @@ function drawChart(d) {
   // the fair line over everything, with a dark outline so it reads over the points
   if (fair.length) svg += `<polyline points="${fairPts}" fill="none" stroke="var(--panel)" stroke-width="5" stroke-linejoin="round"/>
     <polyline points="${fairPts}" fill="none" stroke="var(--fair)" stroke-width="2" stroke-linejoin="round"/>`;
+  // our buy level, a step line broken where we wouldn't buy (fetched after the chart: loadPay)
+  const runs = [];
+  let run = null;
+  for (const [t, v, end] of pay) {
+    if (!(v > 0)) { run = null; continue; }
+    if (!run) runs.push(run = []);
+    run.push(`${f1(X(t))},${f1(Y(v))}`, `${f1(X(Math.min(end, x1)))},${f1(Y(v))}`);
+  }
+  for (const [c, w] of [["var(--panel)", 5], ["var(--buy)", 2]])
+    svg += runs.map(r => `<polyline points="${r.join(" ")}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`).join("");
   svg += `</g><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>
     <line id="cross" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>
     <line id="crossy" x1="${M.l}" x2="${W - M.r}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/></svg><div id="tip"></div>`;
@@ -236,6 +302,8 @@ function drawChart(d) {
     crossy.setAttribute("y1", py); crossy.setAttribute("y2", py); crossy.setAttribute("visibility", "visible");
     tip.innerHTML = (best ? best.html + "<br>" : "") + `<b>${fmt(Math.round(priceAt(py)))}</b> <span class="h">at the cursor</span><br>`
       + `<span class="h">${when(t)} · fair ${fp ? `${each(fp[1])}${fp[2] !== fp[3] ? ` (±1σ ${each(fp[2])}–${each(fp[3])})` : ""}` : "–"}</span>`;   // (no band: none shown)
+    const pp = payAt(d, t);
+    if (pp) tip.innerHTML += `<br><span class="h">we'd pay ${pp[1] > 0 ? `up to <b style="color:var(--ink)">${each(pp[1])}</b>` : "nothing"}: ${payWhy(pp, d.payRule)}</span>`;
     tip.style.display = "block";
     const tx = (e.clientX - rc.left), ty = (e.clientY - rc.top), tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(rc.width - tw, tx + 12)) + "px";
