@@ -399,7 +399,8 @@ def with_cuts(sales, root=ROOT):
     """The sales, each with the timed cuts it had had when it sold ("cuts") and its price before any ("full"): its row in
     the newest set-up before the sale that listed it at the price it sold for (logs/list_rule.jsonl, store.note_list_rule),
     the same copy where both have a serial (owner, 2026-12-15: "in realized sales tab ... add a column for cut number and
-    cut % for all the sales"). A sale from before the timed cuts (2026-12-15 01:46), or with no such row: neither.
+    cut % for all the sales"). A sale from before the timed cuts (2026-12-15 01:46) has no "cuts", one with no such row
+    none of these. The row's copy key and blend too ("key", "blend": buyers.keep_realized's table of every sale).
     An equipment copy's own hours in the store too ("listed_h": the row's, and from that opening to the sale): the tab's
     count by the item's units gave a Skull Earrings with 4 cuts 0.0 h, its 7.8 on a copy gone without a sale logged."""
     ups = sorted(((r["at"], r["rows"]) for r in _jsonl(os.path.join(root, "logs", "list_rule.jsonl"))
@@ -414,8 +415,11 @@ def with_cuts(sales, root=ROOT):
                           and (not q.get("serial") or not s.get("serial") or serial_key(q["serial"]) == serial_key(s["serial"])))
         at, row = next(((at, q) for at, rows in ups if t is not None and t - CUTS_BACK_S <= at <= t for q in rows if mine(q)),
                        (None, None))
+        if row:
+            s.update({k: v for k, v in (("key", row.get("key")), ("blend", row.get("fair")), ("full", row.get("at_fair")))
+                      if v is not None})
         if row and row.get("cuts") is not None and row.get("at_fair"):
-            s.update(cuts=row["cuts"], full=row["at_fair"])
+            s["cuts"] = row["cuts"]
             k = bisect.bisect_right(opens, at)
             if row.get("kind") == "equip" and row.get("serial") and row.get("listed_h") is not None and k < len(opens) and opens[k] <= t:
                 s["listed_h"] = round(row["listed_h"] + (t - opens[k]) / 3600, 2)

@@ -36,6 +36,11 @@ SCHEMA = """
     CREATE INDEX IF NOT EXISTS storage_events_at ON storage_events(account, at);
     CREATE TABLE IF NOT EXISTS last_read (key TEXT PRIMARY KEY, s INTEGER);
         -- a Trades row's Last read once final (room_last_read's cache; "order:<id>" or a no-order's key; 2026-12-11)
+    CREATE TABLE IF NOT EXISTS realized_sales (   -- every sale of our stores, for good: keep_realized (2026-12-15)
+        account TEXT NOT NULL, sold_at TEXT NOT NULL, item_id INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT,
+        variant TEXT, serial TEXT, units INTEGER, sold_each REAL, net_each REAL, blend REAL, full_each REAL, cuts INTEGER,
+        cut_pct REAL, listed_h REAL, held_h REAL, bought_at TEXT, paid_each REAL, fair_bought REAL, profit REAL,
+        saved_at TEXT NOT NULL, PRIMARY KEY (account, sold_at, item_id, n));
 """
 EDGE_SCHEMA = """
     CREATE TABLE IF NOT EXISTS offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT,
@@ -201,6 +206,115 @@ def report(db, body):
     return {"verdicts": n}
 
 
+# ---------- every realized sale, kept for good ----------
+# Owner, 2026-12-15: "i want to make sure we are saving this realized trades with the item exact variant or item itself and
+# number of cuts and total discount %. as this will eventually become valuable data i can use to model selling time and
+# real final sale price". A report holds its PC's last 14 days and replaces the one before it; this table only grows.
+# variant: the Variants tab's key ("item id|copy key") of a regular equipment copy, None when its stats were never read;
+# the item id for everything else. sold_each: the store's price, net_each: after its fee. blend: the blended fair its
+# set-up listed it by; full_each: the price at that blend, cut_pct: how far under it the sale was (percent, every cut
+# together), cuts: how many timed cuts (None: from before them, 2026-12-15 01:46). listed_h: hours in our store, held_h:
+# from its buy to its sale, bought_at, paid_each, fair_bought: its buy's. A stack's sale that took units of several buys:
+# their average, its oldest buy's time; profit: the whole sale's, None when a unit's buy isn't known.
+REALIZED = ("account", "sold_at", "item_id", "n", "name", "variant", "serial", "units", "sold_each", "net_each", "blend",
+            "full_each", "cuts", "cut_pct", "listed_h", "held_h", "bought_at", "paid_each", "fair_bought", "profit", "saved_at")
+
+
+def realized_rows(ops, central, account, body, is_equip):
+    """The rows (dicts of REALIZED) of the sales in an account's report body that keep_realized has to write: all of them
+    when one isn't in the table yet, or the report now tells a variant, blend, price or cut count the table lacks; []
+    otherwise (most reports). n tells apart two sales of one item in one second, in the log's order. ops, central:
+    read-only connections."""
+    sales, count = [], {}
+    for s in body.get("sales") or []:
+        t = utc(s.get("at"))
+        if t is None or s.get("item_id") is None:
+            continue
+        k = (iso(t), int(s["item_id"]))
+        count[k] = count.get(k, -1) + 1
+        sales.append((k + (count[k],), dict(s, n=count[k])))
+    have = {tuple(r[:3]): r[3:] for r in ops.execute(
+        "SELECT sold_at, item_id, n, variant, blend, full_each, cuts FROM realized_sales WHERE account = ?", (account,))}
+    if not any(k not in have or any(h is None and s.get(c) is not None
+                                    for h, c in zip(have[k], ("key", "blend", "full", "cuts"))) for k, s in sales):
+        return []
+    reports = {account: (None, None, dict(body, sales=[s for _, s in sales]))}
+    if any(account in (tr["from"], tr["to"]) for tr in TRANSFERS):
+        for a, b in ops.execute("SELECT account, body FROM buyer_reports WHERE account != ?", (account,)):
+            reports[a] = (None, None, json.loads(b))
+    rep = apply_transfers(reports)[account][2]
+    flips, _ = lots_of(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [],
+                       opens_of(rep) if rep.get("listed_since") is not None else None)
+    of = {}
+    for f in flips:
+        of.setdefault((f["sold_at"], f["item_id"], f["n"]), []).append(f)
+    orders = {}   # (a copy's own order: its full serial, under which its stats were read, and what we paid for it)
+    for iid, serial, price, bundle, fair, at, result in ops.execute(
+            "SELECT item_id, serial, price, bundle_size, fair, done_at, result FROM buy_orders WHERE serial IS NOT NULL ORDER BY id"):
+        got = str(result or "").startswith("bought")
+        if got or (iid, _skey(serial)) not in orders:
+            orders[iid, _skey(serial)] = (serial, price / max(bundle or 1, 1) if got and price else None, fair, at)
+    now, out = iso(time.time()), []
+    for k, s in sales:
+        iid, sk, units = k[1], _skey(s.get("serial")), max(int(s.get("units") or 1), 1)
+        sold = float(s["paid"]) / units if s.get("paid") else None
+        net = float(s["net"]) / units if s.get("net") else None
+        full, mine, order = s.get("full"), of.get(k) or [], orders.get((iid, sk)) if sk else None
+        r = dict.fromkeys(REALIZED)
+        r.update(account=account, sold_at=k[0], item_id=iid, n=k[2], name=s.get("name"), serial=s.get("serial") or None, units=units,
+                 sold_each=sold, net_each=net, blend=s.get("blend"), full_each=full, cuts=s.get("cuts"), saved_at=now,
+                 cut_pct=round(100 * (1 - sold / full), 2) if sold and full else None,
+                 variant=str(iid) if not is_equip(iid) else s.get("key") or _variant(central, iid, order and order[0], s.get("serial")))
+        if sk and any(f["serial"] != sk for f in mine):   # (lots_of gave it another copy: its own buy is older than the
+            mine = []                                     #  report's 14 days, or had no serial; its order, or nothing)
+            if order and order[1] is not None and utc(order[3]) is not None:
+                r.update(paid_each=order[1], fair_bought=order[2], bought_at=iso(utc(order[3])),
+                         held_h=round((utc(k[0]) - utc(order[3])) / 3600, 2),
+                         profit=round((net - order[1]) * units) if net is not None else None)
+        n = sum(f["units"] for f in mine)
+        if n:
+            mean = lambda c: sum(f[c] * f["units"] for f in mine) / n if all(f.get(c) is not None for f in mine) else None   # noqa: E731
+            r.update(paid_each=mean("paid"), fair_bought=mean("fair"), bought_at=min(f["bought_at"] for f in mine),
+                     held_h=round(mean("held_h"), 2), listed_h=round(mean("listed_s") / 3600, 2)
+                     if rep.get("listed_since") is not None else None,
+                     profit=sum(f["profit"] for f in mine) if n == units else None)
+        if s.get("listed_h") is not None:   # (the copy's own hours: buyer_report.with_cuts)
+            r["listed_h"] = s["listed_h"]
+        out.append(r)
+    return out
+
+
+def _variant(central, item_id, *serials):
+    """The Variants tab's key of an equipment copy, by its stats as last read in a shop under one of these serials, or
+    None. (A serial is read in two forms: the order's is the one the shop read had.)"""
+    for serial in serials:
+        key = copy_now(central, None, item_id, serial, None)[0] if serial and central is not None else None
+        if key:
+            return f"{item_id}|{key}"
+    return None
+
+
+def keep_realized(db, rows):
+    """realized_rows put in the table: a sale once, a later report only filling in what the first didn't know (a buy older
+    than the report's 14 days leaves the report, not the table)."""
+    if rows:
+        cols = [c for c in REALIZED if c not in ("account", "sold_at", "item_id", "n", "saved_at")]
+        db.executemany(f"INSERT INTO realized_sales ({', '.join(REALIZED)}) VALUES ({', '.join(':' + c for c in REALIZED)}) "
+                       "ON CONFLICT (account, sold_at, item_id, n) DO UPDATE SET "
+                       + ", ".join(f"{c} = COALESCE({c}, excluded.{c})" for c in cols), rows)
+        db.commit()
+    return len(rows)
+
+
+def realized(ops, since=None, until=None):
+    """GET /api/realized?since=&until= (ISO, by sale time; none: every sale kept): {"sales": [a dict of REALIZED a sale]},
+    the oldest first."""
+    lo, hi = (iso(utc(x)) if x else None for x in (since, until))
+    return {"sales": [dict(zip(REALIZED, r)) for r in ops.execute(
+        f"SELECT {', '.join(REALIZED)} FROM realized_sales WHERE sold_at >= COALESCE(?, '') AND sold_at < COALESCE(?, '9') "
+        "ORDER BY sold_at, account, item_id, n", (lo, hi))]}
+
+
 TODO_COLS = ("id", "created_at", "claimed_at", "done_at", "channel", "room", "seller", "item_id", "price", "units",
              "result", "serial")
 
@@ -334,7 +448,7 @@ def lots_of(buys, sales, outs=(), opens=None):
             x = q[i]
             take = min(units, x[1])
             if sale:
-                flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(x[0]), "sold_at": iso(t),
+                flips.append({"item_id": iid, "n": r.get("n"), "fair": x[3], "name": r.get("name"), "bought_at": iso(x[0]), "sold_at": iso(t),
                               "units": take, "paid": x[2], "sold_each": sold_each, "net": net_each,
                               "profit": round((net_each - x[2]) * take), "held_h": round((t - x[0]) / 3600, 1),
                               "listed_s": r["listed_h"] * 3600 if r.get("listed_h") is not None   # (the copy's own:
@@ -718,7 +832,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         since = rep.get("listed_since")
         f, _ = lots_of(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [],
                        opens_of(rep) if since is not None else None)
-        f = [dict({k: v for k, v in x.items() if k != "listed_s"}, account=t["account"],
+        f = [dict({k: v for k, v in x.items() if k not in ("listed_s", "n", "fair")}, account=t["account"],
                   listed_h=None if since is None else round(x["listed_s"] / 3600, 1))
              for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f

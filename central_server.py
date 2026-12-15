@@ -4970,8 +4970,11 @@ class Handler(review_server.Handler):
             elif path == "/api/traders/spot":   # (a seller's store spot: claim_spot)
                 self.send(claim_spot(json.loads(data)))
             elif path == "/api/buyers/report":
+                body = json.loads(data)
                 with ops_lock:
-                    self.send(buyers.report(ops(), json.loads(data)))
+                    got = buyers.report(ops(), body)
+                self.send(got)
+                keep_realized(body)
             elif path == "/api/storage":   # (storage.report: what an account has in storage, its steps; the Buyers tab)
                 with ops_lock:
                     self.send(buyers.post_storage(ops(), json.loads(data)))
@@ -5280,6 +5283,14 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
+        if url.path == "/api/realized":   # for the PCs: every sale of our stores, kept for good (buyers.realized)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q, db = parse_qs(url.query), _ops_ro()
+            try:
+                return self.send(buyers.realized(db, q.get("since", [None])[0], q.get("until", [None])[0]))
+            finally:
+                db.close()
         if url.path in ("/buyers", "/api/buyers", "/api/buyers/chart", "/api/buyers/shot"):   # the Buyers tab (buyers.py)
             if not self.authorized():
                 return None
@@ -5581,6 +5592,32 @@ def _load_json(path):
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+_REALIZED_LOCK = threading.Lock()
+
+
+def keep_realized(body):
+    """A report's sales into ops' realized_sales, for good (buyers.keep_realized), once the report is answered: what it
+    has to read is read without ops_lock. Never in the way of the report: one at a time, the next report (2 min) does
+    what this one couldn't."""
+    if not _REALIZED_LOCK.acquire(blocking=False):
+        return
+    try:
+        ro, central = _ops_ro(), _central_ro()
+        try:
+            equip = _equip_ids()
+            rows = buyers.realized_rows(ro, central, str(body.get("account") or ""), body, lambda i: i in equip) if equip else []
+        finally:
+            ro.close()
+            central.close()
+        if rows:
+            with ops_lock:
+                buyers.keep_realized(ops(), rows)
+    except Exception as e:   # noqa: BLE001
+        print(f"realized sales not kept: {type(e).__name__}: {e}", flush=True)
+    finally:
+        _REALIZED_LOCK.release()
 
 
 def buyers_api(url):

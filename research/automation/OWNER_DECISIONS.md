@@ -2763,3 +2763,20 @@ this file behind the live code); each cites the commit that carries the owner's 
        49% at any half-life; the price floor fitted closer (11% on the sales over it) and was not taken.
      - A real move takes about 20 of its sales to move the median halfway (2-3 days at 8 sales a day); a fall is
        followed at once all the same, equipment bidding on the lower of the sales median and the offers.
+
+245. **Every sale of our stores is kept for good on the server, with its exact variant, cuts and discount (2026-12-15 ~12:00
+     CST, HOME-2; nothing about buying or selling changes).** Owner: "i want to make sure we are saving this realized trades
+     with the item exact variant or item itself and number of cuts and total discount %. as this will eventually become
+     valuable data i can use to model selling time and real final sale price".
+     - Before: each trading PC's own logs had it all in pieces (`store_sales.jsonl`, `list_rule.jsonl`, `buys.jsonl`, never
+       trimmed), and the server only the last 14 days of each account's latest report, replaced every 2 minutes, with no
+       variant.
+     - Now: ops.db's `realized_sales`, one row a sale, never removed (`buyers.keep_realized`, after each report): account,
+       time sold, item, variant (the Variants tab's key; the item id for what isn't regular equipment), serial, units, sold
+       at and net each, the blend and full price it was listed by, cuts, % under full in all, hours in our store, hours
+       held, when and at what we bought it and its fair then, profit. A later report only fills in what wasn't known.
+     - A variant the PC doesn't send is looked up by the copy's serial in the shop reads. A copy whose own buy isn't in the
+       report takes its buy order's price, never another copy's.
+     - `cuts` is empty for sales from before the timed cuts (12-15 01:46); their % is how far under the listing's fair price
+       they sold, where a set-up's record has it (since 12-09).
+     - Read it with the PCs' token: `GET /api/realized?since=&until=`.

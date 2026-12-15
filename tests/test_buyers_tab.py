@@ -192,10 +192,10 @@ cs = lambda t, paid, serial=None, iid=X, units=1: {"at": loc(t), "item_id": iid,
                                                     "net": paid, "serial": serial}
 got = buyer_report.with_cuts([cs(T0 - H, 950), cs(T0 + 1, 1000), cs(T0 + 2 * H, 850, "bbbbbbbbbbff"), cs(T0 + 2 * H, 850, "aaaaaaaaaa01"),
                               cs(T0 + 2 * H, 60, iid=Y, units=3), cs(T0 + 4 * H, 650), cs(T0 + 4 * H, 700), cs(T0 + 40 * H, 650)], cr)
-checks.append(("buyer_report.with_cuts: none before the cuts; at the full price 0; each copy its own; a stack by its price each; "
+checks.append(("buyer_report.with_cuts: the price before the cuts, no cuts; at the full price 0; each copy its own; a stack by its price each; "
                "the newest set-up; a price no set-up had, or a set-up over a day old: none",
                [(g.get("cuts"), g.get("full")) for g in got],
-               [(None, None), (0, 1000), (2, 1000), (3, 1000), (5, 1000), (5, 1000), (None, None), (None, None)]))
+               [(None, 1000), (0, 1000), (2, 1000), (3, 1000), (5, 1000), (5, 1000), (None, None), (None, None)]))
 with open(os.path.join(cr, "logs", "store_listed.jsonl"), "w") as fh:
     fh.write("".join(json.dumps({"opened_at": t, "rows": []}) + "\n" for t in (T0 + 100, T0 + H + 1800, T0 + 3 * H + 100)))
 with open(os.path.join(cr, "logs", "list_rule.jsonl"), "a") as fh:
