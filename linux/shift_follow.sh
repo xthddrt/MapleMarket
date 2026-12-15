@@ -21,10 +21,14 @@
 # Left alone: a display with shift_hold.txt in its checkout (the owner signing in on it, a test); every display while
 # shift_follow_off.txt is in the PC's checkout (~/MapleMarket; a look by hand still goes); a display the server names no
 # shift for; all of them when the server doesn't answer or its shifts aren't switched on (what runs keeps running).
-# A buyer/seller's runner turns its account off itself at its logout time (store closed, logged out:
-# traders.sell_only_over); its display is stopped once that runner has ended, or GRACE_S after the logout time. Nothing is
-# started while a display that should be down is still up (memory for one more game, and its sign-in may be needed). A
-# display is started once a shift: one that is down again (stopped by hand, crashed past its keeper) stays down.
+# One off, one on, in the same look: every display whose shift is over is stopped first, a buyer/seller as a scraper (its
+# keeper, its runner ended at once by tools/stop_runner.py, the game, the sandbox and its X server), then the ones whose
+# shift began are started (owner, 2026-12-14: "it should be swapped. one off one on" and "you don't need to do the whole
+# log out click button. you can just exit out and quit the entire wayland and application"; until then a buyer/seller
+# was given 10 minutes to close its store, log out and click the game shut, and nothing started meanwhile, so with this
+# PC's look every 15 minutes each handover waited a quarter hour: 04:00, 12:00 and 20:00 on 12-14). Nothing is started
+# while a display that should be down didn't stop (memory for one more game, and its sign-in may be needed). A display is
+# started once a shift: one that is down again (stopped by hand, crashed past its keeper) stays down.
 # Runner arguments: a scraper's MM_RUNNER_ARGS (default as linux/keep_runner.sh's), a buyer/seller's MM_BUYER_ARGS
 # (default --orders-only); --install keeps the ones set then.
 # Setting a PC up (its Claude, on the owner's word): git pull in ~/MapleMarket; the old 12 h turn timer off, if on
@@ -52,7 +56,6 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 LOG=$MAIN/logs/shift_follow.log
 UNIT=mm-shift-follow
 KEEP_H=17      # (each keeper outlasts its shift, 12 h or a Mini's 16 h; the shift's end stops it)
-GRACE_S=600    # (a buyer/seller's runner has this long after its logout time to close its store and end by itself)
 SCRAPER_ARGS=${MM_RUNNER_ARGS:---mover --channel 1-40 --next oldest --repeat}
 BUYER_ARGS=${MM_BUYER_ARGS:---orders-only}
 mkdir -p "$MAIN/logs"
@@ -243,18 +246,14 @@ report_plans() {   # this PC's tunnels to the PCs tab after a stop or start (vpn
 }
 
 # -- 1. the displays whose shift is over
-rc=0 waiting= changed=
+rc=0 failed= changed=
 while read -r n machine kind run since _ <&3; do
     co=${CO[$n]}
     [ "$run" = 0 ] && [ ! -e "$co/shift_hold.txt" ] && up_in "$n" "$co" || continue
-    if [ "$kind" = buyer ] && runner_in "$co" && [ $(( $(date +%s) - since )) -lt $GRACE_S ]; then
-        note "wait$n" ":$n ($machine): its shift ended $(date -d "@$since" +%H:%M); its runner is closing its store and logging out"
-        waiting=1; continue
-    fi
-    changed=1
-    stop_display "$n" "$co" || { rc=1; waiting=1; }
+    changed=1   # (a buyer/seller too, at once: its runner's own store close, logout and game close not waited for)
+    stop_display "$n" "$co" || { rc=1; failed=1; }
 done 3<<< "$PLAN"   # (fd 3: what a stop or start runs mustn't read the plan from stdin)
-[ -z "$waiting" ] || { echo "a display that should be down is still up: nothing started this look"; report_plans; exit $rc; }
+[ -z "$failed" ] || { echo "a display that should be down didn't stop: nothing started this look"; report_plans; exit $rc; }
 
 # -- 2. the displays whose shift began
 while read -r n machine kind run since _ <&3; do
@@ -282,7 +281,7 @@ while read -r n machine kind run since _ <&3; do
                 { say "the sign-in didn't move from mm$from to mm$n (exit $trc): :$n not started"; rc=1; continue; }
         fi
     fi
-    rm -f "$MAIN/logs/shift_follow.vpn$n.note" "$MAIN/logs/shift_follow.wait$n.note" "$MAIN/logs/shift_follow.down$n.note"
+    rm -f "$MAIN/logs/shift_follow.vpn$n.note" "$MAIN/logs/shift_follow.down$n.note"
     [ -n "$DRY" ] || echo "$since" > "$f"
     changed=1
     start_display "$n" "$co" "$kind" || rc=1
