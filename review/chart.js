@@ -209,13 +209,18 @@ function drawChart(d) {
   if (fair.length) svg += `<polyline points="${fairPts}" fill="none" stroke="var(--panel)" stroke-width="5" stroke-linejoin="round"/>
     <polyline points="${fairPts}" fill="none" stroke="var(--fair)" stroke-width="2" stroke-linejoin="round"/>`;
   svg += `</g><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>
-    <line id="cross" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/></svg><div id="tip"></div>`;
+    <line id="cross" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>
+    <line id="crossy" x1="${M.l}" x2="${W - M.r}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/></svg><div id="tip"></div>`;
   el.innerHTML = svg;
   // hover / tap: the nearest mark within reach (its window drawn while hovered), and the fair line at the cursor's time
-  const sv = el.querySelector("svg"), tip = $("#tip"), cross = el.querySelector("#cross"), hl = el.querySelector("#hl");
+  const sv = el.querySelector("svg"), tip = $("#tip"), cross = el.querySelector("#cross"), crossy = el.querySelector("#crossy"), hl = el.querySelector("#hl");
+  // (the price at the cursor's height, the inverse of Yr: owner, 2026-12-15, "if i hover my mouse it gives me the fair at
+  //  that x axis but also whatever the price the y axis is ... i want to be able to see roughly which area is what price")
+  const priceAt = py => { const k = (M.t + ph - py) / ph;
+    return log ? 10 ** (Math.log10(lo) + k * (Math.log10(hi) - Math.log10(lo))) : lo + k * (hi - lo); };
   const fairAt = t => { if (!fair.length || t < fair[0][0]) return null;
     let a = 0, b = fair.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (fair[m][0] <= t) a = m; else b = m - 1; } return fair[a]; };
-  const hide = () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); hl.setAttribute("visibility", "hidden"); };
+  const hide = () => { tip.style.display = "none"; [cross, crossy, hl].forEach(l => l.setAttribute("visibility", "hidden")); };
   const move = e => {
     const rc = sv.getBoundingClientRect(), k = W / rc.width, px = (e.clientX - rc.left) * k, py = (e.clientY - rc.top) * k;
     if (px < M.l || px > W - M.r || py < M.t || py > M.t + ph) return hide();
@@ -228,7 +233,9 @@ function drawChart(d) {
     } else hl.setAttribute("visibility", "hidden");
     const t = x0 + (px - M.l) / pw * (x1 - x0), fp = fairAt(t);
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
-    tip.innerHTML = (best ? best.html + "<br>" : "") + `<span class="h">${when(t)} · fair ${fp ? `${each(fp[1])} (±1σ ${each(fp[2])}–${each(fp[3])})` : "–"}</span>`;
+    crossy.setAttribute("y1", py); crossy.setAttribute("y2", py); crossy.setAttribute("visibility", "visible");
+    tip.innerHTML = (best ? best.html + "<br>" : "") + `<b>${fmt(Math.round(priceAt(py)))}</b> <span class="h">at the cursor</span><br>`
+      + `<span class="h">${when(t)} · fair ${fp ? `${each(fp[1])}${fp[2] !== fp[3] ? ` (±1σ ${each(fp[2])}–${each(fp[3])})` : ""}` : "–"}</span>`;   // (no band: none shown)
     tip.style.display = "block";
     const tx = (e.clientX - rc.left), ty = (e.clientY - rc.top), tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(rc.width - tw, tx + 12)) + "px";
