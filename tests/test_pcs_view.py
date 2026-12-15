@@ -77,6 +77,8 @@ for machine in ("linux", "linux7", "linux4", "mini-3-5", "linux-home-2", "linux-
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
 cs.DB.commit()
 cs.trader_beat({"account": "Brahma", "machine": "linux-home-2-H", "mesos": 1, "in_game": True})
+cs._PCS[:] = [0.0, None]
+off_view = cs._pcs_make()
 open(cs.SHIFTS_ON, "w").close()   # (the shifts switched on)
 with open(cs.MINI_ROTATION_ON, "w") as f:   # (mini-1 on its 16 h shifts)
     f.write("mini-1\n")
@@ -103,8 +105,17 @@ checks.append(("the Minis' bands (owner, 2026-12-12: \"so its all one shift band
                (v["Linux-A"]["slot"], v["mini-1-7"]["slot"], v["mini-4-9"]["slot"], v["linux"]["slot"],
                 [sorted(x) for x in view["rotation"]["slots"]], sum(x["on"] for x in view["rotation"]["slots"])),
                (0, 2, 0, None, [["on", "until"]] * 3, 2)))
-checks.append(("a buyer/seller's row says when its shift ends; an account in no shift: nothing",
-               (sorted(v["linux-home-2-H"]["shift"]), v["buy-a"]["shift"]), (["on", "stage", "until"], None)))
+checks.append(("a buyer/seller's row says when its shift ends, and its hours of every day (two shifts of 8 h, 12 h apart: owner, "
+               "2026-12-15); an account in no shift: nothing",
+               (sorted(v["linux-home-2-H"]["shift"]), v["buy-a"]["shift"],
+                [cs._secs(a, b) / 3600 for a, b in v["linux-home-2-H"]["shift"]["hours"]],
+                cs._secs(*(h[0] for h in v["linux-home-2-H"]["shift"]["hours"])) / 3600),
+               (["hours", "on", "stage", "until"], None, [8, 8], 12)))
+T = view["trade"]
+checks.append(("the buyers' and sellers' heading: 8 h on, 4 h off, the next swap within 4 h, one in and another out; the shifts "
+               "off: none",
+               (T["hours"], T["rest_h"], 0 < cs._secs(view["now"], T["at"]) <= 4 * 3600, {T["in"], T["out"]} < set(cs.TRADE_SHIFTS),
+                T["in"] != T["out"], off_view["trade"]), (8, 4, True, True, True, None)))
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
 o.commit()
 cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux7', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "

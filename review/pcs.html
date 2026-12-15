@@ -89,10 +89,24 @@ const STATE = {scraping: "scraping", off: "not scraping", store: "in its store",
                fm: "waiting in the FM", signin: "needs your sign-in", setup: "setting up its store",
                store_idle: "in its store", fm_idle: "waiting in the FM", down: "off"};
 const clock = ts => new Date(Date.parse(ts)).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
-function shiftText(p) {   // a buyer/seller's 16 h shift (owner, 2026-12-13): when it logs out, or is back
+function shiftText(p) {   // a buyer/seller's shift (owner, 2026-12-13): when it logs out, or is back
   const s = p.shift;
   if (!s) return "";
-  return s.stage === "off" ? ` · shift over, back ${clock(s.until)}` : ` · logs out ${clock(s.until)}`;
+  return s.stage === "off" ? ` · resting, back ${clock(s.until)}` : ` · logs out ${clock(s.until)}`;
+}
+// (owner, 2026-12-15: "a 8 hour shift with 4 overlap for the trade accounts ... set it up so the pc tab accurately reflects
+//  it"): all from the server's own clock: the next swap on the heading, each account's hours of every day on its row
+function hour(ts) {
+  const d = new Date(Date.parse(ts)), h = d.getHours(), m = d.getMinutes();
+  return m ? clock(ts) : h === 0 ? "midnight" : h === 12 ? "noon" : d.toLocaleTimeString([], {hour: "numeric"});
+}
+const ofDay = ts => { const d = new Date(Date.parse(ts)); return 60 * d.getHours() + d.getMinutes(); };
+const hoursText = p => p.shift && (p.shift.hours || []).length ? "every day " + [...p.shift.hours].sort((x, y) => ofDay(x[0]) - ofDay(y[0]))
+  .map(([a, b]) => `${hour(a)} to ${hour(b)}`).join(" and ") + " (your time)" : "";
+function tradeLabel() {
+  const t = data.trade;
+  return "Buyers / sellers · " + (t ? `${t.hours} h on, ${t.rest_h} h off, two in at a time · next swap ${clock(t.at)} (your time): ${esc(t.in)} in, ${esc(t.out)} out`
+    : "no shifts on, started and stopped by hand");
 }
 function stateText(p) {
   const t = STATE[p.status] || esc(p.status);
@@ -129,7 +143,7 @@ function groups() {
     return `Scrapers · set ${k} · ${k === 1 ? "8 PM to 8 AM" : "8 AM to 8 PM"} Regina · ` +
       (S.set === k ? `<b>on now</b>, until ${clock(S.until)} (your time)` : "resting") +
       (S.auto ? ` · swaps by itself: ${ps.filter(p => p.follows).length} of ${ps.length} PCs following` : " · swapped by hand"); };
-  return [["Buyers / sellers · 16 h each, two in at a time", 0], [mini(0), "m0"], [mini(1), "m1"], [mini(2), "m2"],
+  return [[tradeLabel(), 0], [mini(0), "m0"], [mini(1), "m1"], [mini(2), "m2"],
           ["Mini PCs · in no 16 h set", "m"], [set(1), 1], [set(2), 2], ["Scrapers in no set", 3]]
     .map(([label, k]) => [label, data.pcs.filter(p => of(p) === k)
       .sort(String(k).startsWith("m") ? (a, b) => nat(a.name).localeCompare(nat(b.name)) : () => 0), k])
@@ -151,7 +165,7 @@ function render() {
     <td class="l ${p.status}"><span class="dot"></span>${stateText(p)}</td>
     <td>${p.trader ? "" : p.channel ?? "—"}</td><td>${p.trader ? "" : p.rooms_1h ?? 0}</td><td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
     <td>${p.store_since ? ago(p.store_since) : ""}</td>
-    <td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : ""}</td></tr>`).join("")).join("");
+    <td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : hoursText(p)}</td></tr>`).join("")).join("");
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
     `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game. ` +
     `A buyer/seller: green while it moves (an order's trip, setting up its store, or a move in the last ${data.idle_s / 60} min), ` +

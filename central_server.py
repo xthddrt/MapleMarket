@@ -1500,7 +1500,7 @@ def _pc_buyers(live):
 
 def _dual(live):
     """Dual sellers now (DUAL_SELLERS), however many are live: each keeps its store, the rooms by turns. Not while the
-    16 h shifts run (SHIFTS_ON; owner, 2026-12-13: "throughout the time of the 2 there is always one buyer one seller
+    accounts' shifts run (SHIFTS_ON; owner, 2026-12-13: "throughout the time of the 2 there is always one buyer one seller
     buyer", then "Server does it"): the buyer, whichever account the swaps make it, keeps no store (traders.no_store)
     and gets the rooms first; the other is a seller that takes the rest."""
     return DUAL_SELLERS and not os.path.exists(SHIFTS_ON)
@@ -1622,13 +1622,15 @@ SCRAPER_SETS = (
 #       rested 12-10 take the night until 8 AM, the ones that crawled 12-10 rest; every PC's timer swaps them within 2
 #       minutes. (Before: set 1 the ones resting 12-09 noon to midnight, 12-10 00:00; mini-5.3 / mini-5.4 put in the sets
 #       they ran in, 12-10.)
-TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order: on the 16 h clock Illusionists in 8 PM to
-#   noon Regina, Brahma 4 AM to 8 PM, Counterfeits noon to 4 AM; the two in when it began, 2026-12-13 ~08 CST, were
-#   Illusionists and Brahma, Counterfeits out since 02:54)
+TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order, one in every TRADE_STEP_H from 8 PM Regina)
+TRADE_STEP_H = 4   # (an account's shift is two steps, its rest one)
 TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", "linux-home-2-D": "Counterfeits"}
-# 16 h shifts since 2026-12-13 (owner: "build a similar 16 hour transition for the 3 trader accounts in home-2 so they take
-# 16 hour shifts as well"): the Minis' clock, one account in every ROTATION_H (8 PM, 4 AM, noon Regina) in TRADE_SHIFTS'
-# order, 16 h in, 8 h out, two in at a time. At each turn the owner's swap drill ("the existing is seller only for 1h and
+# 8 h shifts (owner, 2026-12-15: "instead of a 16 hour shift with 8 overlap. a 8 hour shift with 4 overlap for the trade
+# accounts"): one account in every TRADE_STEP_H, in TRADE_SHIFTS' order, 8 h in, 4 h out, two in at a time, the same hours
+# every day (Regina): Illusionists 8 PM to 4 AM and 8 AM to 4 PM, Brahma midnight to 8 AM and noon to 8 PM, Counterfeits
+# 4 AM to noon and 4 PM to midnight; 16 h a day each, as before (the Minis stay on their own 16 h clock, ROTATION_H).
+# Before, from 2026-12-13 (owner: "build a similar 16 hour transition for the 3 trader accounts in home-2 so they take 16
+# hour shifts as well"): the Minis' clock, a turn at 8 PM, 4 AM and noon, 16 h in, 8 h out. At each turn the owner's swap drill ("the existing is seller only for 1h and
 # new is buyer. you know the drill"; then: "the swaped in account becomes buyer and the existing stay in account is made
 # seller buyer (not seller only) when the swap first happens ... new account is buyer then when they become 8h in they
 # become seller ... and of course whatever swap in between is needed they do"): the one leaving closes at once, the one
@@ -1642,7 +1644,7 @@ SCRAPER_SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "scr
 #   sets swap by the clock every 12 h while this file (or SHIFTS_ON) is there; the buyer/seller accounts only with SHIFTS_ON
 #   (owner, 2026-12-10: "build the automation in the code that it automatically swaps it between sets every 12h")
 SHIFT_ASKED = {}   # machine -> when its PC's timer last asked /api/shift (the PCs tab: the ones that swap by themselves)
-SHIFT_ASKED_S = 600   # (a timer asks every 2 minutes)
+SHIFT_ASKED_S = 20 * 60   # (a timer asks every 2 minutes, HOME-2's every 15: at 10 its displays' "auto" came and went)
 # The Mini PCs' 16 h shifts (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3 waylands set up ... there
 # will be two running at any one point in time ... the shifts would be 16 hours each with 8h overlap between any 2. so you
 # always have 2 live"; "this will be the case for all work mini-pc for now so mini 1 to 10. not yet for work pc or home pc.
@@ -1736,17 +1738,37 @@ def mini_slot(machine):
 
 
 def trade_shift(account, now=None):
-    """A buyer/seller account's 16 h shift by the clock: {"on", "since", "until" (its logout when on, its next login when
-    off), "new" (in the first 8 h of its shift: the buyer, _shift_buyer), "stage"}; stage None, or "off" (past its
+    """A buyer/seller account's shift by the clock: {"on", "since", "until" (its logout when on, its next login when off),
+    "new" (in the first TRADE_STEP_H of its shift: the buyer, _shift_buyer), "stage"}; stage None, or "off" (past its
     logout: a runner still up turns itself off at once, traders.sell_only_over). None: not one of TRADE_SHIFTS, or the
     shifts are not switched on (SHIFTS_ON)."""
     if account not in TRADE_SHIFTS or not os.path.exists(SHIFTS_ON):
         return None
     now = now or datetime.now(timezone.utc)
-    s = _two_of_three(TRADE_SHIFTS.index(account), ROTATION_H, now)   # (8 h steps)
+    s = _two_of_three(TRADE_SHIFTS.index(account), TRADE_STEP_H, now)
     if not s["on"]:
         return dict(s, new=False, stage="off")
-    return dict(s, new=(now - s["since"]).total_seconds() < ROTATION_H * 3600, stage=None)
+    return dict(s, new=(now - s["since"]).total_seconds() < TRADE_STEP_H * 3600, stage=None)
+
+
+def trade_hours(account, now=None):
+    """The account's shifts of a day, [(start, end), ...]: the one it is in, or its next, and those after it within 24 h (the
+    three's round, 3 * TRADE_STEP_H, fits a day whole: the same hours every day). []: no shift (trade_shift)."""
+    s = trade_shift(account, now)
+    if not s:
+        return []
+    round_h, first = 3 * TRADE_STEP_H, s["since"] if s["on"] else s["until"]
+    return [(first + timedelta(hours=h), first + timedelta(hours=h + 2 * TRADE_STEP_H)) for h in range(0, 24, round_h)]
+
+
+def trade_turn(now=None):
+    """The accounts' next turn: {"at", "in": the one that logs in, "out": the one that logs out}. None: the shifts off."""
+    every = {a: trade_shift(a, now) for a in TRADE_SHIFTS}
+    if not all(every.values()):
+        return None
+    into = next(a for a, s in every.items() if not s["on"])
+    at = every[into]["until"]
+    return {"at": at, "in": into, "out": next(a for a, s in every.items() if s["on"] and s["until"] == at)}
 
 
 def _stage(account):
@@ -1787,7 +1809,7 @@ def _shift_buyer(db, live):
     for t in live:
         s = trade_shift(t["account"])
         if s and s["new"] and (t.get("chosen_at") or "") < s["since"].strftime("%Y-%m-%dT%H:%M:%S.000Z"):
-            _make_buyer(db, t["account"], f"{t['account']}'s 16 h shift began {s['since'].strftime('%H:%M')} UTC: the buyer, "
+            _make_buyer(db, t["account"], f"{t['account']}'s {2 * TRADE_STEP_H} h shift began {s['since'].strftime('%H:%M')} UTC: the buyer, "
                                           "the one staying only sells for an hour")
             return t["account"]
     return None
@@ -3774,8 +3796,9 @@ def _pcs_make():
             if machine in traders:
                 account, store_open, store_since, at, setup, moved_at = traders[machine]
                 p["trader"] = account
-                shift = trade_shift(account, now)   # (its 16 h shift: when it logs out, or in)
-                p["shift"] = shift and {"on": shift["on"], "until": shift["until"].strftime(_TS), "stage": shift["stage"]}
+                shift = trade_shift(account, now)   # (its shift: when it logs out, or in, and its hours of every day)
+                p["shift"] = shift and {"on": shift["on"], "until": shift["until"].strftime(_TS), "stage": shift["stage"],
+                                        "hours": [[t.strftime(_TS) for t in span] for span in trade_hours(account, now)]}
                 # (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything
                 #  else if down and some sort of color if no movement for say 5min like in shop": down once its beats
                 #  stop (not live: TRADER_LIVE_S); in its store or the FM with no move for PCS_IDLE_S, idle)
@@ -3829,10 +3852,15 @@ def _pcs_make():
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
     order = {"signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
              "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
+    turn = trade_turn(now)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
             "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS))),
                           auto=os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)),
+            # (the buyer/seller accounts' shifts and their next turn; owner, 2026-12-15: "set it up so the pc tab accurately
+            #  reflects it too")
+            "trade": turn and {"hours": 2 * TRADE_STEP_H, "rest_h": TRADE_STEP_H, "at": turn["at"].strftime(_TS),
+                               "in": turn["in"], "out": turn["out"]},
             "rotation": {"hours": 2 * ROTATION_H, "step_h": ROTATION_H, "on": sorted(mini_rotations_on() & set(MINI_ROTATIONS)),
                          "slots": [{"on": s["on"], "until": s["until"].strftime(_TS)}   # (each 16 h set by the clock)
                                    for s in (_two_of_three(j, ROTATION_H, now) for j in range(3))]},

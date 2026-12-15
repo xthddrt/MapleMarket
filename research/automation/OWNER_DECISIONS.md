@@ -2813,3 +2813,20 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Whether an order is gone for, not what we pay: nothing for the buy level line (241).
      - A scraper on older code still tells it after the room: too late for a buyer on its way, but an order still open is
        cancelled.
+
+248. **The buyer/seller accounts work 8 h shifts, 4 h apart (2026-12-15 ~18:00 CST, HOME-2; replaces their 16 h shifts of
+     2026-12-13).** Owner: "i want you to design instead of a 16 hour shift with 8 overlap. a 8 hour shift with 4 overlap for
+     the trade accounts the mini 3 account rotations", "can you also set it up so the pc tab accurately reflects it too".
+     - central_server.TRADE_STEP_H 4: a swap every 4 h from 8 PM Regina, 8 h in, 4 h out, two in at a time, the same hours
+       every day. Illusionists 8 PM to 4 AM and 8 AM to 4 PM, Brahma midnight to 8 AM and noon to 8 PM, Counterfeits 4 AM to
+       noon and 4 PM to midnight: 16 h a day each, as before.
+     - The swap drill as it was (229): the one coming in is the buyer for its first 4 h, the one staying only sells
+       for an hour (TURN_SELL_S), then sells and takes orders too. A swap takes about a minute (Counterfeits 2026-12-15:
+       started 12:00:28, the buyer 12:01:26); six a day, three before.
+     - The Minis' scrapers stay on their own 16 h clock (ROTATION_H).
+     - The PCs tab, from the server's clock: the accounts' heading says 8 h on, 4 h off and the next swap (when, who in, who
+       out), each row its hours of every day and when it logs out or is back. "auto" beside a display stays while its PC's
+       timer asks every 15 minutes, as HOME-2's does (SHIFT_ASKED_S 600 s to 20 min).
+     - The first day only: the change from 16 h to 8 h puts Brahma and Counterfeits near 20 h in some 24, so the 19 h login
+       limit (online.LIMIT_S) logs each out for about the last hour of a stretch; from the second day 16 h in any 24.
+     - The server alone: the PC's timer asks it which displays run; no runner needs the code.

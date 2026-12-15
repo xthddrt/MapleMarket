@@ -594,12 +594,13 @@ checks.append(("... no fresh pricing feed: not known (None)", _tr._stock({}), No
 _buyer_mod.feed, _store.plan, _sp._buys, _sp.OPEN_ROWS = _saved[:4]
 _tr.STATUS.clear(); _tr.STATUS.update(_saved[4])
 
-# --- the shifts (owner, 2026-12-07): two scraper sets, 12 h each from 8 PM Regina; three buyer/seller accounts, 16 h each
-#     since 2026-12-13 ("build a similar 16 hour transition for the 3 trader accounts"), 8 h apart, two in at any time; at
+# --- the shifts (owner, 2026-12-07): two scraper sets, 12 h each from 8 PM Regina; three buyer/seller accounts, 8 h each
+#     since 2026-12-15 ("a 8 hour shift with 4 overlap for the trade accounts"), 4 h apart, two in at any time; at
 #     each turn the one leaving off at once, the new one the buyer, the one staying only selling for an hour (owner,
 #     2026-12-15), then a seller that takes orders too
 checks.append(("the shifts not switched on (no shifts_on file): no shift, no wind-down, every display left as it is",
-               (cs.trade_shift(I), cs.shift_plan(["linux"])["displays"]["linux"]["run"]), (None, None)))
+               (cs.trade_shift(I), cs.trade_hours(I), cs.trade_turn(), cs.shift_plan(["linux"])["displays"]["linux"]["run"]),
+               (None, [], None, None)))
 open(cs.SCRAPER_SHIFTS_ON, "w").close()
 plan = cs.shift_plan(["linux7", "linux2", "linux-home-2-E"], datetime(2026, 12, 7, 9, tzinfo=UTC))["displays"]
 checks.append(("scrapers alone switched on (scraper_shifts_on): the sets swap by the clock, the accounts left as they are",
@@ -620,22 +621,28 @@ checks.append(("set 1 16 displays (HOME-2 :12 home-2-E added 12-10), set 2 16 (H
                (16, 16, set(), [2, 2, 1, 1, 2, 1, None, 1, 2])))
 checks.append(("every half hour of 3 days: exactly two accounts in",
                {sum(cs.trade_shift(a, at(h / 2))["on"] for a in cs.TRADE_SHIFTS) for h in range(144)}, {2}))
-checks.append(("Illusionists: in 16 h from 8 PM Regina (new its first 8 h, then the one staying as Brahma comes in), off at "
-               "its logout, out 8 h",
-               [(lambda t: (t["on"], t["new"], t["stage"], t["until"]))(cs.trade_shift(I, at(h))) for h in (1, 7.9, 8, 8.9, 9, 16, 24)],
-               [(True, True, None, at(16)), (True, True, None, at(16)), (True, False, None, at(16)),
-                (True, False, None, at(16)), (True, False, None, at(16)), (False, False, "off", at(24)),
-                (True, True, None, at(40))]))
-checks.append(("Brahma comes in at 4 AM Regina, Counterfeits at noon as Illusionists leaves, Brahma leaves at 8 PM; not a "
-               "shift account: None",
-               (cs.trade_shift(B, at(7.9))["on"], cs.trade_shift(B, at(8))["new"], cs.trade_shift(C, at(15.9))["on"],
-                cs.trade_shift(C, at(16))["new"], cs.trade_shift(B, at(23.9))["on"], cs.trade_shift(B, at(24))["on"],
-                cs.trade_shift("Thrifty")), (False, True, False, True, True, False, None)))
+checks.append(("Illusionists: in 8 h from 8 PM Regina (new its first 4 h, then the one staying as Brahma comes in), off at "
+               "its logout, out 4 h, in again at 8 AM",
+               [(lambda t: (t["on"], t["new"], t["stage"], t["until"]))(cs.trade_shift(I, at(h))) for h in (1, 3.9, 4, 4.9, 8, 11.9, 12)],
+               [(True, True, None, at(8)), (True, True, None, at(8)), (True, False, None, at(8)), (True, False, None, at(8)),
+                (False, False, "off", at(12)), (False, False, "off", at(12)), (True, True, None, at(20))]))
+checks.append(("a swap every 4 h: who is in from 8 PM, midnight, 4 AM, 8 AM, noon and 4 PM Regina, and who of them is new",
+               [[(a[0], cs.trade_shift(a, at(h))["new"]) for a in cs.TRADE_SHIFTS if cs.trade_shift(a, at(h))["on"]]
+                for h in (0, 4, 8, 12, 16, 20)],
+               [[("I", True), ("C", False)], [("I", False), ("B", True)], [("B", False), ("C", True)]] * 2))
+checks.append(("each account in 16 of any 24 hours, every half hour of 3 days looked at (the login limit is 19)",
+               {sum(cs.trade_shift(a, at(h / 2 + k / 2))["on"] for k in range(48)) / 2 for a in cs.TRADE_SHIFTS for h in range(96)}, {16.0}))
+checks.append(("the same hours every day: each one's two shifts, from the one it is in or its next; not a shift account: none",
+               (cs.trade_hours(I, at(1)), cs.trade_hours(B, at(1)), cs.trade_hours(C, at(25)), cs.trade_hours("Thrifty"),
+                cs.trade_shift("Thrifty")),
+               ([(at(0), at(8)), (at(12), at(20))], [(at(4), at(12)), (at(16), at(24))], [(at(20), at(28)), (at(32), at(40))], [], None)))
+checks.append(("the next turn: who comes in, who goes out",
+               [tuple(cs.trade_turn(at(h)).values()) for h in (1, 4, 9)], [(at(4), B, C), (at(8), C, I), (at(12), I, B)]))
 plan = cs.shift_plan(["linux7", "linux2", "linux-home-2-E", "linux-home-2-D", "new-pc"], at(7))
 checks.append(("the plan for a PC's displays: its scraper set on, the other off, the accounts by their shifts, an unknown one left",
                ([plan["set"], plan["set_until"]] + [(d["kind"], d["run"], d.get("until")) for d in plan["displays"].values()]),
                [1, "2026-12-07T14:00:00Z", ("scraper", True, "2026-12-07T14:00:00Z"), ("scraper", False, "2026-12-07T14:00:00Z"),
-                ("buyer", True, "2026-12-07T18:00:00Z"), ("buyer", True, "2026-12-07T10:00:00Z"), (None, None, None)]))
+                ("buyer", True, "2026-12-07T10:00:00Z"), ("buyer", False, "2026-12-07T10:00:00Z"), (None, None, None)]))
 # the Minis' 16 h shifts (owner, 2026-12-12: "3 waylands ... two running at any one point in time ... 16 hours each with
 # 8h overlap between any 2"): slot j 16 h from 8 PM Regina + 8 h * j; a Mini only once named in mini_rotation_on
 M = cs.MINI_ROTATIONS["mini-1"]
@@ -681,14 +688,14 @@ req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux7", headers=
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),
                (["linux", "linux7"], ["linux", "linux7"])))
-# the swap drill, on the live rules: Brahma came in 30 min ago, Illusionists stays (its second 8 h)
+# the swap drill, on the live rules: Brahma came in 30 min ago, Illusionists stays (its second 4 h)
 clear()
 cs.DUAL_SELLERS = True   # (as live: the shifts turn it off)
-cs.SHIFT_ZERO = ago(8.5)
+cs.SHIFT_ZERO = ago(4.5)
 beat(I, 60_000_000, fullest=3)
 st = beat(B, 60_000_000, fullest=10)
 checks.append(("the one that came in is the buyer, though it has less room; the one staying is told no sell only",
-               (st["buyer"], st["swap"]["why"].startswith("Brahma's 16 h shift began"), cs.trader_state(db, I)["sell_only"]),
+               (st["buyer"], st["swap"]["why"].startswith("Brahma's 8 h shift began"), cs.trader_state(db, I)["sell_only"]),
                (B, True, None)))
 checks.append(("... with the shifts on, one buyer with no store (no dual sellers), the other a seller",
                (cs.trader_state(db, B)["dual"], cs.trader_state(db, B)["you"], cs.trader_state(db, I)["you"]), (False, "buyer", "seller")))
@@ -722,16 +729,16 @@ traders._state.update(state=st, at=time.time())
 checks.append(("... its runner: no store of ours, it waits for orders", (traders.role(), traders.no_store(), traders.may_list()),
                ("buyer", True, False)))
 traders._state.update(_was)
-cs.SHIFT_ZERO = ago(12)
+cs.SHIFT_ZERO = ago(6)
 checks.append(("... past the hour too, while the other only sells", beat(B, 60_000_000, fullest=10)["you"], "buyer"))
-cs.SHIFT_ZERO = ago(15.9)
-checks.append(("... its first 8 hours: the next turn's account is the new one then",
+cs.SHIFT_ZERO = ago(7.9)
+checks.append(("... its first 4 hours: the next turn's account is the new one then",
                (cs.trade_shift(B)["new"], cs.trade_shift(C)["on"]), (True, False)))
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (I,))
 db.commit()
 checks.append(("... nobody else up: buyer and seller", beat(B, 60_000_000, fullest=10)["you"], "both"))
 orders_off()
-cs.SHIFT_ZERO = ago(9.5)   # (Brahma in for an hour and a half)
+cs.SHIFT_ZERO = ago(5.5)   # (Brahma in for an hour and a half)
 db.execute("UPDATE traders SET chosen_at = NULL")
 db.commit()
 beat(I, 60_000_000, fullest=3)
@@ -798,11 +805,11 @@ beat(B, 60_000_000, fullest=cs.FULL_AT)
 beat(I, 60_000_000, fullest=3)
 checks.append(("... the swap rules go on after (owner: \"whatever swap in between is needed\"): the new one full, the one "
                "staying with room the buyer, and it stands", (buyer(), (beat(B, 60_000_000, fullest=cs.FULL_AT), buyer())[1]), (I, I)))
-cs.SHIFT_ZERO = ago(16.5)   # (Illusionists past its logout, its runner still up)
+cs.SHIFT_ZERO = ago(8.5)   # (Illusionists past its logout, its runner still up)
 st = beat(I, 60_000_000, fullest=3)
 order(400_000)
 checks.append(("its logout: told to turn off now (its logout time), no order for it",
-               (abs(st["sell_only"]["until"] - (cs.SHIFT_ZERO + timedelta(hours=16)).timestamp()) < 1, pending(I)), (True, 0)))
+               (abs(st["sell_only"]["until"] - (cs.SHIFT_ZERO + timedelta(hours=8)).timestamp()) < 1, pending(I)), (True, 0)))
 traders._state.update(state=None, at=0.0)
 traders.beat(log=lambda *a: None)   # (the runner, this account: Illusionists)
 until = traders.sell_only_until()
