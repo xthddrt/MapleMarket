@@ -47,6 +47,7 @@ from datetime import datetime
 import cv2
 import numpy as np
 
+import font_reader
 import shop_reader as sr
 import buy_rule
 import equip_feed
@@ -1933,7 +1934,26 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
 
 
 RUSH_TRIES = 3          # a buy order's buy tried up to this often while the offer is still there and not confirmed bought
+RUSH_SETTLE_S = (0.04, 0.08)   # a box fully drawn, then this long before its first key (owner, 2026-12-14: "Yes, all three";
+#   OWNER_DECISIONS 218): the buy request leaves ~0.17 s after the box shows, as on 2026-12-04 (92 boxes, 0.145 s the
+#   soonest, no Enter lost). Was shop_reader.RUSH_LOOK_S from 2026-12-05: ~0.30 s. Never at once: 0.04 s was lost (order 227)
 RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)
+QTY_FIELD = (-166, -52, 224, 15)   # the quantity box's field, inside its border, from the box's OK button (x, y, w, h)
+QTY_LOOK_S = 0.15      # the typed number not in the field yet: looked again for this long
+
+
+def _typed_number(frame, ok):
+    """What the quantity box's field holds, read exactly: the game draws it in the shop list's font. Digits, or '?...'
+    where something else is there (the 1 it opens with, still highlighted); '' for an empty field."""
+    x, y, w, h = ok[0] + QTY_FIELD[0], ok[1] + QTY_FIELD[1], QTY_FIELD[2], QTY_FIELD[3]
+    field = frame[y:y + h, x:x + w].copy()
+    if field.shape[:2] != (h, w):
+        return "?"
+    dark = field.max(axis=2) < 140
+    field[:, dark.sum(axis=0) > 9] = 255   # (the text cursor: taller than a digit's 9 px)
+    field = np.vstack([field, np.full((2, w, 3), 255, np.uint8)])   # (as high as the list's price line, read the same way)
+    read = font_reader.read_line(field, sr.FONT, guess=lambda img: "?")
+    return read[0].replace(" ", "") if read else ""
 
 
 def _rush_key(key):
@@ -2050,6 +2070,8 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             sr.BUYER_PACE[0] = saved_pace   # (QTY_PACE only for a quantity box's entry)
         checked = checked or any(name == "before" for name, _ in frames)
         _tr(f"try {attempt + 1}: {outcome}", None, steps=steps_text())
+        if outcome == "bought" and any(name == "typed_not_read" for name, _ in frames):   # (bought all the same: kept to see)
+            _shot(hwnd, f"rush_slot{row}_typed_not_read", [x for x in frames if x[0] == "typed_not_read"])
         if outcome == "bought" and _server_bought(t_try, expect, 0.3):
             _tr("bought: the game's messages have our buy and the item in our inventory", None)
             return outcome
@@ -2081,9 +2103,10 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     """A buy order's buy, the fastest way (owner, 2026-10-12: "if it is quantity 1 ... double click and don't retype the
     quantity ... just press enter enter ... if it is multiple you can type it very fast and then enter enter"): the
     row checked (not sold, the offer read: row_matches), double-clicked; on the first box, the number of bundles typed
-    only if more than 1 (the quantity box holds a selected 1), Enter; on the next box (the total price), Enter; then the
-    row sold or showing what's left. Nothing read from the boxes (each Enter waits only for a box to show, by its OK
-    button's picture: an Enter with no box open would open the chat); a message box instead of the result is read
+    only if more than 1 (over the highlighted 1 the quantity box opens with, then read back), Enter; on the next box
+    (the total price), Enter; then the row sold or showing what's left. Nothing else read from the boxes
+    (each Enter waits only for a box to show, by its OK button's picture: an Enter with no box open would open the chat); a
+    message box instead of the result is read
     (that's the "not enough mesos" kind) and closed. Returns as buy_row_once.
 
     checked: this row was read as the offer by an earlier try in this visit. A click that opened no box leaves the row
@@ -2173,7 +2196,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         _tr("alone in the shop: a person's pause before the click" if calm[0] else
             "someone came into the shop: full speed from here", None)
     t_click = time.time()
-    sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True)
+    sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True, looked=True)
     rc.AFTER_BUY = True
     STEPS.append(("clicked", time.time()))
     _tr("double-clicked the row", None, row=row)
@@ -2214,7 +2237,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                 crop = now
                 break
             crop = now
-        time.sleep(random.uniform(*sr.RUSH_LOOK_S) * sr.press_pace())   # (the box seen before its Enter: was 0.08 s x pace)
+        time.sleep(random.uniform(*RUSH_SETTLE_S))
         if calm[0]:
             calm[0] = _calm_pause(*(t * (QTY_PACE if quick[0] else CALM_SLOWER) for t in CALM_SETTLE_S))
             if not calm[0]:
@@ -2259,14 +2282,30 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     if qty > 1:   # (its quantity box: from here to the end of the buy at QTY_PACE)
         quick[0], sr.BUYER_PACE[0] = True, min(QTY_PACE, sr.BUYER_PACE[0])   # (top speed's if faster)
     first = settled(ok, first)
-    if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12; it holds a selected 1)
-        for _ in range(4):
-            _rush_key("backspace")
-        for ch in str(qty):
-            _rush_key(ch)
+    if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12)
+        # It opens with a 1, highlighted, whatever is for sale: the number typed over it, no Backspace (was 4: ~0.5 s; owner,
+        # 2026-12-14, 218), and read back before the Enter. Not the number: cleared and typed again, as it was.
+        for again in (False, True):
+            for _ in range(max(4, len(str(qty)) + 1) if again else 0):
+                _rush_key("backspace")
+            for ch in str(qty):
+                _rush_key(ch)
+            end = time.time() + QTY_LOOK_S
+            while True:
+                f = sr.grab(hwnd)
+                holds = _typed_number(f, ok)
+                if holds == str(qty) or time.time() >= end:
+                    break
+                time.sleep(0.02)
+            if holds == str(qty):
+                break
+            frames.append(("typed_not_read", f))
+            _tr(f"the quantity box reads {holds!r}, not {qty}", f)
         STEPS.append(("typed", time.time()))
-        f = sr.grab(hwnd)
-        _tr(f"typed the quantity {qty}", f)
+        if holds.isdigit() and holds != str(qty):   # (another number, read exactly, twice: never bought)
+            _cancel(hwnd)
+            return f"message: the quantity box reads {holds}, not {qty}: cancelled"
+        _tr(f"typed the quantity {qty}" + (" (after Backspaces)" if again else ""), f)
         ok2 = rc.popup_ok_button(f)
         first = _box_crop(f, ok2) if ok2 is not None else first
     outcome, nxt = enter_until_gone(first)
