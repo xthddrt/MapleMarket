@@ -79,14 +79,15 @@
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
 <script src="/chart.js"></script>
+<script src="/colfilter.js"></script>
 <script>
 // Every equipment variant (an item's copies with the same stats and slots left) with its own chart: every sale, every
 // offer and its fair over time (owner, 2026-12-11: "variant tab should just have all the equipment variants split out
 // and each having their own graphing of sales, fair line ... can you also add offers points"). Served by
 // central_server.py (/api/variants, /api/variants/chart?key=...), made by variants.py. Times unix ms, prices mesos.
 const RANGES = [["7 days", 7], ["30 days", 30], ["All", null]];
-const SHOW = 500;   // rows drawn at once (27k variants): search narrows them
-const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", view: [], sel: null,
+const PAGE = 500;   // rows a page (27k variants): Prev / Next for the rest (owner, 2026-12-15: "an option to see more pages")
+const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", view: [], sel: null, page: 0,
            ctx: false, log: false, robust: true, adj: false, rings: false, noEdge: true, range: null, cache: {}, item: null,
            quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
 KIND.s = "sold"; KIND.ours = "our sale";
@@ -114,6 +115,15 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
 ];
 
+// One column a stat (WATK, STR, ...) for the stats the rows shown have, each sorted and filtered like a number (owner,
+// 2026-12-15: "see if you can somehow split the stats up or atleast make them filterable"); variants.py ORDER's order
+const STAT_ORDER = ["STR", "DEX", "INT", "LUK", "HP", "MP", "WATK", "MATK", "WDEF", "MDEF", "ACC", "EVA", "SPD", "JMP"];
+const statCol = n => ["st_" + n, n, r => r["st_" + n] == null ? "" : fmt(r["st_" + n]), "num", -1];
+function addStats(r) {   // (its key: item id | [[[stat, value], ...], slots left])
+  r.stats = [];
+  try { r.stats = JSON.parse(r.key.slice(r.key.indexOf("|") + 1))[0] || []; } catch (e) {}
+  r.stats.forEach(([n, v]) => r["st_" + n] = v);
+}
 const LEGEND = `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
@@ -142,7 +152,7 @@ async function embed() {
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
-  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]]))); }
+  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]]))); S.items.forEach(addStats); }
   catch (e) {
     $("#main").innerHTML = `<div class="card"><p class="flag">Couldn't load the variants: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
     return;
@@ -154,12 +164,14 @@ async function start() {
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">
-      <input type="search" id="fq" placeholder="Search item or stats (e.g. Icarus INT 12)">
-      <span class="muted" id="count"></span>
-      <span class="muted">Click a column to sort; <kbd>↑</kbd> <kbd>↓</kbd> move between variants.</span>
+      <input type="search" id="fq" placeholder="Search item or stats (e.g. Icarus INT 12, WATK)">
+      <span class="muted" id="count"></span><span class="muted" id="cfnote"></span>
+      <span class="muted">Click a column to sort, its ▾ to sort or filter (a stat: e.g. WATK at least 30); <kbd>↑</kbd> <kbd>↓</kbd> move between variants.</span>
+      <span class="bar pager" style="margin:0"></span>
     </div>
-    <div class="tbl" id="tbl"></div>`;
-  $("#fq").oninput = e => { S.q = e.target.value; drawTable(); };
+    <div class="tbl" id="tbl"></div>
+    <div class="bar pager" style="margin-top:8px"></div>`;
+  $("#fq").oninput = e => { S.q = e.target.value; S.page = 0; drawTable(); };
   drawTable();
   const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
   if (want && S.items.some(r => r.key === want)) select(want);
@@ -167,20 +179,33 @@ async function start() {
 function drawTable() {
   const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name + stats)
   const {k, dir} = S.sort;
-  const all = S.items.filter(r => { const t = `${r.name} ${r.variant} ${r.item}`.toLowerCase(); return words.every(w => t.includes(w)); });
-  const rows = S.view = all.sort((a, b) => { const x = a[k], y = b[k];
+  const all = S.items.filter(r => { const t = `${r.name} ${r.variant} ${r.item}`.toLowerCase(); return colFilter.pass(r) && words.every(w => t.includes(w)); })
+    .sort((a, b) => { const x = a[k], y = b[k];
       return (x == null || y == null ? (x == null) - (y == null) : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir)
-        || (b.last_sale || 0) - (a.last_sale || 0); }).slice(0, SHOW);
-  const n = all.length;
-  $("#count").textContent = `${n.toLocaleString()} of ${S.items.length.toLocaleString()} variants${n > SHOW ? ` (first ${SHOW} shown)` : ""}`;
+        || (b.last_sale || 0) - (a.last_sale || 0); });
+  const have = new Set(all.flatMap(r => r.stats.map(s => s[0])));
+  const names = [...STAT_ORDER.filter(n => have.has(n)), ...[...have].filter(n => !STAT_ORDER.includes(n)).sort()];
+  const cols = [COLS[0], ...names.map(statCol), ...COLS.filter(c => c[0] !== "name" && c[0] !== "variant")];
+  const n = all.length, pages = Math.max(1, Math.ceil(n / PAGE));
+  S.page = Math.max(0, Math.min(S.page, pages - 1));
+  const rows = S.view = all.slice(S.page * PAGE, (S.page + 1) * PAGE);
+  $("#count").textContent = `${n.toLocaleString()} of ${S.items.length.toLocaleString()} variants`
+    + (pages > 1 ? ` · ${(S.page * PAGE + 1).toLocaleString()}–${(S.page * PAGE + rows.length).toLocaleString()} shown` : "");
+  document.querySelectorAll(".pager").forEach(p => {
+    p.innerHTML = pages < 2 ? "" : `<button class="btn" data-p="-1" ${S.page ? "" : "disabled"}>‹ Prev</button>
+      <span class="muted">page ${S.page + 1} of ${pages}</span><button class="btn" data-p="1" ${S.page < pages - 1 ? "" : "disabled"}>Next ›</button>`;
+    p.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { S.page += +b.dataset.p; drawTable(); $("#tbl").scrollIntoView({block: "start"}); });
+  });
   const arrow = c => S.sort.k === c ? (S.sort.dir > 0 ? " ▲" : " ▼") : "";
-  $("#tbl").innerHTML = `<table><thead><tr>${COLS.map(([c, label, , cls]) => `<th data-k="${c}" class="${cls === "num" ? "num" : ""}">${label}${arrow(c)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${COLS.map(([, , fn, cls]) => `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  $("#tbl").innerHTML = `<table><thead><tr>${cols.map(([c, label, , cls]) => `<th data-k="${c}" class="${cls === "num" ? "num" : ""}">${label}${arrow(c)}${colFilter.head(c)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${cols.map(([, , fn, cls]) => `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
-    const c = h.dataset.k, col = COLS.find(x => x[0] === c);
+    const c = h.dataset.k, col = cols.find(x => x[0] === c);
     S.sort = S.sort.k === c ? {k: c, dir: -S.sort.dir} : {k: c, dir: col[4]};
+    S.page = 0;
     drawTable();
   });
+  colFilter.wire(cols, S, () => { S.page = 0; drawTable(); });   // (the ▾: sort and filter like Excel, review/colfilter.js)
   document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(tr.dataset.key));
 }
 function select(key) {
