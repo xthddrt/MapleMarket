@@ -581,11 +581,11 @@ def advance(db, s, ops, items, rules=False, log=print):
                 n += 1
             except Exception as e:   # noqa: BLE001  (one line's: the others go on)
                 log(f"{key}: not gone on with: {type(e).__name__}: {e}")
-    for iid, e in new.sales.items():
+    for iid in {j for i in new.sales for j in (items.get(i) or {"ids": ()})["ids"]}:
         t = items.get(iid)
         if t is None or t["never"]:
             continue
-        for ck, (count, top) in sold([(iid, e)], t, items.perm, new.sa0).items():
+        for ck, (count, top) in sold([(i, new.sales[i]) for i in t["ids"] if i in new.sales], t, items.perm, new.sa0).items():
             if ck in lines.get(iid, ()):
                 continue
             was = s.execute("SELECT n, top FROM few WHERE key = ?", (key_of(iid, ck),)).fetchone() or (0, 0.0)
@@ -594,6 +594,10 @@ def advance(db, s, ops, items, rules=False, log=print):
                 made += make_item(db, s, ops, items, iid, until, floor, ck)
             else:
                 s.execute("INSERT OR REPLACE INTO few VALUES (?, ?, ?)", (key_of(iid, ck), count, top))
+    few = {k for (k,) in s.execute("SELECT key FROM few")}
+    for iid in items.rows:   # (an NX item all of whose sales so far came under another id of its name: same_ids)
+        if iid in items.buy and iid not in lines and str(iid) not in few and not items.get(iid)["equip"]:
+            made += make_item(db, s, ops, items, iid, until, floor)
     s.execute("UPDATE at SET li = MAX(li, ?), sa = MAX(sa, ?), od = MAX(od, ?)", (new.li, new.sa, new.od))   # (those nothing came in for have read it too)
     for k, v in (("b_li", new.li), ("b_sa", new.sa), ("b_od", new.od), ("b_ref", sale_ref(db, new.sa)), ("until", until)):
         set_meta(s, k, v)

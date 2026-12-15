@@ -198,6 +198,23 @@ log = refreshed(S, 0)
 checks.append(("the sales numbered again: gone on from the same one", (log[0].startswith("the sales were numbered again"), " 0 sales" in log[1],
                level_store.points(S, str(SCROLL)) == got), (True, True, True)))
 
+# an NX item all of whose sales so far came under another id of its name
+CAT, CAT2 = 1007430, 1007003
+db.executemany("INSERT INTO game_items VALUES (?, 'Cat Hat', 'Equip', 'Hat', 1, NULL, NULL, NULL, NULL)", [(CAT,), (CAT2,)])
+NAME.update({CAT: "Cat Hat", CAT2: "Cat Hat"})
+for i in range(5):
+    scan(0.02, f"c{i}", CAT2, 2_000_000, 1)
+db.commit()
+old, trade_items.buy_ids = trade_items.buy_ids, lambda d: {SCROLL, CHEAP, CAT, CAT2}
+refreshed(S, 0, {CAT: {"item_id": CAT}})
+got = [level_store.points(S, str(k)) for k in (CAT, CAT2)]
+checks.append(("an NX item sold under another id of its name: the same line for both", (got[0] is not None, got[0] == got[1]), (True, True)))
+trade_items.buy_ids = old
+for x in ("sales", "listings", "scans"):
+    db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} > ?", (n[0] - 5,))
+db.execute("DELETE FROM game_items WHERE item_id IN (?, ?)", (CAT, CAT2))
+db.commit()
+
 # something we stop buying: no line from there on
 old, trade_items.buy_ids = trade_items.buy_ids, lambda d: {CHEAP}
 level_store.rules_now = lambda: "none of it"
@@ -205,7 +222,7 @@ refreshed(S, 0)
 checks.append(("not bought any more: no line from here on", level_store.points(S, str(SCROLL))[-1][1:3], [0, "never"]))
 trade_items.buy_ids, level_store.rules_now = old, low
 for x in ("sales", "listings", "scans"):   # (the late sale out again)
-    db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} = ?", (n[0],))
+    db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} = ?", (n[0] - 5,))
 db.commit()
 
 # ---------- now: the server's own prices and the hour's offers ----------
