@@ -534,7 +534,7 @@ try:
         # (this account's store permit, owner 2026-12-01: "its 18 for brahma and 12 for counterfeits"; config store_slots)
         store.SLOTS = store_policy.SLOTS = traders.slots()
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
-        RELIST_LOOK_S, last_relist_look = 0.5, 0.0   # (the relist rules looked at this often: store_policy.sell_only_restart,
+        RELIST_LOOK_S, last_relist_look = 1.0, 0.0   # (the relist rules looked at this often: store_policy.sell_only_restart,
         last_asked = 0.0                             #  timed_relist; when it last asked for one)
         RELIST_FULL = "store_relist_full.txt"   # (a full relist asked for: tools/relist.py N --full)
         last_trader, next_close = 0.0, 0.0
