@@ -5351,7 +5351,7 @@ class Handler(review_server.Handler):
 
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
-_VARIANTS = {"mtime": None, "body": None}
+_VARIANTS = {"mtime": None, "body": None, "quotes": {}, "lock": threading.Lock()}   # "quotes": key -> (its quote median, N and time, how many were kept then)
 _ITEM_NAMES = {"names": None, "at": 0.0}
 
 
@@ -5368,33 +5368,47 @@ def _item_names():
 
 
 def variants_list():
-    """The Variants tab's list (variants.index), gzipped: built again only when equip_feed.json changes (~1 s)."""
+    """The Variants tab's list (variants.index), gzipped: built again only when equip_feed.json changes (~1 s), once however
+    many ask; levels_loop asks first, at a start and after each refresh."""
     table = _equip_table()
     if table is None:
         return None
-    if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
-        kept = {}   # (the quotes kept of the groups under a quote N of 300: what their median read, variants.q_used)
+    with _VARIANTS["lock"]:
+        if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
+            made, first, now = _EQUIP_TABLE["mtime"], {i: r.get("first_seen_ms") for i, r in _feed_load()["rows"].items()}, int(time.time() * 1000)
+            kept = _quotes_kept(table)
+            buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
+            rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
+                                  buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)))
+            cols = list(rows[0]) if rows else []
+            body = {"generated_ms": int(made * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
+            _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=made)
+        return _VARIANTS["body"]
+
+
+def _quotes_kept(table):
+    """{key: the quotes kept} of the groups under a quote N of 300 (what their median read, variants.q_used), from the
+    refresh's state; None: no state (their count shown as not known). Only the groups with other quotes than at the last
+    list are read: all 27,000 took 14-24 s of the server's disk, at the first opening after every refresh."""
+    kept, was = {}, _VARIANTS["quotes"]
+    try:
+        st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
         try:
-            st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
-            try:
-                for iid, groups in (table.get("items") or {}).items():
-                    for vk, g in groups.items():
-                        if g.get("q") and (g.get("nq") or 0) < 300:   # (fair_formula.keep(QUOTES))
-                            r = st.execute("SELECT json_array_length(pts) FROM quote WHERE key = ?", (f"{iid}|{vk}",)).fetchone()
-                            if r:
-                                kept[f"{iid}|{vk}"] = r[0]
-            finally:
-                st.close()
-        except sqlite3.Error:
-            kept = None   # (no state: those groups' count shown as not known)
-        first, now = {i: r.get("first_seen_ms") for i, r in _feed_load()["rows"].items()}, int(time.time() * 1000)
-        buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
-        rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
-                              buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)))
-        cols = list(rows[0]) if rows else []
-        body = {"generated_ms": int(_EQUIP_TABLE["mtime"] * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
-        _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=_EQUIP_TABLE["mtime"])
-    return _VARIANTS["body"]
+            for iid, groups in (table.get("items") or {}).items():
+                for vk, g in groups.items():
+                    if g.get("q") and (g.get("nq") or 0) < 300:   # (fair_formula.keep(QUOTES))
+                        key, quotes = f"{iid}|{vk}", (g["q"], g.get("nq"), g.get("nqt"))
+                        if was.get(key, (None,))[0] != quotes:
+                            r = st.execute("SELECT json_array_length(pts) FROM quote WHERE key = ?", (key,)).fetchone()
+                            was[key] = (quotes, r and r[0])
+                        if was[key][1] is not None:
+                            kept[key] = was[key][1]
+        finally:
+            st.close()
+    except sqlite3.Error:
+        return None
+    _VARIANTS["quotes"] = {k: was[k] for k in was if k in kept}
+    return kept
 
 
 # ---------- our buy level (buy_level.py, level_store.py; owner, 2026-12-15) ----------
@@ -5406,7 +5420,7 @@ _BUY_IDS = {"ids": None, "at": 0.0}
 
 
 def levels_loop():
-    """level_store's update after each refresh (a new FEED_RAW), and at a start while the first one isn't done."""
+    """After each refresh (a new FEED_RAW), and at a start: the Variants list, then level_store's update."""
     done = 0.0
     while True:
         time.sleep(10)
@@ -5415,6 +5429,10 @@ def levels_loop():
             if raw == done or time.time() - raw < 5:   # (5 s: the refresh itself is ending)
                 continue
             done = raw
+            try:
+                variants_list()   # (the first to open the tab doesn't wait for it)
+            except Exception as e:   # noqa: BLE001  (built when the tab is opened then)
+                print(f"Variants list not built: {type(e).__name__}: {e}", flush=True)
             low = [x for x in (["nice", "-n", "15"], ["ionice", "-c", "3"]) if shutil.which(x[0])]
             r = subprocess.run([*sum(low, []), sys.executable, os.path.join(review_server.CODE, "level_store.py"), "--db", DB_PATH, "--store", LEVELS_DB,
                                 "--ops", OPS_DB_PATH, "--state", LEAN_STATE, "--feed", _feed_path(), "--rest", "0.3"])
