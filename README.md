@@ -267,12 +267,13 @@ Everything is under `research/` (code and notes in git; caches, pickles, exports
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
-**THE PRICES (2026-12-14, OWNER_DECISIONS 217-221): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
+**THE PRICES (2026-12-14, OWNER_DECISIONS 217-222): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
 blend of the sales median and the quote median over its kind's premium (OWNER_DECISIONS 215, 216); what we buy on and
 list at is the lower of the two medians (NX: the blend). Every item goes through the same five steps (fair,
 list fair, list price, bid, buy line); every number that differs by kind is one row of `pricing.KINDS`. The bid of every
-kind is the lower of cap x our list price (x the chance it sells, equipment) and what leaves the kind's minimum profit
-after the fee (the cap 0.80 for every kind; the chance N / (N + 0.1), N = sales N + quotes N / 20; OWNER_DECISIONS 220), on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. Another
+kind is the lower of cap x our list price x the chance it sells and what leaves the kind's minimum profit
+after the fee (the cap 0.80 for every kind; the chance N / (N + 0.1), N = sales N + quotes N / 20, every kind;
+OWNER_DECISIONS 220, 222), on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. Another
 seller's offer at or under our buy level (cap x our list price x chance) is a bargain, no price to go by: not in the
 credible low, the cheapest other offer or the 3-hour price-down (the buy line counts every offer; OWNER_DECISIONS 221). The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
 (`buyer.order_units`) ask the same functions; the store lists at steps 2 and 3 (`store.plan`). Tests:

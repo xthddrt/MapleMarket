@@ -48,7 +48,8 @@ EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 WINDOW_H = 24
 OURS = trade_items.OUR_SELLERS   # (our own stores)
-COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold", "pkind"]
+COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold", "pkind",
+        "chance"]
 SOLD = COLS.index("sold")
 # (sold: 1 for a sale seen in the window, at the price and units it sold at, its fair and sigma those when it was seen
 #  sold; 0 for an offer seen listed. Owner, 2026-11-26: "all sold including what we haven't seen before and ones we would
@@ -70,7 +71,7 @@ def rule_meta():
     bid: pricing.bid written out in review/deviation.html) and the rule in words. Equipment's is the Equipment tab's."""
     return {"fee": pricing.FEE,
             "kinds": {k: {"cap": v["cap"], "min_profit": v["min_profit"], "sales": v["sales"]}
-                      for k, v in pricing.KINDS.items() if not v["chance"]},
+                      for k, v in pricing.KINDS.items() if k != "Equipment"},
             "text": pricing.describe()}
 
 
@@ -128,6 +129,9 @@ def items(db, buy, kinds=None):
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
                         "sales_24h": r.get("sales_24h"), "kind": kind, "pkind": kinds.get(iid, UNKNOWN_KIND),
+                        # (the chance it sells, the table's now: the bid x it, OWNER_DECISIONS 222; not as of each
+                        #  offer's moment, which the Fair tab's line doesn't keep)
+                        "chance": r.get("chance"),
                         # (a new item's first sale, as the pricing feed's first_seen_ms: pricing.new_share cuts by it)
                         "new_seen": pricing.first_seen_new(r.get("first_seen"), first_ms)}
     return out
@@ -158,7 +162,8 @@ def row(t, m, name, r, each, F, sig, units, was_sold):
     return [t[5:16].replace("T", " "), m, name, r["kind"], round(each), round(F),
             round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
             round(100 * ((1 - pricing.FEE) * sell - each) / each, 1), r.get("sales_24h") or 0, units,
-            round(pricing.new_share(r["pkind"], r.get("new_seen"), iso_ms(t)), 3), was_sold, r["pkind"]]
+            round(pricing.new_share(r["pkind"], r.get("new_seen"), iso_ms(t)), 3), was_sold, r["pkind"],
+            round(pricing.row_chance(r), 4)]
 
 
 def meta_of(rows, since, last, hours):

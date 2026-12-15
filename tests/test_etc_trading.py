@@ -76,7 +76,7 @@ check("the catalyst at 18,800: under 0.80 x fair, no buy for its profit (a unit 
       "the Mushmom Spore at 0.80 x its fair a buy, a mesos over it: over the bid (the cap, the bid there)",
       (pricing.why_not("Etc", F1, P), pricing.why_not("Etc", 356_789, 285_431), pricing.why_not("Etc", 356_789, 285_432)),
       ("a unit brings 4,382 at our list price 23,899, under the 20,000 a unit of Etc needs", None,
-       "over the bid 285,431: 0.8 x our list price 356,789"))
+       "over the bid 285,431: 0.8 x our list price 356,789 x chance 1.00"))
 check("pricing.units: the catalyst at 18,800 under 0.80 x fair, but one unit brings ~4,400, under the 20,000 a unit (per unit "
       "since 2026-12-10): none; none over the cap; the Mushmom Spore (one unit ~70k): the whole stack",
       (pricing.units(ROW1, 37, P)[0], pricing.units(ROW1, 37, 19_500)[0], pricing.units(ROW_SPORE, 3, 275_000)[0]),
@@ -260,9 +260,11 @@ check("export_deviation.items: the Etc and Use items kind E, a scroll S, Iron Or
 check("... each priced as the kind the game's table gives it (the pricing feed's group)",
       {i: fi[i]["pkind"] for i in (SPORE, ONE_H, SCROLL, MANO)}, {SPORE: "Etc", ONE_H: "Etc", SCROLL: "Scroll", MANO: "Use"})
 d_row = dict(zip(XD.COLS, XD.row("2026-12-14T10:00:00", "pc", "Mushmom Spore", fi[SPORE], 30_000, 50_000.0, 0.04, 3, 0)))
-check("... a row: our list price, the ROI at it after the fee, no cut for an item known all along, its pricing kind last",
-      (d_row["list"], d_row["roi"], d_row["cut"], d_row["sold"], d_row["pkind"], XD.COLS[-1]),
-      (49_999, round(100 * ((1 - pricing.FEE) * 49_999 - 30_000) / 30_000, 1), 1.0, 0, "Etc", "pkind"))
+check("... a row: our list price, the ROI at it after the fee, no cut for an item known all along, its pricing kind, "
+      "the chance it sells last (the table's; none: 1)",
+      (d_row["list"], d_row["roi"], d_row["cut"], d_row["sold"], d_row["pkind"], d_row["chance"], XD.COLS[-1]),
+      (49_999, round(100 * ((1 - pricing.FEE) * 49_999 - 30_000) / 30_000, 1), 1.0, 0, "Etc",
+       round(pricing.row_chance(fi[SPORE]), 4), "chance"))
 d_new = dict(fi[SPORE], new_seen=XD.iso_ms("2026-12-14T10:00:00"))   # (first sold as the offer was seen)
 check("... a new item's list price cut by its own kind's share (pricing.new_share)",
       dict(zip(XD.COLS, XD.row("2026-12-14T10:00:00", "pc", "Mushmom Spore", d_new, 30_000, 50_000.0, 0.04, 3, 0)))["cut"],
@@ -276,7 +278,7 @@ built_in = {k: {"cap": float(c), "min_profit": int(m), "sales": int(n)}
 check("the page's built-in numbers (a file without the meta's) are pricing.py's", built_in, rm["kinds"])
 check("... an Etc and a Use kind to filter by, the meta's numbers taken, the bid as pricing.bid, no curve left",
       ('<option value="Etc">Etc</option>' in page, '<option value="Use">Use</option>' in page, "m.rule.kinds" in page,
-       "Math.max(0, Math.min(K.cap * lp, (1 - RULE.fee) * storePrice(lp) - K.min_profit))" in page, "curve" in page.lower()),
+       "Math.max(0, Math.min(K.cap * lp * chance, (1 - RULE.fee) * storePrice(lp) - K.min_profit))" in page, "curve" in page.lower()),
       (True, True, True, True, False))
 
 bad = 0

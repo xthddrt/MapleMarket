@@ -243,6 +243,11 @@ checks.append(("feed_cl: fair the lower of the formula's and the credible low; N
                 (16, 100_000.0, None, None)]))
 checks.append(("... asked over the bargain line on the formula's fair (pricing.bargain: 0.80 x fair), at the time given",
                asked[0], ("10", 123, round(pricing.bargain("Scroll", 100_000.0)))))
+_asked = []
+cs.feed_cl({"items": [{"item_id": 30, "kind": "stackable", "group": "Scroll", "fair": 100_000.0, "chance": 0.9}]}, 123,
+           credible=lambda k, at, over: _asked.append(round(over)))
+checks.append(("... the line x the row's chance it sells (our buy level, OWNER_DECISIONS 221, 222): 0.80 x 100,000 x 0.9",
+               _asked, [72_000]))
 cheap = []
 cs.feed_cl({"items": [{"item_id": 20, "kind": "stackable", "group": g, "fair": 10_000.0} for g in ("Scroll", "Etc", "Bullets")]},
            123, credible=lambda k, at, over: cheap.append(round(over)))

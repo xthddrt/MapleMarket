@@ -46,3 +46,6 @@ only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DE
   (207, back: low_offers.Store.cheapest), the bid never over the lower (218).
 - The chance: pricing.chance, N = sales N + quotes N / 20, N / (N + CHANCE_A); a 0.1 (owner, same night: OWNER_DECISIONS 220, with the equipment cap 0.80).
 - The branch's decisions 215 and 216 renumbered 217 and 218 (main took 215 and 216).
+- Every kind's bid and bargain line x the chance (OWNER_DECISIONS 222): items from the Fair table's new "chance" column
+  (sales_fair), through the feed row (pricing.row_chance). Deploy the refresh with the web app: a feed row without a
+  chance (the old refresh's) is priced at chance 1; a table without the column, feed.py takes its N as of now.

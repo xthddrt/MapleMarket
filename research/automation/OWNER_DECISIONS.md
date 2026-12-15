@@ -2429,3 +2429,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      third (the Blue Sauna Robe at 8,499 of 2026-12-10).
      Note for the merge: main's decision numbers since (217 on main, 2026-12-15) clash with this branch's 217-221;
      renumber the branch's on merging.
+
+222. **The chance it sells on every kind, in the bid and the bargain line (2026-12-14 night CST, HOME-2; branch
+     pricing-consolidation).** Owner, on 221: "chance is not just 1 its just close to 1 for items right"; told it was 1
+     on the branch (equipment's alone) and close to 1 if items had one, "Yes, all kinds". pricing.KINDS has no "chance"
+     column: every kind's bid is the lower of cap x list price x chance and what leaves its minimum profit, and its
+     bargain line cap x list price x chance. An item's chance: the Fair table's new "chance" (research/lean/sales_fair:
+     pricing.chance on the sales N as of the newest sale and the quotes N as of the newest quote, not faded to now, as
+     an equipment copy's), carried by the feed row (research/lean/feed; pricing.row_chance, 1 for a row without one) to
+     the scraper, the server's order check and the buyer (pricing.units), the credible low's line
+     (central_server.feed_cl) and the Deviation tab (the table's chance now). why_not names the chance for every kind.
+     On the Fair tab of 12-14 ~21:00 (items with 5+ sales, list price = step 1's fair, sales N as of the newest sale):
+     NX 432 items, bid lower by 0.93% at the median, 0.42% 24h-mesos-weighted, 4 items 5%+, none 10%+; scrolls, Use,
+     Etc and stars 434 items, 150 with a bid at all (the rest under what leaves 20,000 or 80,000), 91 of those unchanged
+     (the minimum profit decides), 0.12% mesos-weighted, 1 item 5%+.

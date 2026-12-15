@@ -6,7 +6,7 @@ No model run of its own: each item's fair (pricing.py's step 1: the lower of the
 over its kind's premium; NX the table's fair, the blend) and sales counts are the table's (fair.py, this run's), a row
 an item by item_id; "blend" the table's fair itself (THE fair, the Fair tab's: OWNER_DECISIONS 215). Added from the game's item table: its group (trade_items.item_group: pricing.kind_of reads
 it) and whether it stacks. What the rule reads of a row: fair, group, kind ("stackable": the whole offer is bought),
-n_sales, first_seen_ms, blend (the server's step 2: central_server.feed_cl). An equipment item's row is its clean
+n_sales, first_seen_ms, blend (the server's step 2: central_server.feed_cl), chance (the bid's and the bargain line's). An equipment item's row is its clean
 normal copy's (equipment is bought from the equipment table, equip_feed.json, never from this file).
 """
 import json
@@ -72,6 +72,9 @@ def build(db, st, fair_out):
         kind = ("NX piece" if iid // 10000 in RECHARGE else "stackable" if iid in stack
                 else "NX piece" if r["kind"] == "NX" or iid in NX_LIKE else "equip piece")
         group = (recs.get(iid) or {}).get("group", "Unknown")
+        chance = (r["chance"] if r.get("chance") is not None
+                  else pricing.chance(r.get("s_n"), r.get("q_n")) if r.get("s_n") is not None or r.get("q_n") is not None
+                  else None)   # (no N in the table at all: none, pricing.row_chance takes 1)
         rows.append({
             "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "group": group, "fair": fair.rnd(f, 6),
             "n_sales": r["sales"], "sales_24h": r["sales_24h"],
@@ -81,7 +84,11 @@ def build(db, st, fair_out):
             # read by the PCs still on the code before 2026-12-14 (buyer.on_page: row["..."]), deciding nothing: to go
             # once every PC is past it
             "sigma_log10": fair.rnd(math.log10(1 + r["sigma_pct"] / 100), 4), "stock_cap": None, "sell_at": fair.rnd(f, 6),
-            "buy_limit": fair.rnd(pricing.bid(pricing.kind(group), f), 6), "s_n": r.get("s_n")})
+            # the chance it sells (pricing.row_chance: the bid and the bargain line x it, every kind; OWNER_DECISIONS
+            # 222): the table's, as of the newest sale and quote; a table from before it: on its N as of now
+            "chance": fair.rnd(chance, 6) if chance is not None else None,
+            "buy_limit": fair.rnd(pricing.bid(pricing.kind(group), f, 1.0 if chance is None else chance), 6),
+            "s_n": r.get("s_n")})
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",
             "rule": pricing.describe(), "fee": pricing.FEE, "n_items": len(rows),
