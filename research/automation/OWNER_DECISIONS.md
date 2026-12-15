@@ -2282,7 +2282,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      research/bt/half_life_grid.py, cap_dashboard.py): the miss a wash, 10.17% either way, holdout 10.74 vs 10.72%; it
      drops 1.5% of the quotes of the traded items at 100k+ and 3.3% of those of equipment copies at 250k+, the junk
      asks on thin groups. Same model (four_fair_5): the kept quotes from before stay until newer ones push them out,
-     unless the state is rebuilt with --whole (the owner's word).
+     unless the state is rebuilt with --whole (the owner's word; done 2026-12-15, see 228).
 217. **A copy our buy orders bought is no market offer (2026-12-15, HOME-1).**
      A Work Gloves copy (WATK 3, WDEF 6, CR 1) bought at 1,500,000 by order 5191 (23:53 UTC) stayed in the equipment
      table as its seller's live ask until a scraper would read that shop again; Brahma's store, pricing a copy under 10
@@ -2560,7 +2560,12 @@ this file behind the live code); each cites the commit that carries the owner's 
        half of it 11 -> 5 (5.38M -> 1.64M under it), over twice it 58 -> 68; under what we paid 23 -> 13 of 611. Median miss
        of the fair 22.9% -> 24.1%, mean 66.3% -> 65.8%. What we buy on: of 362 groups with 3+ sales 36 move, all up, by 5.4%
        at the middle; a bid at 80% over the next sale 74 -> 77 of 265.
-     - The Dark Pilfer: 8,158 -> 99,500 live (what we buy on: 8,999, its one sale), not the 19,800 a replay with the 3x ask
-       cap from the first quote gives: the server's state still holds one seller's 110,000 to 210,000 asks from before the
-       cap (216: they stay until newer quotes push them out, or a --whole rebuild, the owner's word). Too dear to sell, no
-       loss. First run 2026-12-15 08:02 UTC: 614 offers taken out; the state before it kept in /srv/market/kept.
+     - The Dark Pilfer: 8,158 -> 99,500 at first (what we buy on: 8,999, its last sale): the state still held one seller's
+       110,000 to 210,000 asks from before the 3x cap (216). First run 2026-12-15 08:02 UTC: 614 offers taken out; the state before it kept in /srv/market/kept.
+     - The state rebuilt from the first sale, so the cap covers the old quotes too (owner, same day, asked whether to: "Yes,
+       rebuild"). Built beside the live one (refresh.py --whole on a state and an out folder of its own, 72 min; the live
+       prices went on every 15 minutes), compared, then switched in at 09:18 UTC: 12,282,986 quotes read, 506,826 over the
+       cap left out. Of 1,791 items 76 moved over 5%, 71 of them down; of 27,831 equipment groups the list price moved over
+       5% on 3,145, what we buy on on 581 (276 of the 9,866 with 3+ sales, all but 3 down). The Dark Pilfer 16,124; a Green
+       Maro (six sales at 9,700 to 25,000) 95,604 -> 14,429; a Blue Calas (last ten sales 48,000 to 89,999) 154,132 ->
+       66,627. The state and the Fair tab files before it: sales_fair.db and fair_web .before-20261215-091848.
