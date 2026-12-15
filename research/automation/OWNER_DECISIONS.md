@@ -1344,7 +1344,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    - 27 days of the old fair (research/offer_filter/steely155.py, Steely at 15.5M): 12.5% +201.2M against 15% +197.5M;
      on the c = 0.1 fair not yet replayed (HOME-2's rerun).
 
-118. **The stores' list price: fair, or 2.5% under fair when another seller offers it for less (2026-12-09, late)**:
+118. **The stores' list price: fair, or 2.5% under fair when another seller offers it for less (2026-12-09, late)**
+     (a buy is still judged on it; the stores' own price is 226's since 2026-12-15):
    "in terms of selling listing price adjustment, lets just do this. you list at fair. so no more list above fair to the
    lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at fair * .975"
    (said with 117's "take it live").
@@ -1483,7 +1484,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    (the buyer at 29 in a tab swaps with a seller under 29, ROOM_AT or not); trader_state sends each trader's tabs.
    Stores: top_tab, the limited tab holding the most items on any live account (this one's inventory, the others' last
    beats), goes ahead of everything, the NX-first one-off too; replaces NEARLY_FULL (own tab at 24+).
-135. **List 2.5% to 5% under fair by the lowest offer (2026-12-10)**: after Brahma's store showed 10 of 18 items over
+135. **List 2.5% to 5% under fair by the lowest offer (2026-12-10)** (the stores' own price: 226's since 2026-12-15): after Brahma's store showed 10 of 18 items over
    another seller's lowest offer: "use 2.5% discount if there was a lowest offer 30min ago was lower. and up to 5%
    discount if the lowest was 5% lower than fair or more". list_rule.target: the lowest other offer of the 30 minutes
    under fair but not 2.5% under: 0.975 x fair; 2.5% to 5% under: at that offer; 5% or more under: 0.95 x fair (MOST_UNDER),
@@ -2213,7 +2214,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      rule as for any listing. Dearer copies wait for their 3 listed hours as before. A standing rule at every store's
      plan; Illusionists relisted on it at once. On its 07:15 listing, 10 of its 18 equipment listings come down (Sai
      49,999 -> 24,999, Blue Sauna Robe 69,999 -> 50,000, Pansy Earrings 215,999 -> 165,000).
-210. **Price drops asked by hand, by kind and fair range (2026-12-14 ~07:45 CST, HOME-2).** Owner: "make it so i can
+210. **Price drops asked by hand, by kind and fair range (2026-12-14 ~07:45 CST, HOME-2)** (--down went with 226; --pct
+     stays, off the blend)**.** Owner: "make it so i can
      manually request a price drop at any time for any items by fair price grouping. so in future you can easily
      implement it". tools/price_drop.py N... writes a standing drop into each named runner checkout's store_drops.json
      (price_drops.py; git-ignored) and asks a quick relist (tools/relist.py) unless --no-relist: a group by --kind
@@ -2454,7 +2456,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      NX 432 items, bid lower by 0.93% at the median, 0.42% 24h-mesos-weighted, 4 items 5%+, none 10%+; scrolls, Use,
      Etc and stars 434 items, 150 with a bid at all (the rest under what leaves 20,000 or 80,000), 91 of those unchanged
      (the minimum profit decides), 0.12% mesos-weighted, 1 item 5%+.
-224. **A listing's first 30 minutes in our store at the blend (2026-12-15, HOME-2; branch pricing-consolidation).**
+224. **A listing's first 30 minutes in our store at the blend (2026-12-15, HOME-2; branch pricing-consolidation;
+     replaced by 226 before it went live: the blend, then timed cuts).**
      Owner: "lets have 30min where you list it at just blended fair. and then if that doesn't sell you list it at the
      logic we currently have"; "dont force a store reopen. it just if its listed for more than 30min, at next list you
      adjust the price". pricing.first_list (FIRST_LIST_MIN 30): until something has stood over 30 minutes in our store
@@ -2490,3 +2493,36 @@ this file behind the live code); each cites the commit that carries the owner's 
        306.34M) and 49 of 384 equipment lots (167.34M -> 166.51M); equipment's price-down from 3 hours follows the cheap
        copies further, as main's does (Counterfeits' store of 12-14 23:29: Pink-Flowered Earrings 149,999 -> 75,999, Steel
        Avarice 111,999 -> 89,999, Adamantium Avarice 119,999 -> 99,999).
+226. **Our store's price: the blended fair, then a cut every 30 minutes; nothing else moves it (2026-12-15, HOME-2; branch
+     pricing-consolidation; replaces, for the store, 118, 135, 207's credible low, 224 and equipment's 3-hour
+     price-down).** Owner: "maybe we keep listing logic super simple. we start with blended fair, then every 30min, we cut",
+     "what we have now is very one step and also based on few data points. like credible low or low 60min all is
+     fluctuating"; on the depth: "i want it to be around the same if not more aggressive", "equivalent amount of cuts at
+     the 3h mark vs live with the formulation or more"; then "yes build this have it fully replace all other listing price
+     logic in terms of price adjustments. you just list at blended fair. and then use this to cut every 30min"; and on the number, 1M or 250k: "ok lets do 250k for
+     the listing cut parameter. and 250k for the fork's chance parameter" (225's, as it was).
+     - pricing.store_fair: the blend (an NX piece the palette floor lifts over it: that). pricing.list_price: after each
+       cut 6% x 250k / (blend + 250k) lower (4.3% at 100k, 2% at 500k, 1.2% at 1M, 0.3% at 5M), never under 70% of the blend, nor
+       an NX piece under its palette floor (the feed's new "floor"; a feed without it: NX isn't cut). Every kind alike, NX
+       too (until now never cut, 195).
+     - pricing.cuts_due: one cut at the first set-up after 30 more minutes in the store. No store is closed for it
+       ("dont force a store reopen"), so a long opening is one cut.
+     - The clock: for equipment the copy's own, from its buy, over the openings it was listed in itself (the price log's
+       serial, from now on; its stats on older lines): until now by the item, other copies' hours in it. For anything else
+       from the buy of the oldest unit held, stored ones too, or its last sale in our store, the later: a stack that sells
+       starts again at the blend. No state file: the store's own logs (store_listed, list_rule, store_sales, buys).
+     - Gone: store.list_lows, plan_now, equip_blend, UNSOLD_H, pricing.first_list, equip_feed's c1b and stoodb, the hand
+       drop's --down (the 2026-12-14 one-off in the traders' store_drops.json does nothing under this code; --pct stays).
+     - Unchanged: what we pay. The bid, the bargain line and the server's order check still go by the lower of the two
+       medians, the credible low and the 60-minute low (owner: "i still want to have the logic of the buy price being based
+       on the lower of sales, quotes median/premium, credible low and the 60min low").
+     - By the store's price, so by the blend now: the slots' order (the cheapest first), what goes to storage, the Buyers
+       tab's and the stock's fair, the Variants tab's fair and line.
+     - The week to 12-14, three stores: 247 listings unsold after 3 hours stood 10.1% under the blend live, 10.4% by this
+       (equipment 16.2 -> 11.4, scrolls 7.3 -> 11.2, NX none -> 7.5; 300k-1M 12.6 -> 6.7, over 1M 6.3 -> 2.3). The week
+       replayed (its sales' answer to price estimated, not known): live prices 73.8M profit and 717 sales, the branch
+       before this 81.2M and 734, this 93.7M and 939, 5.1% of them at a loss (3.7% live). With 1M in place of 250k: 89.5M,
+       981 sales, 14.0% under the blend at 3 hours, no shallower than live at any fair.
+     - Known and left: a thin copy's blend can stand on the one offer we bought ourselves (a Bone Helm bought at 29,999,
+       sold at 179,999: blend 31,708): 7 of the week's 283 copies, 4 sales. Our own buys are no sales, but their offer still
+       counts as a quote.

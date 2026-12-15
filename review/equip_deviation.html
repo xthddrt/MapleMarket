@@ -87,8 +87,8 @@
       more earlier identical sales</b> by other sellers and a price at or under its <b>bid</b>: the lower of
       <span id="t-cap">80%</span> of <b>our list fair</b> × the <b>chance it sells</b>, and what our list price leaves
       after the <span id="t-fee">3%</span> fee and the minimum profit of <span id="t-min">80,000</span> a copy.
-      <b>Our list fair</b> = what our store would list that exact copy at (our list price: it rounded down as our store
-      rounds it); <b>chance it sells</b> = N × fair ÷ (N × fair + <span id="t-a">250,000</span>): N its recent
+      <b>Our list fair</b> = the careful resale price a buy is judged on (our list price: it rounded down as our store
+      rounds it; the store itself starts at the blended fair and cuts from there); <b>chance it sells</b> = N × fair ÷ (N × fair + <span id="t-a">250,000</span>): N its recent
       identical sales, each counting half as much every day, and its recent quotes at a twentieth of a sale; N × fair is about
       the mesos of that copy sold in a day<span id="chancenote"></span>. The rule every other kind goes by,
       with equipment's numbers and the chance. Nothing here buys anything: it shows what the rule would have picked.</p>
@@ -127,7 +127,7 @@
     The live buyer goes by the same rule (equip_feed.py, pricing.py), on the list price the server has at that moment:
     the credible low of other sellers' offers or the blend in place of the fair, a little under it when another seller
     has just offered an identical copy for less, and a new item's list price cut first; its bid never on more than the
-    fair (the blend lifts only what we list at); it never pays over its buy
+    fair; it never pays over its buy
     line under the lowest other offer, and never buys the items on the too-little-traded list. This tab has only the
     fair, so a few of its buys differ from the live buyer's.
     Offers: every equipment copy with the game server's stats first seen listed in the window, one row per copy, at its

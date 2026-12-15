@@ -479,7 +479,7 @@ def sell_held(hwnd, log=print):
     # (the store's plan first: an NPC buy it lists, in a slot nothing else needs, stays; owner, 2026-11-29)
     try:
         feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-        listing = store.plan_now(inv, feed, store_policy._buys())[0]   # (the set-up's own list prices)
+        listing = store.plan(inv, feed, store_policy._buys())[0]   # (the set-up's own list prices)
     except Exception as e:   # noqa: BLE001  (no plan: no trip, so nothing the store would list goes to the NPC)
         log(f"  the NPC trip waits: no store plan ({type(e).__name__}: {e})")
         return 0

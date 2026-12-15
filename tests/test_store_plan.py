@@ -135,26 +135,15 @@ checks.append(("a copy's fair: the table's sales of copies with its stats, our o
                (round(_got) if _got else _got, _fair_of(1002001, _copy), _fair_of(1002000, None)), (100_000, None, None)))
 import time  # noqa: E402
 _g = _table["items"]["1002000"][_key]
-_g["a"], _g["w"] = [[120_000, "f", "06"], [80_000, "us", "aaaaaaaaaa"]], [[97_000, "e", "05"]]   # (ours: by its serial, no offer)
-_got = [round(_fair_of(1002000, _copy, h) if h is not None else _fair_of(1002000, _copy)) for h in (2.9, 3, None)]
-_g["a"][0] = [96_000, "f", "06"]
-_got.append(round(_fair_of(1002000, _copy, 4)))
-# our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
-# is no offer to price this one by. (Its 85,000 is a price to go by for anyone else's: over the bargain line, our buy
-# level 0.80 x fair 100,000 x chance 3 x 100,000 / (3 x 100,000 + 250,000) = 43,636: pricing.bargain, OWNER_DECISIONS
-# 222, 225)
-_g["a"], _g["w"] = [[85_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
-_rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
-_g["a"][0][0] = 43_000
-_rower.append(round(_fair_of(1002000, _copy, 99)))
-checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price; "
-               "another seller's ask at or under the bargain line (43,000 under 43,636): a giveaway, no price to go by either",
-               (_rower[0], _rower[1], _rower[2]), (85_000, 100_000, 100_000)))   # (its fair, the sales median: this
-# table has no quote side; until 2026-12-07 half the 10th percentile of the three 120,000 asks, 109,545)
-checks.append(("listed 3 h+ unsold (owner, 2026-11-27; listed time, 2026-12-07; 3 h, 2026-12-09): the lowest of fair, the "
-               "cheapest offer now and the cheapest unsold one of the last 3 days (97,000); under 3 h listed its fair (100,000); not "
-               "listed yet: its fair; a cheaper live offer",
-               _got, [100_000, 97_000, 100_000, 96_000]))
+_g["a"], _g["w"] = [[60_000, "f", "06"], [50_000, "us", "aaaaaaaaaa"]], [[57_000, "e", "05"]]
+checks.append(("identical copies offered for less now or in the last 3 days: the price is the blend all the same (owner, "
+               "2026-12-15; the 3-hour price-down went to the cheapest of them until OWNER_DECISIONS 226)",
+               round(_fair_of(1002000, _copy)), 100_000))
+# our other copy (the Rowers of 2026-11-27): its own earlier sale in the table, the buy of it: held by us, it is no sale to
+# price this one by
+_g["s"].append([1_000, "e", "cccccccccc"])
+checks.append(("another copy we hold: its sale to us left out too (the median of the other three); not ours: it counts",
+               [round(_fair_of(1002000, _copy, ours)) for ours in (("cccccccccc000000", "aaaaaaaaaa000000"), ())], [100_000, 90_000]))
 _buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of
 # The lone buyer scrapes while it holds nothing to sell (owner, 2026-11-25: "if there isn't any items at all the buyer
 # trigger runner also scrapes until the first buy"): nothing = every tab empty by the server's data, never "not known"
@@ -379,15 +368,14 @@ checks.append(("... with one piece already in the store (filled again after a st
                "may stand side by side since 2026-12-09)",
                _pick(5, listed=[{"item_name": "Gear 2", "price": 489_999, "quantity": 1}]),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
-# the list fair (owner, 2026-12-13, OWNER_DECISIONS 207; the 2.5M review hold of 206 removed: "you can remove teh 2.5mil
-# hold. just use this new rule for listing"): an item at the feed's "list_fair" (the server's blend) when it has one, else
-# at its fair; nothing held for its fair
+# our store's price starts at the blend (owner, 2026-12-15, OWNER_DECISIONS 226), whatever the buy side's "list_fair" is; a
+# feed row without one: at its fair; nothing held for its fair (the 2.5M review hold of 206 removed 2026-12-13)
 _dear = {"equip": [{"slot": 0, "name": "Steel Slain", "count": 1, "item_id": 1472018, "why": "ok",
                     "copy": {"stats": 46, "fair": 10_666_666, "serial": "58f20b"}},
                    {"slot": 1, "name": "Gear 1", "count": 1, "item_id": 1302001, "why": "ok", "copy": {"stats": 1, "fair": 2_499_999}}],
          "use": [{"slot": 0, "name": "Dear Scroll", "count": 1, "item_id": 2049100, "why": "ok"}]}
-_l, _ = store.plan(_dear, {2049100: {"item_id": 2049100, "fair": 2_500_000, "list_fair": 2_800_000}}, [])
-checks.append(("an item at its list fair; 2.5M+ listed (no review hold)", sorted((e["name"], e["price"]) for e in _l),
+_l, _ = store.plan(_dear, {2049100: {"item_id": 2049100, "fair": 2_500_000, "list_fair": 2_400_000, "blend": 2_800_000}}, [])
+checks.append(("an item at its blend; 2.5M+ listed (no review hold)", sorted((e["name"], e["price"]) for e in _l),
                [("Dear Scroll", 2_799_999), ("Gear 1", 2_499_999), ("Steel Slain", 10_599_999)]))
 _l, _ = store.plan(_dear, {2049100: {"item_id": 2049100, "fair": 2_500_000}}, [])
 checks.append(("... without one: at its fair", [e["price"] for e in _l if e["name"] == "Dear Scroll"], [2_499_999]))

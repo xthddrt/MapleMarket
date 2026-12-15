@@ -1030,7 +1030,8 @@ ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_
 
 
 # ---------- the lowest other offers of the last hour (low_offers.py; owner, 2026-12-09) ----------
-# One number for two rules: the buy line here (_judge_order) and the stores' list price (POST /api/lows; pricing.cut).
+# Read by the buy line (_judge_order), the price a buy is judged on (_rule; pricing.cut) and the buyers' spot buys (POST
+# /api/lows). Our stores' prices don't read it since OWNER_DECISIONS 226.
 LOWS = low_offers.Store()
 LOW_EQUIP = set()   # regular equipment, _equip_ids() as last read (_low_equip): its offers and orders go by the copy,
 #                     not the item; a plain set, so an order never waits for the big database. Empty (game_items not
@@ -1160,7 +1161,8 @@ def post_lows(body):
 # ---------- the fair: the lower of the formula's and the credible low (owner, 2026-12-10) ----------
 # The refresh writes the formula's feed (FEED_RAW, every 15 min: step 1); every FEED_CL_S this rewrites it with step 2
 # (pricing.list_fair on the hour's offers in LOWS), keeping "fair_formula" and "cl" beside it. /api/feed, the claims'
-# prices (with_prices) and the Buyers tab read it (_feed_path): the buyers buy and the stores list on that fair. Missing
+# prices (with_prices) and the Buyers tab read it (_feed_path): the buyers buy on that fair, the stores list at its rows'
+# blend (pricing.store_fair). Missing
 # or older than FEED_CL_MAX_S (the loop stopped): the formula's.
 FEED_RAW = os.path.join(ROOT, "feed_web", "items.json")
 FEED_CL = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "feed_cl.json")
@@ -1169,8 +1171,8 @@ FEED_CL_S, FEED_CL_MAX_S = 300, 900
 
 def feed_cl(feed, now_ms, credible=None, cheapest=None):
     """The feed after step 2 as of now_ms (pricing.list_fair): each item's "fair" the lower of the formula's and its
-    credible low (credible: key, at, over -> the credible low; LOWS.credible), and "list_fair", the stores' and the
-    bid's, when the credible low and the cheapest other offer (cheapest: key, at, over -> it; LOWS.cheapest) are both
+    credible low (credible: key, at, over -> the credible low; LOWS.credible), and "list_fair", what a buy is judged
+    on, when the credible low and the cheapest other offer (cheapest: key, at, over -> it; LOWS.cheapest) are both
     over the formula's fair: the lower of the blend of the two medians (the feed's "blend") and the credible low (owner,
     2026-12-13; OWNER_DECISIONS 207). `over`: pricing.bargain, the price at or under which an offer is a bargain. An
     equipment row as it is (its copies go by the equipment table, equip_feed.price); a kind other sellers' offers never
@@ -1248,7 +1250,8 @@ def _judge_order(row):
         why, lp = _rule(row, key, each, lows, now)
         if why:
             return lows, why
-        if lp:   # (the order's fair and profit: the price our store will list it at)
+        if lp:   # (the order's fair and profit: at the careful resale price it was judged on, not the blend our store
+            #       starts at)
             row["fair"] = round(lp, 1)
             row["expected_profit"] = round(pricing.profit(lp, each, int(row["units"] or 1)))
     LOWS.take(now, row["seller_id"], row["seller"], key, each)
@@ -1256,9 +1259,9 @@ def _judge_order(row):
 
 
 def _rule(row, key, each, lows, now):
-    """THE BUY DECISION asked by the server at the price our store would list this at now (owner, 2026-12-14: "whatever
-    the store lists thats the list price and we should accurately use that for our buy trigger. so all logic flow that
-    way"; OWNER_DECISIONS 213): the same functions the scraper decided by (pricing.units for an item's feed row,
+    """THE BUY DECISION asked by the server at pricing.py's step 3, the careful resale price (the store's own until
+    OWNER_DECISIONS 226: it lists at the blend and cuts from there; owner, 2026-12-14: "i still want to have the logic of
+    the buy price being based on the lower of sales, quotes median/premium, credible low and the 60min low"): the same functions the scraper decided by (pricing.units for an item's feed row,
     equip_feed.decide_key for a copy on the buyers' table), with what only the server holds, the lowest other offer of
     every PC's last 60 minutes (step 3's cut). Returns (why it refuses or None, the list price it judged on or None:
     nothing to judge by, no feed row or no group for it, the sending PC's decision stands). lows["list"]: the list price
@@ -3904,7 +3907,8 @@ _FEED_CACHE = {"mtime": None, "fair": {}}
 
 
 def _feed_fair():
-    """{item_id: our list fair (pricing.row_list_fair)} from the published feed (cached until the file changes); {} without one."""
+    """{item_id: what our store lists it at to begin with (pricing.store_fair)} from the published feed (cached until the
+    file changes); {} without one."""
     return _feed_load()["fair"]
 
 
@@ -3921,7 +3925,7 @@ def _feed_load():
             d = json.load(fh)
         _FEED_CACHE["items"] = d["items"]
         _FEED_CACHE["rows"] = {int(r["item_id"]): r for r in d["items"] if r.get("item_id") is not None}
-        _FEED_CACHE["fair"] = {i: float(pricing.row_list_fair(r) or 0.0) for i, r in _FEED_CACHE["rows"].items()}   # (our
+        _FEED_CACHE["fair"] = {i: float(pricing.store_fair(r) or 0.0) for i, r in _FEED_CACHE["rows"].items()}   # (our
         #  list price, the Buyers tab's and the stock's fair: owner, 2026-12-14, "the fair column in the buyers tab should
         #  always reflect what the actual listed price would be on immediate list"; OWNER_DECISIONS 212)
         _FEED_CACHE["snapshot_ms"] = (d.get("meta") or {}).get("snapshot_ms")

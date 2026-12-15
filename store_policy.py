@@ -91,13 +91,32 @@ def lot_costs(held, buys=None):
 
 
 def held_since(held, buys=None):
-    """{item_id: when the oldest of the units we hold was bought (epoch s)}, by lot_costs' lots: the clock of a listing's
-    first 30 minutes (store.plan; pricing.first_list): more of it bought doesn't start it again, the older units sold
-    out does. An item with fewer units in the log than held, or a buy without its time, is left out: held from before."""
+    """{item_id: when the oldest of the units we hold was bought (epoch s)}, by lot_costs' lots: where the clock of a
+    listing's price cuts starts (store.plan; pricing.cuts_due), unless one of it sold since (last_sales): more of it bought
+    doesn't start it again, the older units sold out does. An item with fewer units in the log than held, or a buy
+    without its time, is left out: held from before."""
     out = {}
     for iid, lots in _held_lots(held, buys).items():
         if sum(n for _, n, _ in lots) >= held[iid] and lots[-1][0]:
             out[iid] = datetime.fromisoformat(lots[-1][0]).timestamp()
+    return out
+
+
+def last_sales():
+    """{item_id: when our store last sold one (epoch s)}, from the sales log (STORE_SALES). A sale starts the clock of its
+    price cuts again (store.plan): what sells is priced right."""
+    out = {}
+    try:
+        with open(STORE_SALES, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    at = datetime.fromisoformat(r["at"]).timestamp()
+                    out[int(r["item_id"])] = max(out.get(int(r["item_id"]), 0), at)
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
     return out
 
 

@@ -4,10 +4,9 @@ variant (an item's copies with the same stats and slots left, equip_feed.copy_ke
 chart: every sale and every offer kept in the refresh's own state (research/lean/sales_fair.py: a group's sales, its last
 300 quotes: an unsold listing at a shop's first read, our own stores' left out) and its fair over time.
 
-The fair line is the buyers' rule (equip_feed.price) worked out again at each sale and offer on what was known then: the
-sales up to it, the quote median of the offers up to it. The live fair also takes the credible low of the offers up now
-(equip_feed.price's "a"): the line's last point is that, the fair we list at now (equip_feed.price_held); the points
-before it go without it (the asks of then aren't kept).
+The fair line is the blend, what our store lists a copy at to begin with (equip_feed.price's "blend"; pricing.py, our
+store's price), worked out again at each sale and offer on what was known then: the sales up to it, the quote median of
+the offers up to it; its last point is now's (equip_feed.price_held).
 """
 import json
 import math
@@ -58,7 +57,7 @@ def index(table, names, kept=None):
             own = p if p and not p.get("near") else None   # (a nearer variant's fair: its N and medians aren't this one's)
             qu, qh = q_used(g, (kept or {}).get(key))
             rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk),
-                         "left": json.loads(vk)[1], "fair": round(p["sell"]) if p and p.get("sell") else None,
+                         "left": json.loads(vk)[1], "fair": round(p["blend"]) if p and p.get("blend") else None,
                          "sales": len(s), "last_sale": s[-1][3] if s else None,
                          "last_price": s[-1][0] if s else None, "q_med": g.get("q"),
                          "low": min((a[0] for a in g.get("a") or ()), default=None),
@@ -84,7 +83,7 @@ def fair_line(sales, quotes):
         q = 10 ** F.wmedian(q_lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if q_lps else None
         g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt}
         p = EF.price(g, None, None, t, (), min_n=1)
-        return p and p.get("sell")
+        return p and p.get("blend")
 
     for t, kind, i in ev:
         if kind == 0:
@@ -116,8 +115,8 @@ def chart(st, table, key, names, now_ms=None):
     line, before = fair_line([s[:4] for s in sales], quotes)
     p = EF.price_held(groups, vk, None, None) if groups else None
     now = time.time() * 1000 if now_ms is None else now_ms
-    if p and p.get("sell"):
-        line.append([now, p["sell"]])
+    if p and p.get("blend"):
+        line.append([now, p["blend"]])
     step = []
     for t, f in line:   # (a step line: the fair holds until the next sale or offer moves it)
         if step:
@@ -125,7 +124,7 @@ def chart(st, table, key, names, now_ms=None):
         step.append([t, f, f, f])
     ours = set(trade_items.OUR_SELLERS)
     return {"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk), "left": json.loads(vk)[1],
-            "now": now, "fair_now": p and p.get("sell"), "q": [[t, price, 1] for t, price in quotes],
+            "now": now, "fair_now": p and p.get("blend"), "q": [[t, price, 1] for t, price in quotes],
             "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
                   for (t, price, seller, _, qty), fv in zip(sales, before)],
             "fair": step, "buys": [], "fills": [],

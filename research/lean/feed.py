@@ -87,8 +87,9 @@ def build(db, st, fair_out):
         rows.append({
             "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "group": group, "fair": fair.rnd(f, 6),
             "n_sales": r["sales"], "sales_24h": r["sales_24h"],
-            "blend": fair.rnd(float(r["fair"]), 6),   # (THE fair, the table's; the stores' list fair when the offers are
-            #                                          all over the fair: central_server.feed_cl, pricing.list_fair)
+            "blend": fair.rnd(float(r["fair"]), 6),   # (THE fair, the table's: what our stores list at, pricing.store_fair)
+            "floor": fair.rnd(floor_of(r, floor), 6) if floor_of(r, floor) else None,   # (the least our stores list an NX
+            #                                                                            piece at: pricing.store_floor)
             "first_seen_ms": pricing.first_seen_new(r["first_seen"], table["meta"]["first_ms"]),   # (pricing.new_share)
             # read by the PCs still on the code before 2026-12-14 (buyer.on_page: row["..."]), deciding nothing: to go
             # once every PC is past it

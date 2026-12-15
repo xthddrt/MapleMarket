@@ -268,16 +268,19 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
 **THE PRICES (2026-12-14, OWNER_DECISIONS 218-223): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
-blend of the sales median and the quote median over its kind's premium (OWNER_DECISIONS 215, 216); what we buy on and
-list at is the lower of the two medians (NX: the blend). Every item goes through the same five steps (fair,
-list fair, list price, bid, buy line); every number that differs by kind is one row of `pricing.KINDS`. The bid of every
+blend of the sales median and the quote median over its kind's premium (OWNER_DECISIONS 215, 216). **Our store lists at the
+blend** and cuts the price by 6% x 250k / (blend + 250k) at the first set-up after every 30 more minutes in the store, never
+under 70% of the blend (an NX piece: nor under the palette floor); no other seller's offer moves it and no store is
+closed for it (OWNER_DECISIONS 226; `pricing.list_price`, `pricing.cuts_due`, `store.plan`). What we buy on is the lower of
+the two medians (NX: the blend). A buy goes through the same five steps for every item (fair,
+list fair, list price, bid, buy line), its list price a careful resale price, not the store's; every number that differs by kind is one row of `pricing.KINDS`. The bid of every
 kind is the lower of cap x our list price x the chance it sells and what leaves the kind's minimum profit
 after the fee (the cap 0.80 for every kind; the chance N x fair / (N x fair + 250,000), N = sales N + quotes N / 20, every kind;
-OWNER_DECISIONS 221, 223, 225), on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. Another
+OWNER_DECISIONS 221, 223, 225), on our list price but never over the formula's fair. Another
 seller's offer at or under our buy level (cap x our list price x chance) is a bargain, no price to go by: not in the
-credible low, the cheapest other offer or the 3-hour price-down (the buy line counts every offer; OWNER_DECISIONS 222). The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
-(`buyer.order_units`) ask the same functions; the store lists at steps 2 and 3 (`store.plan`). Tests:
-`tests/test_pricing.py`. What follows in this section is the history that led there: `buy_rule.py`, `list_rule.py` and
+credible low or the cheapest other offer (the buy line counts every offer; OWNER_DECISIONS 222). The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
+(`buyer.order_units`) ask the same functions. Tests:
+`tests/test_pricing.py`, `tests/test_store_price.py`. What follows in this section is the history that led there: `buy_rule.py`, `list_rule.py` and
 every S-curve are gone (git has them).
 
 **The Deviation tab's S-curve (2026-11-19 to 2026-12-14; removed, OWNER_DECISIONS 218)**: a bid ÷ fair that rises smoothly with fair, per

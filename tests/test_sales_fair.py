@@ -227,8 +227,8 @@ checks.append(("...440,000 with 470,000 within 15%: the credible low; it and the
                 abs(p6["bid"] - P.bid("Equipment", p6["fair_formula"], p6["chance"])) < 1e-6, p6["bid"] == f6["bid"]),
                (440_000, 431_193, 440_000, True, True, True)))
 checks.append(("...the price to sell at is that list fair with under 10 sales too: the copy listed at 435,000, the cheapest "
-               "over the bargain line, no longer lowers it (OWNER_DECISIONS 218); it stays the cheapest ask over our line (c1b)",
-               (p6["n"], round(p6["sell"]), p6["sell"] == p6["fair"], p6["c1b"]), (5, 440_000, True, 435_000)))
+               "over the bargain line, no longer lowers it (OWNER_DECISIONS 218)",
+               (p6["n"], round(p6["sell"]), p6["sell"] == p6["fair"]), (5, 440_000, True)))
 
 # a copy one of our buy orders was sent for, bought or not, is no offer (owner, 2026-12-15): gone from the live asks
 # and the unsold copies though no scraper read its shop again, until one reads it listed again; ops.db beside the

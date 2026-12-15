@@ -11,7 +11,7 @@ to adjust our buy/sell logic"). The Fair tab, the server's refresh and its misse
 what we buy on and list at (owner, 2026-12-14: "i still want to have the logic of the buy price being based on the
 lower of sales, quotes median/premium, credible low and the 60min low"; every kind but NX, whose blend is both;
 OWNER_DECISIONS 164): pricing.py's step 1 (pricing.fair, its KINDS table says which a kind takes). The blend lifts what
-we list at when the other sellers' offers are all over the lower (pricing.list_fair, step 2).
+our stores list at (pricing.store_fair) and what step 2 takes when the other sellers' offers are all over the lower.
 
   S, Q     the sales median and the quote median: the weighted median of the side's kept points (price each, in logs),
            each counting half as much as the one H points newer; H an eighth of that side's N, 2 to 10 for sales and

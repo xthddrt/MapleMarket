@@ -367,7 +367,7 @@ def _stock(inventory):
     if not feed:
         return None
     try:
-        listings, _ = store.plan_now(inventory, feed, store_policy._buys())
+        listings, _ = store.plan(inventory, feed, store_policy._buys())
     except Exception:   # noqa: BLE001  (not known this time: the server's swap waits for a count)
         return None
     unsold = 0

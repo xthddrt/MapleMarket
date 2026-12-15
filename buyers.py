@@ -881,8 +881,8 @@ def room_last_read(central, rows, cache=None, back=6 * 3600, ident=lambda r: r["
 # ---------- an order's chart ----------
 
 def copy_now(central, table, item_id, serial, seller):
-    """An equipment copy's identical-copies key and its list fair now (equip_feed.price's sell on the buyers' table),
-    by its stats as last read under its serial: (key, sell); None for what isn't known.
+    """An equipment copy's identical-copies key and what our store would list it at to begin with now (equip_feed.price's
+    blend on the buyers' table), by its stats as last read under its serial: (key, sell); None for what isn't known.
     shortcut: our other held copies count as other sellers' offers here (store.equip_fair leaves them out); pass them
     if the tab's worth and our store's price ever need to agree to the meso."""
     import equip_feed
@@ -891,7 +891,7 @@ def copy_now(central, table, item_id, serial, seller):
     key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
     groups = ((table or {}).get("items") or {}).get(str(item_id)) if key else None
     p = equip_feed.price_held(groups, key, seller, serial) if groups else None   # (as our store prices it: from 1
-    return key, (p["sell"] if p else None)                                      #  sale, else the nearest stats)
+    return key, (p["blend"] if p else None)                                     #  sale, else the nearest stats)
 
 
 # A copy's stats on the Buyers tab's item chart (owner, 2026-12-11: "when i click an item if its an equipment it gives me

@@ -12,15 +12,16 @@ group of our store's listings and how far they come down:
      "fair_min": 0, "fair_max": 250000,      (the listing's fair, both ends in; equipment: the copy's own; None: open)
      "cost_min": None, "cost_max": None,     (what a unit cost us, both ends in; None: open; a cost not known: no match
                                               when either end is set)
-     "down": true,                           (equipment: its 3 h price-down's price at once, store.equip_fair at UNSOLD_H)
-     "pct": 10,                              (any listing: its price at most its fair that much lower, rounded as ours)
+     "pct": 10,                              (its price at most its fair, the blend, that much lower, rounded as ours)
      "before": 1797250000,                   (epoch s, when asked: only an item bought then or earlier; equipment: the
                                               copy's own buy, else its item's latest; a stackable bought again after
                                               it lists as usual, all its units)
      "until": 1797300000}                    (epoch s; None: until cleared)
 
 store.plan reads them at every plan (a relist, a store set up): a listing in several groups takes the lowest price they
-give. A drop file that can't be read is no drop: a store is never held up by it.
+give, under the timed cuts' price too (pricing.list_price). A drop file that can't be read is no drop: a store is never
+held up by it. A drop with only "down" (equipment's 3-hour price-down at once, asked on 2026-12-14) does nothing since that
+price-down went (OWNER_DECISIONS 226).
 """
 import json
 import os
@@ -103,11 +104,6 @@ def matches(d, kind, fair, cost, bought=None):
             and _between(cost, d.get("cost_min"), d.get("cost_max")))
 
 
-def down(drops, kind, fair, cost, bought=None):
-    """The first drop asking a listing of these for its price-down at once (equipment), or None."""
-    return next((d for d in drops if d.get("down") and matches(d, kind, fair, cost, bought)), None)
-
-
 def pct(drops, kind, fair, cost, bought=None):
     """(the deepest percent a drop takes a listing of these down, that drop), or (0, None)."""
     best = (0, None)
@@ -124,8 +120,8 @@ def describe(d):
     parts = [f"#{d.get('id')}", d.get("kind") or "any", f"fair {rng(d.get('fair_min'), d.get('fair_max'))}"]
     if d.get("cost_min") is not None or d.get("cost_max") is not None:
         parts.append(f"cost {rng(d.get('cost_min'), d.get('cost_max'))}")
-    how = (["the 3 h price-down at once"] if d.get("down") else []) + ([f"{d['pct']:g}% under fair"] if d.get("pct") else [])
-    parts.append(" and ".join(how) or "no drop")
+    parts.append(f"{d['pct']:g}% under fair" if d.get("pct") else
+                 "nothing (the 3 h price-down it asked for is gone)" if d.get("down") else "no drop")
     if d.get("before") is not None:
         parts.append(f"stock held at {time.strftime('%m-%d %H:%M', time.localtime(d['before']))}")
     parts.append("until cleared" if d.get("until") is None else f"until {time.strftime('%m-%d %H:%M', time.localtime(d['until']))}")

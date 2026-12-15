@@ -5,7 +5,7 @@ remove the 10min, lets just keep 30min and 60min").
 
   the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most
                   pricing.BUY_LINE x the lowest other offer of the last hour (over_line); none known: bought as now
-  the list price  pricing.cut on the selling PCs (through POST /api/lows) and in the server's order check
+  step 3's cut    pricing.cut in the server's order check (our stores' prices don't read it since OWNER_DECISIONS 226)
   the fair        an item's credible low of the hour (Store.credible; pricing.credible_low): the server's feed
                   lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
 The rules and their numbers are pricing.py's (one window for all three, pricing.OFFERS_MIN, since 2026-12-14); this
@@ -46,7 +46,7 @@ import trade_items
 MIN = 60_000
 KEEP_MS = 60 * MIN
 WINDOWS = (("30", 30), ("60", 60))   # (name, minutes; owner, 2026-12-09: "lets just keep 30min and 60min")
-LINE_WINDOW = str(pricing.OFFERS_MIN)   # the window the buy line and the list cut read, as lows() names it ("60")
+LINE_WINDOW = str(pricing.OFFERS_MIN)   # the window the buy line and step 3's cut read, as lows() names it ("60")
 SWEEP_EVERY = 500      # scans between two clean-ups of what has aged out
 TAKE_SLACK_MS = 2 * MIN
 

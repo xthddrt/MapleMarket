@@ -141,8 +141,9 @@ def nx_ids(feed=None):
 
 
 def fair_of(feed=None):
-    """unit fair(item_id, record=None): an equipment copy at its stats' fair (store.equip_fair), else the item's fair by
-    the feed; None: not known."""
+    """unit fair(item_id, record=None): what our store would list one at (the order its slots are given in, store.list_order):
+    an equipment copy by its stats (store.equip_fair), else the item's by the feed (pricing.store_fair); None: not known."""
+    import pricing
     if feed is None:
         try:
             import buyer
@@ -161,7 +162,7 @@ def fair_of(feed=None):
             except Exception:   # noqa: BLE001
                 pass
         row = feed.get(item_id) or {}
-        f = row.get("fair") if isinstance(row, dict) else None
+        f = pricing.store_fair(row) if isinstance(row, dict) else None
         return float(f) if f else None
 
     return fair

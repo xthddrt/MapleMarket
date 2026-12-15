@@ -8,7 +8,8 @@ equip_feed.json, served at /api/equip-feed). The same five steps as every item (
           median (pricing.fair; a table without the quote side: S); "blend" the blend of the two, THE fair (fair_formula:
           the Fair and Variants tabs). An ask over ASK_MAX x the sales median is no offer (owner, 2026-11-25: a Fish
           Spear at 100,000,000,000)
-  sell    step 2, our list fair (the store's price, an order's fair): pricing.list_fair on the table's credible low
+          The blend is also what our store lists the copy at to begin with (store.equip_fair; OWNER_DECISIONS 226)
+  sell    step 2, what a buy of it is judged on (an order's fair): pricing.list_fair on the table's credible low
           ("cl", the last 24 h) and the cheapest identical copy listed now, both over the bargain line
   chance  pricing.chance: N x fair / (N x fair + pricing.CHANCE_BAR), fair step 1's (the formula's, "fair_formula":
           OWNER_DECISIONS 225), N the group's sales N (each sale weighing 0.5 ^ (age in days / 1), the offering
@@ -16,12 +17,12 @@ equip_feed.json, served at /api/equip-feed). The same five steps as every item (
           twentieth of a sale (the fair's weight, fair_formula.Q_SAY; owner, 2026-12-14: "N/N+a, where N = new sales N
           + Quotes N/20")
   bid     step 4: pricing.bid, the lower of 0.80 x sell x chance and what leaves 80,000 at our list price
-  stood   the cheapest identical copy another seller listed in the last STOOD_D days that we haven't seen sold: the
-          store's price-down after 3 h (store.equip_fair; owner, 2026-11-26)
+  stood   the cheapest identical copy another seller listed in the last STOOD_D days that we haven't seen sold: shown on
+          the Equipment tab, deciding nothing (the store's 3-hour price-down read it until OWNER_DECISIONS 226)
 
 No S-curve since 2026-12-14 (owner: "again remove all S-curve"), and no cap at the cheapest identical copy for a group
-under 10 sales (owner, 2026-12-14: "lets drop c5 number 2 the odd one out"; OWNER_DECISIONS 218): the credible low, the
-store's list cut and its 3-hour price-down cover a cheaper copy.
+under 10 sales (owner, 2026-12-14: "lets drop c5 number 2 the odd one out"; OWNER_DECISIONS 218): the credible low and
+step 3's cut cover a cheaper copy.
 
 Pure Python: the scraping PCs run it on every equipment offer."""
 import json
@@ -39,7 +40,7 @@ K = "Equipment"
 IDENT_MIN = P.KINDS[K]["sales"]   # the identical sales by other sellers a copy's group needs to be bought (owner,
 #   2026-12-14: "lets bring equipments back up to 3 identical sales minimum"; OWNER_DECISIONS 208). A copy we hold is
 #   priced from 1 (price_held)
-STOOD_D = 3                      # the price-down's asks: each copy's latest listing, read in this many days
+STOOD_D = 3                      # "stood": each copy's latest listing, read in this many days
 ASK_MAX = 10                     # an ask over this many times the sales' weighted median: no offer
 HALF_D = F.HALF_D               # a sale's weight halves every HALF_D days, the fair's (owner, 2026-12-14: "i want equipment
 #                                 buy chance to use the 1 day as well"; 4 before)
@@ -118,7 +119,7 @@ def serial_key(serial):
 
 
 def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
-    """{n, na, fair, sell, c1, stood, c1b, stoodb, fair_formula, cl, line0, line, bid, value, N, chance, chance_n, base,
+    """{n, na, fair, sell, c1, stood, fair_formula, cl, line0, line, bid, value, N, chance, chance_n, base,
     s_med, s_n, q_med, q_n, s_w, s_half, s_used} of a copy of this group offered by seller, or None under min_n sales by
     others. The table's group: {"s": [[price, seller, serial, t]] its sales in time order (t: ms), "a": [[price,
     seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold, each
@@ -129,8 +130,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you shouldn't use that a filter to
     not sell an item").
     fair = sell: our list fair. line0: the bargain line on the formula's fair (an ask at or under it we would buy
-    ourselves: not counted for the credible low or the cheapest copy). line: the same on our list fair (the
-    price-down's c1b and stoodb count only copies over it). bid: the most we pay (pricing.bid, before a new item's cut):
+    ourselves: not counted for the credible low or the cheapest copy). line: the same on our list fair. bid: the most we pay (pricing.bid, before a new item's cut):
     on sell, never over fair_formula (OWNER_DECISIONS 219). base: what the bid is on x chance."""
     skip = (set(ours) | {serial_key(serial)}) - {None}   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     other = lambda s, c: s != seller and serial_key(c) not in skip   # noqa: E731
@@ -185,13 +185,9 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
         if settled == line:
             break
         line = settled
-    # the price-down's two (store.equip_fair after UNSOLD_H) over our line only (owner, 2026-12-10: "fix the 3h price down
-    # that didn't remove bargain items"): a copy we'd buy ourselves is no price to sell at
-    c1b = [a for a in asks if a > line]
     stood = [p for p, s, c in group.get("w", ()) if other(s, c)]
-    stoodb = [p for p in stood if p > line]
     return {"n": n, "na": len(asks), "fair": sell, "sell": sell, "c1": min(asks) if asks else None,
-            "stood": min(stood) if stood else None, "c1b": min(c1b) if c1b else None, "stoodb": min(stoodb) if stoodb else None,
+            "stood": min(stood) if stood else None,
             "fair_formula": fair_formula, "cl": cl, "line0": line0, "line": line, "bid": P.bid(K, sell, chance, fair=fair_formula),
             "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": P.bid_on(sell, fair_formula) * chance,
             "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
@@ -199,13 +195,13 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
 
 
 def price_held(item_groups, key, seller, serial, now_ms=None, ours=()):
-    """price() of a copy we hold, to sell (store._equip_price; the Buyers tab's list fair, buyers.copy_now): every
+    """price() of a copy we hold, to sell at its blend (store._equip_price; the Buyers tab's fair, buyers.copy_now): every
     tradable copy gets one (owner, 2026-12-10: "there should be no equipments or items that shouldn't be able to be
     priced unless its untradable ... the 3 limit is just to buy it"). Its own group's from 1 sale by another seller
     (IDENT_MIN is the buy trigger's alone); none (its stats and slots left never sold to another, or only to us): the
     nearest group of the item's (each stat's difference, slots left as a stat, over that stat's spread among the item's
     groups, summed), the lowest fair of the nearest, its "near" that group's key and its "sell" its fair (another
-    stats' asks are no offer of this copy: no c1, c1b, stood or stoodb). None: no key or no group of the item priced.
+    stats' asks are no offer of this copy: no c1 or stood). None: no key or no group of the item priced.
     item_groups: the table's {copy key: group} of the item."""
     if not key or not item_groups:
         return None
@@ -247,7 +243,7 @@ def price_held(item_groups, key, seller, serial, now_ms=None, ours=()):
     if best is None:
         return None
     q = dict(best[1])
-    q.update(sell=q["fair"], c1=None, c1b=None, stood=None, stoodb=None, near=best[2])
+    q.update(sell=q["fair"], c1=None, stood=None, near=best[2])
     return q
 
 
@@ -255,7 +251,7 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None, first
     """(buy?, why, the price dict or None) for one equipment copy offered at price_each: THE BUY DECISION for a copy,
     the scraper's, the server's and the buyer's alike. first_seen_ms: the item's first sale if it is new (the feed
     row's; pricing.new_share). low: the lowest other offer of an identical copy in the last pricing.OFFERS_MIN minutes
-    (the server's: the store's list cut, pricing.cut); None: not known, the list fair. now_ms: now, for a test. The
+    (the server's; step 3, pricing.cut); None: not known, the list fair. now_ms: now, for a test. The
     price dict carries "list" (the list price), "new" and "bid_now" (the bid: on the list price, never over
     "fair_formula", OWNER_DECISIONS 219). An excluded item
     (equip_excluded.json) never: no price dict either, as for a copy the table doesn't price (the buyer's NPC check
@@ -309,7 +305,7 @@ def self_check():
     assert price(g, "a", "03", min_n=1)["n"] == 2 and price({"s": g["s"][:1], "a": []}, "a", "01", min_n=1) is None   # (a
     #  copy we hold: from 1 other sale; none left: no price)
     # the bid: the lower of cap x sell x chance and what leaves the minimum profit (pricing.bid); the unsold copies of the
-    # last days are "stood", the store's price-down's, never the bid's; the copy's own seller's and reading don't count
+    # last days are "stood", never the bid's; the copy's own seller's and reading don't count
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
          "w": [[199_999, "d", "04"], [150_000, "e", "05"]]}
     p = price(g, "x", None)
@@ -325,17 +321,17 @@ def self_check():
     p = price(fish, "x", None)   # (the two parked asks are no offers)
     assert p["na"] == 1 and round(p["fair"]) == 10_999 and p["c1"] == 20_000 and p["bid"] == 0   # (10,999 can't bring 80,000)
     # a cheaper identical copy listed now no longer caps our list fair (owner, 2026-12-14; the Steel Slain of 2026-11-26:
-    # five sales, fair 1,299,999, an identical copy listed at 949,999): the list fair stays the fair; the store's list
-    # cut (pricing.cut) and its 3 h price-down (c1b) take the copy up
+    # five sales, fair 1,299,999, an identical copy listed at 949,999): the list fair stays the fair; step 3's cut
+    # (pricing.cut) takes the copy up
     slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [299_999, "e", "05"]],
              "a": [[1_049_999, "SkyJ", "05"]], "w": [[1_049_999, "SkyJ", "05"]]}   # (949,999 that day: under our line now)
     p = price(slain, "Growths", "06")
     assert round(p["fair"]) == 1_299_999 and p["sell"] == p["fair"] and p["value"] == 1_299_999
-    assert p["c1"] == 1_049_999 and p["c1b"] == 1_049_999 and p["stoodb"] == 1_049_999
+    assert p["c1"] == 1_049_999 and p["stood"] == 1_049_999
     assert abs(p["base"] - p["sell"] * ch(5, p["fair_formula"])) < 1e-6 and abs(p["bid"] - cap * p["base"]) < 1e-6
-    # an ask at or under our line is a bargain (we'd buy it ourselves): no price for the price-down
+    # an ask at or under our line is a bargain (we'd buy it ourselves): no price to go by
     q = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")
-    assert q["line"] > 300_000 and q["c1"] == 300_000 and q["stood"] == 300_000 and q["c1b"] is None and q["stoodb"] is None
+    assert q["line"] > 300_000 and q["c1"] == 300_000 and q["stood"] == 300_000 and q["sell"] == p["sell"]
     # the buy value by age: each sale weighs half as much every HALF_D days; N the weights summed (the seller's own sale and
     # copy left out); a table without times: each 1
     H_, D_ = 3_600_000, 86_400_000
@@ -440,9 +436,7 @@ def self_check():
     assert round(price(dict(bq, cl=None), "x", None, now_ms=0)["fair"]) == 2_500_000   # (no credible low: the formula's)
     assert round(price(dict(bq, cl=2_600_000), "x", None, now_ms=0)["fair"]) == 2_600_000   # (the blend under the credible low)
     assert round(price(dict(bq, a=[[2_400_000, "y", "91"]]), "x", None, now_ms=0)["fair"]) == 2_500_000   # (a cheaper copy: no blend)
-    # the price-down's two over our line only: the 1,000,000 copy is under it, a bargain (no c1b / stoodb from it)
-    assert p["c1"] == 1_000_000 and p["stood"] == 1_000_000 and p["c1b"] == 2_005_000 and p["stoodb"] == 2_005_000
-    assert price(dict(cg, a=[[1_000_000, "z", "90"]], w=[[1_000_000, "z", "90"]]), "x", None, now_ms=0)["c1b"] is None
+    assert p["c1"] == 1_000_000 and p["stood"] == 1_000_000   # (as read, the bargain too)
     # the decision at the list price the store would list at now (the server's: low, another seller's identical copy of
     # the last hour) and a new item's cut (first_seen_ms); an excluded item and a copy without a group never
     t5 = {"items": {"1": {key: cg}}}
@@ -455,12 +449,12 @@ def self_check():
     assert not ok and abs(q["new"] - 0.38) < 1e-9 and "cut 62%" in why and decide(t5, 1, st_, 500_000, "x", None, now_ms=0, first_seen_ms=1)[0]
     assert decide_key(t5, 1, key, 1_500_000, "x", None, now_ms=0)[0] and decide_key(t5, 1, "nope", 1, "x", None)[2] is None
     assert decide(t5, 1, {"Weapon Attack": {"value": 7}}, 1, "x", None)[1] == "its stats or slots left not read"
-    # the blend's copy (bq): listed at 2,664,746, bid on the formula's 2,500,000 (OWNER_DECISIONS 219)
+    # the blend's copy (bq): its list fair 2,664,746, bid on the formula's 2,500,000 (OWNER_DECISIONS 219)
     tb, b0 = {"items": {"1": {key: bq}}}, cap * 2_500_000 * pb["chance"]
     ok, _, q = decide(tb, 1, st_, math.floor(b0), "x", None, now_ms=0)
     assert ok and round(q["list"]) == 2_664_746 and abs(q["bid_now"] - b0) < 1e-3
     ok, why, q = decide(tb, 1, st_, math.floor(b0) + 1, "x", None, now_ms=0)
-    assert not ok and "x fair 2,500,000" in why and "(we list at 2,664,746)" in why
+    assert not ok and "x fair 2,500,000" in why
     print("equip_feed self-check ok")
 
 
