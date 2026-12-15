@@ -2653,7 +2653,7 @@ this file behind the live code); each cites the commit that carries the owner's 
 236. **A relist that's due goes the moment nobody is in the store (2026-12-15 ~06:00 CST, HOME-2; changes 230 and the
      5-sold rule).** Owner: "lets cut the relist logic that when a relist is triggered say 5 or more sold or 30min has
      passed, to do it the moment the shop is empty. so if they ever see shop empty they do it. not wait 1min until last
-     person there". store_policy.SELL_ONLY_EMPTY_S 60 -> 0 for both triggers, looked at every second (2 s before; "make it check every 1 second", ~7 ms a look).
+     person there". store_policy.SELL_ONLY_EMPTY_S 60 -> 0 for both triggers, looked at every 2.5 s ("lets do every 2.5s"; ~7 ms a look).
      - Someone in it: never closed on them, as before. A runner started with its store up now counts who came in before its
        start too (it took the store for empty; the minute's wait mostly hid that). The last sale is recorded before the
        relist is planned.
