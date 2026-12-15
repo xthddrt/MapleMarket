@@ -494,6 +494,12 @@ def human_s(lo, hi, floor=0.0):
     return max(floor, random.uniform(lo, hi) * random.lognormvariate(-0.045, 0.3))
 
 
+def quick_wait(least, typical):
+    """A quick person's short wait: never under least (the game's limit), mostly near typical, now and then longer; no two
+    alike (human_s with a floor this close lands on the floor itself a third of the time). OWNER_DECISIONS 218."""
+    return least + (typical - least) * random.lognormvariate(0, 0.6)
+
+
 FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
                                               # (random within: owner, 2026-11-23, "slightly random. not always the same")
 
@@ -662,7 +668,9 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     time.sleep(FAST_HOVER_S if FAST and not human() and not there else press_pace() * (
         human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
         else random.uniform(*RUSH_HOVER_S) if there and rush()
-        else random.uniform(*PLACED_HOVER_S) if there else random.uniform(0.1, 0.14)))
+        else random.uniform(*PLACED_HOVER_S) if there
+        else quick_wait(0.1, 0.12) if rush()
+        else random.uniform(0.1, 0.14)))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.

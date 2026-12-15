@@ -2296,11 +2296,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      Two orders lost inside a shop to one rival (4907: sold 1.74 s after we got in, our Enter at 2.01; 5181: sold at
      1.64 s). Owner: "can we not just press enter enter and get it immdediately from that step"; "Yes, all three".
      Loosens the 2026-12-05 pace ("slow everything to just what you said a quick person is") for a buy inside the shop
-     only. (1) Each box's first key RUSH_SETTLE_S (0.04-0.08 s) after the box is drawn, was a look of 0.15-0.22 s: the buy
+     only. (1) Each box's first key RUSH_SETTLE_S (~0.06 s) after the box is drawn, was a look of 0.15-0.22 s: the buy
      request leaves ~0.17 s after the box shows, was ~0.30; that was the timing on 2026-12-04 (92 boxes, 0.145 s the
      soonest, no Enter lost). (2) No look before the double-click on the row just checked (0.15-0.22 s). (3) A stack's number
      typed over the 1 the box opens with, highlighted, whatever is for sale (4 of our own boxes with 2 for sale, checked
      against the packets): no 4 Backspaces (~0.5 s). The number is read back from the field, in the shop list's font, before
      the Enter: not read as ours, it's cleared and typed again as before; read as another number twice, the buy is
      cancelled. Expected ~0.3 s a one-box buy (gear, NX), ~0.45 s a two-box one (scrolls), ~1 s a stack. Glides, scrolling,
-     the rest on the row before the press and the key holds unchanged. tests/test_shop_buy_speed.py.
+     the rest on the row before the press and the key holds unchanged. Then (owner, 2026-12-14: "i do want speed up but it has
+     to be human as well ... make sure the inputs you have has some variance as well"): the wait at a box and a trip's rest
+     before a press spread as a person's (quick_wait: mostly near it, now and then longer), not evenly inside 40 ms.
+     tests/test_shop_buy_speed.py.

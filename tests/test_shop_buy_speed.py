@@ -123,13 +123,18 @@ def buy(game, bundles, **expect):
 
 
 waits = []
-for _ in range(40):
+for _ in range(120):
     g = Game()
     out, keys, _f = buy(g, 1)
     waits += [t for _, t in g.keys]
 checks.append(("one for sale: Enter, Enter, nothing typed", (out, keys), ("bought", ["enter", "enter"])))
-checks.append(("each box's Enter 0.08-0.2 s after it shows (was ~0.3), never sooner than 0.08",
-               (min(waits) >= 0.08, max(waits) <= 0.2), (True, True)))
+waits.sort()
+checks.append(("each box's Enter never sooner than 0.08 s after it shows, 0.1-0.17 s typically (was ~0.3)",
+               (waits[0] >= 0.08, 0.1 <= waits[len(waits) // 2] <= 0.17), (True, True)))
+settles = sorted(round(sr.quick_wait(*buyer.RUSH_SETTLE_S), 4) for _ in range(4000))
+checks.append(("... and they vary as a person's do: never under 0.04 s, 1 in 20 over 0.08, some over 0.1, no value bunched",
+               (settles[0] >= 0.04, settles[-200] > 0.08, settles[-1] > 0.1, max(settles.count(x) for x in set(settles)) < 60),
+               (True, True, True, True)))
 checks.append(("the double-click on the row just checked: no look first", g.click_args.get("looked"), True))
 g = Game()
 out, keys, _f = buy(g, 2)
