@@ -1,7 +1,7 @@
 """THE PRICES. Every item goes through the same five steps; a kind differs only in its numbers, and every such number is
 in one table, KINDS (owner, 2026-12-14: "i want to try to simplify the logic as there are alot of moving parts and each
 category is slightly different ... consolidation that makes sense and logically is correct while maintaining maximum
-simplicity"; OWNER_DECISIONS 218; research/pricing_review).
+simplicity"; OWNER_DECISIONS 219; research/pricing_review).
 
   1. fair         fair()        the lower of the sales median and the quote median over the kind's premium; NX: the blend
                                 of the two (fair_formula.py holds the medians, the two formulas and the premiums). The
@@ -14,7 +14,7 @@ simplicity"; OWNER_DECISIONS 218; research/pricing_review).
   3. list price   cut()         the list fair, or 2.5% to 5% under it when another seller offered it for less in the
                                 last OFFERS_MIN minutes (NX never). Steps 2 and 3 are the careful resale price a BUY is
                                 judged on ("our list price" in a bid's words); the store listed at it until
-                                OWNER_DECISIONS 226 and no longer does
+                                OWNER_DECISIONS 227 and no longer does
   4. bid          bid()         the most we pay for one unit: the lower of cap x the list price x the chance it sells
                                 (chance(): its sales in mesos, N x its fair, against CHANCE_BAR; an item's N the
                                 Fair table's, row_chance; an equipment copy's its identical copies', equip_feed.price)
@@ -25,7 +25,7 @@ simplicity"; OWNER_DECISIONS 218; research/pricing_review).
 
 OUR STORE'S PRICE is one rule for every kind, and nothing else moves it (owner, 2026-12-15: "have it fully replace all
 other listing price logic in terms of price adjustments. you just list at blended fair. and then use this to cut every
-30min"; OWNER_DECISIONS 226): store_fair(), the blend, for something's first CUT_EVERY_MIN minutes in our store; then a cut
+30min"; OWNER_DECISIONS 227): store_fair(), the blend, for something's first CUT_EVERY_MIN minutes in our store; then a cut
 of list_cut() of its price at the first set-up after each further CUT_EVERY_MIN minutes there (cuts_due(): one cut a
 set-up, no store closed for it), never under LIST_FLOOR of the blend, nor an NX piece under the palette floor:
 list_price(), rounded down by store_price(). No other seller's offer is in it.
@@ -49,7 +49,7 @@ OFFERS_MIN = 60       # every rule that reads other sellers' offers reads the la
 CL_BAND = 0.15        # the credible low: the cheapest other offer with another within 15% over it (OWNER_DECISIONS 164)
 LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # step 3: 2.5% under an offer below the list fair, never more than 5%
 #                                             (owner, 2026-12-09 and 12-10; OWNER_DECISIONS 118, 135)
-# The store's price (OWNER_DECISIONS 226): a cut of CUT_MOST x CUT_FAIR / (blend + CUT_FAIR) every CUT_EVERY_MIN minutes in
+# The store's price (OWNER_DECISIONS 227): a cut of CUT_MOST x CUT_FAIR / (blend + CUT_FAIR) every CUT_EVERY_MIN minutes in
 # our store: 4.3% at 100,000, 2% at 500,000, 1.2% at 1,000,000, 0.3% at 5,000,000. A cheap item holds a slot another sale
 # could have, a dear one is worth the wait. CUT_FAIR is the owner's (2026-12-15: "ok lets do 250k for the listing cut
 # parameter", 1,000,000 looked at first)
@@ -136,13 +136,13 @@ def blend(k, s, ns, q, nq):
 
 # THE CHANCE IT SELLS, every kind (owner, 2026-12-13, equipment: "Sales N + quotes N, N/(N+1)"; 2026-12-14: "I think we
 # need to toggle the N/N+a, where N = new sales N + Quotes N/20"; every kind since that night, "Yes, all kinds", after
-# "chance is not just 1 its just close to 1 for items right"; OWNER_DECISIONS 223): N the sales N as of the newest sale
+# "chance is not just 1 its just close to 1 for items right"; OWNER_DECISIONS 224): N the sales N as of the newest sale
 # plus the quotes N as of the newest quote at the fair's weight (fair_formula.Q_SAY, twenty quotes a sale), both halving
 # every day. An item's: the feed row's "chance" (research/lean/feed.build, on the Fair table's N, its "chance_n";
 # row_chance); an equipment copy's: its identical copies' (equip_feed.price).
 # On its sales in mesos since 2026-12-15 (owner: "so maybe the chance metric is a function of N(sales and quotes) and
 # Fair together in a intuitive way?", "simple and intuitive formulation that also accurate represents real sales data";
-# on N x fair / (N x fair + 250k): "Yes, every kind"; OWNER_DECISIONS 225; before it N / (N + 0.1), 221): N x fair is
+# on N x fair / (N x fair + 250k): "Yes, every kind"; OWNER_DECISIONS 226; before it N / (N + 0.1), 222): N x fair is
 # about the mesos of it sold in a day, CHANCE_BAR the mesos a day at which the chance is a half. It is N / (N + a) with
 # a = CHANCE_BAR / fair: 2.5 for a 100,000 item, 0.25 for a 1,000,000 one. The fair: step 1's, the one the bid is
 # never over (an item's: the feed row's "fair"; an equipment copy's: its "fair_formula")
@@ -161,7 +161,7 @@ def bargain(k, list_price, chance=1.0):
     cheapest other offer): our buy level on that list price, cap x the list price x the chance it sells, every kind
     alike. The bid's cap line, its minimum profit left out: an offer
     that cheap is a giveaway whether or not it pays us a trip (owner, 2026-12-14: "it should again bargain line fully
-    reflect our buy levels"; OWNER_DECISIONS 222; until then equipment's was the higher of our bid and 0.42 x the list
+    reflect our buy levels"; OWNER_DECISIONS 223; until then equipment's was the higher of our bid and 0.42 x the list
     price x chance, the old S-curve's floor). On the list price as it is, not capped at fair (step 2's line)."""
     return KINDS[k]["cap"] * (list_price or 0.0) * chance
 
@@ -206,7 +206,7 @@ def cut(k, list_fair_, low):
     return low, f"{100 * (1 - low / list_fair_):.1f}% under fair: at another seller's offer in the {OFFERS_MIN} minutes"
 
 
-# THE STORE'S PRICE (OWNER_DECISIONS 226)
+# THE STORE'S PRICE (OWNER_DECISIONS 227)
 def store_fair(row):
     """What our store lists a feed row's item at for its first CUT_EVERY_MIN minutes: the blend ("blend"); an NX piece's
     fair where the palette floor lifts it over the blend; a row without a blend (an older server's): its fair."""
@@ -308,7 +308,7 @@ def bid_on(list_price, fair=None):
     """The price step 4 bids on: our list price, never over fair (the formula's fair of step 1, or the feed row's
     "fair", which is no higher; None: our list price). Step 2's blend lifts the list fair over fair, never what we
     pay (owner, 2026-12-14: "our buy trigger is based off of lower of sales and
-    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 219).
+    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 220).
     The credible low and the list cut still lower it with the list price, as before."""
     return fair if fair and list_price and fair < list_price else list_price
 

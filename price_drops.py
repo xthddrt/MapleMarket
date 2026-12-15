@@ -21,7 +21,7 @@ group of our store's listings and how far they come down:
 store.plan reads them at every plan (a relist, a store set up): a listing in several groups takes the lowest price they
 give, under the timed cuts' price too (pricing.list_price). A drop file that can't be read is no drop: a store is never
 held up by it. A drop with only "down" (equipment's 3-hour price-down at once, asked on 2026-12-14) does nothing since that
-price-down went (OWNER_DECISIONS 226).
+price-down went (OWNER_DECISIONS 227).
 """
 import json
 import os

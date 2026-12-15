@@ -1,5 +1,5 @@
 """The buy decision (buyer.on_page) on made-up pages and a made-up pricing feed, as a dry run (nothing is clicked;
-the would-buy log goes to a temporary file), around the buy rule (pricing.py, owner 2026-12-14, OWNER_DECISIONS 218:
+the would-buy log goes to a temporary file), around the buy rule (pricing.py, owner 2026-12-14, OWNER_DECISIONS 219:
 the bid, the lower of cap x our list price and what leaves the kind's minimum profit a unit; no other rule): only the
 traded items (stat scrolls, NX), never an NX item untradable after a transaction, never from our own store, at least
 the kind's sales known (pricing.KINDS's "sales"); the buyer's own check of an order (buyer.order_units: an item, an

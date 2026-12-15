@@ -1171,7 +1171,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
     the buyer's average cost where it bought it; an Equip tab's piece by its own copy's blend (equip_fair). THE PRICE is
     pricing.py's one rule, the same for every kind: the blend, then a cut at the first set-up after every
-    pricing.CUT_EVERY_MIN minutes it has stood in our store unsold (pricing.list_price, cuts_due; OWNER_DECISIONS 226),
+    pricing.CUT_EVERY_MIN minutes it has stood in our store unsold (pricing.list_price, cuts_due; OWNER_DECISIONS 227),
     rounded down (sell_price); no store is closed for it (owner, 2026-12-15: "dont force a store reopen"); even below cost
     (owner, 2026-10-12: "you sell at what will sell. if it is loss you take it, take the capital and keep going"). Its
     clock runs from the copy's own buy for equipment; for anything else from the buy of the oldest unit held or its last

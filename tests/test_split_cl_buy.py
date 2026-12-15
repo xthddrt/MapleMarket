@@ -29,7 +29,7 @@ def buy(price, r=row):
 
 checks.append(("the crash: the bid on the 17.0M list price, 0.80 x 17.0M = 13.6M: 13.5M a buy, 14.5M not; with a "
                "list_fair of 18.5M (the blend) still not: we would list at 18.5M, the bid stays on the 17.0M fair "
-               "(OWNER_DECISIONS 219)",
+               "(OWNER_DECISIONS 220)",
                (buy(13_500_000), buy(14_500_000), buy(14_500_000, dict(row, list_fair=18_500_000.0)),
                 P.row_price(dict(row, list_fair=18_500_000.0))["list"], round(P.row_price(dict(row, list_fair=18_500_000.0))["bid"])),
                (1, 0, 0, 18_500_000.0, 13_600_000)))

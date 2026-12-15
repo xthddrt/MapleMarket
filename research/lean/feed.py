@@ -60,7 +60,7 @@ def floor_of(r, floor):
 
 def chance_of(r, f):
     """The chance the table's row r sells, on f, the fair it is bought by (nx_fair's; pricing.chance: N x fair / (N x fair +
-    the bar); OWNER_DECISIONS 225): the table's N as of the newest sale and quote ("chance_n"); a table from before it: its
+    the bar); OWNER_DECISIONS 226): the table's N as of the newest sale and quote ("chance_n"); a table from before it: its
     N as of now; no N in it at all: None (pricing.row_chance takes 1)."""
     if r.get("chance_n") is not None:
         return pricing.chance(r["chance_n"], 0.0, f)
@@ -95,7 +95,7 @@ def build(db, st, fair_out):
             # once every PC is past it
             "sigma_log10": fair.rnd(math.log10(1 + r["sigma_pct"] / 100), 4), "stock_cap": None, "sell_at": fair.rnd(f, 6),
             # the chance it sells (pricing.row_chance: the bid and the bargain line x it, every kind; OWNER_DECISIONS
-            # 223, 225): on this row's fair and the table's N as of the newest sale and quote
+            # 224, 226): on this row's fair and the table's N as of the newest sale and quote
             "chance": fair.rnd(chance, 6) if chance is not None else None,
             "buy_limit": fair.rnd(pricing.bid(pricing.kind(group), f, 1.0 if chance is None else chance), 6),
             "s_n": r.get("s_n")})

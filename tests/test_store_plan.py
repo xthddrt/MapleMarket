@@ -137,7 +137,7 @@ import time  # noqa: E402
 _g = _table["items"]["1002000"][_key]
 _g["a"], _g["w"] = [[60_000, "f", "06"], [50_000, "us", "aaaaaaaaaa"]], [[57_000, "e", "05"]]
 checks.append(("identical copies offered for less now or in the last 3 days: the price is the blend all the same (owner, "
-               "2026-12-15; the 3-hour price-down went to the cheapest of them until OWNER_DECISIONS 226)",
+               "2026-12-15; the 3-hour price-down went to the cheapest of them until OWNER_DECISIONS 227)",
                round(_fair_of(1002000, _copy)), 100_000))
 # our other copy (the Rowers of 2026-11-27): its own earlier sale in the table, the buy of it: held by us, it is no sale to
 # price this one by
@@ -221,7 +221,7 @@ checks.append(("store.plan: the 3 held at their own buys' cost, 35,000 each", (c
 store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
-# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 218)
+# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 219)
 checks.append(("fair, rounded down", store.sell_price(47_682), 47_599))
 # (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
 # 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair
@@ -368,7 +368,7 @@ checks.append(("... with one piece already in the store (filled again after a st
                "may stand side by side since 2026-12-09)",
                _pick(5, listed=[{"item_name": "Gear 2", "price": 489_999, "quantity": 1}]),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
-# our store's price starts at the blend (owner, 2026-12-15, OWNER_DECISIONS 226), whatever the buy side's "list_fair" is; a
+# our store's price starts at the blend (owner, 2026-12-15, OWNER_DECISIONS 227), whatever the buy side's "list_fair" is; a
 # feed row without one: at its fair; nothing held for its fair (the 2.5M review hold of 206 removed 2026-12-13)
 _dear = {"equip": [{"slot": 0, "name": "Steel Slain", "count": 1, "item_id": 1472018, "why": "ok",
                     "copy": {"stats": 46, "fair": 10_666_666, "serial": "58f20b"}},

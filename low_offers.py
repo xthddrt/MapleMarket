@@ -5,7 +5,7 @@ remove the 10min, lets just keep 30min and 60min").
 
   the buy line    central_server.post_orders: an order goes to a buyer only when its price each is at most
                   pricing.BUY_LINE x the lowest other offer of the last hour (over_line); none known: bought as now
-  step 3's cut    pricing.cut in the server's order check (our stores' prices don't read it since OWNER_DECISIONS 226)
+  step 3's cut    pricing.cut in the server's order check (our stores' prices don't read it since OWNER_DECISIONS 227)
   the fair        an item's credible low of the hour (Store.credible; pricing.credible_low): the server's feed
                   lists every item at the lower of the formula's fair and it (central_server.feed_cl; owner, 2026-12-10)
 The rules and their numbers are pricing.py's (one window for all three, pricing.OFFERS_MIN, since 2026-12-14); this

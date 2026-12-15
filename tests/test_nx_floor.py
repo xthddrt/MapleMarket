@@ -22,13 +22,13 @@ checks = [("the floor: the coupon's fair / 5", fl, 80_000),
           ("not NX: as it is", got["2040301"], 9_000),
           ("the coupon itself as it is", got["2430045"], 400_000),
           ("no coupon fair: no floor", feed.nx_floor(items[1:]), None),
-          # the chance it sells (owner, 2026-12-15; OWNER_DECISIONS 225): N x fair / (N x fair + 250,000) on the fair it is
+          # the chance it sells (owner, 2026-12-15; OWNER_DECISIONS 226): N x fair / (N x fair + 250,000) on the fair it is
           # bought by: the floor's 80,000 for the cheap piece, N 5: 400,000 / 650,000
           ("the chance on the floor's fair", round(feed.chance_of({"chance_n": 5.0, "s_n": 1.0}, got["1002000"]), 6), round(400 / 650, 6)),
           ("... a table without its N as of the newest sale: the N as of now (4 sales + 20 quotes)",
            round(feed.chance_of({"s_n": 4.0, "q_n": 20.0}, 80_000), 6), round(400 / 650, 6)),
           ("... no N at all: none", feed.chance_of({}, 80_000), None)]
-# the feed's rows carry the blend our store lists at and the floor it never cuts an NX piece under (OWNER_DECISIONS 226)
+# the feed's rows carry the blend our store lists at and the floor it never cuts an NX piece under (OWNER_DECISIONS 227)
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import pricing  # noqa: E402

@@ -47,7 +47,7 @@ for _p in (os.path.join(RESEARCH, "equip_scrolled"), REPO):
 import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 import equip_feed as EF  # noqa: E402
 
-IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's until 2026-12-14, OWNER_DECISIONS 218)
+IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's until 2026-12-14, OWNER_DECISIONS 219)
 import trade_items  # noqa: E402  (OUR_SELLERS)
 
 WINDOW_H = 24      # the Equipment deviation tab's hours

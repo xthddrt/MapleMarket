@@ -1345,7 +1345,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      on the c = 0.1 fair not yet replayed (HOME-2's rerun).
 
 118. **The stores' list price: fair, or 2.5% under fair when another seller offers it for less (2026-12-09, late)**
-     (a buy is still judged on it; the stores' own price is 226's since 2026-12-15):
+     (a buy is still judged on it; the stores' own price is 227's since 2026-12-15):
    "in terms of selling listing price adjustment, lets just do this. you list at fair. so no more list above fair to the
    lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at fair * .975"
    (said with 117's "take it live").
@@ -1484,7 +1484,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    (the buyer at 29 in a tab swaps with a seller under 29, ROOM_AT or not); trader_state sends each trader's tabs.
    Stores: top_tab, the limited tab holding the most items on any live account (this one's inventory, the others' last
    beats), goes ahead of everything, the NX-first one-off too; replaces NEARLY_FULL (own tab at 24+).
-135. **List 2.5% to 5% under fair by the lowest offer (2026-12-10)** (the stores' own price: 226's since 2026-12-15): after Brahma's store showed 10 of 18 items over
+135. **List 2.5% to 5% under fair by the lowest offer (2026-12-10)** (the stores' own price: 227's since 2026-12-15): after Brahma's store showed 10 of 18 items over
    another seller's lowest offer: "use 2.5% discount if there was a lowest offer 30min ago was lower. and up to 5%
    discount if the lowest was 5% lower than fair or more". list_rule.target: the lowest other offer of the 30 minutes
    under fair but not 2.5% under: 0.975 x fair; 2.5% to 5% under: at that offer; 5% or more under: 0.95 x fair (MOST_UNDER),
@@ -2214,7 +2214,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      rule as for any listing. Dearer copies wait for their 3 listed hours as before. A standing rule at every store's
      plan; Illusionists relisted on it at once. On its 07:15 listing, 10 of its 18 equipment listings come down (Sai
      49,999 -> 24,999, Blue Sauna Robe 69,999 -> 50,000, Pansy Earrings 215,999 -> 165,000).
-210. **Price drops asked by hand, by kind and fair range (2026-12-14 ~07:45 CST, HOME-2)** (--down went with 226; --pct
+210. **Price drops asked by hand, by kind and fair range (2026-12-14 ~07:45 CST, HOME-2)** (--down went with 227; --pct
      stays, off the blend)**.** Owner: "make it so i can
      manually request a price drop at any time for any items by fair price grouping. so in future you can easily
      implement it". tools/price_drop.py N... writes a standing drop into each named runner checkout's store_drops.json
@@ -2295,7 +2295,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      credible-low price; a later read of it (still listed, or our own store's listing) stands again. The server's low-offer
      memory already left them out (low_offers.take); a store already left out the copies its own account holds (11-27).
 
-218. **One pricing module, one table; no S-curves; stars and bullets with equipment; one 60-minute window (2026-12-14
+219. **One pricing module, one table; no S-curves; stars and bullets with equipment; one 60-minute window (2026-12-14
      afternoon, HOME-2).** After the pricing review (research/pricing_review/REVIEW_2026-12-14.md) the owner: "do A1,
      do A2, lets just delete the S-curve and have it where min .8 * list_price as a filter and the min profit. for all
      items. yes do A3. Do A4. do B. For C just have equipments stars and bullets are all one grouping. so everything
@@ -2366,7 +2366,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        kind tiers and location factors, the feed's old strategy fields (the ones older PC code still reads stay until
        every PC is past this commit: buy_limit, sell_at, sigma_log10, stock_cap; and the server's 30-minute lows).
      - Not asked for and not done: one scroll premium (C3).
-219. **The bid never over the formula's fair; the blend lifts only what we list at (2026-12-14 ~15:00 CST, HOME-2).**
+220. **The bid never over the formula's fair; the blend lifts only what we list at (2026-12-14 ~15:00 CST, HOME-2).**
      Owner: "ok so to clarify the only one change you are proposing is that our buy trigger is based off of lower of
      sales and quotes/premium median value. and only our listing logic is affected by the blended-fair if the credible
      low and 60min/24h min offer is higher than the (lower of sales and qutoes median / premium)", then "yes build it".
@@ -2388,7 +2388,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        them bring under their kind's minimum profit (a Steely at 14.5M on the star-crash evening of 12-08 among them).
      - Not decided and not built: equipment's 100,000 minimum and its chance on sales N + quotes N / 10 (measured the
        same day).
-220. **On main's new fair: buy on the lower of the two medians, list on it or the blend; the chance N = sales N + quotes
+221. **On main's new fair: buy on the lower of the two medians, list on it or the blend; the chance N = sales N + quotes
      N / 20, N / (N + a) (2026-12-14 evening CST, HOME-2; branch pricing-consolidation, merged with main 52b637c).**
      Owner, after 215 and 216: "i still want to have the logic of the buy price being based on the lower of sales,
      quotes median/premium, credible low and the 60min low. and the list price being lower of sales and quotes/prem
@@ -2398,13 +2398,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      - **The fair is main's** (215, 216): the blend for every kind, C 20, N halving every day, sales H 2-10, the newest
        60 sales / 300 quotes, the 3x ask cap, premiums 1.06 / 1.04 / 1.10 / 1.09. The server's refresh is main's
        (model four_fair_5: no rebuild); the Fair tab, its misses and sigma go by the blend.
-     - **What we buy on and list at is 218 and 219 on those numbers**: step 1 the lower, min(S, Q / premium)
+     - **What we buy on and list at is 219 and 220 on those numbers**: step 1 the lower, min(S, Q / premium)
        (fair_formula.fair_min, back; NX the blend); the item feed works it out of the Fair tab's two medians
        (research/lean/feed.step1) and carries the blend as "blend"; step 2 the credible low when it is under the
        lower, the lower of the blend and the credible low when the credible low and the cheapest other offer over the
        bargain line (60 minutes; equipment: its 24-hour credible low and the identical copies listed now) are both over
        it (207, which 215 had dropped on main), else the lower; step 3 the 60-minute cut; the bid never over the lower
-       (219); the buy line 0.875 x the 60-minute low. Each kind's premium is fair_formula.PREMIUM's (pricing.KINDS reads
+       (220); the buy line 0.875 x the 60-minute low. Each kind's premium is fair_formula.PREMIUM's (pricing.KINDS reads
        it: fitted with the fair's other numbers).
      - **The chance (equipment): pricing.chance**, N = the sales N as of the newest sale + the quotes N as of the newest
        quote x 0.05 (fair_formula.Q_SAY, the fair's twenty quotes a sale), N / (N + CHANCE_A). On the table of 12-14
@@ -2412,18 +2412,19 @@ this file behind the live code); each cites the commit that carries the owner's 
        bid 47.1% of our list price; a = 0.5 0.799, 56.0%; a = 0.25 0.887, 61.9%; a = 0.1 0.951, 65.9%. Main's live rule
        (its S-curve, N = sales N + quotes N, a = 1, on the blend): chance 0.894, 58.6%. The branch carries a = 0.25
        until the owner picks.
-     - The branch's first two were 215 and 216, then 217 and 218; 218 and 219 since main took 215, 216 and 217.
+     - The branch's first two were 215 and 216, then 217 and 218, then 218 and 219; 219 and 220
+       since main took 215 to 218.
 
-221. **Equipment's cap 0.80 like every kind; the chance's a 0.1; equipment's 80,000 a unit kept (2026-12-14 night CST,
-     HOME-2; branch pricing-consolidation).** Owner, on 220's numbers: "lets do 0.8 for equipments cap to stay consistent
+222. **Equipment's cap 0.80 like every kind; the chance's a 0.1; equipment's 80,000 a unit kept (2026-12-14 night CST,
+     HOME-2; branch pricing-consolidation).** Owner, on 221's numbers: "lets do 0.8 for equipments cap to stay consistent
      with all other items", "keep equipment 80k min", "lets do a = 0.1". pricing.KINDS's Equipment cap 0.75 -> 0.80 and
      pricing.CHANCE_A 0.25 -> 0.1. On the table of 12-14 ~21:00 (1,056 copy groups listed at 250k-50M): the bid 69.2% of
      our list price on average (73.7% median), against main's live 58.6%. Where 80,000 decides the bid moved with the
      cap: an equipment copy's bid is the cap's from a list price of about 471,000 (chance 1; was about 364,000), as a
      star set's. The bargain line (pricing.bargain) unchanged here: its equipment floor, 0.42 x list x chance, is the
-     old S-curve's floor, put to the owner the same night with the line 0.80 x list x chance in its place (222).
+     old S-curve's floor, put to the owner the same night with the line 0.80 x list x chance in its place (223).
 
-222. **The bargain line is our buy level: cap x our list price x the chance it sells, every kind; no S-curve left
+223. **The bargain line is our buy level: cap x our list price x the chance it sells, every kind; no S-curve left
      (2026-12-14 night CST, HOME-2; branch pricing-consolidation).** Owner, on the proposal "the line becomes 0.80 x our
      list price x chance for every kind": "i like this, it should again bargain line fully reflect our buy levels", and
      before it: "again s-curve should be fully phased out". pricing.bargain(k, list price, chance) = KINDS cap x the list
@@ -2441,10 +2442,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      under 0.80 x list x chance that stands unsold no longer pulls our store down. The line at our bid exactly (minimum
      profit in) was measured too and not taken: under ~83k of list price it is 0, and 417 groups' price-down went to a
      third (the Blue Sauna Robe at 8,499 of 2026-12-10).
-     (This branch's 218-223 were 217-222 until main's 217 of 2026-12-15 was merged in.)
+     (This branch's 219-227 were one lower until main's 218 was merged in on 2026-12-15, and 219-224 two lower until
+     its 217 was: its commits before that name them so.)
 
-223. **The chance it sells on every kind, in the bid and the bargain line (2026-12-14 night CST, HOME-2; branch
-     pricing-consolidation).** Owner, on 222: "chance is not just 1 its just close to 1 for items right"; told it was 1
+224. **The chance it sells on every kind, in the bid and the bargain line (2026-12-14 night CST, HOME-2; branch
+     pricing-consolidation).** Owner, on 223: "chance is not just 1 its just close to 1 for items right"; told it was 1
      on the branch (equipment's alone) and close to 1 if items had one, "Yes, all kinds". pricing.KINDS has no "chance"
      column: every kind's bid is the lower of cap x list price x chance and what leaves its minimum profit, and its
      bargain line cap x list price x chance. An item's chance: the Fair table's new "chance" (research/lean/sales_fair:
@@ -2456,8 +2458,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      NX 432 items, bid lower by 0.93% at the median, 0.42% 24h-mesos-weighted, 4 items 5%+, none 10%+; scrolls, Use,
      Etc and stars 434 items, 150 with a bid at all (the rest under what leaves 20,000 or 80,000), 91 of those unchanged
      (the minimum profit decides), 0.12% mesos-weighted, 1 item 5%+.
-224. **A listing's first 30 minutes in our store at the blend (2026-12-15, HOME-2; branch pricing-consolidation;
-     replaced by 226 before it went live: the blend, then timed cuts).**
+225. **A listing's first 30 minutes in our store at the blend (2026-12-15, HOME-2; branch pricing-consolidation;
+     replaced by 227 before it went live: the blend, then timed cuts).**
      Owner: "lets have 30min where you list it at just blended fair. and then if that doesn't sell you list it at the
      logic we currently have"; "dont force a store reopen. it just if its listed for more than 30min, at next list you
      adjust the price". pricing.first_list (FIRST_LIST_MIN 30): until something has stood over 30 minutes in our store
@@ -2473,8 +2475,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      10 for over 1.6 hours (7 at Illusionists), up to 18 hours in a quiet night. Counterfeits' 328 sales of that week
      within 30 minutes of listing: sold for 84.06M, listed by the branch before this at 87.23M, with it at 93.18M;
      whether buyers pay the blend over a cheaper offer is not known from past sales.
-225. **The chance on the sales in mesos: N x fair / (N x fair + 250,000), every kind (2026-12-15, HOME-2; branch
-     pricing-consolidation; replaces 221's a = 0.1 and 223's N / (N + a)).** Owner: "so maybe the chance metric is a
+226. **The chance on the sales in mesos: N x fair / (N x fair + 250,000), every kind (2026-12-15, HOME-2; branch
+     pricing-consolidation; replaces 222's a = 0.1 and 224's N / (N + a)).** Owner: "so maybe the chance metric is a
      function of N(sales and quotes) and Fair together in a intuitive way?", "simple and intuitive formulation that also
      accurate represents real sales data"; on the formula: "Yes, every kind". pricing.CHANCE_BAR 250,000: N as before
      (sales N + quotes N / 20, each as of its newest point; an item's own, an equipment copy's identical copies'), fair
@@ -2488,19 +2490,19 @@ this file behind the live code); each cites the commit that carries the owner's 
        scrolls 574 -> 553), 356.9M -> 267.8M spent, profit checked on later sales 214.1M -> 205.2M, losing buys 35 -> 13;
        nothing bought that wasn't before. Equipment's profit at list 202.4M -> 181.9M, most of the dropped copies with no
        later identical sale to check on. Item a = 2, the other way looked at: 1,862 buys, 203.1M, 17 losing.
-     - The bargain line (222) goes by the same chance, so it is lower for what sells little: another seller's cheap copy
+     - The bargain line (223) goes by the same chance, so it is lower for what sells little: another seller's cheap copy
        of it is a price to go by again. At the week's sales our list price moves on 52 of 1,376 item lots (306.48M ->
        306.34M) and 49 of 384 equipment lots (167.34M -> 166.51M); equipment's price-down from 3 hours follows the cheap
        copies further, as main's does (Counterfeits' store of 12-14 23:29: Pink-Flowered Earrings 149,999 -> 75,999, Steel
        Avarice 111,999 -> 89,999, Adamantium Avarice 119,999 -> 99,999).
-226. **Our store's price: the blended fair, then a cut every 30 minutes; nothing else moves it (2026-12-15, HOME-2; branch
-     pricing-consolidation; replaces, for the store, 118, 135, 207's credible low, 224 and equipment's 3-hour
+227. **Our store's price: the blended fair, then a cut every 30 minutes; nothing else moves it (2026-12-15, HOME-2; branch
+     pricing-consolidation; replaces, for the store, 118, 135, 207's credible low, 225 and equipment's 3-hour
      price-down).** Owner: "maybe we keep listing logic super simple. we start with blended fair, then every 30min, we cut",
      "what we have now is very one step and also based on few data points. like credible low or low 60min all is
      fluctuating"; on the depth: "i want it to be around the same if not more aggressive", "equivalent amount of cuts at
      the 3h mark vs live with the formulation or more"; then "yes build this have it fully replace all other listing price
      logic in terms of price adjustments. you just list at blended fair. and then use this to cut every 30min"; and on the number, 1M or 250k: "ok lets do 250k for
-     the listing cut parameter. and 250k for the fork's chance parameter" (225's, as it was).
+     the listing cut parameter. and 250k for the fork's chance parameter" (226's, as it was).
      - pricing.store_fair: the blend (an NX piece the palette floor lifts over it: that). pricing.list_price: after each
        cut 6% x 250k / (blend + 250k) lower (4.3% at 100k, 2% at 500k, 1.2% at 1M, 0.3% at 5M), never under 70% of the blend, nor
        an NX piece under its palette floor (the feed's new "floor"; a feed without it: NX isn't cut). Every kind alike, NX

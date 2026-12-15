@@ -1,6 +1,6 @@
 """THE PRICES, the owner's rulebook (pricing.py; owner, 2026-12-14: "lets just delete the S-curve and have it where min .8 *
 list_price as a filter and the min profit. for all items", "equipments stars and bullets are all one grouping ... so min
-80k profit", "lets do 60min for everything", "again remove all S-curve"; OWNER_DECISIONS 218). Every kind goes through the
+80k profit", "lets do 60min for everything", "again remove all S-curve"; OWNER_DECISIONS 219). Every kind goes through the
 same five steps (fair, list fair, list price, bid, buy line) and differs only in its row of pricing.KINDS. The numbers
 expected here are written from the rule in words and worked out by hand (the store's rounded prices too: STORE), not read
 back from pricing.py: a number changed there fails here until the owner's word changes it here too.
@@ -30,13 +30,13 @@ lg = math.log10
 # ---------------------------------------------------------------------------------------------------------------------
 # THE TABLE (written out again here, the owner's numbers): kind: fair rule, premium, the minutes of other sellers' offers
 # its list price reads (None: never moved by them), cap, minimum profit a unit, sales needed. Every kind's bid is x the
-# chance it sells since OWNER_DECISIONS 223: no column for it
+# chance it sells since OWNER_DECISIONS 224: no column for it
 TABLE = {"NX":        ("blend", 1.10, None, 0.80, 10_000, 5),
          "Scroll":    ("lower", 1.04, 60,   0.80, 20_000, 5),
          "Use":       ("lower", 1.06, 60,   0.80, 20_000, 5),
          "Etc":       ("lower", 1.06, 60,   0.80, 20_000, 5),
          "Stars":     ("lower", 1.06, 60,   0.80, 80_000, 5),
-         "Equipment": ("lower", 1.09, 1440, 0.80, 80_000, 3)}   # (premiums: OWNER_DECISIONS 216; cap 221)
+         "Equipment": ("lower", 1.09, 1440, 0.80, 80_000, 3)}   # (premiums: OWNER_DECISIONS 216; cap 222)
 CAP = {k: v[3] for k, v in TABLE.items()}
 MIN = {k: v[4] for k, v in TABLE.items()}
 check("the table has six kinds: NX, Scroll, Use, Etc, Stars, Equipment", sorted(P.KINDS), sorted(TABLE))
@@ -141,13 +141,13 @@ check("bargain(): an offer at or under our buy level is no price to go by: cap x
       (r2(P.bargain("Scroll", 100_000)), r2(P.bargain("Scroll", 50_000)), r2(P.bid("Scroll", 50_000)),
        r2(P.bargain("Stars", 300_000)), P.bargain("Scroll", None)), (80_000.0, 40_000.0, 28_499.03, 240_000.0, 0.0))
 check("... equipment: 0.80 x our list price x the chance it sells, the bid's cap line, where the minimum profit holds "
-      "the bid under it too (OWNER_DECISIONS 222): at 1,000,000 chance 1/2 400,000 (the bid); at 300,000 240,000 (we bid "
+      "the bid under it too (OWNER_DECISIONS 223): at 1,000,000 chance 1/2 400,000 (the bid); at 300,000 240,000 (we bid "
       "210,999.03); at 100,000 chance 3/4 60,000 (we bid 16,999.03); at 60,000 48,000 (we never buy)",
       (r2(P.bargain("Equipment", 1_000_000, 0.5)), r2(P.bid("Equipment", 1_000_000, 0.5)), r2(P.bargain("Equipment", 300_000)),
        r2(P.bid("Equipment", 100_000, 0.75)), r2(P.bargain("Equipment", 100_000, 0.75)), r2(P.bid("Equipment", 60_000)),
        r2(P.bargain("Equipment", 60_000))),
       (400_000.0, 400_000.0, 240_000.0, 16_999.03, 60_000.0, 0.0, 48_000.0))
-check("one line for every kind: cap x list price x the chance it sells (OWNER_DECISIONS 222, 223)",
+check("one line for every kind: cap x list price x the chance it sells (OWNER_DECISIONS 223, 224)",
       [r2(P.bargain(k, 1_000_000, 0.5)) for k in P.KINDS], [400_000.0] * len(P.KINDS))
 check("no price read: never a buy", (P.why_not("Scroll", 100_000, 0), P.units({"group": "Scroll", "fair": 100_000, "kind": "stackable"}, 50, 0)[0]),
       ("no price read", 0))
@@ -206,7 +206,7 @@ check("... each step says what it did, and names the 60 minutes it read",
 check("low_of: the server's lowest other offer of the last 60 minutes (its \"60\" number, not the \"30\" one); none: None",
       (P.low_of({"30": [5, 1], "60": [4, 2]}), P.low_of({"30": [5, 1], "60": None}), P.low_of({"30": [5, 1]}),
        P.low_of({}), P.low_of(None)), (4, None, None, None, None))
-# (our store's own price, the blend and its timed cuts, OWNER_DECISIONS 226: tests/test_store_price.py)
+# (our store's own price, the blend and its timed cuts, OWNER_DECISIONS 227: tests/test_store_price.py)
 
 # ---------------------------------------------------------------------------------------------------------------------
 # STEP 4, THE BID. No curve: every kind's bid is the lower of cap x the list price (x the chance, equipment) and what
@@ -259,7 +259,7 @@ check("equipment x the chance it sells: 1,000,000 at chance 0.5: 0.80 x 1,000,00
 check("... on the cap line only: at 200,000 the profit line (0.97 x 199,999 - 80,000 = 113,999.03) decides at chance 1 "
       "and at chance 0.9 alike; at chance 0.5 the cap line, 80,000",
       [r2(P.bid("Equipment", 200_000, c)) for c in (1.0, 0.9, 0.5)], [113_999.03, 113_999.03, 80_000.0])
-check("... every kind x its chance (OWNER_DECISIONS 223): 1,000,000 at chance 0.5, 400,000 each",
+check("... every kind x its chance (OWNER_DECISIONS 224): 1,000,000 at chance 0.5, 400,000 each",
       [r2(P.bid(k, 1_000_000, 0.5)) for k in ("NX", "Scroll", "Use", "Etc", "Stars")], [400_000.0] * 5)
 # a new item: its list price cut first, both lines on the cut price
 check("a new item: both lines on the list price x its share (NX 100,000 x 0.64 = 64,000: the cap's 51,200; a scroll "
@@ -377,7 +377,7 @@ check("a feed row without a group is NX: the cap 80,000 of 100,000, 10,000 a uni
       (P.units({"fair": 100_000, "kind": "stackable", "n_sales": 9}, 7, 80_000)[0],
        P.units({"fair": 100_000, "kind": "stackable", "n_sales": 9}, 7, 80_000)[2]["kind"]), (7, "NX"))
 check("the row's list fair when the server chose the blend (120,000 on a fair of 100,000): the bid stays "
-      "on the fair (OWNER_DECISIONS 219): 76,999.03, the minimum profit's at 100,000; the refusal names the fair",
+      "on the fair (OWNER_DECISIONS 220): 76,999.03, the minimum profit's at 100,000; the refusal names the fair",
       (P.units(dict(scroll, list_fair=120_000), 7, 76_999)[0], P.units(dict(scroll, list_fair=120_000), 7, 90_000)[2]["list"],
        r2(P.units(dict(scroll, list_fair=120_000), 7, 90_000)[2]["bid"]), P.units(dict(scroll, list_fair=120_000), 7, 77_000)[:2]),
       (7, 120_000, 76_999.03, (0, "a unit brings 19,999 at fair 99,999, under the 20,000 a unit of Scroll needs")))
@@ -429,7 +429,7 @@ check("... 5 days on: no cut (70,000 a buy again); a new NX piece 36% off (the c
       (P.units(new, 7, 70_000, at_ms=NOW + 120 * H)[0], r2(P.units(dict(piece, first_seen_ms=NOW), 1, 1, at_ms=NOW)[2]["bid"]),
        P.units(dict(piece, group="Throwing Stars", fair=300_000, first_seen_ms=NOW), 1, 1, at_ms=NOW)[2]["new"]),
       (7, 51_200.0, 1.0))
-check("a row's chance (the Fair table's, OWNER_DECISIONS 223): the bid and the cap line x it; none: 1",
+check("a row's chance (the Fair table's, OWNER_DECISIONS 224): the bid and the cap line x it; none: 1",
       (r2(P.units(dict(scroll, chance=0.9), 7, 1)[2]["bid"]), P.units(dict(scroll, chance=0.9), 7, 72_001)[1],
        P.units(dict(scroll, chance=0.9), 7, 72_000)[0], P.units(scroll, 7, 1)[2]["chance"]),
       (72_000.0, "over the bid 72,000: 0.8 x our list price 100,000 x chance 0.90", 7, 1.0))
@@ -439,7 +439,7 @@ check("row_price: the same numbers without the decision (kind, list, step, new, 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # AN EQUIPMENT COPY (equip_feed.price / decide, on the table of identical copies): the same rule, its chance
-# N x fair / (N x fair + bar), N the sales N + the quotes N / 20 (pricing.chance; pricing.CHANCE_BAR: OWNER_DECISIONS 225)
+# N x fair / (N x fair + bar), N the sales N + the quotes N / 20 (pricing.chance; pricing.CHANCE_BAR: OWNER_DECISIONS 226)
 STATS = {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
 KEY = EF.key_of({"WATK": 7}, 0)
 three = {"s": [[1_000_000, "a", "01"], [1_000_000, "b", "02"], [1_000_000, "c", "03"]], "a": []}   # (no sale times: N = 3)
@@ -500,7 +500,7 @@ OVER = round(LINE / 1000) * 1000 + 100_000         # (over both, under the formu
 p = EF.price(dict(turns, a=[[UNDER, "z", "90"], [3_250_000, "y", "91"]]), "x", None, now_ms=0)
 check(f"... a copy at {UNDER:,} is under the line on the list fair (0.80 x 2,664,746 x {CT:.4f} = {LINE:,.0f}), though over "
       f"the line on the formula's fair ({LINE0:,.0f}): a bargain, so the cheapest copy to go by is the 3,250,000 one, over "
-      "fair: the list fair the blend; the bid on the formula's fair (OWNER_DECISIONS 219), the line on the list fair as before",
+      "fair: the list fair the blend; the bid on the formula's fair (OWNER_DECISIONS 220), the line on the list fair as before",
       (round(p["sell"]), abs(p["line"] - LINE) < 2, round(p["line0"]), p["c1"], round(p["bid"])),
       (2_664_746, True, round(LINE0), UNDER, round(LINE0)))
 p = EF.price(dict(turns, a=[[OVER, "z", "90"], [3_250_000, "y", "91"]]), "x", None, now_ms=0)

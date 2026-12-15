@@ -1031,7 +1031,7 @@ ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_
 
 # ---------- the lowest other offers of the last hour (low_offers.py; owner, 2026-12-09) ----------
 # Read by the buy line (_judge_order), the price a buy is judged on (_rule; pricing.cut) and the buyers' spot buys (POST
-# /api/lows). Our stores' prices don't read it since OWNER_DECISIONS 226.
+# /api/lows). Our stores' prices don't read it since OWNER_DECISIONS 227.
 LOWS = low_offers.Store()
 LOW_EQUIP = set()   # regular equipment, _equip_ids() as last read (_low_equip): its offers and orders go by the copy,
 #                     not the item; a plain set, so an order never waits for the big database. Empty (game_items not
@@ -1184,7 +1184,7 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
         f, k = r.get("fair"), pricing.kind_of(r)
         if f and r.get("item_id") is not None and k != "Equipment" and pricing.KINDS[k]["offers"] is not None:
             iid = int(r["item_id"])
-            over = pricing.bargain(k, f, pricing.row_chance(r))   # (our buy level on the formula's fair: OWNER_DECISIONS 222, 223)
+            over = pricing.bargain(k, f, pricing.row_chance(r))   # (our buy level on the formula's fair: OWNER_DECISIONS 223, 224)
             cl = credible(str(iid), now_ms, over)   # (the last pricing.OFFERS_MIN minutes: every item kind's window)
             lf = pricing.list_fair(k, f, r.get("blend"), cl,
                                    cheapest(str(iid), now_ms, over) if cl is not None and cl >= f and r.get("blend") else None)
@@ -1260,7 +1260,7 @@ def _judge_order(row):
 
 def _rule(row, key, each, lows, now):
     """THE BUY DECISION asked by the server at pricing.py's step 3, the careful resale price (the store's own until
-    OWNER_DECISIONS 226: it lists at the blend and cuts from there; owner, 2026-12-14: "i still want to have the logic of
+    OWNER_DECISIONS 227: it lists at the blend and cuts from there; owner, 2026-12-14: "i still want to have the logic of
     the buy price being based on the lower of sales, quotes median/premium, credible low and the 60min low"): the same functions the scraper decided by (pricing.units for an item's feed row,
     equip_feed.decide_key for a copy on the buyers' table), with what only the server holds, the lowest other offer of
     every PC's last 60 minutes (step 3's cut). Returns (why it refuses or None, the list price it judged on or None:

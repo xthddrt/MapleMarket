@@ -33,7 +33,7 @@ checks.append(("... by cost: any kind under it; a cost not known: no match when 
                (price_drops.matches(c, "etc", 9e9, 250_000), price_drops.matches(c, "etc", 1, 250_001),
                 price_drops.matches(c, "etc", 1, None)), (True, False, False)))
 drops = [{"id": 1, "kind": "any", "pct": 5}, {"id": 2, "kind": "use", "fair_max": 50_000, "pct": 20},
-         {"id": 3, "kind": "equip", "down": True}]   # (asked 2026-12-14: that price-down went with OWNER_DECISIONS 226)
+         {"id": 3, "kind": "equip", "down": True}]   # (asked 2026-12-14: that price-down went with OWNER_DECISIONS 227)
 checks.append(("a one-off: only what was bought at or before it was asked; no buy known: held all along",
                (price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 99.0),
                 price_drops.matches({"kind": "any", "before": 100.0}, "etc", 1, None, 100.0),

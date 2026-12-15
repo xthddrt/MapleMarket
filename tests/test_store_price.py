@@ -1,6 +1,6 @@
 """What our store lists at: the blend, then a cut at each set-up after another half hour in the store (owner, 2026-12-15:
 "have it fully replace all other listing price logic in terms of price adjustments. you just list at blended fair. and then
-use this to cut every 30min"; "dont force a store reopen"; OWNER_DECISIONS 226): pricing.store_fair, store_floor,
+use this to cut every 30min"; "dont force a store reopen"; OWNER_DECISIONS 227): pricing.store_fair, store_floor,
 list_price, cuts_due, could_list_at; the clocks (store.listed_spans, time_stood, opening_rows, copy_openings;
 store_policy.held_since, last_sales); store.plan's prices; the set-up's record (note_list_rule, set_ups) and a store row
 told by it (item_id_of_row). Offline: the store's spans, its record, the stock and the equipment table faked.

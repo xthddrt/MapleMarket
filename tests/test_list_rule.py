@@ -1,8 +1,8 @@
 """pricing.py's step 3 (pricing.cut, list_rule.py until 2026-12-14; owner, 2026-12-09, late: "you list at fair. so no more
 list above fair to the lowest offer thing. just sell at fair. OR if there is offer in the last 30min less than fair, sell at
 fair * .975"; OWNER_DECISIONS 118; the last 60 minutes since 2026-12-14: "lets do 60min for everything", OWNER_DECISIONS
-218): the cut and its edges, by kind (NX never). It is the price a buy is judged on; our store's own price reads no other
-seller's offer since OWNER_DECISIONS 226 (tests/test_store_price.py), checked here on store.plan. An equipment copy we
+219): the cut and its edges, by kind (NX never). It is the price a buy is judged on; our store's own price reads no other
+seller's offer since OWNER_DECISIONS 227 (tests/test_store_price.py), checked here on store.plan. An equipment copy we
 hold: its table's blend, its key the server's.
 Steely is sold again with no rule of its own (owner, 2026-12-09: "ok lets remove steelies from our no trade list";
 OWNER_DECISIONS 114, 115).
