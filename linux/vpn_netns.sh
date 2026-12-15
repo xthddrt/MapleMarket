@@ -20,6 +20,7 @@
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
 #                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace and its DNS file ("new" after it: accepted)
+#   sudo linux/vpn_netns.sh down N keep         the same, but Mysterium's connection kept: the next start resumes it, same exit IP
 #   sudo linux/vpn_netns.sh forget N            its tunnel down and its exit-history emptied: a new display's build exits (installer and
 #                                               launcher downloads, no account) aren't its account's, so its first start doesn't
 #                                               go back to one of them (linux/new_display.sh at its end)
@@ -130,6 +131,8 @@ TRIES=3              # exits measured at most in one connect, then the fastest o
                      # the best of 3 tries. if you can't find one that meets the 100ms")
 ATTEMPTS_MAX=4       # connects at most, those that gave no exit or a dead one included (was 6: with FINAL_TRIES up to 10
                      # connects per attempt, on every PC at once: Mysterium's 429, 2026-11-30)
+KNOWN_TRIES=3        # a fast exit new to this display: up to this many connects more for one it had before (a new IP is a
+                     # Google check; owner, 2026-12-14: "try to use one of the ones we had before")
 FINAL_TRIES=3        # none fast enough: connects at most to get one of the measured places' exits back (final_connect; was 4)
 FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto"
              "CA ottawa" "CA calgary" "CA vancouver")
@@ -350,7 +353,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          #  left :5 with no exit at 01:45: US washington's one IP refused 3 times while Mysterium answered 429 to the rest.
          #  Only an exit that reached nothing in this connect is passed over, below)
          taken=""
-         bad_skips=0
+         bad_skips=0; known_tries=0
          best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0; ranked=""
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
              [ "$measured" -ge "$TRIES" ] || [ "$attempts" -ge "$ATTEMPTS_MAX" ] && break
@@ -395,6 +398,11 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                  bad_skips=$((bad_skips + 1)); attempts=$((attempts - 1))
                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
              fi
+             if [ -n "$mine" ] && ! grep -qxF "$ip" <<< "$mine" && [ "$known_tries" -lt "$KNOWN_TRIES" ] && fast_enough "$ip"; then
+                 known_tries=$((known_tries + 1)); attempts=$((attempts - 1))
+                 echo "$NS: $pcc $pcity: exit IP $ip is new to this display: once more for one it had ($known_tries/$KNOWN_TRIES)" >&2
+                 ip=""; continue
+             fi
              measured=$((measured + 1)); cur=$ip
              fast_enough "$ip" && break
              echo "$NS: $pcc $pcity: exit IP $ip is slow to the game ($LAST_MS ms $LAST_HOW) ($measured/$TRIES)" >&2
@@ -424,7 +432,9 @@ check) tunnel_up || exit 1
 allowed) allowed_cc "${3:-}" ;;
 signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
-down) myst disconnect 2>/dev/null || true
+down) # (keep: a shift's end. Mysterium still holds the connection, so the next start's resume gets the same exit IP back
+      #  and Google sees no new one; owner, 2026-12-14: "retain the same ip address as before")
+      [ "${3:-}" = keep ] || myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$NET.0/30" -o "$(ip -4 route show default table 199 | awk '{print $5}')" -j MASQUERADE 2>/dev/null || true
       ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true
@@ -449,10 +459,14 @@ take) OLD=${3:-}
       FROM=/root/mystvpn-mm$OLD
       [ -s "$FROM/mystvpn/$TOKEN" ] || { echo "mm$OLD has no Mysterium sign-in to move" >&2; exit 1; }
       [ ! -s "$CONF/mystvpn/$TOKEN" ] || { echo "$NS is signed in already: nothing moved" >&2; exit 1; }
-      "$0" down "$OLD"   # (its tunnel off first: one sign-in in two tunnels at once breaks both)
+      "$0" down "$OLD" keep   # (its tunnel off first: one sign-in in two tunnels at once breaks both)
       mkdir -p "$CONF" && chmod 700 "$CONF"
       [ ! -d "$CONF/mystvpn" ] || mv "$CONF/mystvpn" "$CONF/mystvpn.old-$(date +%F-%H%M%S)"   # (a signed-out one's leftovers)
+      # (each display keeps its own saved connection, session.json: its account's exit IP, for resume. Only the sign-in
+      #  moves; before 2026-12-14 the old display's connection came along and the new one resumed onto it)
+      [ ! -s "$FROM/mystvpn/session.json" ] || mv "$FROM/mystvpn/session.json" "$FROM/session.json"
       mv "$FROM/mystvpn" "$CONF/"
+      [ ! -s "$CONF/session.json" ] || mv "$CONF/session.json" "$CONF/mystvpn/session.json"
       echo "mm$OLD's Mysterium sign-in moved to $NS (mm$OLD's exit-history left behind: the new account keeps none of its IPs)" ;;
 *) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down|forget|fetch|take <display 5-9> ..." >&2; exit 2 ;;
 esac
