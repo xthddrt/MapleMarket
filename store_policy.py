@@ -86,6 +86,23 @@ def lot_costs(held, buys=None):
     what its own buy cost (owner, 2026-10-14: "some scrolls have been bought at multiple different shops with different
     unit price points. is that properly factored in": costs() averages every unit ever bought, sold ones too).
     An item with fewer units in the log than held: the average of those it has."""
+    return {iid: sum(n * each for _, n, each in lots) / sum(n for _, n, _ in lots)
+            for iid, lots in _held_lots(held, buys).items()}
+
+
+def held_since(held, buys=None):
+    """{item_id: when the oldest of the units we hold was bought (epoch s)}, by lot_costs' lots: the clock of a listing's
+    first 30 minutes (store.plan; pricing.first_list): more of it bought doesn't start it again, the older units sold
+    out does. An item with fewer units in the log than held, or a buy without its time, is left out: held from before."""
+    out = {}
+    for iid, lots in _held_lots(held, buys).items():
+        if sum(n for _, n, _ in lots) >= held[iid] and lots[-1][0]:
+            out[iid] = datetime.fromisoformat(lots[-1][0]).timestamp()
+    return out
+
+
+def _held_lots(held, buys=None):
+    """{item_id: [(bought at, units, cost each), ...]} newest first: the newest bought units, as many as held."""
     buys = list(_buys()) if buys is None else buys
     lots = {}
     for b in buys:
@@ -93,15 +110,14 @@ def lot_costs(held, buys=None):
             lots.setdefault(b["item_id"], []).append((str(b.get("at") or ""), b["units"], b["cost"] / b["units"]))
     out = {}
     for iid, need in held.items():
-        n, c = 0, 0.0
-        for _, u, each in sorted(lots.get(iid, []), reverse=True):
+        n = 0
+        for at, u, each in sorted(lots.get(iid, []), reverse=True):
             take = min(u, need - n)
-            c += take * each
+            if take > 0:
+                out.setdefault(iid, []).append((at, take, each))
             n += take
             if n >= need:
                 break
-        if n:
-            out[iid] = c / n
     return out
 
 

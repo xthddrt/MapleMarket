@@ -232,7 +232,14 @@ checks.append(("the record: when, the mode, the server's time and coverage, and 
                ({"at": 1_800_000_000.5, "mode": "on", "window": "60", "server_at": NOW, "scans_30": 1, "answered": True},
                 {"item_id": SCROLL, "name": "Dear Scroll", "kind": "scroll", "key": str(SCROLL), "count": 2, "fair": 500_000, "price": 499_999,
                  "at_fair": 499_999, "rule": 499_999, "step": "fair: no other offer under it",
-                 "lows": {"30": [560_000.0, 1], "60": [560_000.0, 1]}})))
+                 "lows": {"30": [560_000.0, 1], "60": [560_000.0, 1]}, "after": None, "listed_h": 0.0})))
+fb = {SCROLL: dict(feed[SCROLL], blend=600_000.0)}   # (its first 30 minutes at the blend: tests/test_first_list.py)
+store.note_list_rule(store.plan({"use": inv["use"][1:2]}, fb, buys, lows=ans["lows"])[0], ans, now=1_800_001_200)
+row = json.loads(open(store.LIST_RULE_LOG, encoding="utf-8").read().splitlines()[-1])["rows"][0]
+checks.append(("... in its first 30 minutes: the blend's price and step, and the price it goes on to",
+               {k: row[k] for k in ("fair", "price", "at_fair", "rule", "step", "after", "listed_h")},
+               {"fair": 500_000, "price": 599_999, "at_fair": 499_999, "rule": 599_999,
+                "step": "the blend: its first 30 minutes in our store", "after": 499_999, "listed_h": 0.0}))
 checks.append(("a set-up the server did not answer is recorded as such", (lines[1]["answered"], lines[1]["server_at"]), (False, None)))
 
 # ---- a store row told apart by its price (cut-short names): a price the rule can have given is the item's own

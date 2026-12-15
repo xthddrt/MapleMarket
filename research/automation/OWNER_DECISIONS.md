@@ -2454,3 +2454,19 @@ this file behind the live code); each cites the commit that carries the owner's 
      NX 432 items, bid lower by 0.93% at the median, 0.42% 24h-mesos-weighted, 4 items 5%+, none 10%+; scrolls, Use,
      Etc and stars 434 items, 150 with a bid at all (the rest under what leaves 20,000 or 80,000), 91 of those unchanged
      (the minimum profit decides), 0.12% mesos-weighted, 1 item 5%+.
+224. **A listing's first 30 minutes in our store at the blend (2026-12-15, HOME-2; branch pricing-consolidation).**
+     Owner: "lets have 30min where you list it at just blended fair. and then if that doesn't sell you list it at the
+     logic we currently have"; "dont force a store reopen. it just if its listed for more than 30min, at next list you
+     adjust the price". pricing.first_list (FIRST_LIST_MIN 30): until something has stood over 30 minutes in our store
+     it is listed at the blend of its two medians, whatever other sellers offer (no credible low, no list cut); the
+     first set-up after that lists it at step 3's price, and equipment's price-down from 3 hours stays. Never lower than
+     step 3's price: NX (on the blend already, or on its floor over it) is listed as before. The clock is the time in
+     our store (the 3-hour rule's record, by item), from the copy's own buy for equipment and from the buy of the oldest
+     unit we still hold, stored ones too, for everything else (store_policy.held_since): buying more of a stack doesn't
+     start it again. A price drop asked by hand goes first. The store's price alone: the bids, the orders' fair, the
+     bargain line and which items get the slots stay on step 3's price. logs/list_rule.jsonl keeps each listing's hours
+     and "after", the price it goes on to. No store is closed for it, so on the week's real openings of the three
+     traders a listing that stood past 30 minutes would have been at the blend for 42 to 44 minutes at the median, 1 in
+     10 for over 1.6 hours (7 at Illusionists), up to 18 hours in a quiet night. Counterfeits' 328 sales of that week
+     within 30 minutes of listing: sold for 84.06M, listed by the branch before this at 87.23M, with it at 93.18M;
+     whether buyers pay the blend over a cheaper offer is not known from past sales.

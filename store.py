@@ -721,6 +721,13 @@ def equip_fair(item_id, copy, listed_h=0.0, ours=()):
     return min(x for x in (p["fair"], p.get("c1b"), p.get("stoodb")) if x is not None)
 
 
+def equip_blend(item_id, copy, ours=()):
+    """The blend of an equipment copy we hold (equip_feed.price's "blend"): its price for its first minutes in our store
+    (pricing.first_list), or None (no table, no sale of a copy like it)."""
+    p = _equip_price(item_id, copy, ours)
+    return p.get("blend") if p else None
+
+
 def _equip_price(item_id, copy, ours=()):
     """equip_feed.price_held's answer for a copy we hold (equip_fair), or None: no table, its stats not read, or no
     group of the item priced. From 1 sale of a copy like it by another seller, not equip_feed.IDENT_MIN's 3: that is the
@@ -856,8 +863,11 @@ def item_id_of_row(name, price=None, feed=None, held=None):
     if len(ids) > 1 and feed and price:
         # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
         # (a row at a price the list cut can have given, pricing.could_list_at, is at no distance from its own item)
-        near = sorted((0.0 if _could_be(feed[i], price)
-                       else abs(sell_price(pricing.row_list_fair(feed[i])) - price) / price, i) for i in ids if i in feed)
+        near = sorted((0.0 if _could_be(feed[i], price) else
+                       min(abs(sell_price(p) - price) / price for p in
+                           (pricing.row_list_fair(feed[i]),
+                            pricing.first_list(pricing.row_list_fair(feed[i]), feed[i].get("blend"), 0)) if p), i)
+                      for i in ids if i in feed)
         if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
             return near[0][1]
         return None
@@ -985,7 +995,7 @@ LOWS_TIMEOUT_S = 20   # the server's answer to POST /api/lows: from memory, a fe
 
 def _could_be(row, price):
     """True when a store row at this price can be our listing of this feed row's item (pricing.could_list_at)."""
-    return pricing.could_list_at(pricing.kind_of(row), pricing.row_list_fair(row), price)
+    return pricing.could_list_at(pricing.kind_of(row), pricing.row_list_fair(row), price, row.get("blend"))
 
 
 LIST_RULE_LOG = os.path.join(sr.ROOT, "logs", "list_rule.jsonl")
@@ -1025,15 +1035,17 @@ def list_lows(inventory):
 
 def note_list_rule(listings, answer, now=None):
     """This set-up's line in logs/list_rule.jsonl: when, the server's time and shop reads (None: it did not answer), and
-    for each listing its key, list fair, the server's numbers, the price at the list fair, the cut's price and step, and
-    the price listed; never in the way of the set-up."""
+    for each listing its key, list fair, the server's numbers, the price at the list fair, the rule's price and step (the
+    cut's, or the blend's in its first pricing.FIRST_LIST_MIN minutes in our store: then "after", what the cut gave, is
+    the price it goes on to), its hours in our store, and the price listed; never in the way of the set-up."""
     try:
         rows = []
         for e in listings:
             q = e.get("rule") or {}
             rows.append({"item_id": e["item_id"], "name": e["name"], "kind": e["kind"], "key": e.get("low_key"),
                          "count": e["count"], "fair": round(e["fair"]), "price": e["price"], "at_fair": q.get("at_fair"),
-                         "rule": q.get("rule"), "step": q.get("step"), "lows": q.get("lows")})
+                         "rule": q.get("rule"), "step": q.get("step"), "lows": q.get("lows"),
+                         "after": q.get("after"), "listed_h": e.get("listed_h")})
         rec = {"at": round(time.time() if now is None else now, 3), "mode": "on", "window": str(pricing.OFFERS_MIN),
                "server_at": (answer or {}).get("at"), "scans_30": (answer or {}).get("scans_30"),
                "answered": answer is not None, "rows": rows}
@@ -1177,7 +1189,9 @@ def plan(inventory, feed, buys, listed=(), lows=None, spares=None):
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
     the buyer's average cost where it bought it; an Equip tab's piece by its own copy's list fair (equip_fair). THE
     PRICE is pricing.py's steps 2 and 3, the same for every kind: the list fair, cut 2.5% to 5% when another seller
-    offered it for less in the last pricing.OFFERS_MIN minutes (NX never), rounded down (sell_price); even below cost
+    offered it for less in the last pricing.OFFERS_MIN minutes (NX never), rounded down (sell_price); its first
+    pricing.FIRST_LIST_MIN minutes in our store at the blend instead (pricing.first_list; owner, 2026-12-15), changed at
+    the next set-up after them: no store is closed for it (owner: "dont force a store reopen"); even below cost
     (owner, 2026-10-12: "you sell at what will sell. if it is loss you take it, take the capital and keep going").
     Which get the SLOTS, and the order in the store: list_order and store_order. inventory: {tab: read_tab()}; feed:
     {item_id: row}; buys: buyer.py's logs/buys.jsonl records; listed: the store's rows already listed
@@ -1237,7 +1251,15 @@ def plan(inventory, feed, buys, listed=(), lows=None, spares=None):
                 break
     lot = store_policy.lot_costs(held, buys)
     ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
-    spans = listed_spans() if inventory.get("equip") else {}   # (when each item stood in our store: a copy's clock)
+    spans = listed_spans()   # (when each item stood in our store: a listing's clock, listed_hours)
+    stock = dict(held)   # (the clock of everything but equipment runs from its oldest held unit's buy, stored ones too)
+    try:
+        import storage
+        for it in storage.record_items():
+            stock[it["item_id"]] = stock.get(it["item_id"], 0) + it["units"]
+    except Exception:   # noqa: BLE001  (no storage record: what's in the inventory)
+        pass
+    since = store_policy.held_since(stock, buys)
     copy_buy = copy_buys(buys) if inventory.get("equip") else {}   # (each copy's own buy: the drops' cost and time)
     import price_drops
     drops = price_drops.active()   # (the price drops asked by hand: tools/price_drop.py, OWNER_DECISIONS 210)
@@ -1265,7 +1287,9 @@ def plan(inventory, feed, buys, listed=(), lows=None, spares=None):
                 fair_own = fair_copy   # (a percent drop's fair: the copy's own, not its price-down's: never both)
                 d = (price_drops.down(drops, "equip", fair_copy, paid, got_at) if fair_copy is not None and lh < UNSOLD_H
                      else None)
-                if d:   # (a drop asked by hand: the copy's price-down at once)
+                blend = equip_blend(iid, s.get("copy"), ours)   # (its first minutes' price: pricing.first_list)
+                if d:   # (a drop asked by hand: the copy's price-down at once, no first minutes at the blend)
+                    blend = None
                     fair_copy = equip_fair(iid, s.get("copy"), UNSOLD_H, ours)
                     dropped.append(f"{s['name']} (#{d['id']}: its {UNSOLD_H} h price-down)")
                 npc = npc_sell(tab, iid, s.get("copy"))
@@ -1276,6 +1300,7 @@ def plan(inventory, feed, buys, listed=(), lows=None, spares=None):
                 row = {"fair": fair_copy}
             else:
                 row = feed.get(iid)
+                lh, blend = listed_hours(spans, iid, since.get(iid)), (row or {}).get("blend")
                 npc = npc_sell(tab, iid)
                 if npc and (row is None or trade_items.not_traded(iid)):   # (no market price, or not traded: sold there)
                     import buyer
@@ -1314,6 +1339,11 @@ def plan(inventory, feed, buys, listed=(), lows=None, spares=None):
                 except Exception as e:   # noqa: BLE001  (numbers that are no numbers: never in the way of a set-up)
                     notes.append(f"{s['name']}: the list cut gave no price ({type(e).__name__}): listed at its list fair")
             price = rule["rule"] if rule else at_fair
+            first = pricing.first_list(row["fair"], blend, lh)
+            if first:   # (its first minutes in our store: the blend; "after": the price above, what it goes on to)
+                rule = dict(rule or {"at_fair": at_fair, "low": None, "lows": None}, rule=sell_price(first), after=price,
+                            step=f"the blend: its first {pricing.FIRST_LIST_MIN} minutes in our store")
+                price = rule["rule"]
             dk = price_drops.kind_of(tab, iid, kind)
             f_drop = fair_own if tab == "equip" else row["fair"]
             p_drop, d = price_drops.pct(drops, dk, f_drop, (paid if tab == "equip" else cost_each) or None,
@@ -1342,7 +1372,7 @@ def plan(inventory, feed, buys, listed=(), lows=None, spares=None):
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
-                        "kind": kind, "npc": npc, "low_key": low_key, "rule": rule})
+                        "kind": kind, "npc": npc, "low_key": low_key, "rule": rule, "listed_h": round(lh, 2)})
     # (the order the slots are given in, list_order; a copy of an item already taken: the cheapest kept)
     nx_tier = -1 if nx_first else 3
     out.sort(key=lambda e: list_order(e, nx_tier))

@@ -220,8 +220,9 @@ if not already_open:
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()
-    print(f"PLAN: {len(listings)} listings, priced at their list fair, rounded down, cut under another seller's offer "
-          f"of the last {store.pricing.OFFERS_MIN} minutes"
+    print(f"PLAN: {len(listings)} listings, priced at the blend in their first {store.pricing.FIRST_LIST_MIN} minutes in "
+          f"our store, then at their list fair, rounded down, cut under another seller's offer of the last "
+          f"{store.pricing.OFFERS_MIN} minutes"
           + (": the server gave no lowest offers" if _lows is None else
              f" ({_lows.get('scans_30')} shop reads behind the server's 30 minutes)") + " ("
           + (f"channel {_where[0]} room {_where[1]}" if _where else "where the store stands isn't known") + ")", flush=True)
@@ -229,7 +230,9 @@ if not already_open:
         _q = e.get("rule")
         print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
               f"back {e['proceeds']:,}, profit {e['profit']:,})"
-              + (f" | the list rule: {_q['rule']:,} ({_q['step']}; lowest other offer {_q['low']:,.0f})"
+              + (f" | the list rule: {_q['rule']:,} ({_q['step']}"
+                 + (f"; then {_q['after']:,}" if _q.get("after") else "")
+                 + (f"; lowest other offer {_q['low']:,.0f}" if _q["low"] else "") + ")"
                  if _q and _q["rule"] != _q["at_fair"] else ""), flush=True)
     for n in notes:
         print("   note:", n, flush=True)

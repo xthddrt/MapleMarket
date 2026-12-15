@@ -12,7 +12,9 @@ simplicity"; OWNER_DECISIONS 218; research/pricing_review).
   2. list fair    list_fair()   the credible low when it is under fair; the blend when the credible low and the cheapest
                                 other offer are both over fair; else fair. NX: fair as it is
   3. list price   cut()         the list fair, or 2.5% to 5% under it when another seller offered it for less in the
-                                last OFFERS_MIN minutes (NX never); store_price() rounds it for the store
+                                last OFFERS_MIN minutes (NX never); store_price() rounds it for the store. first_list():
+                                something's first FIRST_LIST_MIN minutes in our store are listed at the blend instead
+                                (the store's price alone: no bid, no order and no bargain line stands on it)
   4. bid          bid()         the most we pay for one unit: the lower of cap x the list price x the chance it sells
                                 (chance(): an item's from the Fair table's N, row_chance; an equipment copy's from its
                                 identical copies, equip_feed.price) and what leaves the kind's minimum profit after the fee; a new
@@ -39,6 +41,9 @@ OFFERS_MIN = 60       # every rule that reads other sellers' offers reads the la
 CL_BAND = 0.15        # the credible low: the cheapest other offer with another within 15% over it (OWNER_DECISIONS 164)
 LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # the list cut: 2.5% under an offer below our list fair, never more than 5%
 #                                             (owner, 2026-12-09 and 12-10; OWNER_DECISIONS 118, 135)
+FIRST_LIST_MIN = 30   # minutes in our store listed at the blend before step 3's price (owner, 2026-12-15: "lets have 30min
+#                       where you list it at just blended fair. and then if that doesn't sell you list it at the logic we
+#                       currently have"; OWNER_DECISIONS 224)
 BUY_LINE = 0.875      # the buy line: 12.5% under the lowest other offer (owner, 2026-12-10; OWNER_DECISIONS 176)
 NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
 NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
@@ -181,6 +186,16 @@ def cut(k, list_fair_, low):
     return low, f"{100 * (1 - low / list_fair_):.1f}% under fair: at another seller's offer in the {OFFERS_MIN} minutes"
 
 
+def first_list(list_fair_, blend_, listed_h):
+    """The blend, what our store lists something at (before rounding) until it has stood there over FIRST_LIST_MIN
+    minutes (listed_h: its hours in our store; None: not known), whatever other sellers offer: no credible low, no list
+    cut. None: step 3's price (cut): over the 30 minutes, no blend known, or one not over the list fair (NX, already on
+    the blend or on its floor over it): the first 30 minutes never list lower."""
+    if listed_h is None or listed_h * 60 > FIRST_LIST_MIN or not blend_ or not list_fair_ or blend_ <= list_fair_:
+        return None
+    return blend_
+
+
 def low_of(lows):
     """The lowest other offer of the last OFFERS_MIN minutes (price each) in the server's answer for one key ({"30":
     [price each, offers read] or None, "60": ...}: low_offers.Store.lows, POST /api/lows), or None."""
@@ -188,10 +203,11 @@ def low_of(lows):
     return low[0] if low else None
 
 
-def could_list_at(k, list_fair_, price):
-    """True when a store row at this price can be our listing of something of this list fair: the price at it, or (a
-    kind with the list cut) 2.5% to 5% under it. For telling items of one cut-short name apart."""
-    if price == store_price(list_fair_):
+def could_list_at(k, list_fair_, price, blend_=None):
+    """True when a store row at this price can be our listing of something of this list fair: the price at it, at the
+    blend (its first minutes: first_list), or (a kind with the list cut) 2.5% to 5% under it. For telling items of one
+    cut-short name apart."""
+    if price == store_price(list_fair_) or (first_list(list_fair_, blend_, 0) and price == store_price(blend_)):
         return True
     return (KINDS[k]["offers"] is not None
             and store_price(LIST_MOST_UNDER * list_fair_) <= price <= store_price(LIST_UNDER * list_fair_))
