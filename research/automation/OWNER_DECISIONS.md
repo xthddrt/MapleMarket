@@ -2560,6 +2560,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        half of it 11 -> 5 (5.38M -> 1.64M under it), over twice it 58 -> 68; under what we paid 23 -> 13 of 611. Median miss
        of the fair 22.9% -> 24.1%, mean 66.3% -> 65.8%. What we buy on: of 362 groups with 3+ sales 36 move, all up, by 5.4%
        at the middle; a bid at 80% over the next sale 74 -> 77 of 265.
-     - The Dark Pilfer: 8,158 -> about 19,800 (its one sale 8,999; ten days of asks at 15,000 to 30,000). The 98,559 it was
-       bought on came from one seller's copy listed again and again at 110,000 to 210,000: the 3x ask cap (216) leaves
-       those out now.
+     - The Dark Pilfer: 8,158 -> 99,500 live (what we buy on: 8,999, its one sale), not the 19,800 a replay with the 3x ask
+       cap from the first quote gives: the server's state still holds one seller's 110,000 to 210,000 asks from before the
+       cap (216: they stay until newer quotes push them out, or a --whole rebuild, the owner's word). Too dear to sell, no
+       loss. First run 2026-12-15 08:02 UTC: 614 offers taken out; the state before it kept in /srv/market/kept.
