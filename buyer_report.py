@@ -2,8 +2,9 @@
 and come up with something accurate for me"): every buy order this PC took, judged from its own packet recording, with
 its times, and the account's hours logged in and with real keyboard or mouse input. Posted to the server (POST
 /api/buyers/report); run every 2 minutes by a timer (5 till 2026-12-08: owner, the store's sales on the tab sooner), and
-at once when the runner logs a sale or a buy (a path unit on logs/store_sales.jsonl and logs/buys.jsonl; owner, 2026-12-12:
-"have that update in a faster way": a sale on the server ~10 s after it, not up to 2 min). The first run judges the last 7
+at once when the runner logs a sale or a buy (kick(), asked in the runner's loop: a path unit made by hand did it from
+2026-12-12, and a reboot dropped it; owner, 2026-12-12: "have that update in a faster way": a sale on the server ~10 s
+after it, not up to 2 min). The first run judges the last 7
 days. An order is judged only 60 s after its result (its last messages on disk first), so a run that early is no harm.
 
 The verdict of an order, from the messages between its claim and its result:
@@ -24,9 +25,8 @@ The verdict of an order, from the messages between its claim and its result:
 On a buyer PC, from its runner's folder (a timer of its own, in its own cgroup; gone at a reboot, like the runners):
     systemd-run --user --unit=mm-buyer-report-8 --on-calendar='*:0/2' -p MemoryMax=800M \
         --working-directory=$PWD $PWD/.venv/bin/python buyer_report.py
-    systemd-run --user --unit=mm-buyer-kick-8 --path-property=PathModified=$PWD/logs/store_sales.jsonl \
-        --path-property=PathModified=$PWD/logs/buys.jsonl /usr/bin/systemctl --user start mm-buyer-report-8.service
-(the second, the run at once: it starts the first's service, so a run never overlaps another; gone at a reboot too)
+(the run at once is the runner's: kick() starts that timer's service, so a run never overlaps another. The path unit
+mm-buyer-kick-N that did it until 2026-12-15 is no longer needed: one left running does no harm)
 """
 import argparse
 import bisect
@@ -47,6 +47,42 @@ import packet_shop as ps  # noqa: E402
 from buyers import no_trip  # noqa: E402
 
 PACKETS = os.path.join(ROOT, "captures", "packets")
+# The report at once when the runner logs a sale or a buy (kick; owner, 2026-12-15: Realized profit up to 2 min behind
+# Trades on HOME-2, whose hand-made path units were gone): this checkout's report service, found by its folder and
+# program, started when one of these logs changed since the runner's last ask
+KICK_LOGS = ("store_sales.jsonl", "buys.jsonl")
+KICK_LOOK_S = 600   # (no report service found: looked for again this often)
+_kick = {"m": None, "unit": None, "looked": None}
+
+
+def report_unit(root):
+    """root's report service (its 2-min timer's, mm-buyer-report-N.service, made with systemd-run there), or None."""
+    from linux import display_walls
+    return next((u["unit"] for u in display_walls.units([root])
+                 if any(os.path.basename(a) == "buyer_report.py" for a in u["argv"])), None)
+
+
+def kick(root=ROOT, now=None, find=report_unit, start=None):
+    """Starts root's report service now when one of its KICK_LOGS changed since the last call (the first call only notes
+    them): the unit started, or None. Two stat calls a call; the service looked up once (every KICK_LOOK_S while none).
+    systemctl start of a run going already does nothing: never two at a time."""
+    import subprocess
+    now = time.time() if now is None else now
+    m = tuple(os.path.getmtime(p) if os.path.exists(p) else None for p in (os.path.join(root, "logs", n) for n in KICK_LOGS))
+    old, _kick["m"] = _kick["m"], m
+    if old is None or old == m:
+        return None
+    if _kick["unit"] is None and (_kick["looked"] is None or now - _kick["looked"] >= KICK_LOOK_S):
+        _kick["looked"] = now
+        _kick["unit"] = find(root)
+    if _kick["unit"] is None:
+        return None
+    try:
+        (start or (lambda u: subprocess.run(["systemctl", "--user", "start", "--no-block", u], capture_output=True,
+                                             timeout=10)))(_kick["unit"])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _kick["unit"]
 NAMES = ("shop_header", "shop_item_list", "mini_room_member", "set_field")
 CLIENT = ("mini_room_action", "shop_buy")
 GAP_S = 10          # inputs this close together are one stretch of activity
@@ -529,6 +565,22 @@ def main():
 
 def selfcheck():
     assert spans_from_seconds([1, 2, 3, 20, 31, 50]) == [[1, 4], [20, 32], [50, 51]]
+    import tempfile   # kick: nothing at its first call or with no change; a new sale starts the service; none found: nothing
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "logs"))
+        sales, started, looks = os.path.join(d, "logs", "store_sales.jsonl"), [], []
+        find = lambda r: looks.append(r) or "mm-buyer-report-8.service"   # noqa: E731
+        _kick.update(m=None, unit=None, looked=None)
+        assert kick(d, 0, find, started.append) is None and kick(d, 1, find, started.append) is None and not looks
+        open(sales, "a").write("{}\n")
+        assert kick(d, 2, find, started.append) == "mm-buyer-report-8.service" and started == ["mm-buyer-report-8.service"]
+        os.utime(sales, (5, 5))
+        assert kick(d, 3, find, started.append) and len(started) == 2 and looks == [d]   # (looked up once)
+        _kick.update(m=None, unit=None, looked=None)
+        kick(d, 4, lambda r: None, started.append)
+        os.utime(sales, (6, 6))
+        assert kick(d, 5, lambda r: None, started.append) is None and len(started) == 2
+    _kick.update(m=None, unit=None, looked=None)
     o = {"id": 1, "created_at": "2026-12-02T00:00:00Z", "done_at": "2026-12-02T00:00:30Z", "seller": "S",
          "result": "not bought: the money account can't afford it"}
     assert judge(o, [])["verdict"] == "no_mesos"

@@ -594,8 +594,17 @@ try:
         if not money_swap.dual():
             room_mover.LOG_IN[0] = log_back_in
         note_sell_mode()
+        kick_failed = False
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
+                try:   # (the Buyers tab's report at once after a sale or a buy is logged: buyer_report.kick; owner,
+                    #    2026-12-15, Realized profit up to 2 min behind Trades)
+                    import buyer_report
+                    buyer_report.kick(ROOT)
+                except Exception as _e:   # noqa: BLE001  (never a reason to stop selling; once, not every loop)
+                    if not kick_failed:
+                        print(f"report kick failed: {type(_e).__name__}: {_e}", flush=True)
+                    kick_failed = True
                 # (Nexon's overlay of a game that was in before this runner started: the login, which closes it, is never
                 #  asked then; at most once a minute, only in the game. Brahma 2026-12-10: 9.7 h with it, ~0.5 GB, until
                 #  20:21; owner: "can you see if we are removing the unneccesary overlay when starting a new wayland
