@@ -245,6 +245,10 @@ class Copy(Item):
         self.quoted = {}     # (serial, price) -> [(t, listing id)]
         self._key = self._p = None
 
+    def __setstate__(self, d):   # (a line saved before its one-off, level_store's: the one-off of now from here on)
+        self.__dict__.update(d)
+        self.g.half, self.g._s = F.SALES_HALF_FIXED.get(self.key), None
+
     def sale(self, t, price, seller, serial, slot=None):
         super().sale(t, price, seller, serial, slot)
         self.moved(t, serial)
@@ -421,6 +425,14 @@ def self_check():
     assert then(pts, 1.5)[2] == "sales" and then(pts, 2.5)[2] == "cap", pts
     tab, pay = {"items": {"1": {ck: m.group(at(2.5))}}}, m.level(at(2.5))["pay"]
     assert EF.decide_key(tab, 1, ck, pay - 1, None, None, at(2.5))[0] and not EF.decide_key(tab, 1, ck, pay + 1, None, None, at(2.5))[0]
+    # the one-off glove (fair_formula.SALES_HALF_FIXED): a new line and one saved before it (level_store pickles them)
+    # both take its half-life; another copy doesn't
+    import pickle
+    gk = next(iter(F.SALES_HALF_FIXED))
+    glove = Copy({"item_id": int(gk.split("|")[0]), "group": "Equip", "fair_kind": "Equipment"}, gk.split("|", 1)[1])
+    assert glove.g.half == F.SALES_HALF_FIXED[gk] and Copy(info, "[[], 5]").g.half is None
+    glove.g.half = None   # (as saved before the one-off)
+    assert pickle.loads(pickle.dumps(glove)).g.half == F.SALES_HALF_FIXED[gk]
     print("buy_level self-check ok")
 
 
