@@ -106,19 +106,75 @@ sr.scroll_list_down = lambda hwnd, a, n: None   # (the notch not taken)
 left = rc.fast_order_visit(None, 5, glasses)
 check("...the wheel not seen to move the list: not bought unread; to the careful way", (seen, [o["id"] for o in left]),
       ([], [155]))
-# (owner, 2026-11-28: no park off the list before each buy: only while the server's newest list still has it unsold)
+# A row the server's newest list has sold (owner, 2026-12-15, asked for the fix that skips them: "Yes, HOME-2 builds it"):
+# its order ended at once, nothing moved, turned or read for it, its picture only after the buying
+saved_b.update({n: getattr(buyer, n) for n in ("order_gone", "miss_shot")})
+did = []   # (everything done in the shop, in order)
+sr.scroll_list_down = lambda hwnd, a, n: did.append("wheel") or page.__setitem__(0, page[0] + n)
+saved["scroll_list_up"] = sr.scroll_list_up
+sr.scroll_list_up = lambda hwnd, a: did.append("wheel") or page.__setitem__(0, page[0] - 1)
+sr.park_cursor = lambda *a, **k: did.append("park")
+buyer.order_gone = lambda o, why: did.append(("gone", o["id"], why.split(" (")[0]))
+buyer.miss_shot = lambda hwnd, i, why, frames=(): did.append(("shot", i))
 page[0], seen[:] = 0, []
-sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
-sr.row_is_sold = lambda row: True   # (the screen's read: never reached by a listed buy)
 packet_shop.order_slot = lambda since, o, newest=False: (6, 0) if newest else (6, 1)   # (sold since the shop opened)
-rc.fast_order_visit(None, 5, glasses)
-check("...sold since the shop opened by the newest list: not listed (parked, read on the screen)", list(seen), [(155, 0, False)])
-sr.row_is_sold = lambda row: False
+left = rc.fast_order_visit(None, 5, glasses)
+check("sold since the shop opened by the newest list: ended, no page turned, nothing parked or read",
+      (list(seen), list(did), left), ([], [("gone", 155, "sold before the click"), ("shot", 155)], []))
+check("...its result reads as sold before us on the Buyers tab", __import__("buyers").from_result(
+    {"status": "done", "result": "not bought: sold before the click (by the server's list of its shop)"}), "sold_before")
+did.clear()
+packet_shop.order_slot = lambda since, o, newest=False: None if newest else (6, 0)   # (sold as it opened, no list since)
+left = rc.fast_order_visit(None, 5, glasses)
+check("sold as the shop opened, no list since: the same", (list(seen), list(did), left),
+      ([], [("gone", 155, "sold before the click"), ("shot", 155)], []))
+did.clear()
+packet_shop.order_slot = lambda since, o, newest=False: (6, 0 if "wheel" in did else 1)
+left = rc.fast_order_visit(None, 5, glasses)
+check("sold while the page turned: ended there, the row not read", (list(seen), list(did), left),
+      ([], ["park", "wheel", ("gone", 155, "sold before the click"), ("shot", 155)], []))
+
+# order 5414's shop (2026-12-15 09:04:38): nine orders, slots 9-11 sold as it opened and slot 8 0.04 s later; the buyer
+# went to look at slots 8 and 10 between its second and its third buy
+profit = {3: 136_499, 4: 31_000, 5: 30_000, 6: 29_000, 7: 60_000, 8: 31_867, 9: 28_000, 10: 31_867, 11: 28_000}
+nine = [dict(base, id=5400 + k, slot=k, item_name=f"slot {k}", price=50000, units=1, expected_profit=p)
+        for k, p in profit.items()]
+gone_at_open, sold_now = {9, 10, 11}, {8, 9, 10, 11}
+packet_shop.order_slot = lambda since, o, newest=False: (o["slot"] - 1, int(o["slot"] not in (sold_now if newest else gone_at_open)))
+buyer.buy_order_now = (lambda hwnd, anchor, o, r, q, room, listed=False, after=None:
+                       did.append(("buy", o["slot"], r, listed)) or sold_now.add(o["slot"]) or "bought")
+page[0] = 0
+did.clear()
+left = rc.fast_order_visit(None, 5, nine)
+check("order 5414's shop: the five unsold bought by the list, best first, two page turns, no look at the sold four",
+      ([d for d in did if d in ("park", "wheel") or d[0] == "buy"], left),
+      ([("buy", 3, 2, True), "wheel", ("buy", 7, 0, True), "wheel", ("buy", 4, 3, True), ("buy", 5, 4, True),
+        ("buy", 6, 5, True)], []))
+check("...the sold four ended once each, their pictures after the last buy",
+      (sorted(d[1] for d in did if d[0] == "gone"), sorted(d[1] for d in did[-4:] if d[0] == "shot")),
+      ([5408, 5409, 5410, 5411], [5408, 5409, 5410, 5411]))
+sold_now = {3, 8, 9, 10, 11}   # (the best one sold too: the first unsold one on page 2)
+page[0] = 0
+did.clear()
+rc.fast_order_visit(None, 5, nine)
+check("...the best one sold too: straight to the best unsold", [d for d in did if d in ("park", "wheel") or d[0] == "buy"][:3],
+      ["park", "wheel", ("buy", 7, 0, True)])
+sr.park_cursor = lambda *a, **k: None
+sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
+buyer.miss_shot = saved_b["miss_shot"]
+buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False, after=None: seen.append((o["id"], r, listed)) or "bought"
+# No server list: the screen's reading as before
+page[0], seen[:] = 0, []
+packet_shop.order_slot = lambda since, o, newest=False: None
+buyer.row_matches = lambda row, expect: True
+rc.fast_order_visit(None, 5, [dict(glasses[0], slot=1)])
+check("no server data: the row's own reading decides, as before", list(seen), [(155, 0, False)])
+buyer.row_matches = lambda row, expect: False
+page[0] = 0
 packet_shop.order_slot = lambda since, o, newest=False: (6, 1)
 # The server's list of the order's own shop has no such offer: gone, ended so, no screen; another seller's shop opened:
 # the order's shop looked for in the room as before
 saved_p.update({n: getattr(packet_shop, n) for n in ("opened_seller",)})
-saved_b["order_gone"] = buyer.order_gone
 gone = []
 buyer.order_gone = lambda o, why: gone.append((o["id"], why.split(" (")[0]))
 packet_shop.order_slot = lambda since, o, newest=False: False
@@ -134,7 +190,6 @@ for shop_of, want in (("duckbill", ([], [(155, "sold before we got there")], [])
 # Anyone else in the shop, or not known (owner, 2026-12-01: "if there is another player in the shop you go for the highest
 # profit item first"): the order expected to make the most first, back up a page for the next if need be; alone: by
 # the list's order, as before
-saved["scroll_list_up"] = sr.scroll_list_up
 saved_p["FEED"] = packet_shop.FEED
 slots = {301: 1, 302: 7}   # (page 1 row 1; page 2 row 1)
 packet_shop.order_slot = lambda since, o, newest=False: (slots[o["id"]], 1)

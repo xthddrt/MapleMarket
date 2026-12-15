@@ -1637,19 +1637,34 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None, 
     packet_shop.order_slot's answers when already asked. more: called when the orders in hand are done, for any made
     for this shop since (more_here; up to TOP_UPS times), bought in this same visit from where the list stands. Returns
     the orders it couldn't get to (another seller's shop, the row not the offer, the window gone): the caller reads the
-    room for those. after: buy_order_now's (buyer.spot_buy: the order sent after the fact)."""
+    room for those. after: buy_order_now's (buyer.spot_buy: the order sent after the fact). An order whose offer the
+    server's newest list has sold is ended at once, nothing moved or read for it (owner, 2026-12-15, asked for the fix
+    that "skips rows the packets already show sold": "Yes, HOME-2 builds it"; order 5414's shop: 0.97 s on two rows sold
+    before our first buy, then Cargo Pants lost by ~0.2 s)."""
     import buyer
     import packet_shop
-    left_over = []
+    left_over, sold = [], []
     # Where each order's offer is, by the server's list of this shop (owner, 2026-11-24: "make the process more
     # packet driven. but have a fall back for the ocr version"): (slot index, items left); False: not in this
     # shop; None: no server data, the row read on the screen as before.
     by_server = by_server or {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
     if REACTED_AT[0] < t0:   # (made already from the server's list while the window drew: shop_answer)
         sr.react()   # (a buy trip: the shop seen open first, not the hand off 6 ms after the double-click: order 523)
+
+    def sold_out(o):   # (the server's newest list of this shop, else the one it opened with; not known: False, as before)
+        got = by_server[o["id"]]
+        return bool(got) and (packet_shop.order_slot(t0, o, newest=True) or got)[1] <= 0
+
+    def end_sold(o):   # (logged now, its picture after the buying: none of it in the way of the next buy)
+        print(f"  fast buy: {o['item_name']} slot {o['slot']} (order {o['id']}) is sold by the server's list: skipped, "
+              f"{time.time() - t0:.2f}s after the click", flush=True)
+        buyer.order_gone(o, "sold before the click (by the server's list of its shop)")
+        sold.append(o)
+
     todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
-    first = by_server[next_order(todo, packet_shop.FEED)["id"]]
-    if first and first[0] < sr.VISIBLE_ROWS and first[1] > 0:
+    unsold = [o for o in todo if not sold_out(o)]
+    first = by_server[next_order(unsold, packet_shop.FEED)["id"]] if unsold else None
+    if not unsold or (first and first[0] < sr.VISIBLE_ROWS and first[1] > 0):
         # (the first buy on the list's first page by the server's list, unsold: nothing to read, no page to turn, so the
         #  hand goes straight to its row, not to the scrollbar first; owner, 2026-12-01: "the mouse goes to the scroll
         #  bar even when the item to buy is on the first page ... just directly buy")
@@ -1691,6 +1706,9 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None, 
                   "room for it")
             left_over.append(o)
             continue
+        if sold_out(o):
+            end_sold(o)
+            continue
         if got:   # (the server's newest list: our buy before this one sold its slot out and moved the rest up; order 1169)
             got = packet_shop.order_slot(t0, o, newest=True) or got
         k = got[0] if got else o["slot"] - 1
@@ -1723,6 +1741,9 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None, 
                 prev = new
             rows, page, on_page = sr.row_images(f, anchor), page + step, on_page and moved
             marks.append(("page", time.time()))
+        if sold_out(o):   # (sold while the page turned)
+            end_sold(o)
+            continue
         r = k % per_page
         expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}
         # (the server's list has the offer in this slot and its page is shown: bought with no reading of the row;
@@ -1776,6 +1797,8 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None, more=None, 
         f = sr.grab(hwnd)
         anchor = sr.find_anchor(f) or anchor
         rows = sr.row_images(f, anchor)
+    for o in sold:
+        buyer.miss_shot(hwnd, o["id"], "sold by the server's list")
     return left_over
 
 

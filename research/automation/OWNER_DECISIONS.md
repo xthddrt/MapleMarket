@@ -2728,3 +2728,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The cuts something has had count at the new size, so it comes down further at its store's next set-up.
      - The week replayed with a relist every 30 minutes (before 236 and 237): 10% 86.1M, 15% 82.1M, 20% 78.6M and 16% of the
        sales at a loss; the owner had these numbers.
+
+243. **In a shop, the buyer skips the rows the game's own list already has sold (2026-12-15 ~09:25 CST, HOME-2).** Owner, asked
+     by WORK whether HOME-2 should "build the fix that skips rows the packets already show sold": "Yes, HOME-2 builds it".
+     - Order 5414's shop, 09:04:38, two other buyers in it: between our second buy and the third, 0.97 s went on two rows
+       the list had sold since our first moment there; somebody took Cargo Pants about 0.2 s before our buy would have
+       reached the server. Each such look was 0.3-0.5 s: the cursor put off the list, the greyed row read.
+     - `room_crawler.buy_in_shop`: asked of the server's newest list before each order and again after a page turn. Sold:
+       the order ends at once ("sold before the click"), no page turned, nothing read; its picture after the last buy.
+       Which order goes first, the buys themselves and their pace are as before; with no list the screen decides, as before.
