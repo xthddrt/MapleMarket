@@ -72,8 +72,8 @@ srv.shutdown()
 hidden = []
 for p in sorted(glob.glob(os.path.join(ROOT, "review", "*.html"))):
     s = open(p).read()
-    if '<div class="tabs"><button' in s and "market.html" not in p and "review.html" not in p:
-        hidden.append((os.path.basename(p), 'data-lists hidden onclick="location.href=\'/sales\'">Sales' in s))
+    if '<div class="tabs"><a' in s and "market.html" not in p and "review.html" not in p:   # (links since 2026-12-15)
+        hidden.append((os.path.basename(p), 'data-lists hidden href="/sales">Sales' in s))
 checks.append(("every page's tab bar hides Sales and Quotes", all(h for _, h in hidden) and len(hidden) >= 8, True))
 
 bad = 0

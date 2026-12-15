@@ -18,9 +18,10 @@
   header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
            padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
-  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+  .tabs button, .tabs a, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
                        border-radius: 6px; cursor: pointer; font: inherit; }
-  .tabs button.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .tabs button.on, .tabs a.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .tabs a { display: inline-block; text-decoration: none; } .tabs a[hidden] { display: none; }
   .spacer { flex: 1; }
   .muted { color: var(--muted); }
   main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
@@ -71,7 +72,7 @@
 <body>
 <header>
   <h1>MapleStory Market</h1>
-  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button class="on">Backtest</button><button onclick="location.href='/scalp'">Scalp</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/variants'">Variants</button></div>
+  <div class="tabs"><a data-lists hidden href="/sales">Sales</a><a data-lists hidden href="/sales#quotes">Quotes</a><button class="on">Backtest</button><a href="/scalp">Scalp</a><a href="/fair">Fair price</a><a href="/variants">Variants</a></div>
   <div class="spacer"></div>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>

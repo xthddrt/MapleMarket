@@ -179,10 +179,11 @@ cs._feed_load = lambda: {"rows": {SCROLL: {"item_id": SCROLL, "group": "Scroll",
 no, = cs.post_orders({"orders": [order(15, 2400, "Bob", 12, bundle_size=2)]})["ids"]
 cs._feed_load = real_feed
 st, result, lows = row(no)
-checks.append(("an order the buy rule refuses at our list price: kept, closed, with why; the Buyers tab's verdict for it",
+checks.append(("an order the buy rule refuses at our list price, no cut in it: kept, closed, with why; the Buyers tab's "
+               "verdict refused (not Low 60m's list_cut)",
                (st, result, lows["cut"], buyers.no_trip(result)),
                ("done", "skipped: not a buy at our list price: a unit brings 60 at our list price 1,299, under the 20,000 a "
-                        "unit of Scroll needs; 1,200 each, our list price 1,300", True, "list_cut")))
+                        "unit of Scroll needs; 1,200 each, our list price 1,300", True, "refused")))
 checks.append(("... and its offer stays another seller's lowest: we didn't buy it",
                cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
 

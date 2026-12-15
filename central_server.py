@@ -1250,12 +1250,12 @@ def _judge_order(row):
                       f"last {low_offers.LINE_WINDOW} min, {low:,.0f}")
     if row["purpose"] != "npc":
         why, lp = _rule(row, key, each, lows, now)
-        if why:
-            return lows, why
         if lp:   # (the order's fair and profit: at the careful resale price it was judged on, not the blend our store
-            #       starts at)
+            #       starts at; a refused one's too, not the sending PC's: owner, 2026-12-15, order 5378)
             row["fair"] = round(lp, 1)
             row["expected_profit"] = round(pricing.profit(lp, each, int(row["units"] or 1)))
+        if why:
+            return lows, why
     LOWS.take(now, row["seller_id"], row["seller"], key, each)
     return lows, None
 
@@ -5429,7 +5429,8 @@ def _load_json(path):
 
 
 def buyers_api(url):
-    """GET /api/buyers?hours= (the tab, with the market's edge) and /api/buyers/chart?order= (an order's chart)."""
+    """GET /api/buyers?hours= (the tab, with the market's edge) and /api/buyers/chart?order= (or ?offer=, ?item=&serial=:
+    which chart a row opens, buyers.chart)."""
     q = parse_qs(url.query)
     db = _ops_ro()
     try:
@@ -5441,13 +5442,15 @@ def buyers_api(url):
                 if offer is not None:
                     edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
                     try:
-                        out = buyers.chart(db, central, review_server.FAIR, table, None, lambda i: i in _equip_ids(),
-                                           edge=edge, offer=offer)
+                        out = buyers.chart(db, central, table, None, lambda i: i in _equip_ids(), edge=edge, offer=offer)
                     finally:
                         edge.close()
                     return out or {"error": "no such listing"}
+                if "item" in q:   # (a Realized profit row: its item and the sold copy's serial key)
+                    return buyers.chart(db, central, table, None, lambda i: i in _equip_ids(), item=int(q["item"][0]),
+                                        serial=q.get("serial", [None])[0]) or {"error": "no such item"}
                 oid = int(q.get("order", ["0"])[0])
-                out = buyers.chart(db, central, review_server.FAIR, table, oid, lambda i: i in _equip_ids())
+                out = buyers.chart(db, central, table, oid, lambda i: i in _equip_ids())
                 if out is None:
                     return {"error": "no such order"}
                 # (its screenshots, a miss's: buyer.miss_shot, sent by the buyer PC as failure shots)
@@ -5459,7 +5462,7 @@ def buyers_api(url):
             finally:
                 central.close()
         hours = float(q.get("hours", ["12"])[0])
-        hours = min(max(hours, 1.0), 24 * 7) if math.isfinite(hours) else 12.0
+        hours = min(max(hours, 1.0), 24.0) if math.isfinite(hours) else 12.0   # (24 h at most: the tab has no 7 d since 2026-12-15)
         fairs = _feed_fair()
         central = _central_ro()   # (held equipment at its copy's fair now: its order's copy on the buyers' table)
         try:

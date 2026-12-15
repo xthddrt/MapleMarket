@@ -18,12 +18,15 @@
   header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
            padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
-  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+  .tabs button, .tabs a, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
                        border-radius: 6px; cursor: pointer; font: inherit; }
-  .tabs button.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .tabs button.on, .tabs a.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .tabs a { display: inline-block; text-decoration: none; } .tabs a[hidden] { display: none; }
   .spacer { flex: 1; }
   .muted { color: var(--muted); }
   main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  body.embed header { display: none; } body.embed main { padding: 0 4px; max-width: none; }   /* ?embed: the Buyers tab's rows */
+  .ehead { font-size: 13px; margin: 0 0 4px; } .ehead a { color: var(--muted); margin-left: 8px; }
   .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -71,7 +74,7 @@
 <body>
 <header>
   <h1>MapleStory Market</h1>
-  <div class="tabs"><button data-lists hidden onclick="location.href='/sales'">Sales</button><button data-lists hidden onclick="location.href='/sales#quotes'">Quotes</button><button class="on">Fair price</button><button onclick="location.href='/variants'">Variants</button><button data-retired hidden onclick="location.href='/deviation'">Deviation</button><button data-retired hidden onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button onclick="location.href='/buyers'">Buyers</button></div>
+  <div class="tabs"><a data-lists hidden href="/sales">Sales</a><a data-lists hidden href="/sales#quotes">Quotes</a><button class="on">Fair price</button><a href="/variants">Variants</a><a data-retired hidden href="/deviation">Deviation</a><a data-retired hidden href="/equip-deviation">Equipment</a><a href="/pcs">PCs</a><a href="/buyers">Buyers</a></div>
   <div class="spacer"></div>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
@@ -121,7 +124,30 @@ const COLS = [
 ];
 const FOOT = {sales_24h: fmt, units_24h: fmt, mesos_24h: fmt, sales: fmt};
 
+const legend = () => `<div class="legend">
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
+      <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair${S.meta.fair_model ? " " + esc(S.meta.fair_model) : ""} ±1σ</span>
+      <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
+    </div>`;
+// ?embed#key=: one item's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner,
+// 2026-12-15: "i want it to just be the actual fair plot or variant plot for the 7 days")
+async function embed() {
+  document.body.classList.add("embed");
+  S.h = 260; S.range = 7;
+  S.meta = {generated_ms: Infinity, snapshot_ms: Date.now()};   // (no list: fetchItem never reloads one)
+  const key = decodeURIComponent(location.hash.replace(/^#key=/, ""));
+  let d;
+  try { d = S.item = salesDots(await fetchItem(API, key, 7)); }
+  catch (e) { $("#main").innerHTML = `<p class="flag">Couldn't load the chart of ${esc(key)}: ${esc(e.message)}.</p>`; return; }
+  setWindow(d);
+  const now = d.fair.length ? d.fair[d.fair.length - 1][1] : null, n = d.s.filter(p => p[0] >= S.meta.window_ms[0]).length;
+  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name || key)}</b> <span class="muted">fair now</span> <b>${each(now)}</b> <span class="muted">· ${fmt(n)} sales in 7 days</span>
+    <a href="/fair#key=${encodeURIComponent(key)}" target="_blank">open in Fair price ↗</a></div><div class="chartwrap" id="chart"></div>${legend()}`;
+  drawChart(d);
+}
 async function start() {
+  if (new URLSearchParams(location.search).has("embed")) return embed();
   try { const d = await getJSON(`${API}/items`); S.meta = d.meta; S.items = d.items; }
   catch (e) {
     $("#main").innerHTML = e.status === 404
@@ -282,12 +308,7 @@ async function showItem(key) {
       ${st("Median sale 24 h", each(r.med_24h))}${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}${st("First seen", when(r.first_seen))}
     </div>
     <div class="chartwrap" id="chart"></div>
-    <div class="legend">
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
-      <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair ${esc(S.meta.fair_model)} ±1σ</span>
-      <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
-    </div>
+    ${legend()}
     ${salesTable(d)}${timedTable(d)}`;
   RANGES.forEach(([, v], i) => $("#rg" + i).onclick = () => { S.range = v; showItem(key); });
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };

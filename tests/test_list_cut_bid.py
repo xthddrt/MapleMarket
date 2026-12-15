@@ -131,9 +131,10 @@ checks.append(("_judge_order: a buy at the cut list; the order's fair and profit
 cs.LOWS.add_scan(NOW - 30_000, 78, "Yan", [{"item_id": SCROLL, "price": 96_000, "bundle_size": 1, "sold": 0}])
 order2 = dict(order, price=mid, seller="Eve", seller_id=13, fair=100_000.0)
 lows, refused = cs._judge_order(order2)
-checks.append(("... not a buy at the cut list: refused, the Buyers tab's verdict list_cut; the order as it was sent",
+checks.append(("... not a buy at the cut list: refused, the Buyers tab's verdict list_cut; the order's fair the cut list "
+               "it was judged on, not the sending PC's",
                (refused.startswith(REFUSED), buyers.no_trip(refused), lows["cut"], order2["fair"]),
-               (True, "list_cut", True, 100_000.0)))
+               (True, "list_cut", True, 96_000.0)))
 checks.append(("... the same verdict for a refusal in the words before 2026-12-14",
                buyers.no_trip("skipped: over the bid at our cut list price: 78,400 each, bid 76,800 on our list price 96,000 "
                               "(100,000 before the cut: another seller's offer of 96,000 in the last 30 min)"), "list_cut"))

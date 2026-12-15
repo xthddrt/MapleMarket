@@ -99,7 +99,7 @@ function yRange(q, s, fair, ours, all, log) {
   const pd = (hi - lo) * 0.1; return [Math.max(0, lo - pd), hi + pd];
 }
 function drawChart(d) {
-  const el = $("#chart"), W = Math.max(300, el.clientWidth), H = W < 600 ? 300 : 400;
+  const el = $("#chart"), W = Math.max(300, el.clientWidth), H = S.h || (W < 600 ? 300 : 400);   // (S.h: an embed's own)
   const M = {l: 50, r: 10, t: 10, b: 26}, pw = W - M.l - M.r, ph = H - M.t - M.b;
   const [w0, w1] = S.meta.window_ms, x0 = S.ctx ? S.meta.context_ms : w0, x1 = w1 + (w1 - x0) * 0.01;
   const inX = t => t >= x0 && t <= x1;

@@ -2,7 +2,7 @@
 seller accounts (status, mesos, holdings, hours online and with real input), every buy order with its packet verdict
 (buyer_report.py on each buyer PC), our flips' realized profit, and the market's edge against ours. Served by
 central_server.py (/buyers, /api/buyers, /api/buyers/chart, POST /api/buyers/report, /api/buyers/todo). Standard library
-plus pricing, equip_feed, trade_items and fair_item.
+plus pricing, equip_feed and trade_items.
 
 Market edge (owner: "every single shop and offer and sale we saw, if it was something that we would have bought, it is
 recorded ... with profits assuming it sold at what we would have listed it for"): the scraper judges every slot of a
@@ -84,9 +84,13 @@ def no_trip(result):
         return "too_old"
     if r.startswith("skipped: over the line"):   # (the server's low-offer line: central_server._judge_order)
         return "over_line"
-    if r.startswith(("skipped: not a buy at our list price", "skipped: over the bid at our cut list")):
-        return "list_cut"   # (the server's own ask of the buy rule at the price our store would list at, the cut
-        #                     included: central_server._rule; the second wording: before 2026-12-14)
+    if r.startswith("skipped: over the bid at our cut list") or (
+            r.startswith("skipped: not a buy at our list price") and "before the cut" in r):
+        return "list_cut"   # (the server's own ask of the buy rule refused it at a list price another seller's offer of
+        #                     the last 60 min cut: central_server._rule; the first wording: before 2026-12-14)
+    if r.startswith("skipped: not a buy at our list price"):
+        return "refused"    # (the server's buy rule refused what the sending PC took for a buy, no cut in it: a PC on
+        #                     older code; owner, 2026-12-15, order 5378 in Low 60m with a 60-min low over its price)
     if r.startswith("skipped") or "passed" in r or "login" in r or "declined" in r:
         return "not_tried"
     return None
@@ -257,8 +261,8 @@ def _skey(serial):
 def lots_of(buys, sales, outs=(), opens=None):
     """Every unit bought followed to its sale: each store sale unit matched to the oldest unsold unit bought of its item
     (one in the store before one in the tabs). -> (flips [{item_id, name, bought_at, sold_at, units, paid, sold_each, net,
-    profit, held_h, listed_s}], held lots {item_id: [[bought_at, units, paid each, fair, listed s, in the store since or
-    None, the copy's serial or None], ...]}, oldest first).
+    profit, held_h, listed_s, serial (the copy's key or None)}], held lots {item_id: [[bought_at, units, paid each, fair,
+    listed s, in the store since or None, the copy's serial or None], ...]}, oldest first).
     A sale with the copy's serial (equipment: the game server's own word on which copy sold; store_policy) is that
     copy's (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999: a 12-01 copy gone with
     no sale logged had pushed every later sale one copy back; that sale was a 9,000 copy's, the 560k copy sold at
@@ -331,7 +335,8 @@ def lots_of(buys, sales, outs=(), opens=None):
                 flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(x[0]), "sold_at": iso(t),
                               "units": take, "paid": x[2], "sold_each": sold_each, "net": net_each,
                               "profit": round((net_each - x[2]) * take), "held_h": round((t - x[0]) / 3600, 1),
-                              "listed_s": x[4] + (max(0.0, t - x[5]) if x[5] is not None else 0.0)})
+                              "listed_s": x[4] + (max(0.0, t - x[5]) if x[5] is not None else 0.0),
+                              "serial": x[6] or sk})   # (the copy's serial key: its row's chart, the variant's)
             x[1] -= take
             units -= take
             if not x[1]:
@@ -952,53 +957,38 @@ def order_copy_fair(ops, central, table, order_id):
         return None
 
 
-def chart(ops, central, fair_dir, table, order_id, is_equip, edge=None, offer=None):
-    """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows): the last 7
-    days of its item: the fair line and its sales (no quote points; equipment: only the copies with the same stats, and
-    their fair now). {name, fair: [[t ms, fair]], sales: [[t ms, each, units]], order: {at, price, fair}, note}; an
-    equipment copy also "copy": its stats, base and slots left (copy_detail; None: not read)."""
-    import equip_feed
-    import fair_item
+def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=None, serial=None):
+    """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows; or ?item=
+    &serial=, a Realized profit row: its item and the sold copy's serial key): the chart a row opens, the Fair tab's 7
+    days of its item or the Variants tab's of an equipment copy's variant, drawn by those tabs themselves (owner,
+    2026-12-15: "i want it to just be the actual fair plot or variant plot for the 7 days ... you can retire the existing
+    visualization"). {name, chart: ["fair", item key] or ["variants", variant key], note}; an equipment copy also
+    "copy": its stats, base and slots left (copy_detail; None: not read). None: no such order or listing."""
+    seller = None
     if offer is not None:
-        r = edge.execute("SELECT item_id, name, each, fair, first_seen, seller, key FROM offers WHERE key = ?",
-                         (offer,)).fetchone()
-        o = r and (r[0], r[1], r[2], 1, r[3], r[4], r[6].rsplit("|", 1)[1], r[5])   # (its serial: the key's last part)
+        r = edge.execute("SELECT item_id, name, key, seller FROM offers WHERE key = ?", (offer,)).fetchone()
+        if r is None:
+            return None
+        iid, name, serial, seller = r[0], r[1], r[2].rsplit("|", 1)[1], r[3]   # (its serial: the key's last part)
+    elif item is not None:   # (a copy we sold: its full serial from the order we bought it by, if one was sent)
+        iid, name = int(item), None
+        sk, serial = _skey(serial), None
+        for s, nm in ops.execute("SELECT serial, item_name FROM buy_orders WHERE item_id = ? AND serial IS NOT NULL", (iid,)):
+            if sk and _skey(s) == sk:
+                serial, name = s, nm
     else:
-        o = ops.execute("SELECT item_id, item_name, price, bundle_size, fair, created_at, serial, seller FROM buy_orders "
-                        "WHERE id = ?", (int(order_id),)).fetchone()
-    if o is None:
-        return None
-    iid, name, price, bundle, fair, at, serial, seller = o
-    now_ms = time.time() * 1000
-    lo_ms = now_ms - 7 * 86_400_000
-    out = {"name": name, "order": {"at": utc(at) * 1000, "price": price / max(bundle or 1, 1), "fair": fair},
-           "fair": [], "sales": [], "note": None}
+        r = ops.execute("SELECT item_id, item_name, serial, seller FROM buy_orders WHERE id = ?", (int(order_id),)).fetchone()
+        if r is None:
+            return None
+        iid, name, serial, seller = r
+    out = {"name": name, "chart": ["fair", str(iid)], "note": None}
     if is_equip(iid):
         out["copy"] = copy_detail(central, iid, serial)
-        key, sell = copy_now(central, table, iid, serial, seller)
+        key, _ = copy_now(central, table, iid, serial, seller)
         if key is None:
-            out["note"] = "its copy's stats aren't known: no identical copies to show"
-            return out
-        for seen, each, b, qty, st in central.execute(
-                "SELECT seen_at, unit_price, bundle_size, quantity, stats FROM sales WHERE item_name = ? AND "
-                "julianday(seen_at) >= julianday('now') - 7", (name,)):
-            try:
-                same = st and equip_feed.copy_key(json.loads(st)) == key
-            except (ValueError, TypeError):
-                same = False
-            if same:
-                out["sales"].append([utc(seen) * 1000, each / max(b or 1, 1), qty or 1])
-        if sell:
-            out["fair"] = [[lo_ms, sell], [now_ms, sell]]
-        out["note"] = f"{len(out['sales'])} sales of copies with the same stats in 7 days; the line: their fair now"
-        return out
-    d = fair_item.assemble(fair_dir, str(iid))
-    if d is None:
-        out["note"] = "no fair history for this item"
-        return out
-    fair_item.trim(d, lo_ms)
-    out["fair"] = [[p[0], p[1]] for p in d["fair"] if p[1] is not None]
-    out["sales"] = [[r[0], r[3], r[4]] for r in d["sales"] if r[3] is not None]
+            out["note"] = "its copy's stats aren't known: the item's own chart, every copy"
+        else:
+            out["chart"] = ["variants", f"{iid}|{key}"]
     return out
 
 
