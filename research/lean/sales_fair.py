@@ -509,7 +509,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      # the formula's four numbers, and the sales median's share of the fair
                      "s_med": rnd(10 ** g["S"], 6), "s_n": rnd(ns, 3), "q_med": rnd(10 ** q[0], 6) if q else None,
                      "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn) if q else 1.0, 3),
-                     # the chance it sells (pricing.chance, every kind: OWNER_DECISIONS 222): the sales N as of the
+                     # the chance it sells (pricing.chance, every kind: OWNER_DECISIONS 223): the sales N as of the
                      # newest sale and the quotes N as of the newest quote, not faded to now (as an equipment copy's:
                      # flat between sales, so the bid doesn't slide down hour by hour)
                      "chance": rnd(P.chance(g["N"], q[1] if q else 0.0), 6),

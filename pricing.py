@@ -1,7 +1,7 @@
 """THE PRICES. Every item goes through the same five steps; a kind differs only in its numbers, and every such number is
 in one table, KINDS (owner, 2026-12-14: "i want to try to simplify the logic as there are alot of moving parts and each
 category is slightly different ... consolidation that makes sense and logically is correct while maintaining maximum
-simplicity"; OWNER_DECISIONS 217; research/pricing_review).
+simplicity"; OWNER_DECISIONS 218; research/pricing_review).
 
   1. fair         fair()        the lower of the sales median and the quote median over the kind's premium; NX: the blend
                                 of the two (fair_formula.py holds the medians, the two formulas and the premiums). The
@@ -119,11 +119,11 @@ def blend(k, s, ns, q, nq):
 
 # THE CHANCE IT SELLS, every kind (owner, 2026-12-13, equipment: "Sales N + quotes N, N/(N+1)"; 2026-12-14: "I think we
 # need to toggle the N/N+a, where N = new sales N + Quotes N/20"; every kind since that night, "Yes, all kinds", after
-# "chance is not just 1 its just close to 1 for items right"; OWNER_DECISIONS 222): N the sales N as of the newest sale
+# "chance is not just 1 its just close to 1 for items right"; OWNER_DECISIONS 223): N the sales N as of the newest sale
 # plus the quotes N as of the newest quote at the fair's weight (fair_formula.Q_SAY, twenty quotes a sale), both halving
 # every day. An item's: the Fair table's "chance" (research/lean/sales_fair), carried by the feed row (row_chance); an
 # equipment copy's: its identical copies' (equip_feed.price)
-CHANCE_A = 0.1     # (owner, 2026-12-14: "lets do a = 0.1"; OWNER_DECISIONS 220)
+CHANCE_A = 0.1     # (owner, 2026-12-14: "lets do a = 0.1"; OWNER_DECISIONS 221)
 
 
 def chance(ns, nq):
@@ -137,7 +137,7 @@ def bargain(k, list_price, chance=1.0):
     cheapest other offer, the store's 3-hour price-down): our buy level on that list price, cap x the list price x the
     chance it sells, every kind alike. The bid's cap line, its minimum profit left out: an offer
     that cheap is a giveaway whether or not it pays us a trip (owner, 2026-12-14: "it should again bargain line fully
-    reflect our buy levels"; OWNER_DECISIONS 221; until then equipment's was the higher of our bid and 0.42 x the list
+    reflect our buy levels"; OWNER_DECISIONS 222; until then equipment's was the higher of our bid and 0.42 x the list
     price x chance, the old S-curve's floor). On the list price as it is, not capped at fair (step 2's line)."""
     return KINDS[k]["cap"] * (list_price or 0.0) * chance
 
@@ -241,7 +241,7 @@ def bid_on(list_price, fair=None):
     """The price step 4 bids on: our list price, never over fair (the formula's fair of step 1, or the feed row's
     "fair", which is no higher; None: our list price). Step 2's blend lifts the list fair over fair, and with it what
     our store lists at, never what we pay (owner, 2026-12-14: "our buy trigger is based off of lower of sales and
-    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 218).
+    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 219).
     The credible low and the list cut still lower it with the list price, as before."""
     return fair if fair and list_price and fair < list_price else list_price
 

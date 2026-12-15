@@ -267,20 +267,20 @@ Everything is under `research/` (code and notes in git; caches, pickles, exports
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
-**THE PRICES (2026-12-14, OWNER_DECISIONS 217-222): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
+**THE PRICES (2026-12-14, OWNER_DECISIONS 218-223): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
 blend of the sales median and the quote median over its kind's premium (OWNER_DECISIONS 215, 216); what we buy on and
 list at is the lower of the two medians (NX: the blend). Every item goes through the same five steps (fair,
 list fair, list price, bid, buy line); every number that differs by kind is one row of `pricing.KINDS`. The bid of every
 kind is the lower of cap x our list price x the chance it sells and what leaves the kind's minimum profit
 after the fee (the cap 0.80 for every kind; the chance N / (N + 0.1), N = sales N + quotes N / 20, every kind;
-OWNER_DECISIONS 220, 222), on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. Another
+OWNER_DECISIONS 221, 223), on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. Another
 seller's offer at or under our buy level (cap x our list price x chance) is a bargain, no price to go by: not in the
-credible low, the cheapest other offer or the 3-hour price-down (the buy line counts every offer; OWNER_DECISIONS 221). The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
+credible low, the cheapest other offer or the 3-hour price-down (the buy line counts every offer; OWNER_DECISIONS 222). The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
 (`buyer.order_units`) ask the same functions; the store lists at steps 2 and 3 (`store.plan`). Tests:
 `tests/test_pricing.py`. What follows in this section is the history that led there: `buy_rule.py`, `list_rule.py` and
 every S-curve are gone (git has them).
 
-**The Deviation tab's S-curve (2026-11-19 to 2026-12-14; removed, OWNER_DECISIONS 217)**: a bid ÷ fair that rises smoothly with fair, per
+**The Deviation tab's S-curve (2026-11-19 to 2026-12-14; removed, OWNER_DECISIONS 218)**: a bid ÷ fair that rises smoothly with fair, per
 kind (stackable / non-stackable), fitted to the cheapest 1% of mesos of the items we trade. The tab's **Refit** button
 fits it again on the newest data, through a watcher on the refit PC (`research/optimize/refit_watch.py`, which must be
 running); by hand: `.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png`.

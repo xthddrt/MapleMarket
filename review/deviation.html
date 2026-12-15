@@ -155,7 +155,7 @@ function storePrice(p) {
   return step === 1 ? Math.max(1, p) : Math.floor((p + 1) / step) * step - 1;
 }
 // pricing.bid: the most the rule pays for one unit of a kind K ({cap, min_profit}) our store would list at listPrice:
-// the lower of cap x list price x the chance it sells (the row's, the Fair table's now; OWNER_DECISIONS 222) and what
+// the lower of cap x list price x the chance it sells (the row's, the Fair table's now; OWNER_DECISIONS 223) and what
 // leaves the minimum profit at our store's price after the fee, both on the list price x share (a new item's: the row's
 // cut, pricing.new_share); 0: never a buy
 function bidOf(K, listPrice, share = 1, chance = 1) {

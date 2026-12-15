@@ -129,7 +129,7 @@ def items(db, buy, kinds=None):
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
                         "sales_24h": r.get("sales_24h"), "kind": kind, "pkind": kinds.get(iid, UNKNOWN_KIND),
-                        # (the chance it sells, the table's now: the bid x it, OWNER_DECISIONS 222; not as of each
+                        # (the chance it sells, the table's now: the bid x it, OWNER_DECISIONS 223; not as of each
                         #  offer's moment, which the Fair tab's line doesn't keep)
                         "chance": r.get("chance"),
                         # (a new item's first sale, as the pricing feed's first_seen_ms: pricing.new_share cuts by it)

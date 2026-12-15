@@ -3,7 +3,7 @@ only the new sales and scans end where one run over all of them ends; a shop rea
 quotes (a shop session's first scan, our own stores' left out) pull the fair by the formula; an earlier model's state is
 never read on; an equipment group in the buyer's table has
 its sales and its copies' listings (the cheapest unsold copy until it is seen sold, for the store's price-down, never
-the bid since 2026-12-09, nor the price to sell at since 2026-12-14: OWNER_DECISIONS 217), and equip_feed.price prices
+the bid since 2026-12-09, nor the price to sell at since 2026-12-14: OWNER_DECISIONS 218), and equip_feed.price prices
 from it (its bid: pricing.bid on its list fair and its chance). Made-up sales in a temp folder; ends with "FAILURES: n".
 
     python tests/test_sales_fair.py
@@ -163,7 +163,7 @@ checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sa
                table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
 
 # the buyer's table: a group's listings. The cheapest copy unsold is kept for the store's price-down: it caps neither the
-# bid nor (since 2026-12-14, OWNER_DECISIONS 217: under 10 sales it did) the price to sell at; our own store's copy is a
+# bid nor (since 2026-12-14, OWNER_DECISIONS 218: under 10 sales it did) the price to sell at; our own store's copy is a
 # live ask, never an unsold copy to price down to; a copy seen sold leaves
 db4 = make_db(os.path.join(TMP, "f.db"))
 OURS = sorted(SF.trade_items.OUR_SELLERS)[0]
@@ -221,13 +221,13 @@ g6 = grp6()
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
 checks.append(("...440,000 with 470,000 within 15%: the credible low; it and the cheapest copy over the formula's fair "
                "(431,193): the list fair the blend, under the credible low (OWNER_DECISIONS 207); the bid never over the "
-               "formula's fair (OWNER_DECISIONS 218): the lower of 0.80 x 431,193 x chance and what leaves 80,000, the bid "
+               "formula's fair (OWNER_DECISIONS 219): the lower of 0.80 x 431,193 x chance and what leaves 80,000, the bid "
                "without the credible low",
                (g6.get("cl"), round(f6["fair"]), round(p6["fair"]), p6["fair_formula"] == f6["fair"],
                 abs(p6["bid"] - P.bid("Equipment", p6["fair_formula"], p6["chance"])) < 1e-6, p6["bid"] == f6["bid"]),
                (440_000, 431_193, 440_000, True, True, True)))
 checks.append(("...the price to sell at is that list fair with under 10 sales too: the copy listed at 435,000, the cheapest "
-               "over the bargain line, no longer lowers it (OWNER_DECISIONS 217); it stays the cheapest ask over our line (c1b)",
+               "over the bargain line, no longer lowers it (OWNER_DECISIONS 218); it stays the cheapest ask over our line (c1b)",
                (p6["n"], round(p6["sell"]), p6["sell"] == p6["fair"], p6["c1b"]), (5, 440_000, True, 435_000)))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
@@ -246,7 +246,7 @@ checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"],
                (3, 150, 3, 4)))
 checks.append(("...the fair: the blend of S and Q / premium", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - w5) < 2e-3),
                (True, True)))
-checks.append(("...the chance it sells (pricing.chance, every kind: OWNER_DECISIONS 222): N 4 sales + 3 quotes / 20, "
+checks.append(("...the chance it sells (pricing.chance, every kind: OWNER_DECISIONS 223): N 4 sales + 3 quotes / 20, "
                "N / (N + 0.1), on the N as of the newest sale and quote (never under the table's N as of now)",
                (abs(row["chance"] - P.chance(4, 3)) < 1e-3, row["chance"] >= P.chance(row["s_n"], row["q_n"]) - 1e-9),
                (True, True)))

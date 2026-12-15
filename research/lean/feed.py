@@ -85,7 +85,7 @@ def build(db, st, fair_out):
             # once every PC is past it
             "sigma_log10": fair.rnd(math.log10(1 + r["sigma_pct"] / 100), 4), "stock_cap": None, "sell_at": fair.rnd(f, 6),
             # the chance it sells (pricing.row_chance: the bid and the bargain line x it, every kind; OWNER_DECISIONS
-            # 222): the table's, as of the newest sale and quote; a table from before it: on its N as of now
+            # 223): the table's, as of the newest sale and quote; a table from before it: on its N as of now
             "chance": fair.rnd(chance, 6) if chance is not None else None,
             "buy_limit": fair.rnd(pricing.bid(pricing.kind(group), f, 1.0 if chance is None else chance), 6),
             "s_n": r.get("s_n")})

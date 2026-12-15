@@ -1,6 +1,6 @@
 """store.listed_spans and store.listed_hours (owner, 2026-12-07: the equipment cut by listed time, 6 h; 3 h since
 2026-12-09): the hours an item stood in our store since a buy, from the Buyers tab's spans; a copy's clock runs from its
-own buy (owner, 2026-12-14, OWNER_DECISIONS 217; the item's latest buy for every copy until then). Offline: the spans
+own buy (owner, 2026-12-14, OWNER_DECISIONS 218; the item's latest buy for every copy until then). Offline: the spans
 faked.
 
     python tests/test_equip_listed_cut.py      ends with FAILURES: n

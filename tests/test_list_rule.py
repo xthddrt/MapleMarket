@@ -1,7 +1,7 @@
 """The stores' list price, pricing.py's step 3 (pricing.cut, list_rule.py until 2026-12-14; owner, 2026-12-09, late:
 "you list at fair. so no more list above fair to the lowest offer thing. just sell at fair. OR if there is offer in the
 last 30min less than fair, sell at fair * .975"; OWNER_DECISIONS 118; the last 60 minutes since 2026-12-14: "lets do
-60min for everything", OWNER_DECISIONS 217): the cut and its edges, store.plan's price with the server's numbers (lows;
+60min for everything", OWNER_DECISIONS 218): the cut and its edges, store.plan's price with the server's numbers (lows;
 without them no cut), by the feed row's kind (NX never), equipment by its identical copies, what the store asks the
 server (store.list_lows, store.plan_now) through the server's real store (low_offers.Store), and the set-up's record.
 Steely is sold again with no rule of its own (owner, 2026-12-09: "ok lets remove steelies from our no trade list";

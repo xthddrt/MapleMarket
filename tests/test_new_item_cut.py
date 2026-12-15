@@ -3,7 +3,7 @@
 part and a slow part worked out at each check, equipment too ("no i want a nice fit for all, for equipments too so it
 can increment by the hour"), every cut gone 5 days after the item's first sale with no step on the way; an item the
 feed gives no first sight for, stars and bullets decided by the plain list price. One classifier since 2026-12-14
-(pricing.GROUP_KIND, OWNER_DECISIONS 217): a pet, an NX stackable and a row without a group take NX's cut, a Setup item
+(pricing.GROUP_KIND, OWNER_DECISIONS 218): a pet, an NX stackable and a row without a group take NX's cut, a Setup item
 Etc's (they took none before).
 Run: python tests/test_new_item_cut.py"""
 import os

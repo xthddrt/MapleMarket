@@ -141,7 +141,7 @@ _g["a"][0] = [96_000, "f", "06"]
 _got.append(round(_fair_of(1002000, _copy, 4)))
 # our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
 # is no offer to price this one by. (Its 85,000 is a price to go by for anyone else's: over the bargain line, our buy
-# level 0.80 x fair 100,000 x chance 3 / (3 + 0.1) = 77,419: pricing.bargain, OWNER_DECISIONS 221)
+# level 0.80 x fair 100,000 x chance 3 / (3 + 0.1) = 77,419: pricing.bargain, OWNER_DECISIONS 222)
 _g["a"], _g["w"] = [[85_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
 _rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
 _g["a"][0][0] = 77_000
@@ -231,7 +231,7 @@ checks.append(("store.plan: the 3 held at their own buys' cost, 35,000 each", (c
 store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
-# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 217)
+# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 218)
 checks.append(("fair, rounded down", store.sell_price(47_682), 47_599))
 # (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
 # 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair

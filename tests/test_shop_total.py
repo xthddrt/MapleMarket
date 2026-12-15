@@ -1,5 +1,5 @@
 """The shop-total rule is REMOVED (owner, 2026-12-13: "lets remove the shop total buy trigger rule"; OWNER_DECISIONS
-201; its code, buy_rule.SHOP_MIN and SHOP_SHARE and the order purpose "shop", deleted 2026-12-14, OWNER_DECISIONS 217):
+201; its code, buy_rule.SHOP_MIN and SHOP_SHARE and the order purpose "shop", deleted 2026-12-14, OWNER_DECISIONS 218):
 no offer under its kind's whole minimum a unit (pricing.KINDS's min_profit) is bought for its shop's total, and a
 "shop" order from a PC on older code is an order like any other: the whole minimum too. It was decision 165
 (2026-12-10): offers at half the minimum a unit bought when the shop's together came to 50,000. Offline:

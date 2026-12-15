@@ -1182,7 +1182,7 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
         f, k = r.get("fair"), pricing.kind_of(r)
         if f and r.get("item_id") is not None and k != "Equipment" and pricing.KINDS[k]["offers"] is not None:
             iid = int(r["item_id"])
-            over = pricing.bargain(k, f, pricing.row_chance(r))   # (our buy level on the formula's fair: OWNER_DECISIONS 221, 222)
+            over = pricing.bargain(k, f, pricing.row_chance(r))   # (our buy level on the formula's fair: OWNER_DECISIONS 222, 223)
             cl = credible(str(iid), now_ms, over)   # (the last pricing.OFFERS_MIN minutes: every item kind's window)
             lf = pricing.list_fair(k, f, r.get("blend"), cl,
                                    cheapest(str(iid), now_ms, over) if cl is not None and cl >= f and r.get("blend") else None)

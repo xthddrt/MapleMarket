@@ -4,7 +4,7 @@ Mushmom Spore, Ancient Scroll, Scroll Crafting Catalyst, Armor Crafting Catalyst
 Crafting Catalyst, One-Handed Weapon Crafting Catalyst. So only those items are traded and included, everything else
 isn't"), end to end and offline: the buy list (trade_items.is_etc, buy_ids), their rule (pricing.py's kinds "Etc" and
 "Use": cap 0.80, 20,000 a unit, 5 sales; their own S-curve, buy_rule.S_CURVE_ETC, went with every curve on 2026-12-14,
-OWNER_DECISIONS 217), the scraper's buy order (buyer.on_page), the money account's check of it (buyer.order_units), our
+OWNER_DECISIONS 218), the scraper's buy order (buyer.on_page), the money account's check of it (buyer.order_units), our
 store listing what it bought (store.plan, never the NPC), and the Deviation tab (export_deviation's kind "E", the rule's
 numbers, the page).
 Reads this PC's market.db (the game's item table). No game, no network.
@@ -56,7 +56,7 @@ check("is_etc: an id or its text yes, Iron Ore too (on the not-traded list: not_
       (TI.is_etc(SPORE), TI.is_etc(str(SPORE)), TI.is_etc(ORE), TI.not_traded(ORE), TI.is_etc(SCROLL), TI.is_etc(None)),
       (True, True, True, True, False, False))
 
-# ---- the rule: no curve of their own since 2026-12-14 (pricing.py, OWNER_DECISIONS 217; the Etc S-curve of 2026-11-30
+# ---- the rule: no curve of their own since 2026-12-14 (pricing.py, OWNER_DECISIONS 218; the Etc S-curve of 2026-11-30
 #      and its refits: git, buy_rule.py). An Etc or Use item is bid as a scroll is: the lower of 0.80 x our list price and
 #      what leaves 20,000 a unit after the fee, once 5 of its sales are known
 check("an Etc item's and a Use item's numbers: cap 0.80, 20,000 a unit, 5 sales, as a scroll's",
