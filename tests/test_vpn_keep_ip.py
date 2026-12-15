@@ -50,4 +50,37 @@ loop = re.search(r"^connect\).*?;;\n(?=\S)", VPN, re.S | re.M).group(0)
 check("a new IP: once more for a known one", '[ "$known_tries" -lt "$KNOWN_TRIES" ] && fast_enough "$ip"' in loop, True)
 check("not on a display with no IPs yet", '[ -n "$mine" ] && ! grep -qxF "$ip" <<< "$mine"' in loop, True)
 
+# a saved connection another live tunnel is on is never resumed (linux-B, 2026-12-15 12:00: mm7 and mm8 on one connection)
+helpers = re.search(r"^other_live\(\) \{.*?^ip_in_use\(\) \{[^\n]*\n", VPN, re.S | re.M).group(0)
+check("connect: saved_in_use before resume", "! { saved_in_use &&" in loop and loop.index("saved_in_use") < loop.index("ip=$(resume"), True)
+check("connect: ip_in_use after resume", '! { ip_in_use "$ip" &&' in loop, True)
+
+
+def in_use(live, mine, ip=""):
+    """saved_in_use (no ip) or ip_in_use (ip) on a fake /root: live = {namespace: (key, exit_ip, history_ip)} up now."""
+    with tempfile.TemporaryDirectory() as d:
+        def write(ns, key, eip, hist):
+            os.makedirs(f"{d}/mystvpn-{ns}/mystvpn", exist_ok=True)
+            open(f"{d}/mystvpn-{ns}/mystvpn/session.json", "w").write(f'{{"public_key": "{key}", "exit_ip": "{eip}"}}')
+            if hist:
+                open(f"{d}/mystvpn-{ns}/exit-history", "w").write(f"1 {hist} CA quebec\n")
+        for ns, v in live.items():
+            write(ns, *v)
+        write("mm8", *mine)
+        write("mm6", "K6", "9.9.9.9", "")   # (resting: its namespace is down, so never counted)
+        up = " ".join(list(live) + ["mm8"])
+        body = helpers.replace("/root/", d + "/")
+        call = f'ip_in_use "{ip}"' if ip else "saved_in_use"
+        script = (f'ip() {{ [ "$1 $2" = "netns list" ] && printf "%s\\n" {up}; }}\nNS=mm8; CONF={d}/mystvpn-mm8\n'
+                  f'{body}\n{call} && echo yes || echo no\n')
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.strip()
+
+
+check("saved key is mm7's: in use", in_use({"mm7": ("K", "1.1.1.1", "")}, ("K", "2.2.2.2", "")), "yes")
+check("saved IP is mm7's newest exit: in use", in_use({"mm7": ("K7", "3.3.3.3", "174.95.3.110")}, ("K8", "174.95.3.110", "")), "yes")
+check("own key and IP: free", in_use({"mm7": ("K7", "3.3.3.3", "4.4.4.4")}, ("K8", "5.5.5.5", "")), "no")
+check("a resting display's IP doesn't count", in_use({"mm7": ("K7", "3.3.3.3", "")}, ("K8", "9.9.9.9", "")), "no")
+check("resumed onto mm7's exit IP: in use", in_use({"mm7": ("K7", "3.3.3.3", "174.95.3.110")}, ("K8", "5.5.5.5", ""), "174.95.3.110"), "yes")
+check("resumed onto a free IP", in_use({"mm7": ("K7", "3.3.3.3", "174.95.3.110")}, ("K8", "5.5.5.5", ""), "6.6.6.6"), "no")
+
 print(f"FAILURES: {failures}")

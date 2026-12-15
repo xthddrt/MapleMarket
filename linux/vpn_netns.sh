@@ -254,6 +254,27 @@ PY
     mark_wg
     echo "$ip"
 }
+# A saved connection that another live tunnel on this PC is on is never resumed here: one connection in two tunnels breaks
+# both (linux-B, 2026-12-15 12:00: the 04:00 take left mm8's connection held, `down keep`; at 12:00 mm8 got mm6's sign-in,
+# resumed it, and mm7 and mm8 were both on 174.95.3.110, neither reading a room. Owner: "only reuse a saved connection
+# that's free"). other_live: "public_key exit_ip" of every other mm namespace that is up (its session.json, and its newest
+# exit-history IP with key "-": the IP a fresh connect gave it, which session.json doesn't hold).
+other_live() {
+    local d o
+    for d in /root/mystvpn-mm*; do
+        o=${d##*/mystvpn-}; [ "$o" = "$NS" ] && continue
+        ip netns list 2>/dev/null | awk '{print $1}' | grep -qxF "$o" || continue
+        [ -s "$d/mystvpn/session.json" ] && python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s.get("public_key") or "-", s.get("exit_ip") or "-")' "$d/mystvpn/session.json" 2>/dev/null
+        [ -s "$d/exit-history" ] && echo "- $(tail -n1 "$d/exit-history" | awk '{print $2}')"
+    done
+}
+saved_in_use() {   # 0: this display's saved connection (its key or its exit IP) is another live tunnel's
+    local s=$CONF/mystvpn/session.json k ip
+    [ -s "$s" ] || return 1
+    read -r k ip < <(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s.get("public_key") or "-", s.get("exit_ip") or "-")' "$s" 2>/dev/null)
+    other_live | awk -v k="${k:--}" -v ip="${ip:--}" '(k != "-" && $1 == k) || (ip != "-" && $2 == ip) {f=1} END {exit !f}'
+}
+ip_in_use() { other_live | awk -v ip="$1" '$2 == ip {f=1} END {exit !f}'; }   # 0: another live tunnel's exit IP is $1
 # The exit IPs this display's sandbox has run under (owner, 2026-11-21: "save what the last residential vpn was for an account
 # and try that first"; a display is one account): lines "epoch ip country city", newest last, written by `check`.
 HIST=$CONF/exit-history
@@ -360,7 +381,10 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              k=$((k + 1)); [ "$pcity" = - ] && pcity=""
              grep -qxiF "$pcc $pcity" <<< "$unavailable" && continue
              mine=$(hist_ips "$pcc" "$pcity")
-             if [ "$k" -eq 1 ] && ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken" &&
+             if [ "$k" -eq 1 ] &&
+                ! { saved_in_use && echo "$NS: its saved connection is another live tunnel's on this PC: a new one" >&2; } &&
+                ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken" &&
+                ! { ip_in_use "$ip" && echo "$NS: its saved connection came back on exit IP $ip, another live tunnel's on this PC: a new one" >&2; } &&
                 ! { is_bad "$ip" && echo "$NS: its saved connection's exit IP $ip is unreliable (vpn_quality): a new one" >&2; }; then
                  attempts=$((attempts + 1))
                  if reaches; then
