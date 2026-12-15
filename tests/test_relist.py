@@ -89,6 +89,10 @@ branch = src[full_at:setup_at]
 checks.append(("... it takes the file, closes the store, marks its spot, and sets next_store 0 (storage, then a store)",
                all(x in branch for x in ("os.remove(os.path.join(ROOT, RELIST_FULL))", "store.close_store(hwnd)",
                                          "store.keep_last_spot(print)", "next_store = 0.0")), True))
+own = src[src.find("due, sold = store_policy.sell_only_restart(store_since)"):]
+own = own[:own.find("orders.wait(0.3)")]
+checks.append(("a relist the runner does by itself: by way of storage when short of 18 (decision 235), else the quick one",
+               all(x in own for x in ("short = storage_policy.short(hwnd)", 'RELIST_FULL if short else "store_reprice.txt"')), True))
 checks.append(("relist.py and task_runner name the same file", relist.FILES[True] in src, True))
 
 bad = 0

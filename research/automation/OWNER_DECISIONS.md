@@ -2637,3 +2637,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The cuts already taken are counted again at the new size: what has two of them takes its third from a lower price, one
        bigger step at the first relist after this.
      - The runners alone (pricing.CUT_MOST): the server doesn't ask it.
+
+235. **A relist the store does by itself goes to storage first whenever it's short of 18 (2026-12-15 ~05:55 CST, HOME-2;
+     changes 230).** Owner: "given there are so many equipments will illusionist be getting equipments each time to make sure
+     he has 18 to list?", then, told it wasn't (only a set-up from nothing went to storage): "have relists go to storage
+     anytime it's short of 18".
+     - storage_policy.short: what the storage step's take-outs (140, 172, 189) would add, the store's unsold rows counted as
+       held: equipment and star sets under 18, then scrolls, Etc and NX while the 18 slots aren't filled. Over 0: the full
+       relist (storage, a new plan, the same spot tried first). 0: closed and opened again on the spot, as before.
+     - Only the rest of a stack we hold stored is no trip of its own. After a trip that failed, the quick one for 10 minutes.
+     - Shut about 3 minutes 15 with a storage trip, about 1 minute 50 without (the last 5 days: 21 and 120 of them); someone
+       can take the spot meanwhile, then the usual search.
+     - A relist asked for by hand is as before: tools/relist.py quick, --full by way of storage. The runners alone.

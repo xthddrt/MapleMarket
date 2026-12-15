@@ -23,6 +23,8 @@ So, for each of those tabs of this character, counted in slots by the game serve
   - take out only before listing our store: holding under GEAR_MIN equipment and star and bullet sets, those stored,
     the cheapest first, up to GEAR_MIN; then, holding under LIST_MIN in the four tabs together with something stored,
     each tab back up to UP_TO, the lowest unit fair first.
+A relist the runner does by itself (30 minutes up, or 5 sold) goes this way too when the take-outs above would add
+anything to the store (short(); owner, 2026-12-15), else it's closed and opened again on the spot with what the bag holds.
 Items the game won't store (storage.refused) are skipped; a fair not known goes last either way. Every step can be cut
 short by a buy order (stop()), the window closed first; the plan is made again from the game server's data after each
 step.
@@ -400,6 +402,29 @@ def plan(listing, inv=None, fair=None, d=None, listed=()):
         if swaps:
             return "swap", swaps
     return None, []
+
+
+def short(hwnd):
+    """How many items the storage step would take out to fill our standing store's next listing: to_take's "gear" and
+    "tabs" steps, the store's unsold rows counted as held (standing). Over 0, a relist the runner does by itself goes by
+    way of storage (task_runner), not closed and opened again with the inventory alone (owner, 2026-12-15: "have relists go
+    to storage anytime it's short of 18"; OWNER_DECISIONS 235). Only the rest of a stack we hold stored ("rest"): not
+    short. 0 too when it can't be told, or while a failed trip is waited out (RETRY_S): the quick relist then."""
+    import storage
+    try:
+        d, inv = storage.contents(), storage._inventory()
+        if inv is None or not storage.used(d) or time.time() < _RETRY_AT[0]:
+            return 0
+        listed = standing(hwnd)
+        if listed is None or listed == "?":
+            return 0
+        nx = nx_ids()   # (its NX rows no equipment)
+        free = None if not d.get("slots") else d["slots"] - storage.used(d)
+        steps = to_take(inv, d["tabs"], fair_of(), free=free, skip=storage.refused(),
+                        listed=[i for i in listed if int(i) not in nx])
+        return sum(1 for st in steps if st[5] in ("gear", "tabs"))
+    except Exception:   # noqa: BLE001  (never in the way of a relist)
+        return 0
 
 
 def _swap_one(hwnd, d, inv, fair, log):

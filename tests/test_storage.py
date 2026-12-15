@@ -8,6 +8,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -551,6 +552,40 @@ checks.append(("tick, a seller at its start: no store standing: take 12; 12 piec
                "6 standing: take 6; standing, rows not known: no trip (logged)",
                _sd_got, [("take", "=== storage: take 12 "), (None, None), ("take", "=== storage: take 6 ("),
                          (None, "=== storage: a take p")]))
+# short(): a relist the runner does by itself goes by way of storage when the store's next listing is short of 18 and
+# storage can fill it (owner, 2026-12-15: "have relists go to storage anytime it's short of 18"; decision 235)
+_sh_saved = (storage.contents, storage._inventory, sp.fair_of, sp.nx_ids, sp._RETRY_AT[0])
+sp._RETRY_AT[0] = 0.0
+sp.fair_of = lambda feed=None: gfair
+sp.nx_ids = lambda feed=None: set(_sh_nx)
+
+
+def _short(listed, held=_sd_held, kept=_sd_kept, nx=(), slots=50):
+    global _sh_nx
+    _sh_nx = nx
+    storage.contents, storage._inventory = (lambda: {"tabs": kept, "slots": slots}), (lambda: held)
+    sp.standing = lambda hwnd: listed
+    return sp.short(None)
+
+
+checks.append(("short: 6 held, 12 pieces still in our store: 0; one sold: 1; 6 sold: 6; its 12 rows NX pieces: 12",
+               [_short(_sd_store), _short(_sd_store[1:]), _short(_sd_store[6:]), _short(_sd_store[:12], nx=_sd_store[:12])],
+               [0, 1, 6, 12]))
+checks.append(("short: no equipment stored, 10 pieces and 3 scrolls to list, 5 other scrolls stored: 5 of the 5 taken; the rest "
+               "of a stack we hold alone: 0",
+               [_short(_sd_store[8:], kept={"use": [{"item_id": 2040011 + k, "units": 1} for k in range(5)]}),
+                _short(_sd_store, held={**_sd_held, "use": {1: [2040001, 1]}}, kept={"use": [{"item_id": 2040001, "units": 4}]})],
+               [5, 0]))
+_sh = [_short(None), _short("?"), _short(_sd_store[6:], held=None), _short(_sd_store[6:], kept={})]
+sp._RETRY_AT[0] = time.time() + 60
+_sh.append(_short(_sd_store[6:]))
+sp._RETRY_AT[0] = 0.0
+sp.fair_of = lambda feed=None: 1 / 0
+_sh.append(_short(_sd_store[6:]))
+checks.append(("short: 0 (the quick relist) when our store or its rows, or what we hold, aren't known, storage is empty, a "
+               "failed trip is waited out, or it goes wrong", _sh, [0] * 6))
+storage.contents, storage._inventory, sp.fair_of, sp.nx_ids, sp._RETRY_AT[0] = _sh_saved
+sp.standing = _sd_saved
 # a standing store of NX pieces: their ids look like equipment's (1xxxxxx) but they aren't (owner, 2026-12-11: "how come
 # we are just directly selling nx": Brahma's 13 standing NX rows counted as equipment, 6 of 23 stored scroll stacks out)
 _nx = set(_sd_store[:12])

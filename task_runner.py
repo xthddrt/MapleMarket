@@ -908,11 +908,16 @@ try:
                     if due or timed:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD,
                         #                 RELIST_STOOD_S: 30 minutes up, what's due a cut listed at it; owner, 2026-12-15)
                         why = f"{sold} of our store's slots sold" if due else f"our store up for {stood / 60:.0f} min"
-                        print(f"=== {why} and nobody in it for {store_policy.SELL_ONLY_EMPTY_S} s: our store relisted",
-                              flush=True)
+                        # (short of 18 with more in storage: the full relist, by way of storage; owner, 2026-12-15:
+                        #  "have relists go to storage anytime it's short of 18"; OWNER_DECISIONS 235)
+                        import storage_policy
+                        short = storage_policy.short(hwnd)
+                        print(f"=== {why} and nobody in it for {store_policy.SELL_ONLY_EMPTY_S} s: our store relisted" +
+                              (f", {short} to take out of storage first" if short else ""), flush=True)
                         if timed:
                             last_timed = time.time()
-                        with open(os.path.join(ROOT, "store_reprice.txt"), "w", encoding="utf-8") as fh:
+                        with open(os.path.join(ROOT, RELIST_FULL if short else "store_reprice.txt"), "w",
+                                  encoding="utf-8") as fh:
                             fh.write(f"{why}, nobody in it\n")
                 orders.wait(0.3)   # (or less: the moment the poll sees an order)
             except login.GameRestarted:
