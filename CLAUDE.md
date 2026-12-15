@@ -28,6 +28,20 @@ data science libraries".
   `.venv`): `.venv/bin/pip freeze > /tmp/held.txt && .venv/bin/pip install -c /tmp/held.txt pandas==3.1.2 scipy==1.18.1
   matplotlib==3.11.2 statsmodels==0.15.0 scikit-learn==1.10.0`.
 
+## The buy level line goes with the buy rules
+
+Owner, 2026-12-15: "anytime this buy order logic updates we have to update our refresh with it too (no backfill unless i
+say so but atleast going forward)".
+
+- The green line of the Fair and Variants tabs (`buy_level.py`, kept by `level_store.py` after every 15-minute refresh)
+  calls the rules themselves (`pricing.py`, `equip_feed.py`, `low_offers.py`). A number or formula changed there is in the
+  line from the next refresh after the deploy on: nothing more to do.
+- A buy rule added anywhere else (`central_server.py`, a runner) goes into `buy_level.py` (`item_level`, `copy_level`) in
+  the same change, its file into `level_store.RULES`. Run `tests/test_buy_level.py`: it holds the line against the
+  server's own yes or no to an order.
+- Never draw the past again by new rules (`level_store.py --again`) unless the owner says so. A new shape of the replay's
+  saved state needs `level_store.STATE` raised: the points drawn so far stay.
+
 ## Displays: one account each, for good
 
 Owner, 2026-12-10: "its for a new account so by the guideline for wayland sanboxes they should all be unique for all

@@ -7,8 +7,8 @@ No rule lives here: the numbers are pricing.py's (steps 1 to 5) and equip_feed.p
   item_level     an item now, from its row of the feed (its fair after step 2) and the lowest other offer of the last hour
   copy_level     an equipment copy now, from equip_feed.price's numbers
   feed_row       step 2 on a row of the formula's feed (the server's live feed, central_server.feed_cl, is made with it)
-  history        the past: the sales and offers of the thing read again from the server's database in time order, and the
-                 level worked out at each step on what was known then: the sales and quote medians and their N
+  replay         the past: the sales and offers of the thing in time order (level_store.py reads them), and the level
+                 looked at every 10 minutes on what was known then: the sales and quote medians and their N
                  (fair_formula), the other sellers' offers of the hour (low_offers.Store itself; a copy's credible low: the
                  copies read in the last 24 hours, research/lean/sales_fair.asks_of), a new item's cut as of then. An offer
                  today's rules would have bought is taken out of "the others' offers" when it is read, as the server does
@@ -20,17 +20,10 @@ seller with nothing else of it on offer.
 Not the past's own rules: what we really paid then went by the rules of that day. Two things are as they are today: whether
 we trade the item at all, and the game's item table.
 
-    python buy_level.py --db market.db --ops ops.db --state sales_fair.db --feed feed_cl.json KEY DAYS    one history (JSON)
-    python buy_level.py                                                                                  its self-check
-Run by the server in a process of its own (a busy item is 70,000 offers a week; the orders are answered meanwhile).
+    python buy_level.py     its self-check
 Standard library only; times in ms."""
-import argparse
-import bisect
-import json
 import math
-import os
-import sqlite3
-import sys
+import threading
 import time
 
 import equip_feed as EF
@@ -42,10 +35,9 @@ import trade_items
 MIN, HOUR, DAY = 60_000, 3_600_000, 86_400_000
 WHY = ("cap", "profit", "line", "sales", "never")   # 0.80 x price x chance; the minimum profit; 12.5% under the cheapest
 #   other offer of the hour; too few sales known to buy; an item we don't trade
-WARM_D = 3         # days of offers read before the history's start: its quote N is then within an eighth of the whole one
-MOST_D = 60        # the longest history read
-POINTS = 1100      # steps in a history, at most
-STEPS = (2, 5, 10, 20, 30, 60, 120)   # minutes between two of them
+STEP = 15 * MIN    # between two looks at a level back in time (the refresh comes every 15 minutes)
+LINE_ON = True     # the buy line's switch, the server's file low_line_on (central_server, level_store: as it is then)
+NEAR = 0.003       # a level this close to the line's last point is that point still
 LIVE_H = 6                            # (research/lean/sales_fair.LIVE_H: a copy read this recently is listed now)
 COUPON = 2430045   # (research/lean/feed.PALETTE_COUPON: its fair / 5 is the least an NX piece's fair is)
 SLACK = low_offers.TAKE_SLACK_MS
@@ -75,10 +67,11 @@ def feed_row(r, now_ms, credible, cheapest):
 
 
 def _level(k, list_price, chance, new, fair, bid, low):
-    """The level of a bid (pricing.bid's) beside the buy line on low, the lowest other offer of the hour (None: none)."""
+    """The level of a bid (pricing.bid's) beside the buy line on low, the lowest other offer of the hour (None: none; the
+    line refuses only while its switch is on: LINE_ON)."""
     on = (P.bid_on(list_price, fair) or 0.0) * new
     why = "cap" if P.KINDS[k]["cap"] * on * chance <= bid + 1e-6 and bid > 0 else "profit"
-    if low and bid > P.BUY_LINE * low:
+    if LINE_ON and low and bid > P.BUY_LINE * low:
         bid, why = P.BUY_LINE * low, "line"
     return {"pay": bid, "why": why, "on": on, "chance": chance}
 
@@ -109,21 +102,30 @@ class Group:
     """The sales and quotes of one thing as known so far: each side's median and N (sales_fair's groups and Quotes)."""
 
     def __init__(self):
-        self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t]
+        self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot]
         self.q, self.nq, self.nqt = [], 0.0, None    # [t, listing id, log price]
         self._s = self._q = None
-        self.n = 0
+        self.n = self.v = 0   # (v: another number after every change)
 
-    def sale(self, t, price, seller, serial):
-        self.s.append([math.log10(price), price, seller, serial, t])
+    def sale(self, t, price, seller, serial, slot=None):
+        """slot: the shop's slot it sold from: a later read's sale of it replaces the kept one (sales_fair.add_sale)."""
+        for i in range(len(self.s) - 1, -1, -1) if slot is not None else ():
+            if self.s[i][5] == slot:
+                self.ns = max(0.0, self.ns - 0.5 ** (max(0.0, self.nt - self.s[i][4]) / F.HALF_MS))
+                del self.s[i]
+                self.n -= 1
+                break
+        self.s.append([math.log10(price), price, seller, serial, t, slot])
         del self.s[:-F.keep(F.SALES)]
         self.n += 1
+        self.v += 1
         self.ns, self.nt = F.add_n(self.ns, self.nt, t)
         self._s = None
 
     def quote(self, t, rid, lp):
         if F.over_cap(lp, self.S()):
             return
+        self.v += 1
         self.q.append([t, rid, lp])
         del self.q[:-F.keep(F.QUOTES)]
         self.nq, self.nqt = F.add_n(self.nq, self.nqt, t)
@@ -134,6 +136,7 @@ class Group:
         for i, (t, r, _) in enumerate(self.q):
             if r == rid:
                 del self.q[i]
+                self.v += 1
                 self.nq = max(0.0, self.nq - 0.5 ** (max(0.0, self.nqt - t) / F.HALF_MS)) if self.q else 0.0
                 self.nqt, self._q = self.nqt if self.q else None, None
                 return
@@ -149,17 +152,31 @@ class Group:
         return self._q
 
 
+class Lows(low_offers.Store):
+    """The hour's offers, kept between two replays (level_store: a pickle holds no lock)."""
+
+    def __getstate__(self):
+        return {k: v for k, v in self.__dict__.items() if k != "lock"}
+
+    def __setstate__(self, d):
+        self.__dict__.update(d, lock=threading.Lock())
+
+
 class Item:
     """One item's level as of any moment, asked in time order. info: {"item_id", "group" (trade_items.item_group's),
     "fair_kind" (pricing.fair_kind's), "first_seen_ms"}; floor: at ms -> the least fair of an NX piece, or None."""
+    memory = (P.OFFERS_MIN + 10) * MIN   # a level moves by itself this long after the last event (offers grow old)
 
     def __init__(self, info, floor=None):
-        self.i, self.g, self.lows, self.floor = info, Group(), low_offers.Store(), floor
+        self.i, self.g, self.lows, self.floor = info, Group(), Lows(), floor
         self.key = str(info["item_id"])
         self._top = None
 
-    def sale(self, t, price, seller, serial):
-        self.g.sale(t, price, seller, serial)
+    def __getstate__(self):   # (no answer worked out by the rules of then: the next ones may be others)
+        return {k: v if k not in ("floor", "_top", "_key", "_p") else None for k, v in self.__dict__.items()}
+
+    def sale(self, t, price, seller, serial, slot=None):
+        self.g.sale(t, price, seller, serial, slot)
         self._top = None
 
     def quote(self, t, rid, lp):
@@ -199,10 +216,14 @@ class Item:
         self._buys(t, seller_id, seller, rows)
 
     def _buys(self, t, seller_id, seller, rows):
-        if (seller or "").lower() in self.lows.ours:
+        s = self.g.S()
+        if (seller or "").lower() in self.lows.ours or s is None:
             return
+        # (a kind whose fair is the lower of its two medians never pays more than the cap on the sales median: no quote
+        #  median worked out for a dearer offer, nearly all of them)
+        most = P.KINDS[self.i["fair_kind"]]["cap"] * 10 ** s * 1.001 if P.KINDS[self.i["fair_kind"]]["fair"] == "lower" else math.inf
         for r in rows:
-            if r["sold"] or not r["pe"] or r["pe"] > self.top(t):
+            if r["sold"] or not r["pe"] or r["pe"] > most or r["pe"] > self.top(t):
                 continue
             if r["pe"] <= self.level(t, seller_id, seller)["pay"]:
                 self.ordered(t, seller_id, seller, r["pe"], r.get("sk"))
@@ -213,15 +234,17 @@ class Item:
 
 class Copy(Item):
     """The same for an equipment copy (an item, its stats and slots left): the buyers' table's group as of t."""
+    memory = P.KINDS[EF.K]["offers"] * MIN + STEP
 
     def __init__(self, info, ck):
         super().__init__(info)
         self.ck, self.key = ck, f"{info['item_id']}|{ck}"
         self.asks = {}       # serial -> (t, seller, price): each copy's latest unsold listing (sales_fair's ask table)
         self.quoted = {}     # (serial, price) -> [(t, listing id)]
+        self._key = self._p = None
 
-    def sale(self, t, price, seller, serial):
-        super().sale(t, price, seller, serial)
+    def sale(self, t, price, seller, serial, slot=None):
+        super().sale(t, price, seller, serial, slot)
         self.moved(t, serial)
 
     def moved(self, t, serial):
@@ -233,20 +256,31 @@ class Copy(Item):
         super().quote(t, rid, lp)
         if sk:
             self.quoted.setdefault((sk, price), []).append((t, rid))
+            if len(self.quoted) > 2 * F.keep(F.QUOTES):   # (those the median still holds: the others are out of it anyway)
+                held = {r for _, r, _ in self.g.q}
+                self.quoted = {k: v for k, v in self.quoted.items() if any(r in held for _, r in v)}
 
-    def group(self, t):
+    def _offers(self, t):
+        """([price, seller, serial] of each copy listed now, each other seller's cheapest of the credible low's hours)."""
+        a, c, live, window = [], {}, t - LIVE_H * HOUR, t - P.KINDS[EF.K]["offers"] * MIN
+        old = [sk for sk, v in self.asks.items() if v[0] < live and v[0] < window]
+        for sk in old:
+            del self.asks[sk]
+        for sk, (at, who, p) in self.asks.items():
+            p = round(p)
+            if at >= live:
+                a.append([p, who, sk])
+            if at >= window and who not in trade_items.OUR_SELLERS and p < c.get(who, math.inf):
+                c[who] = p
+        return a, c
+
+    def group(self, t, offers=None):
         """The table's group as of t (sales_fair.run: table_sales, quote_fields, asks_of, the credible low)."""
-        g = self.g
-        rows = [[round(p), who, sk, at] for _, p, who, sk, at in g.s]
+        g, (a, c) = self.g, offers or self._offers(t)
+        rows = [[round(p), who, sk, at] for _, p, who, sk, at, _ in g.s]
         e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt}
         if g.q:
             e.update(q=10 ** g.Q(), nq=g.nq, nqt=g.nqt)
-        a, c = [], {}
-        for sk, (at, who, p) in self.asks.items():
-            if at >= t - LIVE_H * HOUR:
-                a.append([round(p), who, sk])
-            if at >= t - P.KINDS[EF.K]["offers"] * MIN and who not in trade_items.OUR_SELLERS:
-                c[who] = min(round(p), c.get(who, math.inf))
         e["a"] = sorted(a)
         if c:
             p = EF.price(e, None, None, t, min_n=1)
@@ -255,11 +289,24 @@ class Copy(Item):
                 e["cl"] = round(cl)
         return e
 
+    def price(self, t):
+        """equip_feed.price of the group as of t, worked out again only when something it goes by is another than at the last
+        look: the medians, or the offers up to their dearer one (over it an offer counts by being there, not by its price:
+        pricing.list_fair)."""
+        a, c = self._offers(t)
+        s, q = self.g.S(), self.g.Q()
+        m = 10 ** max(s, q if q is not None else s)
+        most = 10 ** s * EF.ASK_MAX
+        key = (self.g.v, sorted(p for p, _, _ in a if p <= m), any(m < p <= most for p, _, _ in a), sorted(x for x in c.values() if x <= m * (1 + P.CL_BAND)),
+               P.credible_low([x for x in c.values() if m < x <= most], 0) is not None)
+        if key != self._key:
+            self._key, self._p = key, EF.price(self.group(t, (a, c)), None, None, t)
+        return self._p
+
     def level(self, t, seller_id=None, seller=None):
         if self.g.n < EF.IDENT_MIN:
             return copy_level(None)
-        return copy_level(EF.price(self.group(t), None, None, t), P.low_of(self.lows.lows(self.key, t, seller_id, seller)),
-                          t, self.i.get("first_seen_ms"))
+        return copy_level(self.price(t), P.low_of(self.lows.lows(self.key, t, seller_id, seller)), t, self.i.get("first_seen_ms"))
 
     def top(self, t):
         if self.g.n < EF.IDENT_MIN:
@@ -289,139 +336,34 @@ class Copy(Item):
                 self._top = None
 
 
-def _ms(jd):
-    return None if jd is None else int(round((jd - 2440587.5) * DAY))
+def replay(m, events, until, pts=None, at=None):
+    """The level of m (an Item or a Copy) over events, in time order, and on until `until`: (points [t, pay, why, on, chance],
+    each holding until the next, the moment of the next look). A look every STEP while something happens and as long as the
+    offers read can grow old (m.memory; hourly after the first hour), and while a new item's cut runs out; a point only
+    where the level is another one (NEAR). pts, at: an earlier call's answer, to go on from."""
+    pts = [] if pts is None else pts
+    new = (m.i.get("first_seen_ms") or -math.inf) + P.NEW_CUT_END_H * HOUR
 
-
-def _jd(ms):
-    return ms / DAY + 2440587.5
-
-
-SALES = """SELECT x.item_id, x.unit_price, x.bundle_size, x.quantity, julianday(x.seen_at), c.seller, c.seller_id, c.shop_id, l.position,
- l.serial, l.stats, l.expires_at, x.id FROM sales x JOIN scans c ON c.id = x.scan_id LEFT JOIN listings l ON l.id = x.listing_id
- WHERE x.item_name = ? ORDER BY x.id"""
-LISTINGS = """SELECT l.id, l.scan_id, l.item_id, l.price, l.bundle_size, l.sold, l.stats, l.expires_at, l.listed_quantity,
- l.serial, julianday(c.scanned_at), c.seller, c.seller_id, c.shop_id FROM listings l CROSS JOIN scans c ON c.id = l.scan_id
- WHERE l.item_name = ? AND l.id >= ?"""
-
-
-def _ids(db, iid):
-    """(the item's name, every id whose sales and quotes count for it: the NX ids of one name, category and period,
-    research/lean/sales_fair.same_item)."""
-    name, cat, cash, days = db.execute("SELECT name, category, is_cash, nx_period_days FROM game_items WHERE item_id = ?",
-                                       (iid,)).fetchone()
-    if not cash:
-        return name, {iid}
-    return name, {iid} | {int(i) for (i,) in db.execute(
-        "SELECT item_id FROM game_items WHERE is_cash = 1 AND name = ? AND category IS ? AND nx_period_days IS ?", (name, cat, days))}
-
-
-def load(db, st, iid, ck, since, until):
-    """The events of an item (ck None) or of a copy from the database, in time order: every sale ever up to `until`, the
-    offers read from `since` on, and the quotes the refresh's state still has from before them. [(t, order, what, ...)]."""
-    name, ids = _ids(db, iid)
-    perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0])) if st else set()
-    keyed = {}
-
-    def mine(item, stats, exp):
-        if item not in ids or (exp is not None and item in perm):
-            return False
-        if ck is None:
-            return True
-        if stats not in keyed:
-            keyed[stats] = EF.copy_key(stats) if stats else None
-        return keyed[stats] == ck
-
-    out, slots = [], {}
-    other, copies = [], set()   # (a copy seen again as another one, scrolled since, or sold as that: (when, serial); the
-    #                             serials seen as this one)
-    for item, price, bundle, qty, jd, seller, sid, shop, pos, serial, stats, exp, rid in db.execute(SALES, (name,)):
-        t = _ms(jd)
-        if price is None or qty is None or t is None or t > until:
-            continue
-        if not mine(item, stats, exp):
-            if ck is not None and serial and t >= since:
-                other.append((t, EF.serial_key(serial)))
-            continue
-        pe = low_offers.price_each(item, price, bundle)
-        if pe is None:
-            continue
-        # (the same slot read again: its later sale replaces the first; a sale without its slot stands alone)
-        slots[(sid, shop, pos) if None not in (sid, shop, pos) else rid] = (t, 1, "sale", pe, seller, EF.serial_key(serial))
-    out += slots.values()
-    # the first listing of the first scan read since then (ids go up with the uploads: research/lean/sales_fair.update_asks)
-    scan = db.execute("SELECT MIN(id) FROM (SELECT id FROM scans WHERE julianday(scanned_at) >= ? ORDER BY julianday(scanned_at) "
-                      "LIMIT 200)", (_jd(since),)).fetchone()[0]
-    first = scan and db.execute("SELECT MIN(id) FROM listings WHERE scan_id = (SELECT MIN(scan_id) FROM listings WHERE "
-                                "scan_id >= ?)", (scan,)).fetchone()[0]
-    ours = {s.lower() for s in trade_items.OUR_SELLERS}
-    reads, opened, oldest = {}, {}, until
-    for rid, sc, item, price, bundle, sold, stats, exp, listed, serial, jd, seller, sid, shop in (
-            db.execute(LISTINGS, (name, first)) if first else ()):
-        t = _ms(jd)
-        if t is None or not since <= t <= until:
-            continue
-        sk = EF.serial_key(serial) if ck is not None else None
-        if not mine(item, stats, exp):
-            if sk in copies and not sold:
-                other.append((t, sk))
-            continue
-        pe = low_offers.price_each(item, price, bundle)
-        copies.add(sk)
-        reads.setdefault(sc, (t, sid, seller, []))[3].append(
-            {"item_id": iid if ck is None else item, "price": price, "bundle_size": bundle, "sold": sold, "stats": stats if ck is not None else None,
-             "expires_at": exp, "listed_quantity": listed, "pe": pe, "sk": sk, "same": item == iid})
-        oldest = min(oldest, t)
-        if sold or pe is None or (seller or "").lower() in ours:
-            continue
-        if sid is not None and shop is not None:   # (a quote: the first read of the shop's opening only)
-            if (sid, shop) not in opened:
-                opened[(sid, shop)] = db.execute("SELECT MIN(id) FROM scans WHERE seller_id = ? AND shop_id = ?", (sid, shop)).fetchone()[0]
-            if opened[(sid, shop)] != sc:
-                continue
-        out.append((t, 0, "quote", rid, math.log10(pe), sk, pe))
-    for t, sid, seller, rows in reads.values():
-        rows = [r for r in rows if r["same"]]   # (the hour's offers go by the id; the two medians by the item)
-        if rows:
-            out.append((t, 2, "read", sid, seller, rows))
-    if st:
-        r = st.execute("SELECT pts FROM quote WHERE key = ?", (f"{iid}|{ck}" if ck is not None else str(iid),)).fetchone()
-        have = {e[3] for e in out if e[2] == "quote"}
-        out += [(t, 0, "quote", rid, lp, None, None) for t, rid, lp in (json.loads(r[0]) if r else ())
-                if rid not in have and t < oldest]
-    out += [(t, 2, "moved", sk) for t, sk in other if sk in copies]
-    out.sort(key=lambda e: (e[0], e[1]))
-    return out
-
-
-def orders(ops, iid, since):
-    """Our buy orders of the item: [(t, 3, "order", seller, price each, serial)]."""
-    if not ops:
-        return []
-    try:
-        rows = ops.execute("SELECT julianday(created_at), seller, price, bundle_size, serial FROM buy_orders WHERE item_id = ?", (iid,)).fetchall()
-    except sqlite3.Error:
-        return []
-    return [(_ms(jd), 3, "order", seller, low_offers.price_each(iid, price, bundle), EF.serial_key(serial))
-            for jd, seller, price, bundle, serial in rows if jd is not None and _ms(jd) >= since]
-
-
-def replay(m, events, times):
-    """The level of m (an Item or a Copy) at each of times (ascending): [[t, pay, why, on, chance]], a point only where it
-    changed since the last one (the level holds between them), the last time always one."""
-    out, i = [], 0
-
-    def point(t):
-        v = m.level(t)
-        r = [t, round(v["pay"]), v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3)]
-        if not out or out[-1][1:3] != r[1:3] or t == times[-1]:
-            out.append(r)
+    def look(to):
+        nonlocal at
+        while at is not None and at < to:
+            v, q = m.level(at), at - m.last
+            pay, was = round(v["pay"]), pts[-1] if pts else None
+            if was is None or was[2] != v["why"] or (pay > 0) != (was[1] > 0) or abs(pay - was[1]) > NEAR * was[1]:
+                pts.append([at, pay, v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3)])
+            if q < Item.memory:
+                at += STEP
+            elif q < m.memory or at < new:
+                at = (at // HOUR + 1) * HOUR
+            else:   # (nothing moves it until the next event)
+                at = max(at + STEP, -(-to // STEP) * STEP)
 
     for e in events:
-        while i < len(times) and times[i] < e[0]:
-            point(times[i])
-            i += 1
         t, _, what = e[:3]
+        look(t)
+        if at is None:
+            at = -(-t // STEP) * STEP
+        m.last = max(t, getattr(m, "last", t))
         if what == "sale":
             m.sale(t, *e[3:])
         elif what == "quote":
@@ -432,108 +374,8 @@ def replay(m, events, times):
             m.moved(t, e[3])
         elif what == "order" and e[4] is not None:
             m.ordered(t, None, *e[3:])
-    for t in times[i:]:
-        point(t)
-    return out
-
-
-def step_ms(span_ms):
-    return next((s for s in STEPS if span_ms / MIN / s <= POINTS), STEPS[-1]) * MIN
-
-
-def grid(since, until):
-    """The moments a history is worked out at: whole steps from since on, and until itself."""
-    step = step_ms(until - since)
-    return list(range(-(-since // step) * step, until, step)) + [until]
-
-
-def floor_line(db, st, since, until, cache=None):
-    """at ms -> the least fair of an NX piece then, the palette coupon's fair by step 1 / 5 (research/lean/feed.nx_floor).
-    cache: a file that keeps the line for 15 minutes (the coupon is 3,500 offers a day, and every NX piece asks for it)."""
-    got = None
-    try:
-        if cache and time.time() - os.path.getmtime(cache) < 900:
-            got = json.load(open(cache, encoding="utf-8"))
-            got = got if got["since"] <= since and got["until"] >= until - 1800_000 else None
-    except (OSError, ValueError, KeyError):
-        got = None
-    if got is None:
-        _, cat, cash = db.execute("SELECT name, category, is_cash FROM game_items WHERE item_id = ?", (COUPON,)).fetchone() or (None, None, None)
-        m, line, times = Item({"item_id": COUPON, "group": "NX", "fair_kind": P.fair_kind(COUPON, cat, cash)}), [], grid(since, until)
-        i = 0
-        for e in load(db, st, COUPON, None, since - WARM_D * DAY, until):
-            while i < len(times) and times[i] < e[0]:
-                r = m.row(times[i])
-                line.append([times[i], r and r["fair"] / 5])
-                i += 1
-            if e[2] == "sale":
-                m.sale(e[0], *e[3:])
-            elif e[2] == "quote":
-                m.quote(e[0], *e[3:5])
-        line += [[t, (m.row(t) or {"fair": 0})["fair"] / 5] for t in times[i:]]
-        got = {"since": since, "until": until, "line": line}
-        if cache:
-            tmp = f"{cache}.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(got, fh)
-            os.replace(tmp, cache)
-    ts = [t for t, _ in got["line"]]
-    return lambda t: got["line"][max(0, bisect.bisect_right(ts, t) - 1)][1] if ts else None
-
-
-def typical(st, iid):
-    """The copy key of an equipment item's most-sold variant (the Fair tab's line is that copy's price), or None."""
-    r = st and st.execute("SELECT g FROM grp WHERE key = ?", (str(iid),)).fetchone()
-    top = json.loads(r[0]).get("top") if r else None
-    return top[0] if top else None
-
-
-def never(db, iid, equip):
-    """True for something we don't buy at all (trade_items.buy_ids and the NX tooltips; an equipment item's own list)."""
-    if equip:
-        return iid in EF.excluded()
-    if iid not in trade_items.buy_ids(db):
-        return True
-    try:
-        return bool(db.execute("SELECT MAX(untradable) FROM nx_trade_reads WHERE item_id = ?", (iid,)).fetchone()[0])
-    except sqlite3.Error:
-        return False
-
-
-def history(db, st, ops, key, days=None, until=None, row=None, cache=None):
-    """{"key", "ck" (the copy's, for an equipment item's bare id its most-sold variant's), "since", "until", "step_ms",
-    "pts": replay's, "rule": rule_of's} of an item's id or a copy's "id|copy key" over the last days (None: all there is, at most MOST_D).
-    row: the item's row of the live feed (its group and its first sale if it is new)."""
-    until = int(time.time() * 1000) if until is None else int(until)
-    iid, _, ck = str(key).partition("|")
-    iid, ck = int(iid), ck or None
-    g = db.execute("SELECT category, is_cash FROM game_items WHERE item_id = ?", (iid,)).fetchone()
-    if g is None:
-        return None
-    equip = g[0] == "Equip" and not g[1]
-    if equip and ck is None:
-        ck = typical(st, iid)
-    if not equip:
-        ck = None
-    out = {"key": key, "ck": ck, "until": until, "pts": []}
-    if never(db, iid, equip) or (equip and ck is None):
-        return dict(out, since=until, step_ms=0, pts=[[until, 0, "never", None, None]])
-    start = db.execute("SELECT MIN(julianday(seen_at)) FROM sales WHERE item_name = ?", (_ids(db, iid)[0],)).fetchone()[0]
-    since = max(until - int(min(days or MOST_D, MOST_D) * DAY), _ms(start) or until - DAY)
-    info = {"item_id": iid, "group": trade_items.item_group(iid, *g), "fair_kind": P.fair_kind(iid, *g),
-            "first_seen_ms": (row or {}).get("first_seen_ms")}
-    times = grid(since, until)
-    out.update(since=since, step_ms=step_ms(until - since), rule=rule_of(P.kind(info["group"])))
-    if equip:
-        m = Copy(info, ck)
-    else:
-        piece = P.fair_kind(*((iid,) + g)) == "NX" and iid // 10000 not in trade_items.RECHARGE and iid != COUPON
-        m = Item(info, floor_line(db, st, since, until, cache) if piece and g[1] else None)
-        if P.KINDS[info["fair_kind"]]["fair"] == "lower" and _too_cheap(db, st, iid, info, since, until):
-            return dict(out, pts=[[since, 0, "profit", None, None], [until, 0, "profit", None, None]])
-    out["pts"] = replay(m, sorted(load(db, st, iid, ck, since - WARM_D * DAY, until) + orders(ops, iid, since - DAY),
-                                  key=lambda e: (e[0], e[1])), times)
-    return out
+    look(until)
+    return pts, at
 
 
 def rule_of(k):
@@ -541,67 +383,44 @@ def rule_of(k):
     return dict({x: P.KINDS[k][x] for x in ("cap", "min_profit", "sales")}, line=P.BUY_LINE, window_min=P.OFFERS_MIN)
 
 
-def _too_cheap(db, st, iid, info, since, until):
-    """True when even the item's dearest sales median since then leaves no bid (pricing.bid is 0 under the minimum
-    profit): its offers needn't be read. The cheap potions have the most of them."""
-    m, best = Item(info), 0.0
-    for e in load(db, st, iid, None, until + 1, until):   # (the sales alone)
-        if e[2] == "sale":
-            m.sale(e[0], *e[3:])
-            if e[0] >= since - WARM_D * DAY:
-                best = max(best, 10 ** m.g.S())
-    if m.g.s:
-        best = max(best, 10 ** m.g.S())
-    return P.bid(P.kind(info["group"]), best) <= 0
-
-
 def self_check():
     T, K = 1_800_000_000_000, P.KINDS["Etc"]
     info = {"item_id": 4000000, "group": "Etc", "fair_kind": "Etc"}
-    ev = [(T + i * HOUR, 1, "sale", 1_000_000.0, "b", None) for i in range(6)]
+    ev = [(T + i * HOUR, 0, "sale", 1_000_000.0, "b", None) for i in range(6)]
     li = lambda p, sold=0: {"item_id": 4000000, "price": p, "bundle_size": 1, "sold": sold, "stats": None, "expires_at": None, "listed_quantity": 1, "pe": float(p), "sk": None}   # noqa: E731
     at = lambda h: T + int(h * HOUR)   # noqa: E731
-    pts = replay(Item(info), ev, [at(3.5), at(5.5)])
-    assert pts[0][1:3] == [0, "sales"] and pts[1][2] == "cap", pts
+    then = lambda pts, h: [p for p in pts if p[0] <= at(h)][-1]   # noqa: E731
+    pts, _ = replay(Item(info), ev, at(5.9))
+    assert then(pts, 3.5)[1:3] == [0, "sales"] and then(pts, 5.5)[2] == "cap", pts
     n = sum(0.5 ** (i / 24) for i in range(6))
-    assert abs(pts[1][1] - K["cap"] * 1e6 * n * 1e6 / (n * 1e6 + P.CHANCE_BAR)) < 2, pts
+    assert abs(then(pts, 5.5)[1] - K["cap"] * 1e6 * n * 1e6 / (n * 1e6 + P.CHANCE_BAR)) < 2, pts
     # another seller's lone offer at 800,000: the buy line, 700,000, for the hour; then the level is back
     reads = [(at(6), 2, "read", 5, "c", [li(800_000)])]
-    pts = replay(Item(info), ev + reads, [at(5.9), at(6.1), at(6.9), at(7.1)])
-    assert [p[2] for p in pts] == ["cap", "line", "cap", "cap"][:len(pts)] and pts[1][1] == 700_000, pts
+    whole, end = replay(Item(info), ev + reads, at(9))
+    assert [then(whole, h)[2] for h in (5.9, 6.2, 6.9, 7.2)] == ["cap", "line", "line", "cap"] and then(whole, 6.2)[1] == 700_000, whole
+    # in two goes: the same line
+    m = Item(info)
+    some, stop = replay(m, ev[:5], at(4.7))
+    assert replay(m, ev[5:] + reads, at(9), some, stop) == (whole, end)
     # one today's rules buy is ours at once: it lowers nothing
-    pts = replay(Item(info), ev + [(at(6), 2, "read", 5, "c", [li(300_000)])], [at(5.9), at(6.1)])
-    assert pts[-1][1] == pts[0][1] and pts[-1][2] == "cap", pts
+    pts, _ = replay(Item(info), ev + [(at(6), 2, "read", 5, "c", [li(300_000)])], at(8))
+    assert then(pts, 8)[:3] == then(pts, 5.9)[:3] and then(pts, 8)[2] == "cap", pts
     # under the minimum profit: never a buy
-    assert replay(Item(info), [(t, o, w, 15_000.0, a, b) for t, o, w, _, a, b in ev], [at(6)])[0][1:3] == [0, "profit"]
+    assert replay(Item(info), [(t, o, w, 15_000.0, a, b) for t, o, w, _, a, b in ev], at(6))[0][-1][1:3] == [0, "profit"]
+    # a slot's later sale replaces its first
+    g = Group()
+    for i in range(3):
+        g.sale(at(i), 1_000_000.0 + i, "b", None, "1|2|3")
+    assert g.n == 1 and abs(g.ns - 1) < 1e-9 and g.s[0][1] == 1_000_002
     # a copy: three identical sales; the level equip_feed.decide_key's
     ck = EF.key_of({"WATK": 7}, 0)
     m = Copy({"item_id": 1, "group": "Equipment", "fair_kind": "Equipment"}, ck)
-    ce = [(at(i), 1, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(3)]
-    pts = replay(m, ce, [at(1.5), at(2.5)])
-    assert pts[0][2] == "sales" and pts[1][2] == "cap", pts
-    g = m.group(at(2.5))
-    tab = {"items": {"1": {ck: g}}}
-    assert EF.decide_key(tab, 1, ck, pts[1][1] - 1, None, None, at(2.5))[0] and not EF.decide_key(tab, 1, ck, pts[1][1] + 1, None, None, at(2.5))[0]
-    assert (step_ms(DAY), step_ms(7 * DAY), step_ms(35 * DAY)) == (2 * MIN, 10 * MIN, 60 * MIN)
+    pts, _ = replay(m, [(at(i), 0, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(3)], at(2.5))
+    assert then(pts, 1.5)[2] == "sales" and then(pts, 2.5)[2] == "cap", pts
+    tab, pay = {"items": {"1": {ck: m.group(at(2.5))}}}, m.level(at(2.5))["pay"]
+    assert EF.decide_key(tab, 1, ck, pay - 1, None, None, at(2.5))[0] and not EF.decide_key(tab, 1, ck, pay + 1, None, None, at(2.5))[0]
     print("buy_level self-check ok")
 
 
-def main():
-    a = argparse.ArgumentParser()
-    for x in ("db", "ops", "state", "feed", "cache"):
-        a.add_argument("--" + x)
-    a.add_argument("key")
-    a.add_argument("days", nargs="?", type=float)
-    a = a.parse_args()
-    ro = lambda p: sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=30) if p and os.path.exists(p) else None   # noqa: E731
-    row = None
-    if a.feed:
-        iid = int(a.key.partition("|")[0])
-        with open(a.feed, encoding="utf-8") as fh:
-            row = next((r for r in json.load(fh)["items"] if r.get("item_id") == iid), None)
-    json.dump(history(ro(a.db), ro(a.state), ro(a.ops), a.key, a.days, row=row, cache=a.cache), sys.stdout, separators=(",", ":"))
-
-
 if __name__ == "__main__":
-    main() if len(sys.argv) > 1 else self_check()
+    self_check()

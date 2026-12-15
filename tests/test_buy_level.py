@@ -1,6 +1,7 @@
 """Our buy level (owner, 2026-12-15: "indicates our buy level ... given our live rules ... and see historically what it
-would have been"): buy_level.history from a database, /api/buy-level and /api/buy-level/now (central_server), the
-Variants list's column. Each level is held against the rules' own answers (pricing.bid, equip_feed.decide_key).
+would have been"): the lines level_store makes from a database and goes on with after each refresh, /api/buy-level and
+/api/buy-level/now (central_server), the Variants list's column. Each level is held against the rules' own answers
+(pricing.bid, equip_feed.decide_key).
 Offline: a temp server database. Prints each check and ends with "FAILURES: n"."""
 import json
 import os
@@ -18,6 +19,7 @@ os.environ.pop("REVIEW_PASSWORD", None)
 import buy_level  # noqa: E402
 import central_server as cs  # noqa: E402
 import equip_feed  # noqa: E402
+import level_store  # noqa: E402
 import low_offers  # noqa: E402
 import pricing  # noqa: E402
 import sales  # noqa: E402
@@ -27,6 +29,7 @@ import variants  # noqa: E402
 checks = []
 near = lambda a, b: a is not None and abs(a - b) <= 1 + 1e-3 * abs(b)   # noqa: E731
 H, NOW = 3600_000, int(time.time() * 1000)
+open(cs.LOW_LINE_ON, "w").close()   # (the buy line's switch, as on the server)
 db = cs.DB = cs.open_db()
 sales.ensure_table(db)
 cs.ensure_web_changes(db)
@@ -71,13 +74,35 @@ db.commit()
 ro = lambda: sqlite3.connect(f"file:{cs.DB_PATH}?mode=ro", uri=True)   # noqa: E731
 
 
-def level(h, hours_ago):
-    """The history's point in force that many hours ago."""
-    return [p for p in h["pts"] if p[0] <= at(hours_ago)][-1]
+def level(pts, hours_ago):
+    """The line's point in force that many hours ago."""
+    return [p for p in pts if p[0] <= at(hours_ago)][-1]
 
 
-# ---------- the past ----------
-h = buy_level.history(ro(), None, None, str(SCROLL), 2, NOW)
+class Clock:
+    """level_store's time: hours ago."""
+    def __init__(self):
+        self.h = 0.0
+
+    def __getattr__(self, k):
+        return getattr(time, k)
+
+    def time(self):
+        return at(self.h) / 1000
+
+
+def refreshed(s, hours_ago, rows=None, again=False):
+    """One update of a store as after a refresh that many hours ago; returns its log."""
+    level_store.time.h, log = hours_ago, []
+    level_store.update(ro(), s, None, None, rows or {}, 0.0, log.append, again)
+    return log
+
+
+# ---------- the past, made once ----------
+level_store.time, tops = Clock(), level_store.tops
+S = level_store.open_store(os.path.join(TMP, "a.db"))
+refreshed(S, 0)
+h = level_store.points(S, str(SCROLL))
 K = pricing.KINDS["Scroll"]
 checks.append(("under the minimum number of sales: no level, and the reason", level(h, 36.5)[1:3], [0, "sales"]))
 ns = sum(0.5 ** ((15 + i) / 24) for i in range(6))                     # (the six sales as of 20.1 hours ago)
@@ -90,20 +115,98 @@ checks.append(("another seller's offer: the buy line under it for the hour", (go
                ("line", round(pricing.BUY_LINE * 900_000)) if pricing.BUY_LINE * 900_000 < level(h, 20.2)[1] else ("cap", True)))
 checks.append(("... and gone after it", level(h, 18.5)[2], "cap"))
 checks.append(("an offer today's rules buy is ours at once: no line under the rest", (level(h, 9.8)[2], level(h, 9.8)[1] > 500_000), ("cap", True)))
-checks.append(("points in time order, the last at the end", ([p[0] for p in h["pts"]] == sorted(p[0] for p in h["pts"]), h["pts"][-1][0]), (True, NOW)))
-checks.append(("the rule's numbers for the page's words", (h["rule"]["cap"], h["rule"]["min_profit"], h["rule"]["line"]),
-               (K["cap"], K["min_profit"], pricing.BUY_LINE)))
-h = buy_level.history(ro(), None, None, str(CHEAP), 2, NOW)
-checks.append(("too cheap to bring the minimum profit: never a buy, its offers unread", {(p[1], p[2]) for p in h["pts"]}, {(0, "profit")}))
-checks.append(("no such item", buy_level.history(ro(), None, None, "999", 2, NOW), None))
+checks.append(("points in time order, from the first sale on", ([p[0] for p in h] == sorted(p[0] for p in h), 0 <= h[0][0] - at(40) <= buy_level.STEP), (True, True)))
+rule = buy_level.rule_of("Scroll")
+checks.append(("the rule's numbers for the page's words", (rule["cap"], rule["min_profit"], rule["line"]), (K["cap"], K["min_profit"], pricing.BUY_LINE)))
+checks.append(("too cheap to bring the minimum profit: no line, its sales counted", (level_store.points(S, str(CHEAP)),
+               S.execute("SELECT n, top FROM few WHERE key = ?", (str(CHEAP),)).fetchone()), (None, (6, 9000.0))))
+checks.append(("no such item", level_store.points(S, "999"), None))
 key = f"{SWORD}|{CK}"
-h = buy_level.history(ro(), None, None, key, 2, NOW)
+h = level_store.points(S, key)
 checks.append(("a copy: none before three identical sales", level(h, 28.5)[1:3], [0, "sales"]))
 checks.append(("... then a level", (level(h, 27.5)[1] > 1_000_000, level(h, 27.5)[2]), (True, "cap")))
-ev = buy_level.load(ro(), None, SWORD, CK, NOW - 2 * 24 * H, NOW)
-m = buy_level.Copy({"item_id": SWORD, "group": "Equipment", "fair_kind": "Equipment"}, CK)
-buy_level.replay(m, ev, [at(0)])
+m, _ = level_store.pickle.loads(level_store.zlib.decompress(S.execute("SELECT state FROM lv WHERE key = ?", (key,)).fetchone()[0]))
 checks.append(("a copy seen again with other stats is no offer of this variant any more", list(m.asks), []))
+
+# ---------- ... and gone on with after each refresh ----------
+WHOLE = {k: level_store.points(S, k) for (k,) in S.execute("SELECT key FROM at")}
+checks.append(("a line for each thing that can be bought", sorted(WHOLE), sorted([str(SCROLL), key])))
+
+
+def same(a, b, since):
+    """The moments (each half hour from `since` hours ago) two lines differ at by more than 1%."""
+    return [x for x in (since - i / 2 for i in range(int(since * 2) - 1)) if not near(level(a, x)[1], level(b, x)[1]) or level(a, x)[2] != level(b, x)[2]]
+
+
+def as_of(hours_ago):
+    """The database as it was then: the last ids known."""
+    t = iso(at(hours_ago))
+    level_store.tops = lambda d: tuple(d.execute(f"SELECT COALESCE(MAX(x.id), 0) FROM {x} x JOIN scans c ON c.id = x.scan_id WHERE c.scanned_at <= ?", (t,)).fetchone()[0]
+                                       for x in ("listings", "sales"))
+
+
+db.execute("UPDATE listings SET id = id")
+order = [i for (i,) in db.execute("SELECT id FROM scans ORDER BY scanned_at, id")]   # (numbered as they came in, as on the server)
+for tab, col in (("scans", "id"), ("listings", "id"), ("listings", "scan_id"), ("sales", "scan_id"), ("sales", "listing_id")):
+    db.executemany(f"UPDATE {tab} SET {col} = ? WHERE {col} = ?", [(-n - 1, i) for n, i in enumerate(order)])
+    db.execute(f"UPDATE {tab} SET {col} = -{col} WHERE {col} < 0")
+order = [i for (i,) in db.execute("SELECT id FROM sales ORDER BY scan_id")]
+db.executemany("UPDATE sales SET id = ? WHERE id = ?", [(-n - 1, i) for n, i in enumerate(order)])
+db.execute("UPDATE sales SET id = -id")
+db.commit()
+T = level_store.open_store(os.path.join(TMP, "b.db"))
+level_store.CHUNK = 7   # (whole chunks packed on the way, the newest read from the database)
+for i in range(4 * 39):
+    as_of(38.9 - i / 4)
+    refreshed(T, 38.9 - i / 4)
+checks.append(("gone on with every 15 minutes: the same lines as made whole", {k: same(v, level_store.points(T, k) or [[0, 0, "", 0, 0]], 24) for k, v in WHOLE.items()},
+               {k: [] for k in WHOLE}))
+checks.append(("... one made when its third sale came", T.execute("SELECT COUNT(*) FROM at WHERE key = ?", (key,)).fetchone()[0], 1))
+checks.append(("... its chunks packed", T.execute("SELECT COUNT(DISTINCT upto) FROM li").fetchone()[0] > 1, True))
+level_store.tops = tops
+refreshed(T, 0.1)
+got = refreshed(T, 0.05)[0]
+checks.append(("nothing came in: no line worked on", got.split(" lines")[0], "0 of 2"))
+
+# a new rule: from here on, on every line; the past as it was drawn
+before = {k: level_store.points(T, k) for k in WHOLE}
+cap, low = pricing.KINDS["Scroll"]["cap"], level_store.rules_now
+pricing.KINDS["Scroll"]["cap"], level_store.rules_now = cap / 2, lambda: "new"
+log = refreshed(T, 0)
+after = level_store.points(T, str(SCROLL))
+checks.append(("a new rule is in the line from the next refresh on", near(after[-1][1], before[str(SCROLL)][-1][1] / 2) and after[-1][0] >= at(0.05) - 1, True))
+checks.append(("... the past as it was drawn", after[:len(before[str(SCROLL)])], before[str(SCROLL)]))
+checks.append(("... every line looked at, and written down when", (log[0].split(" lines")[0], level_store.meta(T, "rules")[-1]), ("2 of 2", [at(0), "new"])))
+refreshed(T, 0, again=True)
+checks.append(("... the whole past by it only when told to", near(level(level_store.points(T, str(SCROLL)), 20.2)[1], level(WHOLE[str(SCROLL)], 20.2)[1] / 2), True))
+pricing.KINDS["Scroll"]["cap"], level_store.rules_now = cap, low
+
+# another shape of the kept state: worked out again, the points drawn so far staying
+shape, level_store.STATE = level_store.STATE, "other"
+scan(0.01, "late", SCROLL, 1_000_000, 1)
+db.commit()
+refreshed(S, 0)
+got = level_store.points(S, str(SCROLL))
+checks.append(("another shape of the state: the points drawn stay", got[:len(WHOLE[str(SCROLL)])], WHOLE[str(SCROLL)]))
+level_store.STATE = shape
+refreshed(S, 0)
+
+# the sales numbered again (sales_fair.anchor): the lines go on from the same sale
+db.execute("UPDATE sales SET id = id + 1000")
+db.commit()
+log = refreshed(S, 0)
+checks.append(("the sales numbered again: gone on from the same one", (log[0].startswith("the sales were numbered again"), " 0 sales" in log[1],
+               level_store.points(S, str(SCROLL)) == got), (True, True, True)))
+
+# something we stop buying: no line from there on
+old, trade_items.buy_ids = trade_items.buy_ids, lambda d: {CHEAP}
+level_store.rules_now = lambda: "none of it"
+refreshed(S, 0)
+checks.append(("not bought any more: no line from here on", level_store.points(S, str(SCROLL))[-1][1:3], [0, "never"]))
+trade_items.buy_ids, level_store.rules_now = old, low
+for x in ("sales", "listings", "scans"):   # (the late sale out again)
+    db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} = ?", (n[0],))
+db.commit()
 
 # ---------- now: the server's own prices and the hour's offers ----------
 scroll_row = {"item_id": SCROLL, "item": NAME[SCROLL], "group": "Scroll", "fair": 1_000_000, "blend": 1_000_000, "n_sales": 9, "chance": 0.9}
@@ -129,19 +232,22 @@ d = cs.buy_levels_now()["levels"]
 checks.append(("the Fair tab's column: every item but equipment, as [pay, why, on, chance]",
                (sorted(d), d[str(CHEAP)][:2], len(d[str(SCROLL)])), (sorted(map(str, (SCROLL, CHEAP, 2000001))), [0, "profit"], 4)))
 
-# ---------- the request: the history from a process of its own, the live level beside it ----------
-os.makedirs(os.path.dirname(cs._feed_path()), exist_ok=True)
-with open(cs._feed_path(), "w", encoding="utf-8") as fh:
-    json.dump({"meta": {}, "items": list(rows.values())}, fh)
+# ---------- the request: the line as it is saved, the live level beside it ----------
 cs.LEAN_STATE = os.path.join(TMP, "no_state.db")
-d = cs.buy_level_api({"key": [str(SCROLL)], "days": ["2"]})
-checks.append(("/api/buy-level: the history's points and now's", (len(d["pts"]) > 2, d["now"][1:3], d["ck"], d["label"]),
-               (True, [round(700_000 * pricing.BUY_LINE), "line"], None, None)))
-made, cs.subprocess = cs.subprocess, None                              # (kept: no second process for the same question)
-checks.append(("... the history kept for the next one to ask", cs.buy_level_api({"key": [str(SCROLL)], "days": ["2"]})["pts"], d["pts"]))
-cs.subprocess = made
-d = cs.buy_level_api({"key": [key], "days": ["2"]})
-checks.append(("... of a copy", (d["ck"], d["now"][1] > 1_000_000), (CK, True)))
+d = cs.buy_level_api({"key": [str(SCROLL)]})
+checks.append(("/api/buy-level before any line is saved: now's alone, and why", (d["pts"], d["now"][1:3], d["note"]),
+               ([], [round(700_000 * pricing.BUY_LINE), "line"], "its history isn't saved yet")))
+level_store.time.h = 0
+S2 = level_store.open_store(cs.LEVELS_DB)
+refreshed(S2, 0)
+made, cs.subprocess, level_store.update = (cs.subprocess, level_store.update), None, None   # (nothing is worked out when asked)
+d = cs.buy_level_api({"key": [str(SCROLL)]})
+checks.append(("/api/buy-level: the saved points and now's", (d["pts"] == level_store.points(S2, str(SCROLL)) and len(d["pts"]) > 2, d["now"][1:3], d["ck"], d["label"], d["note"]),
+               (True, [round(700_000 * pricing.BUY_LINE), "line"], None, None, None)))
+checks.append(("... &now=1: now's alone", (list(cs.buy_level_api({"key": [str(SCROLL)], "now": ["1"]})), cs.buy_level_api({"key": [key], "now": ["1"]})["now"][1] > 1_000_000), (["now"], True)))
+cs.subprocess, level_store.update = made
+d = cs.buy_level_api({"key": [key]})
+checks.append(("... of a copy", (d["ck"], d["now"][1] > 1_000_000, len(d["pts"]) > 1), (CK, True, True)))
 checks.append(("... no such item, no item id", (cs.buy_level_api({"key": ["999"]}), cs.buy_level_api({"key": ["x; ls"]}), cs.buy_level_api({})), (None, None, None)))
 try:
     cs.buy_level_api({"key": [f"{SWORD}|--db"]})

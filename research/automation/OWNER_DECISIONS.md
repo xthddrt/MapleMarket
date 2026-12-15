@@ -2704,3 +2704,20 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The cuts something has had count at the new size, so it comes down further at its store's next set-up.
      - The week replayed with a relist every 30 minutes (before 236 and 237): 10% 86.1M and 1,031 sold, 15% 82.1M and 1,054,
        20% 78.6M and 1,067. Told the owner: 10% earned more there; the owner's call.
+
+241. **The buy level line covers all the history there is, is saved, and is kept up with every refresh; a new buy rule is in
+     it from then on, never back in time unless the owner says so (2026-12-15 ~07:45 CST, HOME-2; nothing about buying
+     changes).** Owner: "green line should span for all items and variants and fair tab across its entire history not just 7
+     days"; "include the updating of this buy line with each 15 min refresh right. make sure that it is as computationally
+     efficient as possible to not slow down the refresh"; "anytime this buy order logic updates we have to update our
+     refresh with it too (no backfill unless i say so but atleast going forward)"; "it loads just as fast as the fair line
+     and sales points ... just saved as a data instead of recalc each time".
+     - `level_store.py`, `buy_level.db` on the server. Each line once from its first sale by the rules of 2026-12-15; after
+       every refresh a process of its own at low priority reads what came in since, once for all lines, and goes on from
+       each line's end. The refresh doesn't wait for it. A page reads the saved points.
+     - The rules are pricing.py's and equip_feed.py's own functions, so a change of them needs nothing here; the change's
+       moment is kept (meta "rules"), every line is looked at then, and what was drawn before stays (238's "a rule change
+       changes the whole line" is over). In CLAUDE.md for every session. All of the past again: `--again`, the owner's word.
+     - No line: things we never buy, and those with too few sales or whose dearest sale couldn't bring the minimum profit.
+       A thing gets its line, from its first sale on, when that changes.
+     - The level is looked at every 15 minutes back in time, so a step can be up to 15 minutes late.

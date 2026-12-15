@@ -66,10 +66,11 @@ function tradesTable(d, fairName, runFair) {
       A fill is credited when the sale was seen (its time here); P&amp;L is after the ${esc(S.meta.params.fee ? 100 * S.meta.params.fee + "%" : "")} fee.</p></details>`;
 }
 
-// ---------- our buy level: the most we'd pay, now and back in time by today's rules (owner, 2026-12-15) ----------
-// buy_level.py, /api/buy-level: points [t, pay, why, on, chance], each holding until the next; pay 0: we wouldn't buy.
-// Drawn on the Fair and Variants tabs once it is worked out (the chart doesn't wait for it), kept up while the page is open.
-const PAY_EVERY = 60e3;
+// ---------- our buy level: the most we'd pay, now and back in time (owner, 2026-12-15) ----------
+// /api/buy-level: points [t, pay, why, on, chance], each holding until the next; pay 0: we wouldn't buy. The whole line as
+// the 15-minute refresh left it (level_store.py: saved, nothing worked out when asked) and this moment's level, asked for
+// beside the item's own data (askPay) and drawn with it; this moment's again every minute while the page is open.
+const PAY_EVERY = 60e3, PAYS = {};   // PAYS: key -> its answer, "asked" when
 let payTimer = null;
 function payWhy(p, rule) {   // what sets the level, in words
   const [, pay, why, on, chance] = p, r = rule || {};
@@ -83,38 +84,51 @@ const payCell = (pay, why) => pay == null ? "–" : pay > 0 ? each(pay)
   : `<span class="muted" title="${esc({never: "not something we buy", sales: "too few sales known", profit: "can't bring the minimum profit"}[why] || "")}">no buy</span>`;
 const payAt = (d, t) => { const a = d.pay; if (!a || !a.length || t < a[0][0]) return null;
   let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m][0] <= t) lo = m; else hi = m - 1; } return a[lo]; };
-const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">working it out…</span></div>`;
-const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay now: working it out…</span>`;   // (an embed's one line)
-const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay, by today's rules (no line: no buy)</span>`;
-// The level of the item shown, fetched again every minute while the page is in front; d: the chart's data (S.item), key and
-// days the server's (a long history in two goes: the last week first), redraw: () => the chart drawn again
-async function loadPay(d, key, days, redraw) {
+const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">loading…</span></div>`;
+const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay now: loading…</span>`;   // (an embed's one line)
+const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay (no line: no buy)</span>`;
+const askPay = key => {
+  const had = PAYS[key];
+  if (had && Date.now() - had.asked < 5 * PAY_EVERY) return Promise.resolve(had);
+  return getJSON(`/api/buy-level?key=${encodeURIComponent(key)}`).then(got => (PAYS[key] = Object.assign(got, {asked: Date.now(), live: [got.now]})),
+                                                                       e => ({error: e.message}));
+};
+const payFirst = pay => Promise.race([pay, new Promise(f => setTimeout(f, 250))]);   // (both are in by then: one drawing, not two)
+function takePay(d, got) {   // the answer into the chart's data; false: none
+  if (!got || got.error) return false;
+  d.pay = got.pts.filter(p => p[0] < got.live[0][0]).concat(got.live);   // (since it was asked: each minute's live level)
+  d.payNow = got.live[got.live.length - 1]; d.payRule = got.rule; d.payLabel = got.label; d.payNote = got.note;
+  return true;
+}
+// The level of the item shown (d: S.item) once its chart is drawn, and kept up; redraw: () => the chart drawn again
+async function loadPay(d, key, pay, redraw) {
   clearTimeout(payTimer);
-  const week = !d.payNow && !(days <= 7);
-  const tile = html => { const el = $("#paytile"); if (el) el.innerHTML = html; };
-  const again = () => { payTimer = setTimeout(() => S.item !== d ? null : document.hidden ? again() : loadPay(d, key, days, redraw), PAY_EVERY); };
-  if (d.payNow) payTile(d);   // (shown at once when the item was opened before)
-  else await new Promise(f => setTimeout(f, 300));   // (the arrow keys run past items: nothing asked for those)
+  if (d.payNow) payTile(d);
+  const got = await pay;
   if (S.item !== d) return;
-  try {
-    const n = week ? 7 : days, got = await getJSON(`/api/buy-level?key=${encodeURIComponent(key)}` + (n ? `&days=${n}` : ""));
+  const el = $("#paytile");
+  if (got.error) { if (el && !d.payNow) el.innerHTML = `<b>We'd pay now</b><span class="flag" style="font-size:12px">not loaded: ${esc(got.error)}</span>`; }
+  else if (!d.payNow) { takePay(d, got); payTile(d); redraw(); }
+  const tick = async () => {
     if (S.item !== d) return;
-    d.payLive = (d.payLive || []).filter(p => p[0] > got.until).concat([got.now]);   // (since the history's end: each minute's live level)
-    d.pay = got.pts.filter(p => p[0] < d.payLive[0][0]).concat(d.payLive);
-    d.payNow = got.now; d.payRule = got.rule; d.payLabel = got.label;
-    payTile(d); redraw();
-    if (week) loadPay(d, key, days, redraw); else again();
-  } catch (e) {
-    if (S.item !== d) return;
-    if (!d.payNow) tile(`<b>We'd pay now</b><span class="flag" style="font-size:12px">not worked out: ${esc(e.message)}</span>`);
-    again();
-  }
+    if (!document.hidden) try {
+      const g = PAYS[key];
+      if (!g || g.note) { delete PAYS[key]; const a = await askPay(key); if (S.item === d && takePay(d, a)) { payTile(d); redraw(); } }
+      else {
+        const {now} = await getJSON(`/api/buy-level?now=1&key=${encodeURIComponent(g.ck && !key.includes("|") ? `${key}|${g.ck}` : key)}`);
+        g.live.push(now);
+        if (S.item === d) { takePay(d, g); payTile(d); redraw(); }
+      }
+    } catch (e) { /* (the next minute's) */ }
+    if (S.item === d) payTimer = setTimeout(tick, PAY_EVERY);
+  };
+  payTimer = setTimeout(tick, PAY_EVERY);
 }
 function payTile(d) {
   const p = d.payNow, el = $("#paytile");
   if (el && el.dataset.line) el.innerHTML = `· we'd pay now <b style="color:var(--ink)">${p[1] > 0 ? each(p[1]) : "no buy"}</b> (${payWhy(p, d.payRule)})`;
   else if (el) el.innerHTML = `<b>We'd pay now</b><span>${p[1] > 0 ? each(p[1]) : "no buy"}</span>
-    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br><span title="${esc(d.payLabel)}">for its most-sold copy (${esc(d.payLabel.split(", ").pop())})</span>` : ""}</div>`;
+    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br><span title="${esc(d.payLabel)}">for its most-sold copy (${esc(d.payLabel.split(", ").pop())})</span>` : ""}${d.payNote ? `<br>${esc(d.payNote)}` : ""}</div>`;
 }
 
 // ---------- the chart: inline SVG, redrawn on resize ----------

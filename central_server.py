@@ -64,6 +64,7 @@ import sales           # noqa: E402
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
 import buy_level       # noqa: E402  (our buy level, the Fair and Variants tabs' line; feed_cl's step 2)
+import level_store     # noqa: E402  (... its history, saved)
 import variants        # noqa: E402  (the Variants tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
@@ -5387,6 +5388,7 @@ def variants_list():
         except sqlite3.Error:
             kept = None   # (no state: those groups' count shown as not known)
         first, now = {i: r.get("first_seen_ms") for i, r in _feed_load()["rows"].items()}, int(time.time() * 1000)
+        buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
         rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
                               buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)))
         cols = list(rows[0]) if rows else []
@@ -5395,13 +5397,31 @@ def variants_list():
     return _VARIANTS["body"]
 
 
-# ---------- our buy level (buy_level.py; owner, 2026-12-15) ----------
+# ---------- our buy level (buy_level.py, level_store.py; owner, 2026-12-15) ----------
 # The most we'd pay now: by the functions the orders are judged with, on the feed, the buyers' table and the hour's offers
-# this server judges them on. Its past: a process of its own at low priority, one at a time (a busy item is 70,000 offers a
-# week), kept LEVELS_S, or 60 times what it took if that is longer.
-LEVELS_S, LEVELS_MOST_S, LEVELS_KEPT = 300, 100, 200
-_LEVELS, _LEVELS_LOCK, _LEVELS_RUN = {}, threading.Lock(), threading.BoundedSemaphore(1)   # (key, days) -> (good until, history)
+# this server judges them on. Its past: each line saved whole in LEVELS_DB ("just saved as a data instead of recalc each
+# time"), gone on with after each refresh by a process of its own at low priority, the refresh not waiting for it.
+LEVELS_DB = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "buy_level.db")
 _BUY_IDS = {"ids": None, "at": 0.0}
+
+
+def levels_loop():
+    """level_store's update after each refresh (a new FEED_RAW), and at a start while the first one isn't done."""
+    done = 0.0
+    while True:
+        time.sleep(10)
+        try:
+            raw = os.path.getmtime(FEED_RAW)
+            if raw == done or time.time() - raw < 5:   # (5 s: the refresh itself is ending)
+                continue
+            done = raw
+            low = [x for x in (["nice", "-n", "15"], ["ionice", "-c", "3"]) if shutil.which(x[0])]
+            r = subprocess.run([*sum(low, []), sys.executable, os.path.join(review_server.CODE, "level_store.py"), "--db", DB_PATH, "--store", LEVELS_DB,
+                                "--ops", OPS_DB_PATH, "--state", LEAN_STATE, "--feed", _feed_path(), "--rest", "0.3"])
+            if r.returncode:
+                print(f"buy levels not brought up to the refresh: exit {r.returncode}", flush=True)
+        except OSError as e:
+            print(f"buy levels not brought up to the refresh: {type(e).__name__}: {e}", flush=True)
 
 
 def _buy_ids():
@@ -5420,6 +5440,7 @@ def _buy_ids():
 def buy_level_now(iid, ck=None):
     """The most we'd pay now for one of an item, or for an equipment copy of this key (buy_level.item_level, copy_level)."""
     now, row = int(time.time() * 1000), _feed_load()["rows"].get(iid) or {}
+    buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
     if ck is not None:
         if iid in equip_feed.excluded():
             return buy_level.NEVER
@@ -5445,60 +5466,54 @@ def buy_levels_now():
             "levels": {str(i): _level_row(buy_level_now(i)) for i, r in _feed_load()["rows"].items() if pricing.kind_of(r) != "Equipment"}}
 
 
-def buy_level_past(key, days):
-    """buy_level.history of a key over the last days (None: all), from a process of its own; RuntimeError: it failed."""
-    k = (key, days)
-
-    def kept():
-        with _LEVELS_LOCK:
-            got = _LEVELS.get(k)
-        return got and time.time() < got[0] and got
-    got = kept()
-    if got:
-        return got[1]
-    if not _LEVELS_RUN.acquire(timeout=LEVELS_MOST_S):
-        raise RuntimeError("busy with other items: try again")
+def _typical(iid):
+    """The copy key of an equipment item's most-sold variant (the refresh's state), or None."""
     try:
-        got = kept()   # (the second to ask for the same one finds it made)
-        if got:
-            return got[1]
-        t0 = time.time()
-        cmd = [sys.executable, os.path.join(review_server.CODE, "buy_level.py"), "--db", DB_PATH, "--ops", OPS_DB_PATH, "--state", LEAN_STATE,
-               "--feed", _feed_path(), "--cache", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "buy_level_floor.json"), key]
-        try:
-            r = subprocess.run((["nice", "-n", "15"] if shutil.which("nice") else []) + cmd + ([str(days)] if days else []),
-                               capture_output=True, timeout=LEVELS_MOST_S)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError(f"not worked out in {LEVELS_MOST_S} s: try fewer days") from None
-        if r.returncode:
-            raise RuntimeError((r.stderr.decode(errors="replace").strip().splitlines() or ["it failed"])[-1][:300])
-        d = json.loads(r.stdout)
-        with _LEVELS_LOCK:
-            _LEVELS[k] = (time.time() + max(LEVELS_S, 60 * (time.time() - t0)), d)
-            for old in sorted(_LEVELS, key=lambda x: _LEVELS[x][0])[:-LEVELS_KEPT]:
-                del _LEVELS[old]
-        return d
+        st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return None
+    try:
+        r = st.execute("SELECT g FROM grp WHERE key = ?", (str(iid),)).fetchone()
+    except sqlite3.Error:
+        r = None
     finally:
-        _LEVELS_RUN.release()
+        st.close()
+    return ((json.loads(r[0]).get("top") if r else None) or [None])[0]
 
 
 def buy_level_api(query):
-    """GET /api/buy-level?key=<item id, or "item id|copy key">&days=<n>: {"key", "ck", "label" (the copy a bare equipment id
-    stands for: its most-sold variant), "since", "until", "step_ms", "pts": [[t, pay, why, on, chance]], "now": the same of
-    this moment}; None: no such item."""
+    """GET /api/buy-level?key=<item id, or "item id|copy key">: {"key", "ck", "label" (the copy a bare equipment id stands
+    for: its most-sold variant), "rule" (its numbers, for the words), "pts": [[t, pay, why, on, chance]] the line as the
+    last refresh left it, "until" when, "now": the same of this moment, "note": why there is no line yet}; &now=1: "now"
+    alone. None: no such item."""
     key = query.get("key", [""])[0]
     iid, _, ck = key.partition("|")
     if not iid.isdigit() or len(key) > 400:
         return None
     if ck:
         json.loads(ck)   # (ValueError: no copy key)
-    days = float(query.get("days", [""])[0] or 0)
-    days = days if math.isfinite(days) and 0 < days <= buy_level.MOST_D else None
-    d = buy_level_past(key, days)
-    if d is None:
+    iid, ck = int(iid), ck or None
+    row, name = _feed_load()["rows"].get(iid), _item_names().get(iid)
+    if row is None and name is None:
         return None
-    return dict(d, label=variants.label(d["ck"]) + f", {json.loads(d['ck'])[1]} slots left" if d["ck"] and not ck else None,
-                now=[int(time.time() * 1000), *_level_row(buy_level.NEVER if d["pts"][-1][2] == "never" else buy_level_now(int(iid), d["ck"]))])
+    if ck is None and (iid in _equip_ids()):
+        ck = _typical(iid)
+        now = buy_level_now(iid, ck or "")
+    else:
+        now = buy_level_now(iid, ck)
+    now = [int(time.time() * 1000), *_level_row(now)]
+    if query.get("now"):
+        return {"now": now}
+    pts, until, note = None, None, "its history isn't saved yet"
+    if os.path.exists(LEVELS_DB):
+        s = sqlite3.connect(f"file:{LEVELS_DB}?mode=ro", uri=True, timeout=5)
+        try:
+            pts, until, note = level_store.points(s, f"{iid}|{ck}" if ck else str(iid)), level_store.meta(s, "until"), level_store.progress(s)
+        finally:
+            s.close()
+        note = None if pts or not note else f"history on its way: {note}"
+    return {"key": key, "ck": ck, "label": variants.label(ck) + f", {json.loads(ck)[1]} slots left" if ck and "|" not in key else None,
+            "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or {})), "pts": pts or [], "until": until, "now": now, "note": note}
 
 
 BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")
@@ -5638,6 +5653,7 @@ def main():
     ops()   # (buy_orders, channel_claims: ops.db, copied from here the first time unless a request opened it first)
     lows_start()   # (before READY: no upload is taken while it reads, so no scan is counted twice)
     threading.Thread(target=lows_loop, daemon=True).start()
+    threading.Thread(target=levels_loop, daemon=True).start()
     threading.Thread(target=feed_cl_loop, daemon=True).start()   # (after lows_start: the hour's offers are in)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)

@@ -127,16 +127,18 @@ async function embed() {
   document.body.classList.add("embed");
   S.h = 260;
   const key = decodeURIComponent(location.hash.replace(/^#key=/, ""));
+  const pay = askPay(key);
   let d;
   try { d = S.item = await getJSON(`/api/variants/chart?key=${encodeURIComponent(key)}`); }
   catch (e) { $("#main").innerHTML = `<p class="flag">Couldn't load the chart: ${esc(e.message)}.</p>`; return; }
+  takePay(d, await payFirst(pay));
   const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
   S.meta.window_ms = [Math.max(first, d.now - 7 * 864e5), d.now];
   S.meta.context_ms = S.meta.window_ms[0];
   $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · fair now</span> <b>${each(d.fair_now)}</b> <span class="muted">· 7 days</span>${PAY_LINE}
     <a href="/variants#key=${encodeURIComponent(key)}" target="_blank">open in Variants ↗</a></div><div class="chartwrap" id="chart"></div>${LEGEND}`;
   drawChart(d);
-  loadPay(d, key, 7, () => { S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
+  loadPay(d, key, pay, () => { S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
@@ -148,7 +150,7 @@ async function start() {
   $("#main").innerHTML = `
     <div class="card">
       <h3>Equipment variants</h3>
-      <p class="def">Each row is one variant: an item's copies with the same stats and slots left. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores left out; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by today; back in time, those same rules on what was known at each moment, not what we really paid then. No line: we wouldn't have bought (3 identical sales are needed, and 80,000 profit). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores left out; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (3 identical sales are needed, and 80,000 profit). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">
@@ -197,10 +199,13 @@ let seq = 0;
 async function showItem(key) {
   const n = ++seq;
   if (!S.cache[key]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading …</span>`; }
+  const pay = askPay(key);
   let d;
   try { d = S.cache[key] || (S.cache[key] = await getJSON(`/api/variants/chart?key=${encodeURIComponent(key)}`)); }
   catch (e) { if (n === seq) $("#detail").innerHTML = `<p class="flag">Couldn't load the chart: ${esc(e.message)}.</p>`; return; }
+  const got = await payFirst(pay);
   if (n !== seq) return;
+  takePay(d, got);
   const r = S.items.find(x => x.key === key) || {};
   S.item = d;
   const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
@@ -228,7 +233,7 @@ async function showItem(key) {
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
   drawChart(d);
-  loadPay(d, key, Math.max(1, Math.ceil((d.now - S.meta.window_ms[0]) / 864e5)), () => {
+  loadPay(d, key, pay, () => {
     S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
 }
 start();
