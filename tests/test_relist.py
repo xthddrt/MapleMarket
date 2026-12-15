@@ -65,6 +65,37 @@ try:
     checks.append(("a mark older than FIRST_MAX_S (the store opened much later): the usual rules, the mark dropped",
                    (list(claimed), "first" in read()), ([], False)))
     store.DOOR_PICKS.clear()
+
+    # ---- _open_somewhere in a trader's runner (ROOMY_ONLY): the marked spot first, after a buy trip the search alone
+    # (2026-12-15 06:38: Illusionists' first relist by way of storage left its spot untried, as every one since 12-11 had)
+    import channel
+    import room_mover
+    tried = []
+    more = {"crawl_db": lambda central=False: None, "learn_rule": lambda log: 0, "spot_tries": lambda: [],
+            "cached_space_chances": lambda: (None, None), "roomy_places": lambda: [], "ROOMY_ONLY": True,
+            "set_store_location": lambda ch, room, how, log: tried.append((ch, room, how)),
+            "try_here": lambda hwnd, ch, log: tried.append("where we stand") or ("skip", None),
+            "try_last_spot": lambda hwnd, ch, log: tried.append("the last spot") or ("named", 30, 2)}
+    saved.update({k: getattr(store, k) for k in more})
+    for k, v in more.items():
+        setattr(store, k, v)
+    was, channel.STATE["channel"] = channel.STATE.get("channel"), 30
+    where, room_mover.where_am_i = room_mover.where_am_i, lambda *a, **k: "entrance"
+    got = []
+    for mark in ({"at": time.time(), "first": True}, {"at": time.time()}, {"at": time.time() - store.FIRST_MAX_S - 60, "first": True}):
+        spot(**mark)
+        tried.clear()
+        up = store._open_somewhere(None, said.append)
+        got.append((bool(up), list(tried)))
+    store.ROOMY_ONLY = False
+    tried.clear()
+    store._open_somewhere(None, said.append)
+    got.append(list(tried))
+    channel.STATE["channel"], room_mover.where_am_i = was, where
+    checks.append(("a trader's search: a full relist's spot first; after a buy trip, or a mark too old, its usual search; "
+                   "any other runner: where we stand, then the last spot", got,
+                   [(True, ["the last spot", (30, 2, "the last spot")]), (False, []), (False, []),
+                    ["where we stand", "the last spot", (30, 2, "the last spot")]]))
 finally:
     for k, v in saved.items():
         setattr(store, k, v)

@@ -2649,6 +2649,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Shut about 3 minutes 15 with a storage trip, about 1 minute 50 without (the last 5 days: 21 and 120 of them); someone
        can take the spot meanwhile, then the usual search.
      - A relist asked for by hand is as before: tools/relist.py quick, --full by way of storage. The runners alone.
+     - Fixed ~06:45 the same day: the spot just left was never tried first in a trader's runner (store.ROOMY_ONLY, the search
+       after a buy trip, skips the last spot: the owner, 2026-11-25), so the first relist by way of storage went from channel
+       20 to 16, as each full relist since 2026-12-11 had gone elsewhere. store.spot_kept: a relist's own spot first, then
+       that search; after a buy trip the search alone, as before.
 
 236. **A relist that's due goes the moment nobody is in the store (2026-12-15 ~06:00 CST, HOME-2; changes 230 and the
      5-sold rule).** Owner: "lets cut the relist logic that when a relist is triggered say 5 or more sold or 30min has

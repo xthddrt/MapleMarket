@@ -3811,6 +3811,15 @@ def keep_last_spot(log=print):
     return True
 
 
+def spot_kept():
+    """True when the last spot is marked to be tried first (keep_last_spot) and the mark still holds (FIRST_MAX_S)."""
+    try:
+        last = json.load(open(LAST_SPOT, encoding="utf-8"))
+        return bool(last.get("first")) and time.time() - last["at"] <= FIRST_MAX_S
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def try_last_spot(hwnd, ch, log=print):
     """Go back to the last spot our store opened at (LAST_SPOT, under LAST_SPOT_MAX_S old) and open there:
     ("named" | "refused" | "skip", channel now, room or None). A full relist's spot (keep_last_spot's mark) is tried
@@ -4068,7 +4077,8 @@ STOP_SEARCH = None    # a callable: when it answers True the store search stops 
                       # before the next item (the lone buyer's runner: orders.pending, a buy order comes first)
 SEARCH_ROOMS = None   # the rooms one search may look into before it gives up (None: no limit; the lone buyer's runner:
                       # 5, owner 2026-11-25: "it should only take maybe 2 or 3 shops or atmost 5 you visit")
-ROOMY_ONLY = False    # only roomy_places (ROOMY free spots), no "where we stand" or "the last spot" first, no other room
+ROOMY_ONLY = False    # only roomy_places (ROOMY free spots), no "where we stand" or "the last spot" first (but a full
+                      # relist's own spot: spot_kept), no other room
                       # (the lone buyer's runner; owner 2026-11-25: "always choose a just barely not full room ... remove
                       # the step of your last spot. and just choose one from almost full like 2-4 shop space open")
 
@@ -4179,12 +4189,15 @@ def _open_somewhere(hwnd, log=print, skip=(), later=None):
             f"{ROOMY_FRESH_H} h, {ROOMY_FULL:.0%}+ full, the newest look first: "
             + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
     left = (set(roomy) if ROOMY_ONLY else {(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
-    if not SPACE_ONLY and not ROOMY_ONLY:   # (a space test only tries free spots: these two would open a store for real)
-        got, here_room = try_here(hwnd, ch, log)
-        if got == "named":
-            log(f"  store up in channel {ch} room {here_room}, where we stood")
-            set_store_location(ch, here_room, "where we stood", log)
-            return True
+    if not SPACE_ONLY and (not ROOMY_ONLY or spot_kept()):   # (a space test only tries free spots: these two would open a
+        #  store for real; a full relist's own spot first in a trader's runner too, which is ROOMY_ONLY: until 2026-12-15
+        #  06:38 it went to another room every time)
+        if not ROOMY_ONLY:
+            got, here_room = try_here(hwnd, ch, log)
+            if got == "named":
+                log(f"  store up in channel {ch} room {here_room}, where we stood")
+                set_store_location(ch, here_room, "where we stood", log)
+                return True
         got, ch, last_room = try_last_spot(hwnd, ch, log)
         if got == "named":
             log(f"  store up in channel {ch} room {last_room}")
