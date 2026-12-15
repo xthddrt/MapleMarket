@@ -85,7 +85,7 @@
     <h2>Buy rule</h2>
     <p class="muted" style="margin:0 0 10px">An offer is a <b>BUY</b> when its copy has <b><span id="t-sales">3</span> or
       more earlier identical sales</b> by other sellers and a price at or under its <b>bid</b>: the lower of
-      <span id="t-cap">75%</span> of <b>our list fair</b> × the <b>chance it sells</b>, and what our list price leaves
+      <span id="t-cap">80%</span> of <b>our list fair</b> × the <b>chance it sells</b>, and what our list price leaves
       after the <span id="t-fee">3%</span> fee and the minimum profit of <span id="t-min">80,000</span> a copy.
       <b>Our list fair</b> = what our store would list that exact copy at (our list price: it rounded down as our store
       rounds it); <b>chance it sells</b> = N ÷ (N + <span id="t-a">1</span>), N its recent identical sales, each counting
@@ -143,9 +143,9 @@ const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Ro
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (owner, 2026-11-19: price / base lowest first)
 // The equipment rule's numbers (pricing.py: FEE and KINDS["Equipment"]'s cap, minimum profit and identical sales
 // needed; pricing.CHANCE_A, the chance a copy sells N / (N + a), N = sales N + quotes N / 20): the data's meta.rule when it has one, else these,
-// the code's of 2026-12-14 (owner: cap 0.75 since 12-13, 3 identical sales and 80,000 since 12-14; no minimum fair).
+// the code's of 2026-12-14 (owner: cap 0.80 and a 0.1 since 12-14 evening, 3 identical sales and 80,000 since 12-14; no minimum fair).
 // They change at the owner's word, in pricing.py alone.
-let RULE = {fee: 0.03, cap: 0.75, min_profit: 80000, sales: 3, chance_a: 0.25};
+let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, chance_a: 0.1};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];

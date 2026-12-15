@@ -47,7 +47,8 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 #               numbers (owner, 2026-12-15: "1.06 1.04 1.1 1.09", with the 3x ask cap; OWNER_DECISIONS 216)
 #   offers      the minutes of other sellers' offers its credible low reads; None: other sellers' offers never move its
 #               list price (NX: no credible low and no list cut; owner, 2026-12-10 and 12-11; OWNER_DECISIONS 164, 195)
-#   cap         the bid is never over this x the list price (owner: 0.80 since 2026-10-14, equipment 0.75 since 12-13)
+#   cap         the bid is never over this x the list price: 0.80, every kind (owner: 0.80 since 2026-10-14; equipment 0.75
+#               2026-12-13 to 12-14, then "lets do 0.8 for equipments cap to stay consistent with all other items")
 #   chance      True: the bid also x the chance the copy sells, chance() (equip_feed.price; owner, 2026-12-13)
 #   bargain     another seller's offer at or under this x our list price (x chance) is a giveaway, no price to go by,
 #               whether or not it pays us a trip (bargain(): that, or anything we would bid for). What the curves' low
@@ -76,7 +77,7 @@ KINDS = {
                   "sales": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
     "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 80_000,
                   "sales": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
-    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.75, "chance": True,  "bargain": 0.42, "min_profit": 80_000,
+    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.80, "chance": True,  "bargain": 0.42, "min_profit": 80_000,
                   "sales": 3, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
 }
 # What an item is (trade_items.item_group, the one place that says so) -> its row. A pet is NX; a Setup item is priced
@@ -123,7 +124,7 @@ def blend(k, s, ns, q, nq):
 # THE CHANCE IT SELLS (a kind with "chance": equipment; owner, 2026-12-13: "Sales N + quotes N, N/(N+1)"; 2026-12-14: "I
 # think we need to toggle the N/N+a, where N = new sales N + Quotes N/20"): N the sales N as of the newest sale plus the
 # quotes N as of the newest quote at the fair's weight (fair_formula.Q_SAY, twenty quotes a sale), both halving every day
-CHANCE_A = 0.25    # a: the owner's to pick, 0.25 or 0.1 (OWNER_DECISIONS 219); 0.25 on the branch until then
+CHANCE_A = 0.1     # (owner, 2026-12-14: "lets do a = 0.1"; OWNER_DECISIONS 220)
 
 
 def chance(ns, nq):
@@ -363,15 +364,15 @@ def self_check():
     assert abs(chance(1, 20) - 2 / (2 + CHANCE_A)) < 1e-12 and chance(0, 0) == 0.0 and chance(3, 0) == 3 / (3 + CHANCE_A)
     assert KINDS["Use"]["premium"] == F.PREMIUM["stackable"] and KINDS["Equipment"]["premium"] == F.PREMIUM["equipment"]
     # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
-    assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 375_000
+    assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 400_000
     assert bid("Scroll", 50_000) == 0.97 * 49_999 - 20_000 and bid("Scroll", 20_000) == 0 and bid("NX", 0) == 0
-    assert bid("Stars", 300_000) == 0.97 * 299_999 - 80_000 and bid("Equipment", 300_000, 0.9) == 0.75 * 300_000 * 0.9
+    assert bid("Stars", 300_000) == 0.97 * 299_999 - 80_000 and bid("Equipment", 300_000, 0.9) == 0.97 * 299_999 - 80_000
     assert bid("NX", 1_000_000, 0.5) == 800_000   # (a chance only where the kind has one)
-    # where each line decides: NX under ~59k of list price the profit, over it the cap; equipment under ~364k (chance 1)
+    # where each line decides: NX under ~59k of list price the profit, over it the cap; equipment under ~471k (chance 1)
     assert bid("NX", 58_000) < 0.8 * 58_000 and bid("NX", 60_000) == 48_000
-    assert bid("Equipment", 360_000) < 270_000 and bid("Equipment", 370_000) == 277_500
+    assert bid("Equipment", 460_000) < 368_000 and bid("Equipment", 480_000) == 384_000
     assert why_not("NX", 100_000, 80_000) is None and "over the bid 80,000" in why_not("NX", 100_000, 80_001)
-    assert "under the 20,000" in why_not("Scroll", 50_000, 30_000) and "chance 0.50" in why_not("Equipment", 1_000_000, 400_000, 0.5)
+    assert "under the 20,000" in why_not("Scroll", 50_000, 30_000) and "chance 0.50" in why_not("Equipment", 1_000_000, 400_001, 0.5)
     # a new item: its list price cut by its kind's curve; none for stars, none 5 days on
     h = 3_600_000
     assert new_share("NX", None, 0) == 1.0 and new_share("Stars", 1, 2) == 1.0 and new_share("NX", 1, 1 + 120 * h) == 1.0
@@ -387,7 +388,7 @@ def self_check():
     assert units(dict(row, n_sales=4), 7, 1)[2]["sales_short"] and not units(dict(row, n_sales=4), 7, 78_000)[2]["sales_short"]
     # the bid never over fair: a list fair over it (the blend) lifts the list price, not the bid; under it, the bid follows
     assert bid_on(120_000, 100_000) == 100_000 and bid_on(90_000, 100_000) == 90_000 and bid_on(120_000, None) == 120_000
-    assert bid("Scroll", 1_200_000, fair=1_000_000) == 800_000 and bid("Equipment", 1_000_000, 0.5, fair=500_000) == 187_500
+    assert bid("Scroll", 1_200_000, fair=1_000_000) == 800_000 and bid("Equipment", 1_000_000, 0.5, fair=500_000) == 200_000
     over = dict(row, fair=1_000_000, list_fair=1_200_000)
     assert units(over, 7, 800_000)[0] == 7 and units(over, 7, 800_001)[0] == 0
     assert units(over, 7, 1)[2]["list"] == 1_200_000 and units(over, 7, 1)[2]["bid"] == 800_000

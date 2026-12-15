@@ -46,7 +46,7 @@ checks.append(("the profit counted at the list price: an offer under the cap tha
 cg = {"s": [[2_500_000, k, f"{i:02d}", 0] for i, k in enumerate("abcde")], "a": [[2_005_000, "y", "91"]],
       "w": [[2_005_000, "y", "91"]], "ns": 5.0, "nt": 0}
 p1 = EF.price(dict(cg, cl=2_005_000), "x", None, now_ms=0)
-checks.append(("equipment: the bid 0.75 x its base, our list price x the chance; the credible low lowers both",
+checks.append(("equipment: the bid the cap (0.80) x its base, our list price x the chance; the credible low lowers both",
                (round(p1["fair"]), round(p1["sell"]), round(p1["base"]) == round(2_005_000 * p1["chance"]),
                 round(p1["bid"]) == round(P.KINDS["Equipment"]["cap"] * p1["base"])
                 == round(P.bid("Equipment", p1["sell"], p1["chance"])),

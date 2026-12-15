@@ -183,9 +183,9 @@ checks.append(("...its sales N and its quote side for the formula: the two other
 checks.append(("a group's unsold copies: each seller's cheapest, ours left out; its live asks: ours too",
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
 checks.append(("...the cheapest unsold copy is kept, and doesn't cap the bid: pricing.bid on the list fair and the chance, "
-               "no S-curve (here what leaves 80,000 at our store's 182,999, under 0.75 x 183,486 x chance)",
+               "no S-curve (here what leaves 80,000 at our store's 182,999, under 0.80 x 183,486 x chance)",
                (p["stood"], abs(p["bid"] - P.bid("Equipment", p["sell"], p["chance"])) < 1e-6, round(p["bid"]),
-                p["bid"] < 0.75 * p["sell"] * p["chance"]), (200_000, True, round(0.97 * 182_999 - 80_000), True)))
+                p["bid"] < 0.80 * p["sell"] * p["chance"]), (200_000, True, round(0.97 * 182_999 - 80_000), True)))
 checks.append(("...the price to sell at is the list fair, here the fair Q / 1.09 (183,486), the lower of the two medians "
                "(owner, 2026-12-10 and 12-14); the blend beside it (THE fair) over it; the cheapest other ask is over it",
                (round(p["sell"]), round(p["fair"]), p["blend"] > p["fair"], p["c1"]), (183_486, 183_486, True, 200_000)))
@@ -221,9 +221,10 @@ g6 = grp6()
 p6, f6 = EF.price(g6, "x", None, now_ms=SF.meta(stc, "ask_now")), EF.price(dict(g6, cl=None), "x", None, now_ms=SF.meta(stc, "ask_now"))
 checks.append(("...440,000 with 470,000 within 15%: the credible low; it and the cheapest copy over the formula's fair "
                "(431,193): the list fair the blend, under the credible low (OWNER_DECISIONS 207); the bid never over the "
-               "formula's fair (OWNER_DECISIONS 218): 0.75 x 431,193 x chance, the bid without the credible low",
+               "formula's fair (OWNER_DECISIONS 218): the lower of 0.80 x 431,193 x chance and what leaves 80,000, the bid "
+               "without the credible low",
                (g6.get("cl"), round(f6["fair"]), round(p6["fair"]), p6["fair_formula"] == f6["fair"],
-                abs(p6["bid"] - 0.75 * p6["fair_formula"] * p6["chance"]) < 1e-6, p6["bid"] == f6["bid"]),
+                abs(p6["bid"] - P.bid("Equipment", p6["fair_formula"], p6["chance"])) < 1e-6, p6["bid"] == f6["bid"]),
                (440_000, 431_193, 440_000, True, True, True)))
 checks.append(("...the price to sell at is that list fair with under 10 sales too: the copy listed at 435,000, the cheapest "
                "over the bargain line, no longer lowers it (OWNER_DECISIONS 217); it stays the cheapest ask over our line (c1b)",

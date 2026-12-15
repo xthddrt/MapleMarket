@@ -43,5 +43,5 @@ only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DE
 - What we buy on and list at stays this branch's (the owner, same evening): the lower of the two medians
   (fair_formula.fair_min, back; research/lean/feed.step1 for items, equip_feed.price for copies), step 2's blend
   (207, back: low_offers.Store.cheapest), the bid never over the lower (218).
-- The chance: pricing.chance, N = sales N + quotes N / 20, N / (N + CHANCE_A); a 0.25 until the owner picks (0.25 or 0.1).
+- The chance: pricing.chance, N = sales N + quotes N / 20, N / (N + CHANCE_A); a 0.1 (owner, same night: OWNER_DECISIONS 220, with the equipment cap 0.80).
 - The branch's decisions 215 and 216 renumbered 217 and 218 (main took 215 and 216).

@@ -14,7 +14,7 @@ equip_feed.json, served at /api/equip-feed). The same five steps as every item (
           seller's and our own copies left out) as of its newest sale plus its quotes N as of its newest quote at a
           twentieth of a sale (the fair's weight, fair_formula.Q_SAY; owner, 2026-12-14: "N/N+a, where N = new sales N
           + Quotes N/20")
-  bid     step 4: pricing.bid, the lower of 0.75 x sell x chance and what leaves 80,000 at our list price
+  bid     step 4: pricing.bid, the lower of 0.80 x sell x chance and what leaves 80,000 at our list price
   stood   the cheapest identical copy another seller listed in the last STOOD_D days that we haven't seen sold: the
           store's price-down after 3 h (store.equip_fair; owner, 2026-11-26)
 
@@ -326,10 +326,10 @@ def self_check():
     # five sales, fair 1,299,999, an identical copy listed at 949,999): the list fair stays the fair; the store's list
     # cut (pricing.cut) and its 3 h price-down (c1b) take the copy up
     slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [299_999, "e", "05"]],
-             "a": [[979_999, "SkyJ", "05"]], "w": [[979_999, "SkyJ", "05"]]}   # (949,999 that day: under our line at a 0.1)
+             "a": [[1_049_999, "SkyJ", "05"]], "w": [[1_049_999, "SkyJ", "05"]]}   # (949,999 that day: under our line now)
     p = price(slain, "Growths", "06")
     assert round(p["fair"]) == 1_299_999 and p["sell"] == p["fair"] and p["value"] == 1_299_999
-    assert p["c1"] == 979_999 and p["c1b"] == 979_999 and p["stoodb"] == 979_999
+    assert p["c1"] == 1_049_999 and p["c1b"] == 1_049_999 and p["stoodb"] == 1_049_999
     assert abs(p["base"] - p["sell"] * 5 / (5 + CHANCE_A)) < 1e-6 and abs(p["bid"] - cap * p["base"]) < 1e-6
     # an ask at or under our line is a bargain (we'd buy it ourselves): no price for the price-down
     q = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")
@@ -365,7 +365,7 @@ def self_check():
     n9 = 5 * 0.5 ** (9 / HALF_D)
     assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - 5 / (5 + CHANCE_A)) < 1e-6
     assert abs(p["bid"] - cap * p["sell"] * 5 / (5 + CHANCE_A)) < 1 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
-    ok, why, _ = decide({"items": {"1": {key: wg}}}, 1, st_, 21_000_000, "x", None, now_ms=216 * H_)
+    ok, why, _ = decide({"items": {"1": {key: wg}}}, 1, st_, 23_000_000, "x", None, now_ms=216 * H_)
     assert not ok and why.startswith("over the bid") and f"chance {5 / (5 + CHANCE_A):.2f}" in why
     # the cheapest other listing and the cheapest unsold copy as they are
     ts = {"s": [[100_000, "a", "01", 1 * D_], [100_000, "b", "02", 2 * D_], [100_000, "c", "03", 3 * D_]],
@@ -442,7 +442,7 @@ def self_check():
     t5 = {"items": {"1": {key: cg}}}
     ok, _, q = decide(t5, 1, st_, 1_500_000, "x", None, now_ms=0)
     assert ok and q["list"] == q["sell"] and abs(q["bid_now"] - cap * 2_500_000 * q["chance"]) < 1e-3
-    ok, why, q = decide(t5, 1, st_, 1_750_000, "x", None, now_ms=0, low=2_000_000)   # (the cut: 5% under, 2,375,000)
+    ok, why, q = decide(t5, 1, st_, 1_900_000, "x", None, now_ms=0, low=2_000_000)   # (the cut: 5% under, 2,375,000)
     assert not ok and round(q["list"]) == 2_375_000 and "over the bid" in why and round(q["bid_now"]) == round(cap * 2_375_000 * q["chance"])
     assert decide(t5, 1, st_, 1_400_000, "x", None, now_ms=0, low=2_000_000)[0]
     ok, why, q = decide(t5, 1, st_, 1_000_000, "x", None, now_ms=0, first_seen_ms=1)   # (a new item, 0 h: 62% off)

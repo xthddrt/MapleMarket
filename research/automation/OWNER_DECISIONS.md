@@ -2399,3 +2399,12 @@ this file behind the live code); each cites the commit that carries the owner's 
        (its S-curve, N = sales N + quotes N, a = 1, on the blend): chance 0.894, 58.6%. The branch carries a = 0.25
        until the owner picks.
      - The branch's 215 and 216 are 217 and 218 here: main took 215 and 216 first.
+
+220. **Equipment's cap 0.80 like every kind; the chance's a 0.1; equipment's 80,000 a unit kept (2026-12-14 night CST,
+     HOME-2; branch pricing-consolidation).** Owner, on 219's numbers: "lets do 0.8 for equipments cap to stay consistent
+     with all other items", "keep equipment 80k min", "lets do a = 0.1". pricing.KINDS's Equipment cap 0.75 -> 0.80 and
+     pricing.CHANCE_A 0.25 -> 0.1. On the table of 12-14 ~21:00 (1,056 copy groups listed at 250k-50M): the bid 69.2% of
+     our list price on average (73.7% median), against main's live 58.6%. Where 80,000 decides the bid moved with the
+     cap: an equipment copy's bid is the cap's from a list price of about 471,000 (chance 1; was about 364,000), as a
+     star set's. The bargain line (pricing.bargain) unchanged here: its equipment floor, 0.42 x list x chance, is the
+     old S-curve's floor, put to the owner the same night with the line 0.80 x list x chance in its place.

@@ -162,7 +162,7 @@ finally:
 # (an equipment order: the same bid here on the list price it carries, the chance taken as 1, pricing.why_not, said by
 #  whichever line is the bid there; its chance and its list price are the server's. Until 2026-12-14 only the minimum
 #  profit was asked here: 160,000 on 200,000 was declined for bringing 33,999, as now; 800,000 on 1,000,000, which
-#  brings 169,999, went on to the server's rule and is over the cap now, 0.75 x 1,000,000)
+#  brings 169,999, went on to the server's rule; at 0.80 x 1,000,000 the cap's bid now, so 800,001 is over it)
 _is_equip = buyer.is_equip
 buyer.is_equip = lambda i: i == 1302000
 try:
@@ -172,17 +172,17 @@ try:
     _sword = lambda price: buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": price,   # noqa: E731
                                               "bundle_size": 1, "units": 1, "fair": 200_000.0})
     checks.append((f"... an equipment order bringing under equipment's 80,000 at our list (160,000 or 120,000 on 200,000), "
-                   f"or over 0.75 x its list price where that is the bid (800,000 on 1,000,000): declined before the trip; "
+                   f"or over 0.80 x its list price where that is the bid (800,001 on 1,000,000): declined before the trip; "
                    f"at {_eq_ok:,} on 200,000: the server's rule decided it",
                    (_sword(160_000), _sword(120_000), _sword(_eq_ok),
-                    buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 800_000, "bundle_size": 1,
+                    buyer.order_units({"item_id": 1302000, "item_name": "Sword", "price": 800_001, "bundle_size": 1,
                                        "units": 1, "fair": 1_000_000.0})),
                    ((0, f"not a buy at our list price: a unit brings {pricing.profit(200_000, 160_000):,.0f} at our list "
                         f"price 199,999, under the {MIN_TOP:,} a unit of Equipment needs"),
                     (0, f"not a buy at our list price: a unit brings {_eq:,.0f} at our list price 199,999, under the "
                         f"{MIN_TOP:,} a unit of Equipment needs"),
                     (None, "equipment: the server's rule decided it"),
-                    (0, "not a buy at our list price: over the bid 750,000: 0.75 x our list price 1,000,000 x chance 1.00"))))
+                    (0, "not a buy at our list price: over the bid 800,000: 0.8 x our list price 1,000,000 x chance 1.00"))))
 finally:
     buyer.is_equip = _is_equip
 buyer.feed = lambda: _cheap
