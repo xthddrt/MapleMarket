@@ -269,9 +269,9 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 
 **THE PRICES (2026-12-14, OWNER_DECISIONS 219-224): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
 blend of the sales median and the quote median over its kind's premium (OWNER_DECISIONS 215, 216). **Our store lists at the
-blend** and cuts the price by 6% x 250k / (blend + 250k) at the first set-up after every 30 more minutes in the store (one cut a
+blend** and cuts the price by 10% x 250k / (blend + 250k) at the first set-up after every 30 more minutes in the store (one cut a
 relist, the timer from 0 again there), with no end to the cuts (an NX piece: never under the palette floor); no other seller's offer moves it (OWNER_DECISIONS
-227, 233; `pricing.list_price`, `pricing.cuts_due`, `store.plan`). A store up for 30 minutes is closed and opened again on its spot once
+227, 233, 234; `pricing.list_price`, `pricing.cuts_due`, `store.plan`). A store up for 30 minutes is closed and opened again on its spot once
 nobody has been in it for a minute, so what's due a cut gets it (OWNER_DECISIONS 230; `store_policy.timed_relist`). What we buy on is the lower of
 the two medians (NX: the blend). A buy goes through the same five steps for every item (fair,
 list fair, list price, bid, buy line), its list price a careful resale price, not the store's; every number that differs by kind is one row of `pricing.KINDS`. The bid of every

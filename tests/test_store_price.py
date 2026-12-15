@@ -31,13 +31,13 @@ iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()   # noqa: E7
 checks = []
 
 # ---- the rule
-checks.append(("a cut: 6% x 250k / (fair + 250k): 4.3% at 100,000, 2% at 500,000, 1.2% at 1M, 0.3% at 5M",
-               [round(100 * P.list_cut(f), 2) for f in (100_000, 500_000, 1_000_000, 5_000_000)], [4.29, 2.0, 1.2, 0.29]))
-checks.append(("the price after 0 to 3 cuts of 500,000: 2% off the price each",
-               [round(P.list_price(500_000, n)) for n in range(4)], [500_000, 490_000, 480_200, 470_596]))
+checks.append(("a cut: 10% x 250k / (fair + 250k): 7.1% at 100,000, 3.3% at 500,000, 2% at 1M, 0.5% at 5M",
+               [round(100 * P.list_cut(f), 2) for f in (100_000, 500_000, 1_000_000, 5_000_000)], [7.14, 3.33, 2.0, 0.48]))
+checks.append(("the price after 0 to 3 cuts of 500,000: 3.3% off the price each",
+               [round(P.list_price(500_000, n)) for n in range(4)], [500_000, 483_333, 467_222, 451_648]))
 checks.append(("no end to the cuts (233: no 70% floor) but an NX piece's floor; a floor over the blend: the blend; no fair: nothing",
                (round(P.list_price(500_000, 99)), P.list_price(500_000, 99, 400_000), P.list_price(500_000, 3, 600_000), P.list_price(None, 2)),
-               (67_663, 400_000, 500_000, None)))
+               (17_433, 400_000, 500_000, None)))
 checks.append(("cuts_due: none under 30 minutes in the store, one at 30; a relist every 20 minutes cuts at every other one; "
                "a night in one opening is one cut",
                [P.cuts_due(x) for x in ([0], [0, 29 / 60], [0, 0.5], [0, 1 / 3, 2 / 3, 1, 4 / 3], [0, 0.5, 1, 1.5], [0, 8])],
@@ -51,7 +51,7 @@ checks.append(("store_floor: NX's palette floor; a row from before the feed sent
                [P.store_floor(r) for r in (nx, {"group": "NX", "fair": 80_000}, {"group": "NX", "fair": 80_000, "floor": None},
                                            {"group": "Scroll", "fair": 80_000, "floor": 5})], [90_000, 80_000, None, None]))
 checks.append(("could_list_at: the price at any number of cuts, nothing between, nothing over the blend, far down too; a dear one's small cuts; NX's floor and nothing under it",
-               [P.could_list_at(500_000, p) for p in (499_999, 489_999, 480_999, 479_999, 349_999, P.store_price(P.list_price(500_000, 60)),
+               [P.could_list_at(500_000, p) for p in (499_999, 482_999, 480_999, 466_999, 349_999, P.store_price(P.list_price(500_000, 60)),
                                                       494_999, 529_999)]
                + [all(P.could_list_at(80_000_000, P.store_price(P.list_price(80_000_000, n))) for n in (0, 1, 7, 40, 400))]
                + [P.could_list_at(90_000, p, 73_000) for p in (72_999, 71_999)],
@@ -124,42 +124,42 @@ old = [B(SCROLL, 10, 0)]
 half = lambda n: [(40 * k, 40 * k + 30) for k in range(n)]   # (n openings of 30 minutes, 10 apart)   # noqa: E731
 checks.append(("never listed: the blend, whatever the buy side's fair (100,000) or list fair (95,000) is", plan([], old), {"S": (499_999, 0, 0.0)}))
 checks.append(("29 minutes in the store: still the blend; 30: one cut; 8 hours in one opening: one cut",
-               [plan([(0, m)], old)["S"] for m in (29, 30, 480)], [(499_999, 0, 0.48), (489_999, 1, 0.5), (489_999, 1, 8.0)]))
-checks.append(("openings of 30 minutes: a cut at each set-up after one: 490,000, 480,200, 470,596, rounded down; then on, no 70% floor",
-               [plan(half(n), old)["S"][:2] for n in (1, 2, 3, 40)], [(489_999, 1), (479_999, 2), (469_999, 3), (P.store_price(P.list_price(500_000, 40)), 40)]))
+               [plan([(0, m)], old)["S"] for m in (29, 30, 480)], [(499_999, 0, 0.48), (482_999, 1, 0.5), (482_999, 1, 8.0)]))
+checks.append(("openings of 30 minutes: a cut at each set-up after one: 483,333, 467,222, 451,648, rounded down; then on, no 70% floor",
+               [plan(half(n), old)["S"][:2] for n in (1, 2, 3, 40)], [(482_999, 1), (466_999, 2), (450_999, 3), (P.store_price(P.list_price(500_000, 40)), 40)]))
 # (owner, 2026-12-15: "say you listed for 1.2 hours, then relist, you can't just cut double the cut amount as you haven't
 #  even given it a chance at one cut ... once it hits the next cut, you don't keep adding on to it until you reslist it at
 #  that cut")
 checks.append(("1.2 hours, then a relist: one cut, not two; 25 more minutes: the same price (the timer from 0 at that relist, "
                "nothing carried over); 5 more: the second cut",
                [plan(o, old)["S"][:2] for o in ([(0, 72)], [(0, 72), (80, 105)], [(0, 72), (80, 105), (110, 115)])],
-               [(489_999, 1), (489_999, 1), (479_999, 2)]))
+               [(482_999, 1), (482_999, 1), (466_999, 2)]))
 record(*((40 * k - 1, [{"item_id": SCROLL, "key": str(SCROLL), "price": 450_000}]) for k in range(10)))
 _before = plan(half(10), old, ruled=False)["S"]
 record(*((40 * k - 1, [{"item_id": SCROLL, **({"cuts": 1} if k == 10 else {})}]) for k in range(11)))
 checks.append(("ten openings from before the rule (rows without \"cuts\"): the first relist by it takes one cut, not ten; the "
-               "next one the second", (_before, plan(half(11), old, ruled=False)["S"]), ((489_999, 1, 5.0), (479_999, 2, 5.5))))
+               "next one the second", (_before, plan(half(11), old, ruled=False)["S"]), ((482_999, 1, 5.0), (466_999, 2, 5.5))))
 checks.append(("the time between stores isn't counted", plan([(0, 20), (300, 305)], old), {"S": (499_999, 0, 0.42)}))
 checks.append(("more of it bought: the clock runs on; only the new ones held: it starts at their buy",
                (plan(half(2), [B(SCROLL, 10, 0), B(SCROLL, 4, 60)])["S"], plan(half(2), [B(SCROLL, 10, 0), B(SCROLL, 10, 60)])["S"]),
-               ((479_999, 2, 1.0), (499_999, 0, 0.17))))
+               ((466_999, 2, 1.0), (499_999, 0, 0.17))))
 stored[:] = [{"item_id": SCROLL, "units": 5}]
 checks.append(("... but older ones in storage: the clock runs on from theirs", plan(half(2), [B(SCROLL, 10, 0), B(SCROLL, 10, 60)])["S"],
-               (479_999, 2, 1.0)))
+               (466_999, 2, 1.0)))
 stored[:] = []
-checks.append(("held from before the buy log: all its hours in our store count", plan(half(2), [])["S"], (479_999, 2, 1.0)))
+checks.append(("held from before the buy log: all its hours in our store count", plan(half(2), [])["S"], (466_999, 2, 1.0)))
 sales((SCROLL, 35), (NXP, 5000))
 checks.append(("one of it sold at minute 35: the clock starts again there, at the blend, then cut again",
-               (plan(half(1), old)["S"], plan(half(2), old)["S"]), ((499_999, 0, 0.0), (489_999, 1, 0.5))))
+               (plan(half(1), old)["S"], plan(half(2), old)["S"]), ((499_999, 0, 0.0), (482_999, 1, 0.5))))
 os.remove(store_policy.STORE_SALES)
-checks.append(("NX: cut like any other (4.3% at 100,000), never under its palette floor (90,000)",
-               [plan(half(n), [], DECO)["N"][:2] for n in (0, 1, 2, 3, 9)], [(99_999, 0), (95_699, 1), (91_599, 2), (89_999, 3), (89_999, 9)]))
+checks.append(("NX: cut like any other (7.1% at 100,000), never under its palette floor (90,000)",
+               [plan(half(n), [], DECO)["N"][:2] for n in (0, 1, 2, 3, 9)], [(99_999, 0), (92_799, 1), (89_999, 2), (89_999, 3), (89_999, 9)]))
 fo = {NXP: {k: v for k, v in feed[NXP].items() if k not in ("floor", "blend")}, SCROLL: {"item_id": SCROLL, "fair": 500_000, "group": "Scroll"}}
 checks.append(("an older server's feed (no blend, no floor): from its fair; NX, its floor not known, not cut",
-               (plan(half(1), old, USE, fo)["S"][0], plan(half(1), [], DECO, fo)["N"][0]), (489_999, 99_999)))
+               (plan(half(1), old, USE, fo)["S"][0], plan(half(1), [], DECO, fo)["N"][0]), (482_999, 99_999)))
 price_drops.active = lambda *a, **k: [{"id": 2, "kind": "use", "pct": 10}]
 checks.append(("a percent drop by hand: that far under the blend, or the timed price if lower",
-               (plan(half(1), old)["S"][0], plan(half(8), old)["S"][0]), (449_999, 424_999)))
+               (plan(half(1), old)["S"][0], plan(half(8), old)["S"][0]), (449_999, 380_999)))
 price_drops.active = lambda *a, **k: []
 
 # ---- equipment: each copy its own clock: from its own buy, over the openings it was listed in
@@ -169,7 +169,7 @@ hats = {"equip": [{"slot": k, "name": f"Hat {s[0]}", "count": 1, "item_id": HAT,
 hb = [B(HAT, 1, 0, serial=A_), B(HAT, 1, 45, serial=B_)]
 checks.append(("no record of the copies in the set-ups: each copy's time from its own buy (minutes 0 and 45), the one with no "
                "buy of its own from the item's latest; one cut at most",
-               plan(half(3), hb, hats), {"Hat a": (489_999, 1, 1.5), "Hat b": (489_999, 1, 0.92), "Hat c": (489_999, 1, 0.92)}))
+               plan(half(3), hb, hats), {"Hat a": (482_999, 1, 1.5), "Hat b": (482_999, 1, 0.92), "Hat c": (482_999, 1, 0.92)}))
 
 
 sr_ = lambda s, ck="x": {"item_id": HAT, "serial": s, "key": f"{HAT}|{ck}", "price": 499_999, "cuts": 0}   # noqa: E731
@@ -210,7 +210,7 @@ store.traded_name_ids = lambda: {"Long Scroll for One-Handed Sword": {T1}, "Long
 tw = {T1: {"item_id": T1, "fair": 500_000, "group": "Scroll"}, T2: {"item_id": T2, "fair": 480_000, "group": "Scroll"}}
 which = lambda p: store.item_id_of_row("Long Scroll for One-H...", p, tw)   # noqa: E731
 checks.append(("twins by price: the one whose cuts can give it; one both can have, or neither: not told",
-               (which(489_999), which(414_999), which(469_999), which(250_000)), (T1, T2, None, None)))
+               (which(482_999), which(462_999), which(206_999), which(250_000)), (T1, T2, None, None)))
 store.note_list_rule([{"item_id": T2, "name": "t", "kind": "scroll", "count": 1, "fair": 480_000, "price": 479_999}], now=time.time() + 1)
 checks.append(("... the last set-up's own price first", which(479_999), T2))
 

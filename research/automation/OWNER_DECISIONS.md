@@ -2626,3 +2626,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Last week's three stores replayed with a relist every 30 minutes (230): 91.2M with the floor, 90.8M without, 994 and
        1,014 sales, 7.4% and 9.1% of them at a loss: about even.
      - The runners alone: the server doesn't ask it.
+
+234. **The store's cut is 10% x 250k / (blend + 250k) every 30 minutes, 6% before (2026-12-15 ~05:40 CST, HOME-2; changes
+     227).** Owner: "i want to look into increasing the cut aggressiveness. what would it look like if i increased the 6%
+     metric to 10% for the cut formula", then, shown the replay below and the advice to stay at 6%: "Go to 10%".
+     - 7.1% a cut at 100k, 5% at 250k, 3.3% at 500k, 2% at 1M, 0.5% at 5M. What stands unsold 3 hours is at 64% of a 100k
+       blend, 82% of 500k, 89% of 1M (6%: 77, 89 and 93%).
+     - Last week's three stores replayed, a relist every 30 minutes, no floor: 4% 94.0M, 6% 90.8M, 8% 88.1M, 10% 86.1M;
+       1,004, 1,014, 1,022 and 1,031 sales; 7, 9, 11 and 12% of them at a loss.
+     - The cuts already taken are counted again at the new size: what has two of them takes its third from a lower price, one
+       bigger step at the first relist after this.
+     - The runners alone (pricing.CUT_MOST): the server doesn't ask it.
