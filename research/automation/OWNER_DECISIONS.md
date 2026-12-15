@@ -2281,3 +2281,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      drops 1.5% of the quotes of the traded items at 100k+ and 3.3% of those of equipment copies at 250k+, the junk
      asks on thin groups. Same model (four_fair_5): the kept quotes from before stay until newer ones push them out,
      unless the state is rebuilt with --whole (the owner's word).
+217. **A copy our buy orders bought is no market offer (2026-12-15, HOME-1).**
+     A Work Gloves copy (WATK 3, WDEF 6, CR 1) bought at 1,500,000 by order 5191 (23:53 UTC) stayed in the equipment
+     table as its seller's live ask until a scraper would read that shop again; Brahma's store, pricing a copy under 10
+     sales at the cheapest other ask, listed ours (bought at 1,800,000) at 1,499,999 and sold it within minutes. Owner:
+     "yes" to never counting a copy any of our accounts bought as a market offer; "Push and deploy". The refresh
+     (research/lean/sales_fair.bought) takes the copies of every bought buy order of the last STOOD_D + 1 days (ops.db,
+     by serial; read up to 2 minutes after the buy, low_offers.TAKE_SLACK_MS) out of its ask table each run: no live ask,
+     unsold copy or credible-low price; a later read (our own store's listing) stands again. The server's low-offer
+     memory already left them out (low_offers.take); a store already left out the copies its own account holds (11-27).
