@@ -185,7 +185,9 @@ function drawTable() {
         || (b.last_sale || 0) - (a.last_sale || 0); });
   const have = new Set(all.flatMap(r => r.stats.map(s => s[0])));
   const names = [...STAT_ORDER.filter(n => have.has(n)), ...[...have].filter(n => !STAT_ORDER.includes(n)).sort()];
-  const cols = [COLS[0], ...names.map(statCol), ...COLS.filter(c => c[0] !== "name" && c[0] !== "variant")];
+  // (the Stats summary where it was, the stat columns at the right end: owner, 2026-12-15, "move all those columns to the
+  //  very right end side. and still have that 1 column that is the summary of all stats together where it used to be")
+  const cols = [...COLS, ...names.map(statCol)];
   const n = all.length, pages = Math.max(1, Math.ceil(n / PAGE));
   S.page = Math.max(0, Math.min(S.page, pages - 1));
   const rows = S.view = all.slice(S.page * PAGE, (S.page + 1) * PAGE);
