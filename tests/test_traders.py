@@ -742,6 +742,57 @@ hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
 checks.append(("after the hour the one staying is a seller that takes orders too: a hot order raced to both, the other to "
                "the buyer", (buyer(), pending(I), pending(B), cs.trader_state(db, I)["sells_until"]), (B, 1, 2, {})))
 orders_off()
+# the other one gone for a few minutes (a restart, an NPC trip by hand): the buyer stays the buyer for BUYER_HOLD_S (owner,
+# 2026-12-15: "i see brahma listing a shop??? thats not what we agreed to", "Yes, fix it")
+
+
+def gone(account, s):
+    """account's last beat s seconds ago."""
+    db.execute("UPDATE traders SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?), live_at = CASE WHEN live_at IS NOT NULL THEN "
+               "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?) END WHERE account = ?", (f"-{s} seconds",) * 2 + (account,))
+    db.commit()
+
+
+gone(I, 210)
+o = order(400_000)
+st = beat(B, 60_000_000, fullest=10)
+checks.append(("the seller gone 3.5 minutes: the buyer, alone among the live, is still the buyer (no store), the order its own",
+               (st["live"], st["you"], st["dual"], pending(B)), ([B], "buyer", False, 1)))
+orders_off()
+gone(I, cs.BUYER_HOLD_S - 20)
+checks.append(("... until 10 minutes", beat(B, 60_000_000, fullest=10)["you"], "buyer"))
+gone(I, cs.BUYER_HOLD_S + 20)
+checks.append(("... gone longer: buyer and seller", beat(B, 60_000_000, fullest=10)["you"], "both"))
+beat(I, 60_000_000, fullest=3, available=False)
+checks.append(("... up but out (its beat can't take orders, e.g. logged out for the login limit): the 10 minutes count from its "
+               "last beat that could", beat(B, 60_000_000, fullest=10)["you"], "both"))
+beat(I, 60_000_000, fullest=3)
+gone(B, 210)
+checks.append(("the buyer gone instead: the seller buys and sells at once", beat(I, 60_000_000, fullest=3)["you"], "both"))
+beat(B, 60_000_000, fullest=10)
+beat(I, 60_000_000, fullest=3, available=False, role_set="seller_only")
+gone(I, 210)
+checks.append(("the one only selling by its PC gone 3.5 minutes (Illusionists, 2026-12-15 05:20 to 05:24): still the buyer",
+               beat(B, 60_000_000, fullest=10)["you"], "buyer"))
+gone(I, cs.BUYER_HOLD_S + 20)
+checks.append(("... gone longer than 10: buyer and seller", beat(B, 60_000_000, fullest=10)["you"], "both"))
+_zero, cs.SHIFT_ZERO = cs.SHIFT_ZERO, ago(0.05)   # (a turn 3 minutes ago: one of the two is past its logout)
+_off = next(a for a in (B, I, C) if not cs.trade_shift(a)["on"])
+_on = next(a for a in (B, I) if a != _off)
+beat(_off, 60_000_000, fullest=3)
+gone(_off, 120)
+db.execute("UPDATE traders SET chosen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account = ?", (_on,))
+db.commit()
+checks.append(("one gone because its shift is over: nobody to wait for, buyer and seller (the others not up)",
+               (cs._stage(_off), [a for a in (B, I) if a != _off and cs._stays_buyer([dict(zip(("account", "chosen_at"), (a, "9")))],
+                [r for r in cs.trader_state(db)["traders"] if r["account"] in (a, _off)])]), ("off", [])))
+cs.SHIFT_ZERO = _zero
+db.execute("DELETE FROM traders WHERE account = ?", (C,))
+db.execute("UPDATE traders SET chosen_at = NULL")
+db.commit()
+beat(I, 60_000_000, fullest=3)
+beat(B, 60_000_000, fullest=10)
+beat(I, 60_000_000, fullest=3)
 time.sleep(0.01)
 beat(B, 60_000_000, fullest=cs.FULL_AT)
 beat(I, 60_000_000, fullest=3)

@@ -2607,3 +2607,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        a list up only as far as it has rows out of view (30 notches before, a list of 5 too).
      - A second one-off, by hand and in no rule: Illusionists' Green Maro (listed at 13,599, paid 9,999) to the NPC before its
        next relist ("put it on npc list as well and next relist sell it first").
+
+232. **The buyer stays the buyer for 10 minutes when the seller drops out (2026-12-15 ~05:30 CST, HOME-2).** Owner, on
+     Brahma listing a store at 05:21 in Illusionists' sell-only hours: "i see brahma listing a shop??? thats not what we
+     agreed to. so what went wrong. is there a bug", then "Yes, fix it". Illusionists' runner was stopped 05:20:38 to 05:24:15
+     for the Green Maro trip by hand; after 60 s (TRADER_LIVE_S) Brahma counted as the only account, was told to buy and
+     sell and set up a store, closed again when Illusionists was back. A crash or a restart of the seller did the same.
+     - central_server._stays_buyer, BUYER_HOLD_S 600 s: the buyer left alone goes on as the buyer, no store, until 10
+       minutes after the other's last beat that could take orders (the new column traders.live_at); the one only selling by
+       its PC (229) too, from its last beat. Then, or when the other is past its logout: buyer and seller, as before.
+     - The seller left alone buys and sells at once, as before. Orders still go only to an account with a beat in 60 s.
+     - The server alone: no change in the runners.
