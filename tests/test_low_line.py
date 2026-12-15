@@ -266,6 +266,18 @@ checks.append(("feed_cl's list fair: the blend; the credible low under it; a che
                [(r["item_id"], r["fair"], r.get("list_fair")) for r in out2["items"]],
                [(11, 100_000.0, 150_000.0), (17, 100_000.0, 200_000.0), (18, 100_000.0, None), (10, 70_000.0, None),
                 (19, 100_000.0, None)]))
+# as the server's own loop calls it, with nothing given: the offers it holds (2026-12-15: the default for the cheapest
+# offer was lost in a merge, every write failed on the first item with a credible low over its fair, and the buyers had
+# the formula's feed alone)
+_held, cs.LOWS = cs.LOWS, low_offers.Store()
+for i, (item, price) in enumerate(((11, 180_000), (11, 181_000), (10, 90_000), (10, 91_000))):
+    cs.LOWS.add_scan(1_000_000 + i, 900 + i, f"seller{i}", [{"item_id": item, "price": price, "bundle_size": 1, "listed_quantity": 5,
+                                                          "unit_price": price}])
+out3 = {r["item_id"]: r for r in cs.feed_cl({"items": [x for x in fb["items"] if x["item_id"] in (10, 11)]}, 1_000_100)["items"]}
+checks.append(("feed_cl with the server's own offers, as its loop calls it: a credible low over fair lists at the blend, "
+               "one under fair lowers it", (out3[11]["fair"], out3[11].get("list_fair"), out3[10]["fair"] < 100_000.0, out3[10]["cl"] is not None),
+               (100_000.0, 150_000.0, True, True)))
+cs.LOWS = _held
 os.makedirs(os.path.dirname(cs.FEED_RAW), exist_ok=True)
 with open(cs.FEED_RAW, "w") as fh:
     json.dump(fd, fh)

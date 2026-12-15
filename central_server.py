@@ -1177,7 +1177,7 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
     2026-12-13; OWNER_DECISIONS 207). `over`: pricing.bargain, the price at or under which an offer is a bargain. An
     equipment row as it is (its copies go by the equipment table, equip_feed.price); a kind other sellers' offers never
     move (NX: pricing.KINDS) as it is."""
-    credible = credible or LOWS.credible
+    credible, cheapest = credible or LOWS.credible, cheapest or LOWS.cheapest
     rows, lower = [], 0
     for r in feed.get("items") or ():
         r = dict(r)
