@@ -133,7 +133,8 @@ function ago(ts) {
 }
 // Each tab's slots used (owner, 2026-12-02: "a breakdown of slots full per category in the early summary at top"): the
 // tabs with a limit (Equip, Use, Etc: 30) always, as used / limit, amber from 25, red when full; the others when used
-const TABS = [["equip", "Equip"], ["use", "Use"], ["setup", "Set-up"], ["etc", "Etc"], ["deco", "Deco"], ["cash", "Cash"]];
+// (no Cash or Set-up: owner, 2026-12-15, "remove the cash category, we never trade that anyways", "also remove set up")
+const TABS = [["equip", "Equip"], ["use", "Use"], ["etc", "Etc"], ["deco", "Deco"]];
 function slotLine(h) {
   const t = h.tabs || {}, lim = h.limits || {};
   const part = ([k, name]) => {
@@ -148,8 +149,11 @@ function slotLine(h) {
 function storageLine(st) {
   if (!st) return `<span class="muted">nothing stored yet</span>`;
   // (just used/slots: owner, 2026-12-09: "slots used you don't have to duplicate it. just x/50 is fine")
-  const full = st.slots && st.used >= st.slots;
-  return `<b${full ? ' style="color:var(--warn)"' : ""}>${st.used}/${st.slots ?? "?"}</b>`
+  // (by tab, then the total: owner, 2026-12-15, "storage would be equips 18, scrolls 12, etc 0, deco 0, total 30/50";
+  //  no Set-up or Cash)
+  const full = st.slots && st.used >= st.slots, t = st.tabs || {};
+  return TABS.map(([k, name]) => `${name} ${t[k] || 0}`).join(" · ")
+    + ` · total <b${full ? ' style="color:var(--warn)"' : ""}>${st.used}/${st.slots ?? "?"}</b>`
     + ` <span class="muted">(${when(st.at)}${st.from === "packets" ? "" : ", by its steps"})</span>`;
 }
 // what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth

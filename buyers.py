@@ -153,9 +153,10 @@ def _units(item_id, units):
     return int(units or 1)
 
 
-def storage_of(ops, account):
+def storage_of(ops, account, group_of=None):
     """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from}, or
-    None: never told."""
+    None: never told. tabs: an NX look is "deco", as in the inventory (_tab; owner, 2026-12-15: "split out storage by
+    category as well")."""
     try:
         r = ops.execute("SELECT at, slots, src, items FROM storage_state WHERE account = ?", (account,)).fetchone()
     except Exception:   # noqa: BLE001  (an ops.db from before storage)
@@ -165,7 +166,8 @@ def storage_of(ops, account):
     items = json.loads(r[3] or "[]")
     tabs, units = {}, {}
     for it in items:
-        tabs[it.get("tab") or "?"] = tabs.get(it.get("tab") or "?", 0) + 1
+        tab = (it.get("item_id") is not None and _tab(int(it["item_id"]), group_of)) or it.get("tab") or "?"
+        tabs[tab] = tabs.get(tab, 0) + 1
         if it.get("item_id") is not None:
             units[int(it["item_id"])] = units.get(int(it["item_id"]), 0) + _units(it["item_id"], it.get("units"))
     return {"at": r[0], "slots": r[1], "from": r[2], "used": len(items), "tabs": tabs, "units": units}
@@ -707,7 +709,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             hold["slots"] = sum(hold["tabs"].values())
             if up and t["store_open"]:
                 hold["store_slots"] = store_listed(rep, rep_at) or 0
-        stor = storage_of(ops, t["account"])
+        stor = storage_of(ops, t["account"], group_of)
         if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
             for r in hold["items"]:
                 r["stored"] = min(r["units"], stor["units"].get(r["item_id"], 0))

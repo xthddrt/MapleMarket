@@ -386,6 +386,9 @@ ans = buyers.post_storage(db, {"account": "Counterfeits", "machine": "home-2-8",
 st = buyers.storage_of(db, "Counterfeits")
 checks.append(("the server: the latest storage and its steps", (ans, st["used"], st["slots"], st["tabs"], st["units"]),
                ({"ok": True, "events": 1}, 3, 50, {"use": 2, "equip": 1}, {2040000: 3, 1092002: 1})))
+checks.append(("the server: an NX look in storage counts as Deco, as in the tabs (owner, 2026-12-15)",
+               buyers.storage_of(db, "Counterfeits", lambda i: "NX" if i == 1092002 else "Scroll")["tabs"],
+               {"use": 2, "deco": 1}))
 h = buyers.holdings({"taken_at": "2026-12-09T20:00:00Z", "items": json.dumps(
     [{"where": "use", "item_id": 2040001, "units": 2}, {"where": "storage", "tab": "use", "item_id": 2040000, "units": 3}])},
     {}, lambda i: 10, 1796871600)
