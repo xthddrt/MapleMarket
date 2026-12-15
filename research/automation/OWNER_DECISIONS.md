@@ -2696,3 +2696,11 @@ this file behind the live code); each cites the commit that carries the owner's 
        the set-up that listed it at that price (`buyer_report.with_cuts`); "—" for sales from before the cuts (12-15 01:46).
      - "Listed" for an equipment copy is its own hours from the same record: by units, an older copy gone with no sale logged
        took them (a Skull Earrings with 4 cuts and 7.8 h in the store showed 0.0 h).
+
+240. **The store's cut is 15% x 250k / (blend + 250k), not 10% (2026-12-15 ~07:30 CST, HOME-2).** Owner: "lets increase it to
+     15%", after 20% and then 10% with 500k in place of 250k were laid out by fair. A cut: 10.7% at 100,000, 8.3% at 200,000,
+     5% at 500,000, 3% at 1,000,000, 0.7% at 5,000,000.
+     - `pricing.CUT_MOST` 0.15. Every 30 minutes, one a relist, 9 items due (237) and NX's palette floor stay as they were.
+     - The cuts something has had count at the new size, so it comes down further at its store's next set-up.
+     - The week replayed with a relist every 30 minutes (before 236 and 237): 10% 86.1M and 1,031 sold, 15% 82.1M and 1,054,
+       20% 78.6M and 1,067. Told the owner: 10% earned more there; the owner's call.
