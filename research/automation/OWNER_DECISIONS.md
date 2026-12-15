@@ -2795,3 +2795,21 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The week replayed with a relist every 30 minutes (before 236 and 237): 10% 86.1M and 1,031 sold, 20% 78.6M and 1,067.
      - The runners alone (the server doesn't ask it): each trading PC's store has it from its runner's next start. In the record
        of the sales (245) `cut_pct` tells which size a sale had; the number of cuts alone doesn't.
+
+247. **A buy order whose shop closes within 1 second of the scraper being in it is cancelled (2026-12-15 ~16:00 CST,
+     HOME-2).** Owner: "for order 5482, or anything like it where we see the shop close before we left the room and it closed
+     within 1 second of us being in it, we should just cancel the buy order instead of following through on it".
+     - Order 5482 (Mushmom Spore, 200,000): its shop closed 0.12 s after mini-5-13 was in it; Counterfeits changed channel,
+       was in the room 7 s later and read the whole room for a shop that was gone. The one other in 3 days: 5190, 0.28 s.
+     - The scraper told a close only after it was done with the room. Now each order's own thread looks for its shop's close
+       for that first second and tells the server at once (orders.tell_quick_close); the order itself goes out as fast as
+       before.
+     - The server cancels that shop's orders, open or with a buyer on its way (central_server.CANCEL_CLOSED_S 1.0): done,
+       "skipped: its shop closed 0.12 s after the scraper was in it". Not one a scraper saw since (the shop open again). A
+       close after more than a second changes nothing: the order is gone for, as before.
+     - The buyer hears it on the way (orders.watch_cancel, in the background: no step of a trip waits for it) and turns back
+       before the channel change, before the room's portal, or on arrival; other orders of the trip are still gone for.
+     - The Buyers tab: "cancelled, shop shut", not counted as a missed buy.
+     - Whether an order is gone for, not what we pay: nothing for the buy level line (241).
+     - A scraper on older code still tells it after the room: too late for a buyer on its way, but an order still open is
+       cancelled.

@@ -2339,6 +2339,9 @@ def claim_orders(body):
 
 
 CLOSED_MIN = 15   # (a shop's close goes on its orders made this recently: a sweep is ~2.5 min, the report right after)
+CANCEL_CLOSED_S = 1.0   # a shop that closed this soon after the scraper was in it: its orders are cancelled (owner,
+#                         2026-12-15, order 5482; OWNER_DECISIONS 247)
+CANCELLED_AS = "skipped: its shop closed"   # (how a cancelled order's result begins: buyers.no_trip, orders.still_open)
 
 
 def order_closes(body):
@@ -2348,20 +2351,57 @@ def order_closes(body):
     the room, closed_s seconds after it was in the shop; kept beside every order of that shop (the owner's account,
     channel and room) made in the last CLOSED_MIN minutes, for the Buyers tab. By the shop, not the machine and seen_at:
     a repeat sighting of an open order keeps the first sender's name and moves its seen_at (post_orders). The first
-    close kept. -> {"updated": n}."""
+    close kept.
+    closed_s of CANCEL_CLOSED_S or less: the shop's orders still open, or with a buyer on its way, are cancelled (owner,
+    2026-12-15, order 5482: "it closed within 1 second of us being in it, we should just cancel the buy order instead of
+    following through on it"): done, the buyer told at once (cancelled_orders). Only those last seen no later than this
+    look: one a scraper saw since, the shop open again, stands.
+    -> {"updated": n, "cancelled": [order ids]}."""
     machine, closes = str(body.get("machine") or ""), body.get("closes")
     if not machine or not isinstance(closes, list) or len(closes) > 200:
         raise ValueError("closes: the machine and a list of at most 200")
-    n = 0
+    n, dead = 0, []
     with ops_lock:
         db = ops()
         for c in closes:
+            if 0 <= float(c["closed_s"]) <= CANCEL_CLOSED_S:
+                ids = [r[0] for r in db.execute(
+                    "SELECT id FROM buy_orders WHERE seller_id = ? AND channel = ? AND room = ? AND status IN ('open', "
+                    "'claimed') AND julianday(COALESCE(seen_at, created_at)) <= julianday(?) + 1 / 86400.0",
+                    (int(c["seller_id"]), int(c["channel"]), int(c["room"]), c.get("seen_at")))]
+                for i in ids:
+                    db.execute(f"UPDATE buy_orders SET status = 'done', result = ?, done_at = {UTC_NOW} WHERE id = ?",
+                               (f"{CANCELLED_AS} {float(c['closed_s']):.2f} s after the scraper was in it", i))
+                dead += ids
             n += db.execute("UPDATE buy_orders SET shop_closed_s = ? WHERE seller_id = ? AND channel = ? AND room = ? "
                             "AND shop_closed_s IS NULL AND julianday(created_at) >= julianday('now') - ? / 1440.0",
                             (round(float(c["closed_s"]), 2), int(c["seller_id"]), int(c["channel"]), int(c["room"]),
                              CLOSED_MIN)).rowcount
         db.commit()
-    return {"updated": n}
+    if dead:
+        orders_changed()   # (a buyer on its way: cancelled_orders answers now)
+    return {"updated": n, "cancelled": dead}
+
+
+def cancelled_orders(ids, hold=0.0):
+    """GET /api/orders/cancelled?ids=1,2&wait=S (orders.watch_cancel, a buyer's trip): {"cancelled": {order id: why}}, the
+    ones of these order_closes has cancelled; none yet: the answer held up to S seconds (at most 25) and given the moment
+    one is."""
+    ids = [int(i) for i in str(ids or "").split(",") if i.strip()][:50]
+    until = time.time() + min(25.0, max(0.0, float(hold or 0)))
+    while True:
+        gen = ORDERS_GEN[0]
+        db = _ops_ro()
+        try:
+            got = dict(db.execute(f"SELECT id, result FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) AND "
+                                  "status = 'done' AND result LIKE ? || '%'", (*ids, CANCELLED_AS)).fetchall())
+        finally:
+            db.close()
+        with ORDERS_CHANGED:
+            if got or not ids or time.time() >= until:
+                return {"cancelled": {str(k): v for k, v in got.items()}}
+            if ORDERS_GEN[0] == gen:   # (nothing changed since the look: wait for a change)
+                ORDERS_CHANGED.wait(until - time.time())
 
 
 def order_results(body):
@@ -4847,7 +4887,8 @@ def nx_trade_labels(db):
 
 READY = threading.Event()   # cleared by main() until it has opened the big database: only EARLY requests are answered then
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
-EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/closed", "/api/orders/pending", "/api/channels/claim",
+EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/closed", "/api/orders/pending",
+         "/api/orders/cancelled", "/api/channels/claim",
          "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders/spot", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
          "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
@@ -5060,6 +5101,14 @@ class Handler(review_server.Handler):
                 db.close()
             return self.send({"now": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                               "rooms": [list(r) for r in rows], "active": [list(r) for r in active]})
+        if url.path == "/api/orders/cancelled":   # for a buyer on a trip: its orders whose shop closed at once
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q = parse_qs(url.query)
+            try:
+                return self.send(cancelled_orders(q.get("ids", [""])[0], q.get("wait", ["0"])[0]))
+            except ValueError as e:
+                return self.send({"error": str(e)}, code=400)
         if url.path == "/api/orders/pending":   # for the money account (orders.py): how many orders wait, the oldest's age
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

@@ -74,7 +74,7 @@ def still_open(result):
     2026-12-02: "if a buy order was not acted on for whatever reason. or acted on and not completed and is still active,
     then it just stays as an outstanding buy order which whichever account can get it should go to get it within the 60
     minutes its last seen"): failed, an error, no box, can't afford, the login limit. Not: bought, sold (before we got
-    there or the click), not seen there, too old (skipped), declined by the buy rule, our own store."""
+    there or the click), not seen there, too old or cancelled (skipped), declined by the buy rule, our own store."""
     r = (result or "").lower()
     return not (r.startswith(("bought", "skipped", "declined")) or "sold" in r or "not seen" in r
                 or "own money account" in r)
@@ -137,7 +137,10 @@ def _retryable(e):
 
 
 def send(order):
-    """Send one buy order (in the background: the scraper doesn't wait for the server)."""
+    """Send one buy order (in the background: the scraper doesn't wait for the server). Its shop closing within
+    CLOSED_AT_ONCE_S of our being in it is told the server at once, which cancels the order (tell_quick_close)."""
+    t0 = watch_close(order)
+
     def go():
         tries = 0
         try:
@@ -155,8 +158,10 @@ def send(order):
         except Exception as e:   # (logged; the next visit of the shop sends it again if it's still there)
             _log({"send_failed": order, "error": f"{type(e).__name__}: {e}", "tries": tries})
             _warn(f"couldn't send a buy order after {tries} tries ({type(e).__name__}: {e})")
+            return
+        if t0 is not None and not order.get("bought") and not order.get("no_order"):
+            tell_quick_close(order, t0)   # (after the order's own answer: the server has it to cancel)
     threading.Thread(target=go, daemon=True).start()
-    watch_close(order)
 
 
 LOG_BOUGHT_TIMEOUT_S = 5   # the after-the-fact order's one try at once (then sent in the background as any order)
@@ -189,9 +194,10 @@ _SENT_HERE = []   # (the order's seen_at, the shop owner's account, time_ns we w
 
 
 def watch_close(order):
-    """Keep an order just sent, to tell the server if its shop goes before we leave the room (report_closes)."""
+    """Keep an order just sent, to tell the server if its shop goes before we leave the room (report_closes). Returns
+    when we were in its shop from (time_ns); None for an order without its owner's account."""
     if order.get("seller_id") is None:
-        return
+        return None
     t0 = time.time_ns()
     try:
         import packet_shop
@@ -202,6 +208,46 @@ def watch_close(order):
         pass
     _SENT_HERE.append((order["seen_at"], int(order["seller_id"]), t0, order.get("channel"), order.get("room")))
     del _SENT_HERE[:-50]   # (a runner that never sweeps: never more than this)
+    return t0
+
+
+# A shop that closes the moment we've looked into it is gone before any buyer gets there (owner, 2026-12-15, order 5482, its
+# shop closed 0.12 s after mini-5-13 was in it: "anything like it where we see the shop close before we left the room and it
+# closed within 1 second of us being in it, we should just cancel the buy order instead of following through on it"). Told
+# after the room (report_closes), it came a minute or two late: the buyer was there after 7 s. So each order's own thread
+# looks for its shop's close for that first second and tells the server at once.
+CLOSED_AT_ONCE_S = 1.0   # central_server.CANCEL_CLOSED_S: a close this soon cancels the order
+CLOSE_LAG_S = 1.0        # ... looked for this much longer: the sweep reads the packets between its steps
+
+
+def tell_quick_close(order, t0):
+    """Wait up to CLOSED_AT_ONCE_S (and CLOSE_LAG_S) from t0 (time_ns, watch_close's) for the order's shop to go from the
+    room, and tell the server at once when it went within CLOSED_AT_ONCE_S: it cancels the shop's orders
+    (central_server.order_closes). Only looks at what the sweep has read (gone_shops): the packet feed is the sweep's own,
+    never polled from this thread. Returns the close sent, or None."""
+    try:
+        import packet_shop
+        feed, seller = packet_shop.FEED, int(order["seller_id"])
+        if feed is None:
+            return None
+        while True:
+            t = min((t for t, a, _ in list(feed.gone_shops) if a == seller and t >= t0), default=None)
+            if t is not None or time.time_ns() > t0 + (CLOSED_AT_ONCE_S + CLOSE_LAG_S) * 1e9:
+                break
+            time.sleep(0.05)
+        if t is None or t - t0 > CLOSED_AT_ONCE_S * 1e9:
+            return None   # (a later close: told after the room, the order stands)
+        close = {"seen_at": order["seen_at"], "seller_id": seller, "channel": order.get("channel"),
+                 "room": order.get("room"), "closed_s": round((t - t0) / 1e9, 2)}
+        cfg = sync_client.load_config()
+        r = sync_client.post(cfg, "/api/orders/closed", {"machine": cfg.get("machine"), "closes": [close]}, timeout=5)
+        _log({"closed_at_once": close, "cancelled": (r or {}).get("cancelled")})
+        print(f"      orders: {order.get('seller')}'s shop closed {close['closed_s']:.2f} s after we were in it: its order "
+              f"cancelled", flush=True)
+        return close
+    except Exception as e:   # noqa: BLE001  (told again after the room: report_closes)
+        _log({"closed_at_once_failed": order.get("seen_at"), "error": f"{type(e).__name__}: {e}"})
+        return None
 
 
 def report_closes(log=print):
@@ -328,6 +374,36 @@ def noticed_note():
 
 
 LATER = []   # batches claimed during a trip that it doesn't take (room_crawler.more_here): the next trips, _serve_orders
+
+CANCELLED = {}         # {order id: why}: the orders of our trips the server cancelled on the way (watch_cancel)
+CANCEL_WATCH_S = 10    # a trip's orders are watched this long: the buyer is in the shop ~7 s after it's off
+
+
+def cancelled(order):
+    """Why the server cancelled this order of our trip (its shop closed as the scraper looked into it), or None."""
+    return CANCELLED.get(order.get("id"))
+
+
+def watch_cancel(batch):
+    """As a trip starts: hear from the server, in the background, the moment one of its orders is cancelled
+    (central_server.cancelled_orders holds the answer until then), so the trip can turn back (room_mover.order_trip asks
+    cancelled() before each step: a dict, no wait). No answer, or a server from before it: the trip goes on as before."""
+    ids = [o["id"] for o in batch if isinstance(o.get("id"), int)]
+
+    def go():
+        end = time.time() + CANCEL_WATCH_S
+        try:
+            while True:
+                left, hold = [i for i in ids if i not in CANCELLED], end - time.time()
+                if not left or hold <= 0:
+                    return
+                r = sync_client.get(sync_client.load_config(), f"/api/orders/cancelled?ids={','.join(map(str, left))}"
+                                    f"&wait={hold:.1f}", timeout=hold + POLL_TIMEOUT_S)
+                CANCELLED.update({int(k): str(v) for k, v in (r.get("cancelled") or {}).items()})
+        except Exception as e:   # noqa: BLE001
+            _log({"watch_cancel_failed": ids, "error": f"{type(e).__name__}: {e}"})
+    if ids:
+        threading.Thread(target=go, daemon=True).start()
 
 
 def claim(shop=None):

@@ -87,6 +87,8 @@ def no_trip(result):
         return "no_mesos"
     if r.startswith("skipped: seen"):
         return "too_old"
+    if r.startswith("skipped: its shop closed"):   # (within a second of the scraper being in it: cancelled, not a missed
+        return "shut_at_once"                      #  buy; central_server.order_closes; owner, 2026-12-15, order 5482)
     if r.startswith("skipped: over the line"):   # (the server's low-offer line: central_server._judge_order)
         return "over_line"
     if r.startswith("skipped: over the bid at our cut list") or (

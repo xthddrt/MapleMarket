@@ -1331,12 +1331,13 @@ def pre_aim_early(hwnd, sign):
     _pre_aim(hwnd, sign)
 
 
-def enter_room_rush(hwnd, room, sign=None, log=print):
+def enter_room_rush(hwnd, room, sign=None, log=print, stop=None):
     """enter_room for a buy order trip: the floor portal and the room's portal rushed (rush_through_portal, the careful
     way if that misses), and in the room no name check and no minimap toggle unless it covers the order's sign (sign:
     its (x, y)); then the moment the view around that sign is still (an upstairs room's jump moves the camera), it's
     ready for the click. The location isn't set (the room isn't read): a caller that needs it confirmed reads the map
-    name. Returns True if a new map came up."""
+    name. Returns True if a new map came up. stop: asked once more on the room's floor, before its portal; True: not in
+    (the trip's orders cancelled on the way, order_trip)."""
     t0 = time.time()
     if not set_minimap(hwnd, "compact"):
         log("  couldn't open the minimap")
@@ -1348,6 +1349,8 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
         return False
     if pos[1] != floor and not change_floor(hwnd, floor, log):   # (each floor's portal rushed, the careful way if missed)
         log("  couldn't change floor")
+        return False
+    if stop is not None and stop():
         return False
     t_floor = time.time()
     set_location(None)
@@ -2694,7 +2697,10 @@ def hand_rest(done, results, rest, log=print):
 
 def order_trip(hwnd, batch, log=print, db=None):
     """One trip for a batch of buy orders in one channel and room: there, buy (room_crawler.fast_order_visit; what it
-    can't get to, the room read the old way), back out to the Entrance. {order id: what happened} (orders.outcomes)."""
+    can't get to, the room read the old way), back out to the Entrance. {order id: what happened} (orders.outcomes).
+    An order the server cancels on the way (orders.cancelled: its shop closed within a second of the scraper being in it;
+    owner, 2026-12-15, order 5482: "we should just cancel the buy order instead of following through on it") isn't gone
+    for: with none left the trip turns back before the channel, before the room's portal, or from the room at once."""
     import channel
     import orders
     import room_crawler
@@ -2709,14 +2715,18 @@ def order_trip(hwnd, batch, log=print, db=None):
         + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']}, "
                     f"seen {orders.age_s(o):.1f}s ago)" for o in batch))
     results = None
+    turned = []   # (turned back in the Entrance, none of the orders left to go for: no room to leave, no Up there)
+    off = lambda: all(orders.cancelled(o) for o in batch) and (turned.append(1) or True)   # noqa: E731
     if not back_to_entrance(hwnd, log):
         results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
+    elif off():
+        results = {}
     elif channel.STATE["channel"] != ch and not change_channel_persistently(
             hwnd, ch, log, confirm=False, tries_max=ORDER_CHANNEL_TRIES, after_click=lambda: pre_aim_early(hwnd, sign)):
         results = {o["id"]: f"failed: couldn't get into channel {ch} ({ORDER_CHANNEL_TRIES} tries)" for o in batch}
     else:
         sr.CHANNEL = channel.STATE["channel"]
-        if not enter_room_rush(hwnd, room, sign, log):
+        if off() or not enter_room_rush(hwnd, room, sign, log, stop=off):
             results = {o["id"]: f"failed: couldn't get into room {room}" for o in batch}
         else:
             import buyer
@@ -2725,7 +2735,9 @@ def order_trip(hwnd, batch, log=print, db=None):
             wrong = None   # (the room we found ourselves in instead, if the second try went wrong too)
             failed = None   # (the error that ended the visit: the orders it never got to aren't "not seen")
             try:
-                left = room_crawler.fast_order_visit(hwnd, room, batch)
+                go = [o for o in batch if not orders.cancelled(o)]
+                left = room_crawler.fast_order_visit(hwnd, room, go, trip=batch) if go else []
+                left = [o for o in left if not orders.cancelled(o)]   # (not looked for in the room either)
                 for attempt in (1, 2):
                     if not left:
                         break
@@ -2769,9 +2781,12 @@ def order_trip(hwnd, batch, log=print, db=None):
                         results[o["id"]] = why
         buyer.after_buy_pause()   # (the buying is done: the way out at a person's pace)
         # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
-        if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
+        if not turned and not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
             room_crawler.dismiss_popup(hwnd)
             room_crawler.leave_shop(hwnd)
+    for o in batch:
+        if orders.cancelled(o) and not str(results.get(o["id"]) or "").startswith("bought"):
+            results[o["id"]] = orders.cancelled(o)
     return results
 
 
@@ -2927,6 +2942,8 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             log(f"  top speed: every input x {sr.TOP_PACE}")
         since = datetime.now().astimezone().isoformat(timespec="seconds")   # (this batch's buys, logs/buys.jsonl)
         try:
+            if batch:
+                orders.watch_cancel(batch)   # (cancelled on the way: order_trip turns back)
             if batch and before_trip is not None and not tripped:
                 before_trip()
             tripped = tripped or bool(batch)
@@ -2956,7 +2973,7 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
                 log(f"  order {o['id']} ({o['item_name']}): {results[o['id']]}: open again, for us too")
             batch = [o for o in batch if o not in retry]
         for o in batch:   # (every miss on screen once: the ones not shot in the shop yet, as the trip ended)
-            if not (results.get(o["id"]) or "").startswith("bought"):
+            if not (results.get(o["id"]) or "").startswith("bought") and not orders.cancelled(o):
                 buyer.miss_shot(hwnd, o["id"], results.get(o["id"]) or "no result")
         if money_swap.dual() or traders.multi():   # (the game said "not enough mesos": that order handed on too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]

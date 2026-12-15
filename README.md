@@ -553,6 +553,8 @@ offer isn't ordered twice while its order is open or claimed, or for 30 min afte
 - Server: `POST /api/orders`, `POST /api/orders/claim`, `POST /api/orders/result`, `GET /api/orders/pending`
   (`central_server.py`, table `buy_orders`, the PCs' token). Logs: `logs/orders.jsonl` (sent, claimed, results),
   `logs/buys.jsonl` (the money account's buys). Tests: `tests/test_orders.py` (13 checks).
+  An order whose shop closes within a second of the scraper being in it is cancelled (`POST /api/orders/closed`), and a buyer
+  already on its way hears it from `GET /api/orders/cancelled` and turns back (OWNER_DECISIONS 247).
 - **Before it works**: (1) deploy the server (website PC / desk1: `git pull`, `python deploy/push_server.py --host
   maplestory-market.com`); (2) the owner picks the money account's PC and sets the config keys above on each PC; (3) a first
   supervised test with the owner watching: one scraping PC sends an order for a cheap stat scroll or NX item, the

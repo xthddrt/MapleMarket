@@ -17,6 +17,7 @@ The verdict of an order, from the messages between its claim and its result:
   full                   the shop was full: the server refused our visit
   no_shop                we didn't get the seller's shop open (closed or moved by then), or it closed as it opened for us
   no_mesos / too_old / not_tried   no trip: couldn't afford it, seen too long before, or another reason in the result
+  shut_at_once           cancelled: its shop closed within a second of the scraper being in it (central_server.order_closes)
   no_packets             no recording of the trip: the result's text only
 
     .venv/bin/python buyer_report.py [--hours 168] [--dry] [--redo] [--orders file.json]
