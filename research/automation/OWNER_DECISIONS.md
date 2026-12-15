@@ -2671,4 +2671,4 @@ this file behind the live code); each cites the commit that carries the owner's 
        Fewer: at 30 minutes up, as before. Each set-up keeps its items' timers (list_rule.jsonl, "timer_min" and "next").
      - 4 days of the three stores' openings (274, about 3 in 4 up under 30 minutes) replayed with one clock for all a store
        holds: 33 minutes listed a cut on average before, 59 at most, 30 now; 349 such relists against 258. One in 10 comes
-       within 5 minutes of the store's opening: no least time up is set.
+       within 5 minutes of the store's opening; a least time up of 5 minutes offered: "No minimum".
