@@ -14,7 +14,7 @@ The verdict of an order, from the messages between its claim and its result:
                          trick, fm-bait-switch-scam: the shop closed and reopened higher)
   gone                   the shop was open but the item wasn't in it any more (taken out, or the shop reopened without it)
   full                   the shop was full: the server refused our visit
-  no_shop                we didn't get the seller's shop open (closed or moved by then)
+  no_shop                we didn't get the seller's shop open (closed or moved by then), or it closed as it opened for us
   no_mesos / too_old / not_tried   no trip: couldn't afford it, seen too long before, or another reason in the result
   no_packets             no recording of the trip: the result's text only
 
@@ -231,6 +231,10 @@ def judge(o, ev, me=None, mates=None):
                   and struct.unpack_from("<I", b, 2)[0] == 3), hi)
     buys = [(t, b[6]) for t, name, conn, b in win if t_in < t <= leave and name == "shop_buy" and len(b) >= 17
             and struct.unpack_from("<I", b, 2)[0] == 3]   # (time, the slot clicked: 0 the first)
+    # (the owner's slot 0 leaving, action 3: the shop closed with us in it; order 5297, 2026-12-15: StrifeCrow left the
+    #  map 0.08 s after its item list reached us, read as "up, not bought"; owner: "why did it say up but not bought")
+    closed = next((t for t, name, conn, b in win if t_in < t <= leave and conn == shop["conn"]
+                   and name == "mini_room_member" and len(b) >= 10 and struct.unpack_from("<II", b, 2) == (3, 0)), None)
     joins = []
     for t, name, conn, b in win:
         if t_in < t <= leave and name == "mini_room_member" and len(b) >= 6 and b[2:6] == bytes(4):
@@ -274,6 +278,9 @@ def judge(o, ev, me=None, mates=None):
             #  same shop took 15,555 of our 25,445)
             out["verdict"] = no_trip(o.get("result"))
             out["detail"] = f"in the shop with it up; not clicked: {o.get('result')}"
+        elif out["verdict"] is None and closed is not None and not any(sl == k and t < closed for t, sl in buys):
+            out["verdict"] = "no_shop"
+            out["detail"] = f"the seller closed the shop {(closed - t_in) / 1e9:.2f} s after it opened for us, before our click"
         elif out["verdict"] is None:
             out["verdict"] = "not_bought_inside"
             out["detail"] = "the item was up and we didn't get it (" + ("our click on it didn't go through" if any(
@@ -548,6 +555,25 @@ def selfcheck():
     assert [own_buy(trip[1], two, items, lost), own_buy(trip[5], two, items, lost)] == [28.3, 33.1]
     assert own_buy(trip[1], [(5, 0), (6, 1), (7, 1)], items, trip) == 7   # (a slot bought in two clicks: its last)
     assert own_buy(trip[0], buys, [], trip) == 33.1 and own_buy(trip[0], [], items, trip) is None
+    # a shop closed as it opened for us (order 5297): shop not there, not "up, not bought"; the parsers stood in for
+    o = {"id": 5297, "created_at": "2026-12-15T05:25:21Z", "claimed_at": "2026-12-15T05:25:22Z", "seller": "StrifeCrow",
+         "done_at": "2026-12-15T05:25:37Z", "item_id": 1057200, "price": 8500, "units": 1, "slot": 12,
+         "result": "not seen: the shop or the offer wasn't there when the money account looked"}
+    t = ns("2026-12-15T05:25:31.484Z")
+    ev = [(t, "shop_header", 32, bytes([0x6d, 5, 2]) + bytes(41)), (t + 40e6, "shop_item_list", 32, bytes(14)),
+          (t + 80e6, "mini_room_member", 32, bytes([0x6c, 5]) + struct.pack("<III", 3, 0, 0))]
+    real = ps.parse_header, ps.parse_items
+    ps.parse_header = lambda b: {"seller": "StrifeCrow"}
+    ps.parse_items = lambda b: [{"item_id": 1057200, "price": 8500, "bundles": 1, "serial": None}]
+    try:
+        v = judge(o, ev)
+        assert (v["verdict"], v["detail"]) == ("no_shop", "the seller closed the shop 0.08 s after it opened for us, "
+                                                          "before our click"), v
+        assert judge(o, ev[:2])["verdict"] == "not_bought_inside"   # (open, no close: as before)
+        we = (t + 60e6, "shop_buy", 32, struct.pack("<HI", 0, 3) + bytes([0]) + bytes(10))   # (slot 0: the stub list's one item)
+        assert judge(o, ev[:2] + [we] + ev[2:])["verdict"] == "not_bought_inside"   # (our click first: as before)
+    finally:
+        ps.parse_header, ps.parse_items = real
     print("selfcheck: ok")
 
 
