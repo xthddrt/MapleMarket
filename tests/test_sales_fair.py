@@ -241,10 +241,10 @@ listing(dbb, 10, 1002000, 300_000, "cheap", STATS, f"{0xb1:016x}")
 listing(dbb, 11, 1002000, 450_000, "dear", STATS, f"{0xb2:016x}")
 listing(dbb, 12, 1002000, 480_000, "other", STATS, f"{0xb3:016x}")
 opsb = sqlite3.connect(os.path.join(TMP, "bo", "ops.db"))
-opsb.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT, item_id INTEGER, serial TEXT, result TEXT)")
-opsb.executemany("INSERT INTO buy_orders (created_at, item_id, serial, result) VALUES (?, 1002000, ?, ?)",
-                 [("2026-12-01T00:10:20Z", f"{0xb1:016x}", "bought 1 at 300000"),
-                  ("2026-12-01T00:11:20Z", f"{0xb2:016x}", "not bought: sold before the click")])
+opsb.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT, item_id INTEGER, serial TEXT, price INTEGER, result TEXT)")
+opsb.executemany("INSERT INTO buy_orders (created_at, item_id, serial, price, result) VALUES (?, 1002000, ?, ?, ?)",
+                 [("2026-12-01T00:10:20Z", f"{0xb1:016x}", 300_000, "bought 1 at 300000"),
+                  ("2026-12-01T00:11:20Z", f"{0xb2:016x}", 450_000, "not bought: sold before the click")])
 opsb.commit()
 opsb.close()
 stb, ob = SF.open_state(os.path.join(TMP, "bo", "st")), os.path.join(TMP, "bo", "o")
@@ -252,9 +252,33 @@ gb = lambda: json.load(open(os.path.join(ob, "equip_deviation_web", "equip_feed.
 SF.run(dbb, stb, ob, log=lambda m: None)
 checks.append(("a copy a buy order was sent for, bought or not: no live ask, no unsold copy; one with no order stays",
                ([a[1] for a in gb()["a"]], [w[1] for w in gb()["w"]]), (["other"], ["other"])))
+checks.append(("...nor a quote of the fair (owner, 2026-12-15: \"is it a bug fix it if it is\"): the one other offer is the "
+               "quote side, its N one quote's", (gb()["q"], gb()["nq"]), (480_000, 1.0)))
 listing(dbb, 20, 1002000, 450_000, "dear", STATS, f"{0xb2:016x}")
 SF.run(dbb, stb, ob, log=lambda m: None)
 checks.append(("...read listed again after its order: an offer again", [a[1] for a in gb()["a"]], ["dear", "other"]))
+checks.append(("...and a quote again (two now)", round(gb()["nq"], 1), 2.0))
+# an order made after the run that read its offer: out at the next run; its group's only quote: no quote side again;
+# the same copy's earlier ask at another price stays
+listing(dbb, 30, 1002001, 90_000, "mid", STATS, f"{0xc1:016x}")
+listing(dbb, 31, 1002001, 8_888, "low", STATS, f"{0xc1:016x}")
+listing(dbb, 32, 1002002, 7_000, "low", STATS, f"{0xc2:016x}")
+for i, item in ((33, 1002001), (34, 1002002)):
+    sale(dbb, i, item, 9_000, seller=f"z{i}", stats=STATS, serial=f"{i:016x}")
+dbb.executemany("INSERT OR IGNORE INTO game_items (item_id, name, category, is_cash) VALUES (?, ?, 'Equip', 0)", [(1002001, "B"), (1002002, "C")])
+SF.run(dbb, stb, ob, log=lambda m: None)
+gi_ = lambda item: json.load(open(os.path.join(ob, "equip_deviation_web", "equip_feed.json")))["items"][str(item)][EF.copy_key(STATS)]   # noqa: E731
+had = (gi_(1002001)["q"], gi_(1002002)["q"])
+opsb = sqlite3.connect(os.path.join(TMP, "bo", "ops.db"))
+opsb.executemany("INSERT INTO buy_orders (created_at, item_id, serial, price, result) VALUES (?, ?, ?, ?, 'bought')",
+                 [("2026-12-01T00:31:20Z", 1002001, f"{0xc1:016x}", 8_888), ("2026-12-01T00:32:20Z", 1002002, f"{0xc2:016x}", 7_000)])
+opsb.commit()
+opsb.close()
+r_own = SF.run(dbb, stb, ob, log=lambda m: None)
+checks.append(("an order made after the run that read its offer: its quote out at the next run, the same copy's earlier ask at "
+               "90,000 stays; the only quote gone: no quote side", (had, r_own["own"], gi_(1002001)["q"], round(gi_(1002001)["nq"], 2), gi_(1002002).get("q")),
+               ((8_888, 7_000), 2, 90_000, 1.0, None)))
+checks.append(("...a run with nothing new takes nothing out twice", SF.run(dbb, stb, ob, log=lambda m: None)["own"], 0))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
 # left out); the fair the blend of the sales median and Q / premium (owner, 2026-12-14: every kind), s_w its weight

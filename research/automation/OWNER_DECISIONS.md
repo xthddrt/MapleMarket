@@ -2545,6 +2545,21 @@ this file behind the live code); each cites the commit that carries the owner's 
        replayed (its sales' answer to price estimated, not known): live prices 73.8M profit and 717 sales, the branch
        before this 81.2M and 734, this 93.7M and 939, 5.1% of them at a loss (3.7% live). With 1M in place of 250k: 89.5M,
        981 sales, 14.0% under the blend at 3 hours, no shallower than live at any fair.
-     - Known and left: a thin copy's blend can stand on the one offer we bought ourselves (a Bone Helm bought at 29,999,
+     - Known and left (fixed by 228): a thin copy's blend can stand on the one offer we bought ourselves (a Bone Helm bought at 29,999,
        sold at 179,999: blend 31,708): 7 of the week's 283 copies, 4 sales. Our own buys are no sales, but their offer still
        counts as a quote.
+228. **An equipment offer we sent a buy order for is no quote of the fair** (owner, 2026-12-15, on a Dark Pilfer bought at
+     8,888 and up at 8,149 in our store: "what is the dark pilfer issue is it a bug fix it if it is", "fix it asap then push
+     and deploy"; the rule itself is 217's: "if its a buy order it should be removed"). 217 took such a copy out of the
+     live asks only; its price stayed in the quote median, so a thin copy we bought cheap listed at what we had paid / 1.09.
+     In main before the pricing branch too: the old code gives the same 8,158 on the same table.
+     - research/lean/sales_fair.py own_quotes: that copy's (serial) quotes at the order's price read up to the order, bought
+       or not. Its earlier asks at another price, and one read listed again later, stay. The first run does every order
+       there is, each later one the last day's again. Equipment only. The fair, so both what we list at and what we pay.
+     - The week to 12-14, 654 copies we bought, against the next sale of another such copy (340 have one): listed under
+       half of it 11 -> 5 (5.38M -> 1.64M under it), over twice it 58 -> 68; under what we paid 23 -> 13 of 611. Median miss
+       of the fair 22.9% -> 24.1%, mean 66.3% -> 65.8%. What we buy on: of 362 groups with 3+ sales 36 move, all up, by 5.4%
+       at the middle; a bid at 80% over the next sale 74 -> 77 of 265.
+     - The Dark Pilfer: 8,158 -> about 19,800 (its one sale 8,999; ten days of asks at 15,000 to 30,000). The 98,559 it was
+       bought on came from one seller's copy listed again and again at 110,000 to 210,000: the 3x ask cap (216) leaves
+       those out now.

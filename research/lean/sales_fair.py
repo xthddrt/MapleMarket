@@ -9,7 +9,8 @@ is fair_formula.py's (owner: "lets keep this one formula. lets implement this ac
          3-50 for quotes), Ns and Nq the side's points, each halving every day (every kind the blend, the settings
          since 2026-12-14: fair_formula.py); a quote: an unsold listing of the first read
          of a shop (one opening: the game's seller and shop ids), our own stores' left out, and one over 3x the group's
-         sales median as of its time (fair_formula.ASK_CAP, since 2026-12-15; none before its first sale)
+         sales median as of its time (fair_formula.ASK_CAP, since 2026-12-15; none before its first sale), and an
+         equipment offer one of our buy orders was sent for (own_quotes, since 2026-12-15)
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
 Each group keeps its recent sales (the last 24 h, at least 60), its misses and, in the state's quote table, its last
 300 quotes; each run reads the sales and the scans added since the last one (by id), in time order, and works out again
@@ -86,6 +87,7 @@ MODEL = "four_fair_5"   # (the state's and the Fair tab files' model: one made b
 MISS_N, SIGMA_N, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
 EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" (equip_feed.price weighs them itself)
 DAY = 86_400_000
+OWN_BACK = 1   # days of our buy orders before the newest one done that each run looks at again (own_quotes)
 FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq), the one there is "
               "when only one; what we buy on and list at: the lower of S and Q / premium (NX: this fair), then the credible low "
               "and the other sellers' offers (pricing.py: 15% band, none for NX); S the "
@@ -254,6 +256,29 @@ class Quotes:
         if num is not None and num[0] is None:
             num[0] = F.wmedian([x[2] for x in self.pts[key]], F.half_n(num[1], F.QUOTES))
         return num
+
+    def drop(self, key, rid, until):
+        """Listing rid's point out of its group, if it is there and not later than until (ms): its median and N without
+        it; a group with no other point has no quote side again. True: it was there."""
+        num = self.num.get(key)
+        if num is None:
+            return False
+        p = self.pts.get(key)
+        if p is None:
+            r = self.st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
+            p = [tuple(x) for x in json.loads(r[0])] if r else []
+        gone = next((x for x in p if x[1] == rid and x[0] <= until), None)
+        if gone is None:
+            return False
+        p.remove(gone)
+        if not p:
+            del self.num[key]
+            self.pts.pop(key, None)
+            self.st.execute("DELETE FROM quote WHERE key = ?", (key,))
+            return True
+        self.pts[key] = p
+        num[0], num[1] = None, max(0.0, num[1] - 0.5 ** (max(0.0, num[2] - gone[0]) / F.HALF_MS))
+        return True
 
     def flush(self, n=None):
         """The groups with new points written to the state (inside the run's transaction) and out of memory: all of
@@ -473,6 +498,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         if n % LINES_HELD == 0:
             write_lines()
     quotes_to(None)
+    nown = own_quotes(db, st, gi, quotes)
     snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id <= ? ORDER BY id DESC LIMIT 1",
                              (1 << 62 if upto is None else upto,)).fetchone() or (None,))[0]) or gen
     now = max(snap, _newest_scan(db, max_scan) or 0)
@@ -556,9 +582,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     _write_json(os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
         "meta": {"snapshot_ms": snap, "generated_ms": gen, "rule": P.describe(),
                  "last_n": EQ_LAST_N, "fair_model": FAIR_MODEL}, "items": eq})
-    log(f"sales fair: {n:,} new sales and {nq:,} new quotes ({ncap:,} over the ask cap, left out), {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment "
+    log(f"sales fair: {n:,} new sales and {nq:,} new quotes ({ncap:,} over the ask cap, left out; {nown:,} out that our buy orders took), {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment "
         f"groups ({n_asks:,} new listings of copies, {t_asks:.1f} s) in {time.time() - t0:.1f} s")
-    return {"sales": n, "quotes": nq, "capped": ncap, "items": len(rows), "s": time.time() - t0}
+    return {"sales": n, "quotes": nq, "capped": ncap, "own": nown, "items": len(rows), "s": time.time() - t0}
 
 
 def table_sales(g, before=None):
@@ -609,6 +635,32 @@ def update_asks(db, st, gi, perm, sold, last_listing, now):
     return n
 
 
+def own_quotes(db, st, gi, quotes):
+    """The equipment offers our buy orders were sent for taken out of the quote side, bought or not, as ordered() takes them
+    out of the live asks: an offer we took is no seller's price any more. Returns how many. (Owner, 2026-12-15: "what is
+    the dark pilfer issue is it a bug fix it if it is"; a copy bought at 8,888 listed at 8,149, that 8,888 its group's
+    quote median. Of the week's 654 copies bought, 20 had the fair more than halved by it.)
+    That copy's quotes at the order's price, read up to the order (a copy listed again later, or its earlier asks at
+    another price, stay). Each run the orders of the last OWN_BACK days before the newest one it did (an order is made
+    seconds after its read, maybe after the run that read it; a read uploaded late); the first run all of them."""
+    last = meta(st, "own_order")
+    rows = _orders(db, 0 if last is None else last - OWN_BACK * DAY)
+    key_of, n = {}, 0
+    for item, serial, price, t in rows:
+        cat, cash = gi.get(item, (None, None, None))[1:]
+        if cat != "Equip" or cash == 1 or price is None:
+            continue
+        for rid, stats in db.execute("SELECT id, stats FROM listings WHERE serial = ? AND item_id = ? AND price = ? AND "
+                                     "stats IS NOT NULL", (serial, item, price)):
+            if stats not in key_of:
+                key_of[stats] = EF.copy_key(stats)
+            if key_of[stats] is not None:
+                n += quotes.drop(f"{item}|{key_of[stats]}", rid, t + TAKE_SLACK_MS)
+    if rows:
+        set_meta(st, "own_order", max([r[3] for r in rows] + ([last] if last is not None else [])))
+    return n
+
+
 def ordered(db, since):
     """[(item, serial key, when)] of the copies a buy order of ours was sent for since then (ms), bought or not, from
     central_server's ops.db beside the database (MARKET_OPS_DB; none without it): no offer any more, though no scraper
@@ -619,19 +671,25 @@ def ordered(db, since):
     The listings read up to the order (low_offers.TAKE_SLACK_MS after it: the PCs' and the server's clocks): one read
     later stands again (a copy still listed, or our own store's listing it anew). Each run takes the last days' again: a
     read uploaded late comes back in by the upsert and goes out the same run."""
+    return [(i, EF.serial_key(s), t + TAKE_SLACK_MS) for i, s, _, t in _orders(db, since) if EF.serial_key(s)]
+
+
+def _orders(db, since):
+    """[(item, serial, price, when)] of our buy orders for a copy with a serial made since then (ms), from central_server's
+    ops.db beside the database (MARKET_OPS_DB); none without it."""
     path = db.execute("PRAGMA database_list").fetchone()[2]
     ops = os.environ.get("MARKET_OPS_DB") or (os.path.join(os.path.dirname(path), "ops.db") if path else "")
     if not os.path.exists(ops):
         return []
     o = sqlite3.connect(f"file:{ops}?mode=ro", uri=True)
     try:
-        rows = o.execute("SELECT item_id, serial, julianday(created_at) FROM buy_orders WHERE serial IS NOT NULL "
+        rows = o.execute("SELECT item_id, serial, price, julianday(created_at) FROM buy_orders WHERE serial IS NOT NULL "
                          "AND julianday(created_at) >= ?", (since / DAY + 2440587.5,)).fetchall()
     except sqlite3.OperationalError:   # (an ops.db from before the buy orders)
         rows = []
     finally:
         o.close()
-    return [(i, EF.serial_key(s), jd_ms(t) + TAKE_SLACK_MS) for i, s, t in rows if EF.serial_key(s)]
+    return [(i, s, p, jd_ms(t)) for i, s, p, t in rows]
 
 
 def _newest_scan(db, upto=1 << 62):
