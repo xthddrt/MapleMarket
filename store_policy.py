@@ -437,23 +437,34 @@ def profile(sale):
 
 SELL_ONLY_SOLD = 4        # shop sell only mode: more of our store's slots than this sold out (6 until the owner's
                           # "lets set it to 4 instead of 6", 2026-12-05)...
-SELL_ONLY_EMPTY_S = 60    # ...and nobody in it this long (120 until the owner's "cut it to 1minute", 2026-12-05): our store
+SELL_ONLY_EMPTY_S = 0     # ...and nobody in it this long (120 until the owner's "cut it to 1minute", 2026-12-05; 60 until
+                          # "do it the moment the shop is empty ... not wait 1min", 2026-12-15, OWNER_DECISIONS 236): our store
                           # closed and opened again (owner, 2026-12-05: "without
                           # doing any mouse or keyboard or any input, i want you to have a tracker with packet data during
                           # the selling only logic where if more than 6 slots of the 12 has been sold and no one is in the
                           # shop for 2 min or more, you restart the shop")
 
 
-def sell_only_restart(since, now=None):
+def _empty_since(since):
+    """Since when nobody has been in our standing store (packet_shop.store_empty_since), None: someone is, or not known.
+    From its opening when the runner started after it (since: its start then), so one who came in before isn't missed."""
+    import packet_shop
+    return packet_shop.store_empty_since(min(since, opened_at() or since))
+
+
+def sell_only_restart(since, now=None, asked=0.0):
     """(due, slots sold): our store (set up at `since`) to be closed and opened again, by the game server's data only:
     its list's rows with nothing left (packet_shop.store_list, sent whole at every sale) and nobody in it
-    (store_empty_since). Not due when either isn't known."""
+    (_empty_since). Not due when either isn't known, nor within RELIST_AGAIN_S of asked (the last relist asked for) while
+    the store from before it still stands (put off, or it didn't close)."""
     import packet_shop
     rows = packet_shop.store_list(0) or []   # (the newest list: ours, no shop visited in this mode; so a runner
                                               #  restarted with the store open counts what sold before it too)
     sold = sum(1 for _, units, _ in rows if units == 0)
-    empty = packet_shop.store_empty_since(since)
+    empty = _empty_since(since)
     now = time.time() if now is None else now
+    if now - asked < RELIST_AGAIN_S and (opened_at() or 0.0) <= asked:
+        return False, sold
     return sold > SELL_ONLY_SOLD and empty is not None and now - empty >= SELL_ONLY_EMPTY_S, sold
 
 
@@ -479,12 +490,11 @@ def timed_relist(since, asked=0.0, now=None):
     """(due, seconds it has stood): our store to be closed and opened again for its time (RELIST_STOOD_S), by the game
     server's data only. since: the runner's own time for it (its set-up's start, or when a runner started again took it
     over); asked: when the last one was asked for. Not due while someone is in it, or that isn't known."""
-    import packet_shop
     now = time.time() if now is None else now
     stood = now - (opened_at() or since)
     if stood < RELIST_STOOD_S or now - asked < RELIST_AGAIN_S:
         return False, stood
-    empty = packet_shop.store_empty_since(since)
+    empty = _empty_since(since)
     return empty is not None and now - empty >= SELL_ONLY_EMPTY_S, stood
 
 

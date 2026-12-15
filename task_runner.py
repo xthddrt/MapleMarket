@@ -534,8 +534,8 @@ try:
         # (this account's store permit, owner 2026-12-01: "its 18 for brahma and 12 for counterfeits"; config store_slots)
         store.SLOTS = store_policy.SLOTS = traders.slots()
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
-        RELIST_LOOK_S, last_relist_look = 2.0, 0.0   # (the relist rules looked at this often: store_policy.sell_only_restart,
-        last_timed = 0.0                             #  timed_relist; when it last asked for one)
+        RELIST_LOOK_S, last_relist_look = 0.5, 0.0   # (the relist rules looked at this often: store_policy.sell_only_restart,
+        last_asked = 0.0                             #  timed_relist; when it last asked for one)
         RELIST_FULL = "store_relist_full.txt"   # (a full relist asked for: tools/relist.py N --full)
         last_trader, next_close = 0.0, 0.0
         next_full_look = 0.0   # (a full tab while our store stands looked at every 30 s: storage_policy.full_tab)
@@ -900,22 +900,23 @@ try:
                 elif own_store and time.time() - last_relist_look >= RELIST_LOOK_S:
                     # (every buyer/seller's store, not only shop sell only mode's; owner, 2026-12-05: "for brahma or any
                     #  buyer/seller ... if more than 4 slots are sold out and its been more than 2 min [1 since] since
-                    #  anyone was last in the shop to just relist". Its own look every RELIST_LOOK_S, packets only: in
-                    #  the 10-s sales look it came up to 10 s late)
+                    #  anyone was last in the shop to just relist"; 2026-12-15: "do it the moment the shop is empty ...
+                    #  not wait 1min until last person there". Its own look every RELIST_LOOK_S, packets only: in the
+                    #  10-s sales look it came up to 10 s late)
                     last_relist_look = time.time()
-                    due, sold = store_policy.sell_only_restart(store_since)
-                    timed, stood = (False, 0) if due else store_policy.timed_relist(store_since, last_timed)
+                    due, sold = store_policy.sell_only_restart(store_since, asked=last_asked)
+                    timed, stood = (False, 0) if due else store_policy.timed_relist(store_since, last_asked)
                     if due or timed:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD,
                         #                 RELIST_STOOD_S: 30 minutes up, what's due a cut listed at it; owner, 2026-12-15)
                         why = f"{sold} of our store's slots sold" if due else f"our store up for {stood / 60:.0f} min"
                         # (short of 18 with more in storage: the full relist, by way of storage; owner, 2026-12-15:
                         #  "have relists go to storage anytime it's short of 18"; OWNER_DECISIONS 235)
                         import storage_policy
+                        store_policy.record_packet_sales(print)   # (its last sale may be seconds old: short counts by it)
                         short = storage_policy.short(hwnd)
-                        print(f"=== {why} and nobody in it for {store_policy.SELL_ONLY_EMPTY_S} s: our store relisted" +
+                        print(f"=== {why} and nobody in it: our store relisted" +
                               (f", {short} to take out of storage first" if short else ""), flush=True)
-                        if timed:
-                            last_timed = time.time()
+                        last_asked = time.time()
                         with open(os.path.join(ROOT, RELIST_FULL if short else "store_reprice.txt"), "w",
                                   encoding="utf-8") as fh:
                             fh.write(f"{why}, nobody in it\n")

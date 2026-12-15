@@ -2649,3 +2649,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Shut about 3 minutes 15 with a storage trip, about 1 minute 50 without (the last 5 days: 21 and 120 of them); someone
        can take the spot meanwhile, then the usual search.
      - A relist asked for by hand is as before: tools/relist.py quick, --full by way of storage. The runners alone.
+
+236. **A relist that's due goes the moment nobody is in the store (2026-12-15 ~06:00 CST, HOME-2; changes 230 and the
+     5-sold rule).** Owner: "lets cut the relist logic that when a relist is triggered say 5 or more sold or 30min has
+     passed, to do it the moment the shop is empty. so if they ever see shop empty they do it. not wait 1min until last
+     person there". store_policy.SELL_ONLY_EMPTY_S 60 -> 0 for both triggers, looked at every half second (2 s before).
+     - Someone in it: never closed on them, as before. A runner started with its store up now counts who came in before its
+       start too (it took the store for empty; the minute's wait mostly hid that). The last sale is recorded before the
+       relist is planned.
+     - The 2026-12-11 replay of 6 days (the 5-sold rule): 1 s empty against 60 s saved 207 minutes of waiting and cut off
+       62 sales, 10.0M, about what the saved minutes sell: even.
+     - The first relist for its time (Illusionists, 05:58) came 2 minutes after its 30 for the minute's wait and a visitor.

@@ -3,7 +3,8 @@ have a tracker with packet data during the selling only logic where if more than
 one is in the shop for 2 min or more, you restart the shop"; then "lets set it to 4 instead of 6"): who is in our store by the game server's member messages
 (a list as someone comes in: slot 0 ours, 1-3 visitors; one's slot as they leave; :8's store 2026-12-05 06:19-06:20),
 and the slots sold by its list (stubbed here). And the restart for its time (owner, 2026-12-15: "shops automatically
-relist every 30min its been set up when atleast 1min has passed and nobody is inside"; OWNER_DECISIONS 230).
+relist every 30min its been set up when atleast 1min has passed and nobody is inside"; OWNER_DECISIONS 230), both the moment
+nobody is in it since the owner's "not wait 1min until last person there" of the same day (236).
 Made-up messages in the 2026-11-24 build's numbers. No game.
 
     python tests/test_sell_only_restart.py      ends with FAILURES: n
@@ -60,16 +61,15 @@ checks.append(("both left: empty since the last left", ps.store_empty_since(S0),
 checks.append(("a store set up after that: empty since it was", ps.store_empty_since(S0 + 100), S0 + 100))
 
 sold[0] = 5
-checks.append(("5 sold, nobody for 59 s: not yet", store_policy.sell_only_restart(S0, now=S0 + 15 + 59), (False, 5)))
-checks.append(("5 sold, nobody for 60 s: restart", store_policy.sell_only_restart(S0, now=S0 + 15 + 60), (True, 5)))
+checks.append(("5 sold, the last one just left: restart at once (owner, 2026-12-15: \"do it the moment the shop is empty\")",
+               store_policy.sell_only_restart(S0, now=S0 + 15), (True, 5)))
 sold[0] = 4
 checks.append(("4 sold (not more than 4): no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 4)))
 sold[0] = 9
 f._take(msg(sec(500), members("xWave")))
 checks.append(("9 sold, someone in it: no restart", store_policy.sell_only_restart(S0, now=S0 + 1000), (False, 9)))
 f._take(msg(sec(510), left(1)))
-checks.append(("... they left 10 s ago: not yet", store_policy.sell_only_restart(S0, now=S0 + 520), (False, 9)))
-checks.append(("... 1 min after: restart", store_policy.sell_only_restart(S0, now=S0 + 570), (True, 9)))
+checks.append(("... they left: restart", store_policy.sell_only_restart(S0, now=S0 + 510), (True, 9)))
 f.visitors = None
 f._take(msg(sec(700), members("xWave")[:60]))
 checks.append(("a member list that doesn't read: not known, no restart",
@@ -83,7 +83,8 @@ f.fresh = lambda: True
 ps.store_list = lambda since: None
 checks.append(("its list not known: no restart", store_policy.sell_only_restart(S0, now=S0 + 9999), (False, 0)))
 
-# the restart for its time: 30 minutes since it was opened (its opening rows' time), nobody in it for a minute
+# the restart for its time: 30 minutes since it was opened (its opening rows' time), nobody in it (a minute of
+# nobody until the owner's "do it the moment the shop is empty", the same day; OWNER_DECISIONS 236)
 import json  # noqa: E402
 
 import pricing  # noqa: E402
@@ -107,14 +108,28 @@ checks.append(("up 30 min and 5 s, nobody came: relisted", store_policy.timed_re
 f._take(msg(int((O + 1790) * 1e9), members("xWave")))
 checks.append(("someone in it at 30 min: not while they're in", [due(O + 1805), due(O + 45 * MIN)], [False, False]))
 f._take(msg(int((O + 2400) * 1e9), left(1)))
-checks.append(("they left at 40 min: 59 s after not yet, 60 s after relisted", [due(O + 2459), due(O + 2460)], [False, True]))
+checks.append(("they left at 40 min: relisted at once", due(O + 2400), True))
 checks.append(("asked for and the store left standing (put off): again after 5 min, not at once",
                [due(O + 2520, O + 2460), due(O + 2760, O + 2460)], [False, True]))
 f._take(msg(int((O + 2470) * 1e9), members("xWave")[:60]))
 checks.append(("who is in it not known: no restart", due(O + 9999), False))
 f.visitors = None
-checks.append(("a runner started again with the store up 50 min: its opening's time kept, a minute of nobody from the start",
-               [due(O + 3000 + 30, since=O + 3000), due(O + 3000 + 60, since=O + 3000)], [False, True]))
+checks.append(("a runner started again with the store up 50 min: its opening's time kept, relisted at once with nobody in it",
+               due(O + 3001, since=O + 3000), True))
+f._take(msg(int((O + 2990) * 1e9), members("xWave")))
+sold[0] = 5
+ps.store_list = lambda since: [(2040000 + i, 0 if i < sold[0] else 1, 1000) for i in range(18)]
+checks.append(("... one who came in before that start still in it: neither rule, until they leave",
+               [due(O + 3001, since=O + 3000), store_policy.sell_only_restart(O + 3000, now=O + 3001)], [False, (False, 5)]))
+f._take(msg(int((O + 3010) * 1e9), left(1)))
+checks.append(("... they leave: relisted", [due(O + 3010, since=O + 3000), store_policy.sell_only_restart(O + 3000, now=O + 3010)],
+               [True, (True, 5)]))
+checks.append(("5 sold, asked for and the store left standing: again after 5 min, not at once; a new store opened since: at once",
+               [store_policy.sell_only_restart(O + 3000, now=O + 3060, asked=O + 3050)[0],
+                store_policy.sell_only_restart(O + 3000, now=O + 3350, asked=O + 3050)[0],
+                opened(O + 3100) or store_policy.sell_only_restart(O + 3000, now=O + 3160, asked=O + 3050)[0]],
+               [False, True, True]))
+f.visitors = None
 opened(O + 3200)
 checks.append(("opened again: the 30 minutes from the new opening", [due(O + 3200 + 29 * MIN, O + 3060, O + 3070),
                                                                     due(O + 3200 + 31 * MIN, O + 3060, O + 3070)], [False, True]))
