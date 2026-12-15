@@ -2779,6 +2779,8 @@ this file behind the live code); each cites the commit that carries the owner's 
        first deployed, 12-15 11:50, the table took the newest read: buyers scroll what we sell and put it up again, so 109 of
        546 were saved as what the copy became. The server's next start puts them right by itself.)
      - A copy whose own buy isn't in the report takes its buy order's price, never another copy's.
-     - `cuts` is empty for sales from before the timed cuts (12-15 01:46); their % is how far under the listing's fair price
-       they sold, where a set-up's record has it (since 12-09).
+     - It begins with the timed cuts, 12-15 01:46 CST (`buyers.REALIZED_FROM`); the earlier sales, in it for its first
+       half hour, are out. Owner: "for this records database we can just start it today from all of today's sales that had
+       the actual cut and cut% logic. previous sales and the cut method was crude and unreliable for data and analysis".
+       They are still in each trading PC's own logs.
      - Read it with the PCs' token: `GET /api/realized?since=&until=`.

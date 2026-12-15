@@ -209,14 +209,17 @@ def report(db, body):
 # ---------- every realized sale, kept for good ----------
 # Owner, 2026-12-15: "i want to make sure we are saving this realized trades with the item exact variant or item itself and
 # number of cuts and total discount %. as this will eventually become valuable data i can use to model selling time and
-# real final sale price". A report holds its PC's last 14 days and replaces the one before it; this table only grows.
+# real final sale price". A report holds its PC's last 14 days and replaces the one before it; this table only grows. It
+# begins with the timed cuts, REALIZED_FROM (owner, the same day: "we can just start it today from all of today's sales that
+# had the actual cut and cut% logic. previous sales and the cut method was crude and unreliable for data and analysis").
 # variant: the Variants tab's key ("item id|copy key") of a regular equipment copy as we sold it (sold_variant), None when
 # it isn't known;
 # the item id for everything else. sold_each: the store's price, net_each: after its fee. blend: the blended fair its
 # set-up listed it by; full_each: the price at that blend, cut_pct: how far under it the sale was (percent, every cut
-# together), cuts: how many timed cuts (None: from before them, 2026-12-15 01:46). listed_h: hours in our store, held_h:
+# together), cuts: how many timed cuts (None: no set-up on record listed it at that price). listed_h: hours in our store, held_h:
 # from its buy to its sale, bought_at, paid_each, fair_bought: its buy's. A stack's sale that took units of several buys:
 # their average, its oldest buy's time; profit: the whole sale's, None when a unit's buy isn't known.
+REALIZED_FROM = "2026-12-15T07:46:00Z"   # (01:46 CST: OWNER_DECISIONS 227's cuts live; the first set-up by them 01:48:59)
 REALIZED = ("account", "sold_at", "item_id", "n", "name", "variant", "serial", "units", "sold_each", "net_each", "blend",
             "full_each", "cuts", "cut_pct", "listed_h", "held_h", "bought_at", "paid_each", "fair_bought", "profit", "saved_at")
 
@@ -238,7 +241,8 @@ def realized_rows(ops, central, account, body, is_equip, again=False):
         "SELECT sold_at, item_id, n, variant, blend, full_each, cuts FROM realized_sales WHERE account = ?", (account,))}
     news = lambda k, s: (k not in have or (is_equip(k[1]) and s.get("key") not in (None, have[k][0]))   # noqa: E731
                          or any(h is None and s.get(c) is not None for h, c in zip(have[k][1:], ("blend", "full", "cuts"))))
-    if not again and not any(news(k, s) for k, s in sales):
+    kept = [(k, s) for k, s in sales if k[0] >= REALIZED_FROM]   # (the earlier ones: only to follow the buys, lots_of)
+    if not again and not any(news(k, s) for k, s in kept):
         return []
     reports = {account: (None, None, dict(body, sales=[s for _, s in sales]))}
     if any(account in (tr["from"], tr["to"]) for tr in TRANSFERS):
@@ -256,7 +260,7 @@ def realized_rows(ops, central, account, body, is_equip, again=False):
             "AND result LIKE 'bought%' AND price > 0 ORDER BY id"):
         orders[iid, _skey(serial)] = (price / max(bundle or 1, 1), fair, at)
     now, out = iso(time.time()), []
-    for k, s in sales:
+    for k, s in kept:
         iid, sk, units = k[1], _skey(s.get("serial")), max(int(s.get("units") or 1), 1)
         sold = float(s["paid"]) / units if s.get("paid") else None
         net = float(s["net"]) / units if s.get("net") else None
@@ -302,8 +306,10 @@ def sold_variant(central, item_id, sk, sold_at):
 def keep_realized(db, rows):
     """realized_rows put in the table: a sale once, a later report only filling in what the first didn't know (a buy older
     than the report's 14 days leaves the report, not the table). The variant alone is the newest report's: what it is
-    worked out from doesn't leave, and the PC's own word or a shop read that came in late is better than none."""
+    worked out from doesn't leave, and the PC's own word or a shop read that came in late is better than none. Nothing from
+    before REALIZED_FROM stays (the first day's table had the sales since 12-02)."""
     if rows:
+        db.execute("DELETE FROM realized_sales WHERE sold_at < ?", (REALIZED_FROM,))
         cols = [c for c in REALIZED if c not in ("account", "sold_at", "item_id", "n", "saved_at")]
         db.executemany(f"INSERT INTO realized_sales ({', '.join(REALIZED)}) VALUES ({', '.join(':' + c for c in REALIZED)}) "
                        "ON CONFLICT (account, sold_at, item_id, n) DO UPDATE SET "

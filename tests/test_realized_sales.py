@@ -77,6 +77,12 @@ first = {"machine": "pc", "account": "Shop", "listed_since": T - 86400,
                   {"at": "2026-12-14T12:00:00Z", "item_id": SCROLL, "units": 1, "price_each": 100_000, "fair": 200_000},
                   {"at": "2026-12-15T00:00:00Z", "item_id": SCROLL, "units": 2, "price_each": 130_000, "fair": 230_000}],
          "sales": got[:2] + [dict(got[1], units=1, paid=189_999, net=184_300)]}   # (two scroll sales in one second)
+# (a sale from before the timed cuts, in the table from its first day and in the report: not kept, its unit still gone)
+early = {"at": "2026-12-15T01:45:59-06:00", "item_id": SCROLL, "name": "Scroll", "units": 1, "paid": 99_999, "net": 97_000}
+first["buys"].insert(0, {"at": "2026-12-13T12:00:00Z", "item_id": SCROLL, "units": 1, "price_each": 7, "fair": 9})
+first["sales"].insert(0, early)
+ops.execute("INSERT INTO realized_sales (account, sold_at, item_id, n, saved_at) VALUES ('Other', '2026-12-15T07:45:59Z', 1, 0, 'x')")
+ops.commit()
 cols = lambda rs, *c: [[r[k] for k in c] for r in rs]   # noqa: E731
 report = lambda b: (buyers.report(ops, b), cs.keep_realized(b), buyers.realized(ops)["sales"])[2]   # noqa: E731
 R = report(first)
