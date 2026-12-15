@@ -593,29 +593,31 @@ def update_asks(db, st, gi, perm, sold, last_listing, now):
     st.executemany("INSERT INTO ask VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item, serial) DO UPDATE SET seller = excluded.seller, "
                    "ck = excluded.ck, t = excluded.t, price = excluded.price WHERE excluded.t >= ask.t", rows())
     st.executemany("DELETE FROM ask WHERE item = ? AND serial = ? AND t <= ?", sold)
-    st.executemany("DELETE FROM ask WHERE item = ? AND serial = ? AND t <= ?", bought(db, now - (EF.STOOD_D + 1) * DAY))
+    st.executemany("DELETE FROM ask WHERE item = ? AND serial = ? AND t <= ?", ordered(db, now - (EF.STOOD_D + 1) * DAY))
     st.execute("DELETE FROM ask WHERE t < ?", (now - (EF.STOOD_D + 1) * DAY,))
     set_meta(st, "ask_listing", last_listing)
     set_meta(st, "ask_now", now)
     return n
 
 
-def bought(db, since):
-    """[(item, serial key, when)] of the copies our buy orders bought since then (ms), from central_server's ops.db beside
-    the database (MARKET_OPS_DB; none without it): no offer any more, though no scraper has read their shops again to
-    see them gone (owner, 2026-12-15, a Work Gloves copy bought at 1.5M still read as its seller's offer: Brahma listed
-    ours at 1,499,999 and sold it at a loss; "yes" to never counting a copy we bought as a market offer).
-    The listings read up to the buy (low_offers.TAKE_SLACK_MS after it: the PCs' and the server's clocks): one read later
-    stands again (our own store's, listing it anew). Each run takes the last days' again: a read uploaded late comes back
-    in by the upsert and goes out the same run."""
+def ordered(db, since):
+    """[(item, serial key, when)] of the copies a buy order of ours was sent for since then (ms), bought or not, from
+    central_server's ops.db beside the database (MARKET_OPS_DB; none without it): no offer any more, though no scraper
+    has read their shops again to see them gone (owner, 2026-12-15, a Work Gloves copy bought at 1.5M still read as its
+    seller's offer: Brahma listed ours at 1,499,999 and sold it at a loss; then "if its a buy order it should be
+    removed ... we don't always buy it": of 7 days' 1,310 equipment orders 89% bought, 8% sold before the click or gone
+    from the shop, ~3% skipped or declined).
+    The listings read up to the order (low_offers.TAKE_SLACK_MS after it: the PCs' and the server's clocks): one read
+    later stands again (a copy still listed, or our own store's listing it anew). Each run takes the last days' again: a
+    read uploaded late comes back in by the upsert and goes out the same run."""
     path = db.execute("PRAGMA database_list").fetchone()[2]
     ops = os.environ.get("MARKET_OPS_DB") or (os.path.join(os.path.dirname(path), "ops.db") if path else "")
     if not os.path.exists(ops):
         return []
     o = sqlite3.connect(f"file:{ops}?mode=ro", uri=True)
     try:
-        rows = o.execute("SELECT item_id, serial, julianday(done_at) FROM buy_orders WHERE result LIKE 'bought%' "
-                         "AND serial IS NOT NULL AND julianday(done_at) >= ?", (since / DAY + 2440587.5,)).fetchall()
+        rows = o.execute("SELECT item_id, serial, julianday(created_at) FROM buy_orders WHERE serial IS NOT NULL "
+                         "AND julianday(created_at) >= ?", (since / DAY + 2440587.5,)).fetchall()
     except sqlite3.OperationalError:   # (an ops.db from before the buy orders)
         rows = []
     finally:

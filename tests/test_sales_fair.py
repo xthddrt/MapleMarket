@@ -220,25 +220,31 @@ checks.append(("...440,000 with 470,000 within 15%: the credible low, under the 
                 f6["fair"] > 440_000, round(p6["fair"]), p6["fair_formula"] == f6["fair"], p6["bid"] == f6["bid"]),
                (440_000, True, True, 440_000, True, True)))
 
-# a copy one of our buy orders bought is no offer (owner, 2026-12-15): gone from the live asks and the unsold copies
-# though no scraper read its shop again; ops.db beside the database (central_server's)
+# a copy one of our buy orders was sent for, bought or not, is no offer (owner, 2026-12-15): gone from the live asks
+# and the unsold copies though no scraper read its shop again, until one reads it listed again; ops.db beside the
+# database (central_server's)
 os.makedirs(os.path.join(TMP, "bo"))
 dbb = make_db(os.path.join(TMP, "bo", "m.db"))
 for i in range(3):
     sale(dbb, i, 1002000, 500_000, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
 listing(dbb, 10, 1002000, 300_000, "cheap", STATS, f"{0xb1:016x}")
 listing(dbb, 11, 1002000, 450_000, "dear", STATS, f"{0xb2:016x}")
+listing(dbb, 12, 1002000, 480_000, "other", STATS, f"{0xb3:016x}")
 opsb = sqlite3.connect(os.path.join(TMP, "bo", "ops.db"))
-opsb.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, item_id INTEGER, serial TEXT, result TEXT, done_at TEXT)")
-opsb.executemany("INSERT INTO buy_orders (item_id, serial, result, done_at) VALUES (1002000, ?, ?, ?)",
-                 [(f"{0xb1:016x}", "bought 1 at 300000", "2026-12-01T00:10:30Z"),
-                  (f"{0xb2:016x}", "missed", "2026-12-01T00:11:30Z")])
+opsb.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT, item_id INTEGER, serial TEXT, result TEXT)")
+opsb.executemany("INSERT INTO buy_orders (created_at, item_id, serial, result) VALUES (?, 1002000, ?, ?)",
+                 [("2026-12-01T00:10:20Z", f"{0xb1:016x}", "bought 1 at 300000"),
+                  ("2026-12-01T00:11:20Z", f"{0xb2:016x}", "not bought: sold before the click")])
 opsb.commit()
 opsb.close()
-SF.run(dbb, SF.open_state(os.path.join(TMP, "bo", "st")), os.path.join(TMP, "bo", "o"), log=lambda m: None)
-gb = json.load(open(os.path.join(TMP, "bo", "o", "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]
-checks.append(("a copy our buy order bought: no live ask, no unsold copy; one an order missed stays",
-               ([a[1] for a in gb["a"]], [w[1] for w in gb["w"]]), (["dear"], ["dear"])))
+stb, ob = SF.open_state(os.path.join(TMP, "bo", "st")), os.path.join(TMP, "bo", "o")
+gb = lambda: json.load(open(os.path.join(ob, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]   # noqa: E731
+SF.run(dbb, stb, ob, log=lambda m: None)
+checks.append(("a copy a buy order was sent for, bought or not: no live ask, no unsold copy; one with no order stays",
+               ([a[1] for a in gb()["a"]], [w[1] for w in gb()["w"]]), (["other"], ["other"])))
+listing(dbb, 20, 1002000, 450_000, "dear", STATS, f"{0xb2:016x}")
+SF.run(dbb, stb, ob, log=lambda m: None)
+checks.append(("...read listed again after its order: an offer again", [a[1] for a in gb()["a"]], ["dear", "other"]))
 
 # the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
 # left out); the fair the blend of the sales median and Q / premium (owner, 2026-12-14: every kind), s_w its weight

@@ -2285,8 +2285,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      A Work Gloves copy (WATK 3, WDEF 6, CR 1) bought at 1,500,000 by order 5191 (23:53 UTC) stayed in the equipment
      table as its seller's live ask until a scraper would read that shop again; Brahma's store, pricing a copy under 10
      sales at the cheapest other ask, listed ours (bought at 1,800,000) at 1,499,999 and sold it within minutes. Owner:
-     "yes" to never counting a copy any of our accounts bought as a market offer; "Push and deploy". The refresh
-     (research/lean/sales_fair.bought) takes the copies of every bought buy order of the last STOOD_D + 1 days (ops.db,
-     by serial; read up to 2 minutes after the buy, low_offers.TAKE_SLACK_MS) out of its ask table each run: no live ask,
-     unsold copy or credible-low price; a later read (our own store's listing) stands again. The server's low-offer
+     "yes" to never counting a copy any of our accounts bought as a market offer; "Push and deploy"; then "if its a buy
+     order it should be removed ... we don't always buy it" (7 days' 1,310 equipment orders: 89% bought, 8% sold before
+     the click or gone from the shop, ~3% skipped or declined). The refresh (research/lean/sales_fair.ordered) takes the
+     copy of every buy order of the last STOOD_D + 1 days, bought or not (ops.db, by serial; the reads up to 2 minutes
+     after the order was sent, low_offers.TAKE_SLACK_MS) out of its ask table each run: no live ask, unsold copy or
+     credible-low price; a later read of it (still listed, or our own store's listing) stands again. The server's low-offer
      memory already left them out (low_offers.take); a store already left out the copies its own account holds (11-27).
