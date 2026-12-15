@@ -246,7 +246,7 @@ checks.append(("... asked over the bargain line on the formula's fair (pricing.b
 cheap = []
 cs.feed_cl({"items": [{"item_id": 20, "kind": "stackable", "group": g, "fair": 10_000.0} for g in ("Scroll", "Etc", "Bullets")]},
            123, credible=lambda k, at, over: cheap.append(round(over)))
-checks.append(("... the same 0.80 x fair on a cheap item of every kind (no S-curve: OWNER_DECISIONS 215)", cheap, [8_000] * 3))
+checks.append(("... the same 0.80 x fair on a cheap item of every kind (no S-curve: OWNER_DECISIONS 217)", cheap, [8_000] * 3))
 checks.append(("... the feed's meta says so", (out["meta"]["cl_at_ms"], out["meta"]["cl_lower"], out["meta"]["snapshot_ms"]), (123, 2, 1)))
 checks.append(("... only the rows that have one asked", [a[0] for a in asked], ["10", "11", "15"]))
 # the stores' list fair (owner, 2026-12-13, OWNER_DECISIONS 207): the credible low and the cheapest offer both over the

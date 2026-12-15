@@ -28,19 +28,18 @@ def label(vkey):
 
 
 def q_used(g, kept=None):
-    """(quotes the quote median read, its half: each quote counts half as much as the one `half` newer) of a group: the
-    newest max(6 x half, 20) of the ones kept, half = an eighth of its quote N at its newest quote, 3 to 50
-    (fair_formula.half_n, wmedian; owner, 2026-12-12: "the number of data points used, so the min 3, max 20 and 50.
-    what exactly is the number used"). At an N of 20 or more at least that many quotes were kept (each counts 1 at its
-    time, less later); under it the count kept is needed (kept: the refresh's state's, None: not known)."""
+    """(quotes the quote median read, its half: each quote counts half as much as the one `half` newer) of a group: every
+    one kept, the newest fair_formula.keep(QUOTES) (300) at most since 2026-12-14, half = an eighth of its quote N at its
+    newest quote, 3 to 50 (fair_formula.half_n, wmedian; owner, 2026-12-12: "the number of data points used, so the min
+    3, max 20 and 50. what exactly is the number used"). At an N of 300 or more that many were kept (each counts 1 at
+    its time, less later); under it the count kept is needed (kept: the refresh's state's, None: not known)."""
     if not g.get("q"):
         return 0, None
-    n = g.get("nq") or 0.0
+    n, most = g.get("nq") or 0.0, F.keep(F.QUOTES)
     half = F.half_n(n, F.QUOTES)
-    window = max(int(6 * half), 20)
-    if n >= 20:
-        return window, half
-    return (min(kept, window) if kept is not None else None), half
+    if n >= most:
+        return most, half
+    return (min(kept, most) if kept is not None else None), half
 
 
 def index(table, names, kept=None):
@@ -49,7 +48,7 @@ def index(table, names, kept=None):
     offer), s_n, s_med, q_n (the fair's sales N, sales median and quotes N, its own group's: equip_feed.price's, as the
     Fair tab shows them; None when its fair is a nearer variant's), s_used, s_half, q_used, q_half (the points each
     median read and its half: q_used)}] (owner, 2026-12-12: "can you on variants tab include sales N, sales median,
-    quotes N, quotes median"). kept: {key: quotes kept} (the refresh's state's, for the groups under a quote N of 20)."""
+    quotes N, quotes median"). kept: {key: quotes kept} (the refresh's state's, for the groups under a quote N of 300)."""
     rows = []
     for iid, groups in ((table or {}).get("items") or {}).items():
         for vk, g in groups.items():
@@ -82,7 +81,7 @@ def fair_line(sales, quotes):
     def now(t):
         if not known:
             return None
-        q = 10 ** F.wmedian(q_lps, F.half_n(nq, F.QUOTES)) if q_lps else None
+        q = 10 ** F.wmedian(q_lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if q_lps else None
         g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt}
         p = EF.price(g, None, None, t, (), min_n=1)
         return p and p.get("sell")
@@ -145,12 +144,13 @@ def selfcheck():
     (r,) = index(tab, {1002128: "Hat"})
     assert r["name"] == "Hat" and r["variant"] == "INT 3" and r["left"] == 7 and r["sales"] == 2 and r["low"] == 4500, r
     assert r["fair"] and r["last_price"] == 5000, r
-    assert 1 < r["s_n"] <= 2 and 4000 <= r["s_med"] <= 5000 and 0 < r["q_n"] <= 2 and r["q_med"] == 4800, r
-    assert r["s_used"] == 2 and r["s_half"] == 3 and r["q_used"] is None and r["q_half"] == 3, r   # (2 quotes N: count not known)
+    assert 0 < r["s_n"] <= 2 and 4000 <= r["s_med"] <= 5000 and 0 < r["q_n"] <= 2 and r["q_med"] == 4800, r
+    assert r["s_used"] == 2 and r["s_half"] == 2 and r["q_used"] is None and r["q_half"] == 3, r   # (2 quotes N: count not known)
     (r,) = index(tab, {}, kept={'1002128|[[["INT", 3]], 7]': 7})
     assert r["q_used"] == 7, r
-    assert q_used({"q": 1, "nq": 100.0}) == (75, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 50)
-    assert q_used({"q": 1, "nq": 21.0}) == (20, 3) and q_used({"q": 1, "nq": 5.0}, 40) == (20, 3) and q_used({}) == (0, None)
+    assert q_used({"q": 1, "nq": 100.0}) == (None, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 50)
+    assert q_used({"q": 1, "nq": 100.0}, 120) == (120, 12.5) and q_used({"q": 1, "nq": 5.0}, 400) == (300, 3)
+    assert q_used({}) == (0, None)
     return True
 
 

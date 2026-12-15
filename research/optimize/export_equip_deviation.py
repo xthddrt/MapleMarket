@@ -52,7 +52,7 @@ import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' na
 sys.path.insert(0, REPO)
 import equip_feed as EF  # noqa: E402
 
-IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's until 2026-12-14, OWNER_DECISIONS 215)
+IDENT_HL, MIN_ASKS, ASK_Q = 5, 3, 10   # (this older model's own; equip_feed's until 2026-12-14, OWNER_DECISIONS 217)
 import trade_items  # noqa: E402  (OUR_SELLERS)
 
 OUT = os.path.join(REPO, "central", "equip_deviation_web")

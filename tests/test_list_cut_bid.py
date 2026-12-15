@@ -1,5 +1,5 @@
 """The bid on the price our store would really list at (owner, 2026-12-14: "whatever the store lists thats the list price
-and we should accurately use that for our buy trigger. so all logic flow that way"; OWNER_DECISIONS 213, 215): the server
+and we should accurately use that for our buy trigger. so all logic flow that way"; OWNER_DECISIONS 213, 217): the server
 asks the buy rule for every order at the price our store would list it at now, our list fair cut by the stores' rule
 (pricing.cut) when another seller's offer under it was read in the last 60 minutes (central_server._rule, from
 _judge_order and _judge_no_order): an item by pricing.units on its feed row, an equipment copy by equip_feed.decide_key

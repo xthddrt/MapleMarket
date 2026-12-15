@@ -1,43 +1,59 @@
-"""The fair price of a group from its four numbers: the two formulas and the medians under them. Which formula and
-which premium a kind takes is pricing.py's table (pricing.fair): every kind but NX the lower of the two (owner,
-2026-12-10: "I want fair price to now be the lower of median sales and median quotes for all items except NX"; "quote
-median should be divided by preimum and then used. so min (s_med, q_med/prem)"; OWNER_DECISIONS 164)
+"""The fair price of a group from its four numbers: the two formulas and the medians under them.
 
-    fair_min = min(S, Q / premium)
+    the blend   fair = S^w x (Q / premium)^(1 - w),    w = Ns / (Ns + Q_SAY x Nq)
 
-and NX the blend (owner, 2026-12-07: "lets keep this one formula"; NX alone since 12-10)
+THE fair since 2026-12-14 (owner: "i want new fair to fully reflect this"; OWNER_DECISIONS 215), every kind, NX too:
+the most accurate (the owner, 2026-12-14: "That is the most accurate fair price we have. though it is not what we use
+to adjust our buy/sell logic"). The Fair tab, the server's refresh and its misses and sigma go by it (fair_of).
 
-    fair = S^w x (Q / premium)^(1 - w),    w = Ns / (Ns + Q_SAY x Nq)
+    the lower   fair_min = min(S, Q / premium)
 
-  S, Q     the sales median and the quote median: the weighted median of the side's last points (price each, in logs),
-           each counting half as much as the one H points newer; H an eighth of that side's N, 3 at least, 20 at most
-           for sales and 50 for quotes; the last 6 x H points (20 at least) count
+what we buy on and list at (owner, 2026-12-14: "i still want to have the logic of the buy price being based on the
+lower of sales, quotes median/premium, credible low and the 60min low"; every kind but NX, whose blend is both;
+OWNER_DECISIONS 164): pricing.py's step 1 (pricing.fair, its KINDS table says which a kind takes). The blend lifts what
+we list at when the other sellers' offers are all over the lower (pricing.list_fair, step 2).
+
+  S, Q     the sales median and the quote median: the weighted median of the side's kept points (price each, in logs),
+           each counting half as much as the one H points newer; H an eighth of that side's N, 2 to 10 for sales and
+           3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
+           max(6 H, 20) or at N missed the same)
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
-  premium  how far quotes run over the next sale, by kind (pricing.KINDS)
-  Q_SAY    what a quote counts for, in sales: 0.1, ten quotes a sale, however many (owner, 2026-12-09: "implement this
-           c = 0.1 weight for quotes across all items and update the server and all production code with it"; until
-           then 10 / (Nq + 30) each, never more than 10 sales' worth in all). Backtest of 12-09 (every sale 11-09 to
-           12-09, the miss on the next sale, mesos-weighted, ordinary sales): best c by kind about 0.1 for NX, 0.16 for
-           stars, 0.04 for Etc, no gain for scrolls, 0.5 for equipment (13.21% at 0.1 against 12.91% on the old weight);
-           the owner chose 0.1 for every kind.
+  premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, the ask cap's refit)
+  ASK_CAP  a quote over 3x its group's sales median as of its time is left out of Q and Nq (none before the group's first
+           sale: kept); since 2026-12-15 (owner: "lets implement the 3x cap for all items as new fair with premium (1.06
+           1.04 1.1 1.09)"; OWNER_DECISIONS 216). On the tape (11-10 to 12-15) a wash on the miss: 10.17% either way, the
+           holdout 10.74 vs 10.72%; it drops 1.5-6% of the quotes, the junk asks on thin items (research/bt/cap_dashboard.py)
+  Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)
+Backtest (research/bt/half_life_grid.py on the market tape, tools/market_tape.py: every sale of a traded item 11-10 to
+12-14, the mesos-weighted miss of the next sale): the fair before 10.58% -> 10.14%; C and the premiums fitted on the
+first half of the days, scored on the second, 11.06 -> 10.68%. The quote side was at its best already (11.11-11.16% for
+every setting tried); the sales side gained from N halving every day (4 before) with H 2-10 (3-20 before), and every kind
+from the blend. Was, 2026-12-10 to 12-14: every kind but NX min(S, Q / premium) (OWNER_DECISIONS 164), N halving every 4
+days, sales H 3-20, the newest max(6 H, 20) points, Q_SAY 0.1 (from 2026-12-09; 10 / (Nq + 30) each before).
 No sales: Q / premium. No quotes: S.
 
 A group: a non-equipment item; an equipment copy its item, stats and slots left. A quote: an unsold listing of the first
 read of a shop (one opening: the game's seller and shop ids), our own stores' left out. Measured in research/four_metrics (RESULTS.md: every sale 11-09 to
 12-06, 4 expanding folds; the mean miss of the next sale 10.82% on S alone, 10.31% on this; equipment 21.7 -> 19.1%).
 
-The server's refresh (research/lean/sales_fair.py: items) and every PC (equip_feed.price: equipment copies) work their
-fairs out with it. Standard library only; times in ms.
+The one place the rule lives: the server's refresh (research/lean/sales_fair.py: items) and every PC
+(equip_feed.price: equipment copies) work their fairs out with it. Standard library only; times in ms.
 
     python fair_formula.py      its self-check
 """
 import math
 
-HALF_D = 4.0
+HALF_D = 1.0                                # (4 until 2026-12-14)
 HALF_MS = HALF_D * 86_400_000
 N_PER = 8.0                                 # half every N / 8 points ...
-SALES, QUOTES = (3.0, 20.0), (3.0, 50.0)    # ... inside these limits
-Q_SAY = 0.1                                 # a quote's say in the weight, in sales (every kind, equipment too)
+SALES, QUOTES = (2.0, 10.0), (3.0, 50.0)    # ... inside these limits (sales 3-20 until 2026-12-14)
+Q_SAY = 0.05                                # a quote's say in the weight, in sales (every kind; 0.1 until 2026-12-14)
+PREMIUM = {"stackable": 1.060, "scroll": 1.040, "NX": 1.100, "equipment": 1.090}   # (stackable: Etc, Use, stars too)
+# (owner, 2026-12-15, with the ask cap: 1.06 1.04 1.1 1.09, its refit on all days; 1.05 / 1.04 / 1.10 / 1.10 before)
+ASK_CAP = 3.0                               # a quote over this x its group's sales median is left out (owner, 2026-12-15)
+LOG_CAP = math.log10(ASK_CAP)               # (worked out once: the refresh checks every quote)
+# (owner, 2026-12-09: "lets keep it just by kind. and best on all data is the new fit 1.05 1.04 1.1 1.1": the premium
+#  that misses the next sale least at c = 0.1, every sale 11-10 to 12-09; was 1.043 / 1.041; research/premium)
 # One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
 # 1mil. one off exception"): Gloves Accuracy Scroll: Intermediate sells at 200-240k beside a cluster of 1.5-1.8M asks.
 PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote of it counts at, each
@@ -60,8 +76,17 @@ def credible_low(prices, above, band):
     return None
 
 
+def kind(item_id, category, is_cash):
+    """The premium's kind (an item the game's table doesn't have: NX, as the Fair tab's)."""
+    if is_cash is None or is_cash:
+        return "NX"
+    if category == "Equip":
+        return "equipment"
+    return "scroll" if int(item_id) // 10000 == 204 else "stackable"
+
+
 def keep(limits):
-    """The points a side keeps: all a later, higher N can ask for."""
+    """The points a side keeps: 6 x its longest half (a point 6 halves back weighs 1.6%, the rest of them 3% in all)."""
     return int(6 * limits[1])
 
 
@@ -70,10 +95,14 @@ def half_n(n, limits):
     return min(limits[1], max(limits[0], n / N_PER))
 
 
+def over_cap(lp, s):
+    """True for a quote (log price) over ASK_CAP x its group's sales median s (log) as of its time; never before a sale."""
+    return s is not None and lp > s + LOG_CAP
+
+
 def wmedian(lps, half):
-    """The weighted median of the newest 6 x half (20 at least) of the log prices, oldest first, each counting half as
-    much as the one `half` newer: the value where the weights, the values sorted, first reach half."""
-    lps = lps[-max(int(6 * half), 20):]
+    """The weighted median of the log prices (all of them, oldest first), each counting half as much as the one `half`
+    newer: the value where the weights, the values sorted, first reach half."""
     n = len(lps)
     pairs = sorted((x, 0.5 ** ((n - 1 - i) / half)) for i, x in enumerate(lps))
     mid, c = sum(w for _, w in pairs) / 2, 0.0
@@ -103,7 +132,7 @@ def weight(ns, nq):
 
 
 def fair(s, ns, q, nq, premium):
-    """The blended fair (log10, NX's since 2026-12-10: pricing.fair) from the sales median s and the quote median q (log10;
+    """The blended fair (log10, NX's since 2026-12-10: fair_of) from the sales median s and the quote median q (log10;
     None: none) and their N's as of now."""
     if q is None:
         return s
@@ -115,36 +144,48 @@ def fair(s, ns, q, nq, premium):
 
 
 def fair_min(s, q, premium):
-    """The fair (log10) of every kind but NX (owner, 2026-12-10, OWNER_DECISIONS 164): the lower of the sales median s and
-    the quote median q over the kind's premium (log10; None: none); only one of them: that one; neither: None."""
+    """The lower (log10): the sales median s or the quote median q over the premium, whichever is lower (log10; None:
+    none); only one of them: that one; neither: None (pricing.fair's "lower"; owner, 2026-12-10, OWNER_DECISIONS 164)."""
     if q is not None:
         q -= math.log10(premium)
     sides = [x for x in (s, q) if x is not None]
     return min(sides) if sides else None
 
 
+def fair_of(kind_, s, ns, q, nq):
+    """The fair (log10) of a group of this kind (kind: NX, scroll, stackable, equipment): the blend on its premium."""
+    return fair(s, ns, q, nq, PREMIUM[kind_])
+
+
 def self_check():
-    assert half_n(1.0, SALES) == 3.0 and half_n(80.0, SALES) == 10.0 and half_n(1e4, SALES) == 20.0 and half_n(1e4, QUOTES) == 50.0
-    assert keep(SALES) == 120 and keep(QUOTES) == 300
+    assert half_n(1.0, SALES) == 2.0 and half_n(40.0, SALES) == 5.0 and half_n(1e4, SALES) == 10.0 and half_n(1e4, QUOTES) == 50.0
+    assert keep(SALES) == 60 and keep(QUOTES) == 300
+    assert over_cap(math.log10(301), 2.0) and not over_cap(math.log10(299), 2.0) and not over_cap(9.0, None)
     assert wmedian([1.0, 5.0], 3.0) == 5.0 and wmedian([3.0, 1.0, 2.0], 3.0) == 2.0
-    assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (only the newest 20 count at half 3)
+    assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (the 9s 20+ points back weigh 1% of the rest: the newest decide)
+    assert wmedian([9.0] * 3 + [1.0] * 2, 1.0) == 1.0 and wmedian([9.0] * 3 + [1.0] * 2, 9.0) == 9.0
     day = 86_400_000
     n, t = add_n(0.0, None, 0)
-    n, t = add_n(n, t, 4 * day)            # (the first one four days old: half)
-    assert (n, t) == (1.5, 4 * day) and n_at(n, t, 8 * day) == 0.75 and n_at(n, t, 0) == 1.5
-    assert add_n(n, t, 0) == (2.0, 4 * day)   # (a point uploaded late: its weight as of the newest)
+    n, t = add_n(n, t, day)                # (the first one a day old: half)
+    assert (n, t) == (1.5, day) and n_at(n, t, 2 * day) == 0.75 and n_at(n, t, 0) == 1.5
+    assert add_n(n, t, 0) == (2.0, day)    # (a point uploaded late: its weight as of the newest)
     assert fair(None, 0, None, 0, 1.1) is None and fair(5.0, 3, None, 0, 1.1) == 5.0
     assert abs(fair(None, 0, 5.0, 9, 1.1) - (5.0 - math.log10(1.1))) < 1e-12
-    assert weight(10, 0) == 1.0 and weight(0, 0) == 1.0 and abs(weight(5, 50) - 0.5) < 1e-12   # (50 quotes: 5 sales' worth)
-    assert abs(weight(16, 872) - 16 / 103.2) < 1e-12 and weight(1, 1e9) < 1e-7              # (no ceiling on the quotes' say)
-    f = fair(5.0, 5, 6.0 + math.log10(1.1), 50, 1.1)
+    assert weight(10, 0) == 1.0 and weight(0, 0) == 1.0 and abs(weight(5, 100) - 0.5) < 1e-12   # (100 quotes: 5 sales' worth)
+    assert abs(weight(16, 872) - 16 / 59.6) < 1e-12 and weight(1, 1e9) < 1e-7                # (no ceiling on the quotes' say)
+    f = fair(5.0, 5, 6.0 + math.log10(1.1), 100, 1.1)
     assert abs(f - 5.5) < 1e-12
-    # the lower of the two (every kind but NX): Dark Cleave's variant 12-10 (S 3,299,999, Q 2,599,999: Q / 1.1 the lower);
-    # one side only: that one; NX still the blend
+    assert kind(2040000, "Use", 0) == "scroll" and kind(4000000, "Etc", 0) == "stackable" and kind(1002000, "Equip", 0) == "equipment"
+    assert kind(5000000, "Cash", 1) == "NX" and kind(1, None, None) == "NX" and kind(1002000, "Equip", 1) == "NX"
+    # every kind the blend on its premium: Dark Cleave's variant 12-10 (S 3,299,999, Q 2,599,999) at even weights
     lg = math.log10
+    assert abs(fair_of("equipment", lg(3_299_999), 5, lg(2_599_999), 100) - (lg(3_299_999) + lg(2_599_999 / PREMIUM["equipment"])) / 2) < 1e-12
+    assert fair_of("NX", 5.0, 5, 6.0 + lg(1.1), 100) == fair(5.0, 5, 6.0 + lg(1.1), 100, 1.1)
+    # the lower: Dark Cleave's variant 12-10 (Q / premium the lower); one side only: that one
     assert abs(fair_min(lg(3_299_999), lg(2_599_999), 1.1) - lg(2_599_999 / 1.1)) < 1e-12
     assert fair_min(lg(100), lg(1_000), 1.04) == lg(100) and fair_min(5.0, None, 1.1) == 5.0 and fair_min(None, None, 1.1) is None
     assert abs(fair_min(None, 5.0, 1.05) - (5.0 - lg(1.05))) < 1e-12
+    assert fair_of("scroll", 5.0, 5, None, 0) == 5.0 and abs(fair_of("stackable", None, 0, 5.0, 3) - (5.0 - lg(PREMIUM["stackable"]))) < 1e-12
     # the credible low, within 15%: Dark Cleave 12-10 (1,799,999 with 2,005,000 11.4% over it); Blue Sauna Robe (the
     # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)
     assert credible_low([2_200_000, 1_799_999, 2_005_000, 2_149_999], 1_592_127, 0.15) == 1_799_999

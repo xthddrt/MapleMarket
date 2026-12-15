@@ -24,7 +24,7 @@ drop equipment s-curve. yes or no. again remove all S-curve".
 
 ## The replay (scratch scripts, not in git; 72 h of every PC's shop reads from /api/rows, 12-11..12-14)
 Three sides judge the same 1,085,286 distinct offers on the live feed and equipment table: main's code, main's with
-only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DECISIONS 215.
+only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DECISIONS 217.
 
 ## Rules of the build
 - On branch pricing-consolidation; NOT merged to main, NOT deployed, no runner restarted until the owner's OK
@@ -35,3 +35,13 @@ only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DE
 
 ## Status
 (see the commits on the branch; updated at each stage)
+
+## 2026-12-14 evening: main 52b637c merged in (OWNER_DECISIONS 219)
+- Main's fair (215, 216) taken whole: the blend is the fair (Fair tab, refresh, misses, sigma), C 20, N halving every
+  day, sales H 2-10, 60 / 300 points, the 3x ask cap, premiums 1.06 / 1.04 / 1.10 / 1.09 (fair_formula.PREMIUM; KINDS
+  reads it). The refresh is main's: no state rebuild on deploy.
+- What we buy on and list at stays this branch's (the owner, same evening): the lower of the two medians
+  (fair_formula.fair_min, back; research/lean/feed.step1 for items, equip_feed.price for copies), step 2's blend
+  (207, back: low_offers.Store.cheapest), the bid never over the lower (218).
+- The chance: pricing.chance, N = sales N + quotes N / 20, N / (N + CHANCE_A); a 0.25 until the owner picks (0.25 or 0.1).
+- The branch's decisions 215 and 216 renumbered 217 and 218 (main took 215 and 216).

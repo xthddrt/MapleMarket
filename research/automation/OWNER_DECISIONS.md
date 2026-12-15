@@ -2257,7 +2257,31 @@ this file behind the live code); each cites the commit that carries the owner's 
      the server never replaces its game_items with a list missing items it has (central_server.replace_reference). The
      buyer's own "no" before a trip (buyers.TURNED_DOWN: not worth a trip, not an item we buy, ...) is judged
      "not_tried", not "no_packets" (298 orders 12-07..12-14 counted as missed buys); re-judged.
-215. **One pricing module, one table; no S-curves; stars and bullets with equipment; one 60-minute window (2026-12-14
+215. **The fair: the blend for every kind, N halving every day, sales H 2-10, C 20, no window (2026-12-14, HOME-1).**
+     Owner: "for proposed fair, i want equipment buy chance to use the 1 day as well. and i'll tune it accordingly";
+     "build this in. i want new fair to fully reflect this and push and merge when done". fair_formula: fair =
+     S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq), every kind (was: every kind but NX min(S, Q / premium), 164);
+     N each point 1 when new, halving every day (was 4); the sales median's half N / 8 inside 2-10 (was 3-20), the
+     quotes' 3-50 as before; each median reads the newest kept points, 60 sales / 300 quotes (was the newest
+     max(6 H, 20)); premiums 1.05 / 1.04 / 1.10 / 1.10 as before. Equipment's chance N (equip_feed) on the same 1-day
+     N. 207's separate list fair (the blend when the credible low and the cheapest offer are over the fair) gone: the
+     fair is the blend. Backtest (market tape, every sale of a traded item 11-10..12-14, mesos-weighted miss of the next
+     sale; research/bt/half_life_grid.py): 10.58% -> 10.14%; fitted on the first half of the days, scored on the
+     second, 11.06 -> 10.68%. The refresh's model four_fair_5: its state is rebuilt from the first sale with --whole
+     (the owner's word). The S-curves were fitted on the fair before: the owner tunes them.
+216. **The fair: a 3x ask cap on the quote side, premiums 1.06 / 1.04 / 1.10 / 1.09 (2026-12-15, HOME-1).**
+     Owner: "lets implement the 3x cap for all items as new fair with premium (1.06 1.04 1.1 1.09) push merge and
+     deploy"; "make sure this doesn't slow server operations". fair_formula.ASK_CAP: a quote over 3x its group's sales
+     median as of its time is left out of the quote median and Nq, every kind (an equipment copy against its own copy
+     group's); a group's quotes before its first sale are kept. The refresh (research/lean/sales_fair.quotes_to) checks
+     each new quote as it comes in, against the sales median it already holds: ~0.4 us a quote, ~2 ms of a 35-s run,
+     and a quote left out skips its write. Premiums stackable 1.06 / scroll 1.04 / NX 1.10 / equipment 1.09 (was
+     1.05 / 1.04 / 1.10 / 1.10): the cap's refit on all days (C 20 as before). Backtest (market tape 11-10..12-15,
+     research/bt/half_life_grid.py, cap_dashboard.py): the miss a wash, 10.17% either way, holdout 10.74 vs 10.72%; it
+     drops 1.5% of the quotes of the traded items at 100k+ and 3.3% of those of equipment copies at 250k+, the junk
+     asks on thin groups. Same model (four_fair_5): the kept quotes from before stay until newer ones push them out,
+     unless the state is rebuilt with --whole (the owner's word).
+217. **One pricing module, one table; no S-curves; stars and bullets with equipment; one 60-minute window (2026-12-14
      afternoon, HOME-2).** After the pricing review (research/pricing_review/REVIEW_2026-12-14.md) the owner: "do A1,
      do A2, lets just delete the S-curve and have it where min .8 * list_price as a filter and the min profit. for all
      items. yes do A3. Do A4. do B. For C just have equipments stars and bullets are all one grouping. so everything
@@ -2328,7 +2352,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        kind tiers and location factors, the feed's old strategy fields (the ones older PC code still reads stay until
        every PC is past this commit: buy_limit, sell_at, sigma_log10, stock_cap; and the server's 30-minute lows).
      - Not asked for and not done: one scroll premium (C3).
-216. **The bid never over the formula's fair; the blend lifts only what we list at (2026-12-14 ~15:00 CST, HOME-2).**
+218. **The bid never over the formula's fair; the blend lifts only what we list at (2026-12-14 ~15:00 CST, HOME-2).**
      Owner: "ok so to clarify the only one change you are proposing is that our buy trigger is based off of lower of
      sales and quotes/premium median value. and only our listing logic is affected by the blended-fair if the credible
      low and 60min/24h min offer is higher than the (lower of sales and qutoes median / premium)", then "yes build it".
@@ -2350,3 +2374,28 @@ this file behind the live code); each cites the commit that carries the owner's 
        them bring under their kind's minimum profit (a Steely at 14.5M on the star-crash evening of 12-08 among them).
      - Not decided and not built: equipment's 100,000 minimum and its chance on sales N + quotes N / 10 (measured the
        same day).
+219. **On main's new fair: buy on the lower of the two medians, list on it or the blend; the chance N = sales N + quotes
+     N / 20, N / (N + a) (2026-12-14 evening CST, HOME-2; branch pricing-consolidation, merged with main 52b637c).**
+     Owner, after 215 and 216: "i still want to have the logic of the buy price being based on the lower of sales,
+     quotes median/premium, credible low and the 60min low. and the list price being lower of sales and quotes/prem
+     median OR the fair blend if both credible low and 60min/24h low is higher than the low of 2 medians"; "I think we
+     need to toggle the N/N+a, where N = new sales N + Quotes N/20"; "i still want consolidation in buying selling and
+     fair pricing ... re-factor the branch so it still consolidates but incorporates all the new main".
+     - **The fair is main's** (215, 216): the blend for every kind, C 20, N halving every day, sales H 2-10, the newest
+       60 sales / 300 quotes, the 3x ask cap, premiums 1.06 / 1.04 / 1.10 / 1.09. The server's refresh is main's
+       (model four_fair_5: no rebuild); the Fair tab, its misses and sigma go by the blend.
+     - **What we buy on and list at is 217 and 218 on those numbers**: step 1 the lower, min(S, Q / premium)
+       (fair_formula.fair_min, back; NX the blend); the item feed works it out of the Fair tab's two medians
+       (research/lean/feed.step1) and carries the blend as "blend"; step 2 the credible low when it is under the
+       lower, the lower of the blend and the credible low when the credible low and the cheapest other offer over the
+       bargain line (60 minutes; equipment: its 24-hour credible low and the identical copies listed now) are both over
+       it (207, which 215 had dropped on main), else the lower; step 3 the 60-minute cut; the bid never over the lower
+       (218); the buy line 0.875 x the 60-minute low. Each kind's premium is fair_formula.PREMIUM's (pricing.KINDS reads
+       it: fitted with the fair's other numbers).
+     - **The chance (equipment): pricing.chance**, N = the sales N as of the newest sale + the quotes N as of the newest
+       quote x 0.05 (fair_formula.Q_SAY, the fair's twenty quotes a sale), N / (N + CHANCE_A). On the table of 12-14
+       ~21:00 (9,859 copy groups with 3+ identical sales; 1,056 listed at 250k-50M), cap 0.75: a = 1 mean chance 0.671,
+       bid 47.1% of our list price; a = 0.5 0.799, 56.0%; a = 0.25 0.887, 61.9%; a = 0.1 0.951, 65.9%. Main's live rule
+       (its S-curve, N = sales N + quotes N, a = 1, on the blend): chance 0.894, 58.6%. The branch carries a = 0.25
+       until the owner picks.
+     - The branch's 215 and 216 are 217 and 218 here: main took 215 and 216 first.

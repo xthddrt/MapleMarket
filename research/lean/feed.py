@@ -2,8 +2,9 @@
 made (owner, 2026-11-24: "why can't we just update fair price tab and immediately just use that for substitute for fair
 price feed ... literally as minimal of a run for updated price for buy trigger as possible").
 
-No model run of its own: each item's fair (pricing.py's step 1) and sales counts are the table's (fair.py, this run's),
-a row an item by item_id. Added from the game's item table: its group (trade_items.item_group: pricing.kind_of reads
+No model run of its own: each item's fair (pricing.py's step 1: the lower of the table's two medians, the quote median
+over its kind's premium; NX the table's fair, the blend) and sales counts are the table's (fair.py, this run's), a row
+an item by item_id; "blend" the table's fair itself (THE fair, the Fair tab's: OWNER_DECISIONS 215). Added from the game's item table: its group (trade_items.item_group: pricing.kind_of reads
 it) and whether it stacks. What the rule reads of a row: fair, group, kind ("stackable": the whole offer is bought),
 n_sales, first_seen_ms, blend (the server's step 2: central_server.feed_cl). An equipment item's row is its clean
 normal copy's (equipment is bought from the equipment table, equip_feed.json, never from this file).
@@ -27,16 +28,27 @@ from trade_items import NX_LIKE, RECHARGE  # noqa: E402
 PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon (the store lists every item at this fair, rounded down)
 
 
+def step1(r):
+    """r's fair by pricing.py's step 1 (pricing.fair): the lower of its sales median and its quote median over its kind's
+    premium (the one there is when only one); a kind on the blend (NX): the table's fair, the blend itself."""
+    k = pricing.fair_kind(int(r["key"]), r.get("category"), r.get("kind") == "NX")
+    if pricing.KINDS[k]["fair"] == "blend" or not (r.get("s_med") or r.get("q_med")):
+        return float(r["fair"])
+    lg = lambda x: math.log10(x) if x else None   # noqa: E731
+    return 10 ** pricing.fair(k, lg(r.get("s_med")), r.get("s_n") or 0.0, lg(r.get("q_med")), r.get("q_n") or 0.0)
+
+
 def nx_floor(items):
-    """The palette coupon's fair / 5, the lowest fair of any NX piece (owner, 2026-12-07: "that should also be the floor
-    price for all nx items in terms of their fairs as well. so that should also affect how we buy them"); None: no fair."""
+    """The palette coupon's fair (step 1) / 5, the lowest fair of any NX piece (owner, 2026-12-07: "that should also be the
+    floor price for all nx items in terms of their fairs as well. so that should also affect how we buy them"); None: no
+    fair."""
     c = next((r for r in items if str(r["key"]) == str(PALETTE_COUPON) and r.get("fair")), None)
-    return float(c["fair"]) / 5 if c else None
+    return step1(c) / 5 if c else None
 
 
 def nx_fair(r, floor):
-    """r's fair; an NX piece's at least floor (stars, bullets and the coupon itself as they are)."""
-    f = float(r["fair"])
+    """r's fair (step 1); an NX piece's at least floor (stars, bullets and the coupon itself as they are)."""
+    f = step1(r)
     return max(f, floor) if floor_of(r, floor) else f
 
 
@@ -44,15 +56,6 @@ def floor_of(r, floor):
     """The floor r's fair stands on (an NX piece's: the palette coupon's / 5), or None."""
     iid = int(r["key"])
     return floor if floor and r["kind"] == "NX" and iid // 10000 not in RECHARGE and iid != PALETTE_COUPON else None
-
-
-def blend_of(r):
-    """The blend of r's two medians at its kind's premium (pricing.blend), or None without both (owner, 2026-12-13;
-    OWNER_DECISIONS 207: the stores list at it when the credible low and the cheapest offer are over the fair)."""
-    if not r.get("s_med") or not r.get("q_med"):
-        return None
-    k = pricing.fair_kind(int(r["key"]), r.get("category"), r.get("kind") == "NX")
-    return fair.rnd(10 ** pricing.blend(k, math.log10(r["s_med"]), r.get("s_n") or 0.0, math.log10(r["q_med"]), r.get("q_n") or 0.0), 6)
 
 
 def build(db, st, fair_out):
@@ -72,7 +75,8 @@ def build(db, st, fair_out):
         rows.append({
             "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "group": group, "fair": fair.rnd(f, 6),
             "n_sales": r["sales"], "sales_24h": r["sales_24h"],
-            "blend": blend_of(r),   # (the stores' list fair when the offers are over fair: central_server.feed_cl)
+            "blend": fair.rnd(float(r["fair"]), 6),   # (THE fair, the table's; the stores' list fair when the offers are
+            #                                          all over the fair: central_server.feed_cl, pricing.list_fair)
             "first_seen_ms": pricing.first_seen_new(r["first_seen"], table["meta"]["first_ms"]),   # (pricing.new_share)
             # read by the PCs still on the code before 2026-12-14 (buyer.on_page: row["..."]), deciding nothing: to go
             # once every PC is past it

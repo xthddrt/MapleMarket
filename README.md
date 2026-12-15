@@ -267,7 +267,9 @@ Everything is under `research/` (code and notes in git; caches, pickles, exports
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
-**THE PRICES (2026-12-14, OWNER_DECISIONS 215, 216): `pricing.py`.** Every item goes through the same five steps (fair,
+**THE PRICES (2026-12-14, OWNER_DECISIONS 217-219): `pricing.py`.** The fair (the Fair tab's, `fair_formula.py`) is the
+blend of the sales median and the quote median over its kind's premium (OWNER_DECISIONS 215, 216); what we buy on and
+list at is the lower of the two medians (NX: the blend). Every item goes through the same five steps (fair,
 list fair, list price, bid, buy line); every number that differs by kind is one row of `pricing.KINDS`. The bid of every
 kind is the lower of cap x our list price (x the chance it sells, equipment) and what leaves the kind's minimum profit
 after the fee, on our list price but never over the formula's fair: the blend raises what we list at, not what we pay. The scraper (`buyer.on_page`), the server (`central_server._judge_order`) and the buyer
@@ -275,7 +277,7 @@ after the fee, on our list price but never over the formula's fair: the blend ra
 `tests/test_pricing.py`. What follows in this section is the history that led there: `buy_rule.py`, `list_rule.py` and
 every S-curve are gone (git has them).
 
-**The Deviation tab's S-curve (2026-11-19 to 2026-12-14; removed, OWNER_DECISIONS 215)**: a bid ÷ fair that rises smoothly with fair, per
+**The Deviation tab's S-curve (2026-11-19 to 2026-12-14; removed, OWNER_DECISIONS 217)**: a bid ÷ fair that rises smoothly with fair, per
 kind (stackable / non-stackable), fitted to the cheapest 1% of mesos of the items we trade. The tab's **Refit** button
 fits it again on the newest data, through a watcher on the refit PC (`research/optimize/refit_watch.py`, which must be
 running); by hand: `.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png`.

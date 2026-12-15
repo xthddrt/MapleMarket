@@ -231,7 +231,7 @@ checks.append(("store.plan: the 3 held at their own buys' cost, 35,000 each", (c
 store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
-# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 215)
+# longer going to sell at a discount"; OWNER_DECISIONS 52; the location table's factors are gone, OWNER_DECISIONS 217)
 checks.append(("fair, rounded down", store.sell_price(47_682), 47_599))
 # (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
 # 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair

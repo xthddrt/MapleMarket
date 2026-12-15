@@ -1,16 +1,20 @@
 """THE PRICES. Every item goes through the same five steps; a kind differs only in its numbers, and every such number is
 in one table, KINDS (owner, 2026-12-14: "i want to try to simplify the logic as there are alot of moving parts and each
 category is slightly different ... consolidation that makes sense and logically is correct while maintaining maximum
-simplicity"; OWNER_DECISIONS 215; research/pricing_review).
+simplicity"; OWNER_DECISIONS 217; research/pricing_review).
 
   1. fair         fair()        the lower of the sales median and the quote median over the kind's premium; NX: the blend
-                                of the two (fair_formula.py holds the medians and the two formulas)
+                                of the two (fair_formula.py holds the medians, the two formulas and the premiums). The
+                                blend is THE fair (the Fair tab's, the most accurate: OWNER_DECISIONS 215); what we buy
+                                on and list at goes by the lower (owner, 2026-12-14: "i still want to have the logic of
+                                the buy price being based on the lower of sales, quotes median/premium, credible low and
+                                the 60min low")
   2. list fair    list_fair()   the credible low when it is under fair; the blend when the credible low and the cheapest
                                 other offer are both over fair; else fair. NX: fair as it is
   3. list price   cut()         the list fair, or 2.5% to 5% under it when another seller offered it for less in the
                                 last OFFERS_MIN minutes (NX never); store_price() rounds it for the store
   4. bid          bid()         the most we pay for one unit: the lower of cap x the list price (x the chance it sells,
-                                an equipment copy's) and what leaves the kind's minimum profit after the fee; a new
+                                chance(), an equipment copy's) and what leaves the kind's minimum profit after the fee; a new
                                 item's list price cut first (new_share). On the list price, never over fair: step 2's
                                 blend raises what we list at, never what we pay (bid_on)
   5. buy line     over_line()   never over BUY_LINE x the lowest other offer of the last OFFERS_MIN minutes
@@ -39,11 +43,12 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 
 # THE TABLE: every number that differs by kind.
 #   fair        "lower": min(sales median, quote median / premium); "blend": S^w x (Q / premium)^(1 - w) (fair_formula)
-#   premium     how far the kind's quotes run over its next sale (owner, 2026-12-09: "1.05 1.04 1.1 1.1")
+#   premium     how far the kind's quotes run over its next sale: fair_formula.PREMIUM's, fitted with the fair's other
+#               numbers (owner, 2026-12-15: "1.06 1.04 1.1 1.09", with the 3x ask cap; OWNER_DECISIONS 216)
 #   offers      the minutes of other sellers' offers its credible low reads; None: other sellers' offers never move its
 #               list price (NX: no credible low and no list cut; owner, 2026-12-10 and 12-11; OWNER_DECISIONS 164, 195)
 #   cap         the bid is never over this x the list price (owner: 0.80 since 2026-10-14, equipment 0.75 since 12-13)
-#   chance      True: the bid also x the chance the copy sells, N / (N + 1) (equip_feed.price; owner, 2026-12-13)
+#   chance      True: the bid also x the chance the copy sells, chance() (equip_feed.price; owner, 2026-12-13)
 #   bargain     another seller's offer at or under this x our list price (x chance) is a giveaway, no price to go by,
 #               whether or not it pays us a trip (bargain(): that, or anything we would bid for). What the curves' low
 #               ends did until 2026-12-14: the items' curve stood at its 0.80 cap from a fair of 30,000; equipment's
@@ -61,17 +66,17 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 # S-curve and have it where min .8 * list_price as a filter and the min profit. for all items", then "again remove all
 # S-curve": equipment's too). The curves' history: git, buy_rule.py and equip_feed.py before this file.
 KINDS = {
-    "NX":        {"fair": "blend", "premium": 1.10, "offers": None,    "cap": 0.80, "chance": False, "bargain": None, "min_profit": 10_000,
+    "NX":        {"fair": "blend", "premium": F.PREMIUM["NX"], "offers": None,    "cap": 0.80, "chance": False, "bargain": None, "min_profit": 10_000,
                   "sales": 5, "new_cut": (0.20, 2, 0.16, 16, None)},     # 36 / 15 / 10 / 6 / 2 / 0% at 0 / 6 / 12 / 24 / 48 / 96 h
-    "Scroll":    {"fair": "lower", "premium": 1.04, "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
+    "Scroll":    {"fair": "lower", "premium": F.PREMIUM["scroll"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.56, 3, 0.13, None, 2)},      # 69 / 27 / 16 / 13 / 11 / 5%
-    "Use":       {"fair": "lower", "premium": 1.05, "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
+    "Use":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.03, 12, 0.22, 16, None)},    # 25 / 19 / 15 / 9 / 3 / 0%
-    "Etc":       {"fair": "lower", "premium": 1.05, "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
+    "Etc":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
-    "Stars":     {"fair": "lower", "premium": 1.05, "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 80_000,
+    "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 80_000,
                   "sales": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
-    "Equipment": {"fair": "lower", "premium": 1.10, "offers": 24 * 60, "cap": 0.75, "chance": True,  "bargain": 0.42, "min_profit": 80_000,
+    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.75, "chance": True,  "bargain": 0.42, "min_profit": 80_000,
                   "sales": 3, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
 }
 # What an item is (trade_items.item_group, the one place that says so) -> its row. A pet is NX; a Setup item is priced
@@ -79,7 +84,7 @@ KINDS = {
 GROUP_KIND = {"NX": "NX", "Pet": "NX", "Unknown": "NX", "Scroll": "Scroll", "Use": "Use", "Etc": "Etc", "Setup": "Etc",
               "Throwing Stars": "Stars", "Bullets": "Stars", "Equipment": "Equipment"}
 # One-off: the Mystery Palette Exchange Coupon is traded as NX (trade_items.NX_LIKE) but is a Use item in the game, and
-# its fair has always been a Use item's (the lower of the two medians, premium 1.05); the NX floor stands on it.
+# its fair has always been a Use item's (the lower of the two medians, a Use item's premium); the NX floor stands on it.
 FAIR_AS = {2430045: "Use"}
 
 
@@ -111,8 +116,20 @@ def fair(k, s, ns, q, nq):
 
 
 def blend(k, s, ns, q, nq):
-    """The blend of the two medians (log10) at kind k's premium: step 2's higher list fair."""
+    """The blend of the two medians (log10) at kind k's premium: THE fair (the Fair tab's), step 2's higher list fair."""
     return F.fair(s, ns, q, nq, KINDS[k]["premium"])
+
+
+# THE CHANCE IT SELLS (a kind with "chance": equipment; owner, 2026-12-13: "Sales N + quotes N, N/(N+1)"; 2026-12-14: "I
+# think we need to toggle the N/N+a, where N = new sales N + Quotes N/20"): N the sales N as of the newest sale plus the
+# quotes N as of the newest quote at the fair's weight (fair_formula.Q_SAY, twenty quotes a sale), both halving every day
+CHANCE_A = 0.25    # a: the owner's to pick, 0.25 or 0.1 (OWNER_DECISIONS 219); 0.25 on the branch until then
+
+
+def chance(ns, nq):
+    """The chance a copy sells, N / (N + CHANCE_A), from its sales N ns and quotes N nq (each as of its newest point)."""
+    n = (ns or 0.0) + F.Q_SAY * (nq or 0.0)
+    return n / (n + CHANCE_A) if n > 0 else 0.0
 
 
 def bargain(k, list_price, chance=1.0):
@@ -121,7 +138,7 @@ def bargain(k, list_price, chance=1.0):
     kind's "bargain" share of our list price (x chance): that far under it is a giveaway even where the minimum profit
     keeps us from buying it. Items: 0.80 x the price (their cap). Equipment: our bid, at least 0.42 x the price x chance.
     The bid on this price as it is, not capped at fair (bid_on): the line is step 2's, and step 2 stays as it was when
-    the bid was capped (owner, 2026-12-14: only the listing goes by the blend; OWNER_DECISIONS 216)."""
+    the bid was capped (owner, 2026-12-14: only the listing goes by the blend; OWNER_DECISIONS 218)."""
     row = KINDS[k]
     lp = list_price or 0.0
     return max(bid(k, lp, chance), (row["bargain"] or 0.0) * lp * (chance if row["chance"] else 1.0))
@@ -226,7 +243,7 @@ def bid_on(list_price, fair=None):
     """The price step 4 bids on: our list price, never over fair (the formula's fair of step 1, or the feed row's
     "fair", which is no higher; None: our list price). Step 2's blend lifts the list fair over fair, and with it what
     our store lists at, never what we pay (owner, 2026-12-14: "our buy trigger is based off of lower of sales and
-    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 216).
+    quotes/premium median value. and only our listing logic is affected by the blended-fair"; OWNER_DECISIONS 218).
     The credible low and the list cut still lower it with the list price, as before."""
     return fair if fair and list_price and fair < list_price else list_price
 
@@ -326,7 +343,7 @@ def self_check():
     assert fair_kind(2430045, "Use", 0) == "Use" and fair_kind(5000000, "Pet", 1) == "NX"
     import math
     lg = math.log10
-    assert fair("Scroll", 5.0, 5, 6.0, 50) == 5.0 and abs(fair("Equipment", 6.0, 5, 6.0, 50) - (6.0 - lg(1.1))) < 1e-12
+    assert fair("Scroll", 5.0, 5, 6.0, 50) == 5.0 and abs(fair("Equipment", 6.0, 5, 6.0, 50) - (6.0 - lg(F.PREMIUM["equipment"]))) < 1e-12
     assert fair("NX", 5.0, 5, 6.0 + lg(1.1), 50) == F.fair(5.0, 5, 6.0 + lg(1.1), 50, 1.1) == blend("NX", 5.0, 5, 6.0 + lg(1.1), 50)
     # step 2: the credible low under fair; the blend when the credible low and the cheapest offer are over fair; NX never
     assert list_fair("Scroll", 100_000, 120_000, 90_000, 85_000) == 90_000
@@ -342,6 +359,9 @@ def self_check():
     assert could_list_at("Scroll", 500_000, 499_999) and could_list_at("Scroll", 500_000, 486_999) and could_list_at("Scroll", 500_000, 474_999)
     assert not could_list_at("Scroll", 500_000, 529_999) and not could_list_at("Scroll", 500_000, 489_999) and not could_list_at("Scroll", 500_000, 473_999)
     assert could_list_at("NX", 500_000, 499_999) and not could_list_at("NX", 500_000, 486_999)
+    # the chance: N / (N + a), N the sales N + the quotes N / 20
+    assert abs(chance(1, 20) - 2 / (2 + CHANCE_A)) < 1e-12 and chance(0, 0) == 0.0 and chance(3, 0) == 3 / (3 + CHANCE_A)
+    assert KINDS["Use"]["premium"] == F.PREMIUM["stackable"] and KINDS["Equipment"]["premium"] == F.PREMIUM["equipment"]
     # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
     assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 375_000
     assert bid("Scroll", 50_000) == 0.97 * 49_999 - 20_000 and bid("Scroll", 20_000) == 0 and bid("NX", 0) == 0

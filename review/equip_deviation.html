@@ -142,10 +142,10 @@ const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Ro
   ["profit", "Profit at our list"], ["pick", "Rule buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (owner, 2026-11-19: price / base lowest first)
 // The equipment rule's numbers (pricing.py: FEE and KINDS["Equipment"]'s cap, minimum profit and identical sales
-// needed; equip_feed.CHANCE_A, the chance a copy sells N / (N + 1)): the data's meta.rule when it has one, else these,
+// needed; pricing.CHANCE_A, the chance a copy sells N / (N + a), N = sales N + quotes N / 20): the data's meta.rule when it has one, else these,
 // the code's of 2026-12-14 (owner: cap 0.75 since 12-13, 3 identical sales and 80,000 since 12-14; no minimum fair).
 // They change at the owner's word, in pricing.py alone.
-let RULE = {fee: 0.03, cap: 0.75, min_profit: 80000, sales: 3, chance_a: 1};
+let RULE = {fee: 0.03, cap: 0.75, min_profit: 80000, sales: 3, chance_a: 0.25};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];

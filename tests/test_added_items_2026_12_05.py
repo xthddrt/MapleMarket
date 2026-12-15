@@ -97,15 +97,17 @@ try:
                    (False, True, False, 56_000, 0.0)))
     checks.append(("... a copy with 36 MDEF (not the base): the same", (ok_o, why_o == why_b), (False, True)))
     checks.append(("... another item's copy with the same stats: the same", (ok_x, why_x == why_b), (False, True)))
-    # ... and bought like any copy once it pays: identical sales at 560,000 (sales N 30: chance 30 / 31), the bid 0.75 x
-    # 560,000 x 30 / 31 = 406,452
+    # ... and bought like any copy once it pays: identical sales at 560,000 (sales N 30: chance 30 / (30 + a)), the bid
+    # 0.75 x 560,000 x chance (416,529 at a 0.25)
     big = dict(sales, s=[[560_000, s, c, t] for _, s, c, t in sales["s"]])
     table2 = {"items": {str(PANSY): {EF.copy_key(base_stats): big}}}
     ok_1, why_1, p1 = EF.decide(table2, PANSY, base_stats, 300_000, "x", None, now_ms=3.5 * D)
     ok_2, why_2, _ = EF.decide(table2, PANSY, base_stats, 420_000, "x", None, now_ms=3.5 * D)
-    checks.append(("... the base copy with identical sales at 560,000: at 300,000 bought by its bid (406,452), at 420,000 over it",
-                   (ok_1, why_1, round(p1["bid_now"]), ok_2, why_2.startswith("over the bid 406,452")),
-                   (True, "the equipment rule buys it", 406_452, False, True)))
+    _b = 0.75 * 560_000 * p1["chance"]
+    checks.append(("... the base copy with identical sales at 560,000: at 300,000 bought by its bid (0.75 x 560,000 x chance), "
+                   "at 420,000 over it",
+                   (ok_1, why_1, round(p1["bid_now"]), abs(p1["chance_n"] - 30) < 0.5, ok_2, why_2.startswith(f"over the bid {_b:,.0f}")),
+                   (True, "the equipment rule buys it", round(_b), True, False, True)))
 finally:
     EF.excluded = _ex
 

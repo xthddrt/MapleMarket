@@ -1176,7 +1176,6 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
     equipment row as it is (its copies go by the equipment table, equip_feed.price); a kind other sellers' offers never
     move (NX: pricing.KINDS) as it is."""
     credible = credible or LOWS.credible
-    cheapest = cheapest or LOWS.cheapest
     rows, lower = [], 0
     for r in feed.get("items") or ():
         r = dict(r)
@@ -5315,13 +5314,13 @@ def variants_list():
     if table is None:
         return None
     if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
-        kept = {}   # (the quotes kept of the groups under a quote N of 20: what their median read, variants.q_used; ~0.5 s)
+        kept = {}   # (the quotes kept of the groups under a quote N of 300: what their median read, variants.q_used)
         try:
             st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
             try:
                 for iid, groups in (table.get("items") or {}).items():
                     for vk, g in groups.items():
-                        if g.get("q") and (g.get("nq") or 0) < 20:
+                        if g.get("q") and (g.get("nq") or 0) < 300:   # (fair_formula.keep(QUOTES))
                             r = st.execute("SELECT json_array_length(pts) FROM quote WHERE key = ?", (f"{iid}|{vk}",)).fetchone()
                             if r:
                                 kept[f"{iid}|{vk}"] = r[0]

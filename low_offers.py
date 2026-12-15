@@ -178,7 +178,8 @@ class Store:
         return pricing.credible_low(self._sellers(key, at, window_min).values(), above)
 
     def cheapest(self, key, at, above, window_min=None):
-        """The cheapest of those offers (credible's) over above, or None (central_server.feed_cl's blend)."""
+        """The cheapest of those offers (credible's) over above, or None (central_server.feed_cl: step 2's blend, the
+        60-minute low of the offers that are no bargain)."""
         return min((p for p in self._sellers(key, at, window_min).values() if p > above), default=None)
 
     def _sellers(self, key, at, window_min=None):
