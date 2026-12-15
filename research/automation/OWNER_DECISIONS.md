@@ -2784,3 +2784,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        the actual cut and cut% logic. previous sales and the cut method was crude and unreliable for data and analysis".
        They are still in each trading PC's own logs.
      - Read it with the PCs' token: `GET /api/realized?since=&until=`.
+
+246. **The store's cut is 10% x 250k / (blend + 250k), not 20% (2026-12-15 ~14:45 CST, HOME-2).** Owner: "the discount rate for
+     listing per 30min, lets reduce it from 20% to 10%". A cut: 7.1% at 100,000, 5.6% at 200,000, 3.3% at 500,000, 2% at
+     1,000,000, 0.5% at 5,000,000.
+     - `pricing.CUT_MOST` 0.10. Every 30 minutes, one a relist, 9 items due (237), no floor but NX's palette floor: as before.
+     - The cuts something has had count at the new size (as at 234, 240 and 242), so this time what has been cut goes UP at its
+       store's next set-up: of the 18 in Brahma's store of 14:23, 11 would stand higher after their next cut than now (an Arc
+       Staff with 5 cuts 36,499 to 51,599, The Nine Dragons with 4 cuts 382,999 to 425,999).
+     - The week replayed with a relist every 30 minutes (before 236 and 237): 10% 86.1M and 1,031 sold, 20% 78.6M and 1,067.
+     - The runners alone (the server doesn't ask it): each trading PC's store has it from its runner's next start. In the record
+       of the sales (245) `cut_pct` tells which size a sale had; the number of cuts alone doesn't.
