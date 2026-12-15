@@ -465,7 +465,8 @@ def press_pace():
     """BUYER_PACE for reactions and presses (a look, a hover, a key or button held, a double-click's gap): never under 1,
     so top speed and QTY_PACE shorten only glides and waits, not these below a quick person's (owner, 2026-12-05: "slow
     everything to just what you said a quick person is": a box's Enter 0.06 s after it showed, a look 0.10-0.15 s, keys
-    held 0.04-0.06 s, a double-click's gap 0.04-0.07 s, all at 0.7)."""
+    held 0.04-0.06 s, a double-click's gap 0.04-0.07 s, all at 0.7). Since 2026-12-14 a buy's own boxes don't wait this
+    look (buyer.RUSH_SETTLE_S) and its double-click has none (click's looked; OWNER_DECISIONS 218)."""
     return max(1.0, BUYER_PACE[0])
 
 
@@ -491,6 +492,12 @@ def human_s(lo, hi, floor=0.0):
     much shorter or longer, the average unchanged (owner, 2026-11-27: "a little more randomness ... keep overall speed
     roughly the same"); never under floor."""
     return max(floor, random.uniform(lo, hi) * random.lognormvariate(-0.045, 0.3))
+
+
+def quick_wait(least, typical):
+    """A quick person's short wait: never under least (the game's limit), mostly near typical, now and then longer; no two
+    alike (human_s with a floor this close lands on the floor itself a third of the time). OWNER_DECISIONS 218."""
+    return least + (typical - least) * random.lognormvariate(0, 0.6)
 
 
 FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
@@ -630,16 +637,17 @@ PLACED_HOVER_S = (0.005, 0.015)   # ... and this short a pause before pressing: 
                                  # close confirmation and next shop open click")
 
 
-def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN, placed=False):
+def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN, placed=False, looked=False):
     """Glide to client coordinates (x, y), give or take a couple of pixels (jitter_x sideways,
     jitter_y up and down), and
     left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel).
     placed: (x, y) is the exact point (its wobble chosen already, room_crawler's pre-move to the next shop while the
-    last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
+    last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause.
+    looked: a buy trip's target known already (the row it just checked): no look before the hand moves (218)."""
     global _last_click
     if human():
         time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0] * press_pace())   # (a person sees the target, then moves)
-    elif not placed:
+    elif not placed and not looked:
         react()   # (a buy trip: the target seen first; a placed point was looked at before the cursor went there)
     left, top, _, _ = client_rect(hwnd)
     if FAST:
@@ -660,7 +668,9 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     time.sleep(FAST_HOVER_S if FAST and not human() and not there else press_pace() * (
         human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
         else random.uniform(*RUSH_HOVER_S) if there and rush()
-        else random.uniform(*PLACED_HOVER_S) if there else random.uniform(0.1, 0.14)))
+        else random.uniform(*PLACED_HOVER_S) if there
+        else quick_wait(0.1, 0.12) if rush()
+        else random.uniform(0.1, 0.14)))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.
