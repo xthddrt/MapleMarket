@@ -8,6 +8,7 @@ The fair line is the blend, what our store lists a copy at to begin with (equip_
 store's price), worked out again at each sale and offer on what was known then: the sales up to it, the quote median of
 the offers up to it; its last point is now's (equip_feed.price_held).
 """
+import bisect
 import json
 import math
 import time
@@ -108,10 +109,24 @@ def fair_line(sales, quotes, key=None):
     return line, before
 
 
-def chart(st, table, key, names, now_ms=None):
+def saved_line(pts, sales):
+    """The fair line out of the saved buy-level line (buy_level.replay's points, the fair their 6th number): ([[t, fair]],
+    each sale's fair just before it), or None: the line has no fair from its start (saved before 2026-12-15's rebuild)."""
+    line = [[p[0], p[5]] for p in pts or () if len(p) > 5 and p[5]]
+    if not line or len(pts[0]) < 6:   # (its first point without the field: saved before; None: no fair yet, under 3 sales)
+        return None
+    ts = [x[0] for x in line]
+    return line, [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, s[0]) for s in sales)]
+
+
+def chart(st, table, key, names, now_ms=None, hist=None):
     """One variant's chart in review/chart.js's shapes: {"q": [[t, price, 1]] its offers, "s": [[t, None, price, qty,
     "s" or "ours" (our own sale), fair before, "", 0, 0]] its sales, "fair": [[t, fair, fair, fair]] (a step line), "sales": [{t, price, qty,
-    ours, fair}] the table's, ...}; None: no such variant. st: the refresh's state (sales_fair.db)."""
+    ours, fair}] the table's, ...}; None: no such variant. st: the refresh's state (sales_fair.db). hist: {"sales", "quotes"
+    (level_store.history's), "pts" (its saved buy-level line)}: its whole past, the fair line the saved line's (the same
+    replay as the buy level: one can't stray from the other; owner, 2026-12-15: "the green line is actually lower than
+    green line at one point. is there a bug here"); without it (or no fair in the saved line) the refresh's kept sales and
+    quotes, the line worked out on them alone."""
     iid, vk = key.split("|", 1)
     r = st.execute("SELECT g FROM grp WHERE key = ?", (key,)).fetchone()
     q = st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
@@ -120,7 +135,13 @@ def chart(st, table, key, names, now_ms=None):
         return None
     sales = [(t, round(10 ** lp), seller, serial, qty) for t, lp, qty, seller, serial, *_ in (json.loads(r[0])["s"] if r else [])]
     quotes = [(t, round(10 ** lp)) for t, _, lp in (json.loads(q[0]) if q else [])]
-    line, before = fair_line([s[:4] for s in sales], quotes, key)
+    saved = hist and hist.get("sales") and saved_line(hist.get("pts"), hist["sales"])
+    if saved:
+        sales = [(t, round(pe), seller, serial, 1) for t, pe, seller, serial in hist["sales"]]
+        quotes = [(t, round(pe)) for t, pe in hist["quotes"]]
+        line, before = saved
+    else:
+        line, before = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
     now = time.time() * 1000 if now_ms is None else now_ms
     if p and p.get("blend"):
@@ -161,6 +182,20 @@ def selfcheck():
     assert q_used({"q": 1, "nq": 100.0}) == (None, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 50)
     assert q_used({"q": 1, "nq": 100.0}, 120) == (120, 12.5) and q_used({"q": 1, "nq": 5.0}, 400) == (300, 3)
     assert q_used({}) == (0, None)
+    # the whole past (central_server._variant_history): the saved line's fair, every sale's fair before it from it; a
+    # saved line without the fair from its start: the refresh's kept rows and the line worked out on them, as before
+    import sqlite3
+    st = sqlite3.connect(":memory:")
+    st.executescript("CREATE TABLE grp (key TEXT, g TEXT); CREATE TABLE quote (key TEXT, pts TEXT);")
+    k = '1002128|[[["INT", 3]], 7]'
+    st.execute("INSERT INTO grp VALUES (?, ?)", (k, json.dumps({"s": [[T - 1e8, math.log10(5000), 1, "b", "y"]]})))
+    hs = [(T - 4e8, 4000.0, "a", "w"), (T - 3e8, 4200.0, "c", "x"), (T - 1e8, 5000.0, "b", "y")]
+    pts = [[T - 5e8, 0, "sales", None, None, None], [T - 4e8, 0, "sales", None, None, 4000], [T - 3e8, 0, "sales", None, None, 4100], [T - 1e8, 3000, "cap", 4500, 0.9, 4500]]
+    d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [(T - 2e8, 4800.0)], "pts": pts})
+    assert [x["price"] for x in d["sales"]] == [4000, 4200, 5000] and [x["fair"] for x in d["sales"]] == [None, 4000, 4100], d["sales"]
+    assert d["q"] == [[T - 2e8, 4800, 1]] and d["fair"][0][:2] == [T - 4e8, 4000], d
+    d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [], "pts": [p[:5] for p in pts]})
+    assert [x["price"] for x in d["sales"]] == [5000], d["sales"]
     return True
 
 

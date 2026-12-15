@@ -290,6 +290,20 @@ def offers_of(packed, iid, ck, perm, after=0):
     return out, other
 
 
+def history(db, s, perm, iid, ck):
+    """One equipment copy's whole past for the Variants tab (owner, 2026-12-15: "when i try to click full history or 30
+    days the window doesn't actually widen"): ([(t, price each, seller, serial key)] its sales, [(t, price each)] the
+    other sellers' quotes), from the packed rows and the newest of the database; None: no such item."""
+    got = same_ids(db, iid)
+    if got is None:
+        return None
+    (name, ids), top = got, tops(db)
+    sales, _ = sales_of(rows_of(db, s, "sa", name, ids, 0, top[1]), ck, perm)
+    quotes, _ = offers_of(rows_of(db, s, "li", name, ids, 0, top[0]), iid, ck, perm)
+    return (sorted((t, pe, seller, sk) for t, _, _, pe, seller, sk, _ in sales),
+            sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
+
+
 def orders_of(ops, iid, after):
     """(our buy orders of the item after that order's id: [(t, 3, "order", seller, price each, serial)], the newest's id)."""
     if not ops:

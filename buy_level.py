@@ -66,14 +66,14 @@ def feed_row(r, now_ms, credible, cheapest):
     return r, lf < f
 
 
-def _level(k, list_price, chance, new, fair, bid, low):
+def _level(k, list_price, chance, new, fair, bid, low, blend=None):
     """The level of a bid (pricing.bid's) beside the buy line on low, the lowest other offer of the hour (None: none; the
-    line refuses only while its switch is on: LINE_ON)."""
+    line refuses only while its switch is on: LINE_ON). blend: THE fair of then, kept beside it for the charts' fair line."""
     on = (P.bid_on(list_price, fair) or 0.0) * new
     why = "cap" if P.KINDS[k]["cap"] * on * chance <= bid + 1e-6 and bid > 0 else "profit"
     if LINE_ON and low and bid > P.BUY_LINE * low:
         bid, why = P.BUY_LINE * low, "line"
-    return {"pay": bid, "why": why, "on": on, "chance": chance}
+    return {"pay": bid, "why": why, "on": on, "chance": chance, "fair": blend}
 
 
 def item_level(row, low=None, at_ms=None):
@@ -82,7 +82,7 @@ def item_level(row, low=None, at_ms=None):
     p = P.row_price(row, low, at_ms)
     if row.get("n_sales") is not None and row["n_sales"] < P.KINDS[p["kind"]]["sales"]:
         return {"pay": 0.0, "why": "sales", "on": None, "chance": p["chance"]}
-    return _level(p["kind"], p["list"], p["chance"], p["new"], row.get("fair"), p["bid"], low)
+    return _level(p["kind"], p["list"], p["chance"], p["new"], row.get("fair"), p["bid"], low, row.get("blend"))
 
 
 def copy_level(p, low=None, at_ms=None, first_seen_ms=None):
@@ -91,7 +91,7 @@ def copy_level(p, low=None, at_ms=None, first_seen_ms=None):
     if p is None or p["n"] < EF.IDENT_MIN:
         return {"pay": 0.0, "why": "sales", "on": None, "chance": None}
     p = EF.bid_now(dict(p), first_seen_ms, low, time.time() * 1000 if at_ms is None else at_ms)
-    return _level(EF.K, p["list"], p["chance"], p["new"], p["fair_formula"], p["bid_now"], low)
+    return _level(EF.K, p["list"], p["chance"], p["new"], p["fair_formula"], p["bid_now"], low, p.get("blend"))
 
 
 NEVER = {"pay": 0.0, "why": "never", "on": None, "chance": None}
@@ -343,8 +343,9 @@ class Copy(Item):
 
 
 def replay(m, events, until, pts=None, at=None):
-    """The level of m (an Item or a Copy) over events, in time order, and on until `until`: (points [t, pay, why, on, chance],
-    each holding until the next, the moment of the next look). A look every STEP while something happens and as long as the
+    """The level of m (an Item or a Copy) over events, in time order, and on until `until`: (points [t, pay, why, on, chance,
+    fair] (fair: the blend of then, for the Variants tab's fair line; owner, 2026-12-15), each holding until the next, the
+    moment of the next look). A point also where only the fair moved. A look every STEP while something happens and as long as the
     offers read can grow old (m.memory; hourly after the first hour), and while a new item's cut runs out; a point only
     where the level is another one (NEAR). pts, at: an earlier call's answer, to go on from."""
     pts = [] if pts is None else pts
@@ -354,9 +355,11 @@ def replay(m, events, until, pts=None, at=None):
         nonlocal at
         while at is not None and at < to:
             v, q = m.level(at), at - m.last
-            pay, was = round(v["pay"]), pts[-1] if pts else None
-            if was is None or was[2] != v["why"] or (pay > 0) != (was[1] > 0) or abs(pay - was[1]) > NEAR * was[1]:
-                pts.append([at, pay, v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3)])
+            pay, was, f = round(v["pay"]), pts[-1] if pts else None, v.get("fair") and round(v["fair"])
+            wf = was[5] if was and len(was) > 5 else None
+            if (was is None or was[2] != v["why"] or (pay > 0) != (was[1] > 0) or abs(pay - was[1]) > NEAR * was[1]
+                    or (f or wf) and not (f and wf and abs(f - wf) <= NEAR * wf)):
+                pts.append([at, pay, v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3), f])
             if q < Item.memory:
                 at += STEP
             elif q < m.memory or at < new:
@@ -398,6 +401,7 @@ def self_check():
     then = lambda pts, h: [p for p in pts if p[0] <= at(h)][-1]   # noqa: E731
     pts, _ = replay(Item(info), ev, at(5.9))
     assert then(pts, 3.5)[1:3] == [0, "sales"] and then(pts, 5.5)[2] == "cap", pts
+    assert all(len(p) == 6 for p in pts) and then(pts, 5.5)[5] == 1_000_000, pts   # (each point's fair: the blend of then)
     n = sum(0.5 ** (i / 24) for i in range(6))
     assert abs(then(pts, 5.5)[1] - K["cap"] * 1e6 * n * 1e6 / (n * 1e6 + P.CHANCE_BAR)) < 2, pts
     # another seller's lone offer at 800,000: the buy line, 700,000, for the hour; then the level is back

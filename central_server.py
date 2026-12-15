@@ -5306,14 +5306,15 @@ class Handler(review_server.Handler):
                 body = variants_list()
                 return self.send(body, gzipped=True) if body else self.send({"error": "no equipment table yet"}, code=404)
             try:
+                key = parse_qs(url.query).get("key", [""])[0]
                 st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
                 try:
-                    d = variants.chart(st, _equip_table(), parse_qs(url.query).get("key", [""])[0], _item_names())
+                    d = variants.chart(st, _equip_table(), key, _item_names(), hist=_variant_history(st, key))
                 finally:
                     st.close()
             except (ValueError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
-            return self.send(d) if d else self.send({"error": "no such variant"}, code=404)
+            return self.send(gzip.compress(json.dumps(d).encode(), 5), gzipped=True) if d else self.send({"error": "no such variant"}, code=404)
         if url.path in ("/api/buy-level", "/api/buy-level/now"):   # our buy level: the Fair and Variants tabs' line and column
             if not self.authorized():
                 return None
@@ -5499,9 +5500,26 @@ def _typical(iid):
     return ((json.loads(r[0]).get("top") if r else None) or [None])[0]
 
 
+def _variant_history(st, key):
+    """variants.chart's hist of an equipment copy ("item id|copy key"): its whole past from level_store's packed rows and
+    its saved buy-level line (~1 s for the busiest); None: not to be had (no saved lines yet, or not a copy key)."""
+    iid, _, ck = key.partition("|")
+    if not iid.isdigit() or not ck or not os.path.exists(LEVELS_DB):
+        return None
+    perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0]))
+    s, db = sqlite3.connect(f"file:{LEVELS_DB}?mode=ro", uri=True, timeout=5), _central_ro()
+    try:
+        pts = level_store.points(s, key)
+        got = pts and level_store.history(db, s, perm, int(iid), ck)
+    finally:
+        s.close()
+        db.close()
+    return got and {"sales": got[0], "quotes": got[1], "pts": pts}
+
+
 def buy_level_api(query):
     """GET /api/buy-level?key=<item id, or "item id|copy key">: {"key", "ck", "label" (the copy a bare equipment id stands
-    for: its most-sold variant), "rule" (its numbers, for the words), "pts": [[t, pay, why, on, chance]] the line as the
+    for: its most-sold variant), "rule" (its numbers, for the words), "pts": [[t, pay, why, on, chance, fair]] the line as the
     last refresh left it, "until" when, "now": the same of this moment, "note": why there is no line yet}; &now=1: "now"
     alone. None: no such item."""
     key = query.get("key", [""])[0]
