@@ -596,7 +596,8 @@ _tr.STATUS.clear(); _tr.STATUS.update(_saved[4])
 
 # --- the shifts (owner, 2026-12-07): two scraper sets, 12 h each from 8 PM Regina; three buyer/seller accounts, 16 h each
 #     since 2026-12-13 ("build a similar 16 hour transition for the 3 trader accounts"), 8 h apart, two in at any time; at
-#     each turn the one leaving off at once, the new one the buyer, the one staying a seller that takes orders too
+#     each turn the one leaving off at once, the new one the buyer, the one staying only selling for an hour (owner,
+#     2026-12-15), then a seller that takes orders too
 checks.append(("the shifts not switched on (no shifts_on file): no shift, no wind-down, every display left as it is",
                (cs.trade_shift(I), cs.shift_plan(["linux"])["displays"]["linux"]["run"]), (None, None)))
 open(cs.SCRAPER_SHIFTS_ON, "w").close()
@@ -691,10 +692,55 @@ checks.append(("the one that came in is the buyer, though it has less room; the 
                (B, True, None)))
 checks.append(("... with the shifts on, one buyer with no store (no dual sellers), the other a seller",
                (cs.trader_state(db, B)["dual"], cs.trader_state(db, B)["you"], cs.trader_state(db, I)["you"]), (False, "buyer", "seller")))
+# the first hour (owner, 2026-12-15: "anytime you have a swap. immediately after the new account is a buyer only and the
+# stay on account turns seller only for 1 hour")
 o = order(400_000)
 hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
-checks.append(("... the one staying is a seller that takes orders too: a hot order raced to both, the other to the buyer",
-               (pending(I), pending(B)), (1, 2)))
+dear = order(70_000_000, room=9)
+left = (datetime.strptime(cs.trader_state(db, B)["sells_until"][I], cs._TS).replace(tzinfo=UTC) - datetime.now(UTC)).total_seconds()
+checks.append(("the hour after the turn: the one staying only sells, not even a hot order or one the buyer can't afford",
+               (pending(I), pending(B), list(cs.trader_state(db, B)["sells_until"]), abs(left - 1800) < 5), (0, 2, [I], True)))
+beat(B, 60_000_000, fullest=cs.FULL_AT)
+beat(I, 60_000_000, fullest=3)
+checks.append(("... no swap in it, the new one full or not: still the buyer, the other still only selling",
+               (buyer(), cs.trader_state(db, I)["you"], pending(I)), (B, "seller", 0)))
+db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (B,))   # (the new one gone: no beat)
+db.commit()
+checks.append(("... the new one not up (the swap didn't come off): the one staying buys and sells",
+               (beat(I, 80_000_000, fullest=3)["you"], pending(I), cs.trader_state(db, I)["sells_until"]), ("both", 3, {})))
+beat(B, 60_000_000, fullest=10)
+beat(I, 60_000_000, fullest=3, role_set="buyer_only")
+checks.append(("... its PC's own role goes before it: buyer only by its config, it takes orders", pending(I) > 0, True))
+beat(I, 60_000_000, fullest=3)
+# the one staying already in shop sell only mode by its PC: not among the live, the new one the buyer all the same
+beat(I, 60_000_000, fullest=3, available=False, role_set="seller_only")
+st = beat(B, 60_000_000, fullest=10)
+checks.append(("the one staying in shop sell only mode by its PC: the new one, alone among the live, is the buyer (no store), "
+               "every order its own", (st["live"], st["you"], st["dual"], pending(B)), ([B], "buyer", False, 2)))
+_was = dict(traders._state)
+traders._state.update(state=st, at=time.time())
+checks.append(("... its runner: no store of ours, it waits for orders", (traders.role(), traders.no_store(), traders.may_list()),
+               ("buyer", True, False)))
+traders._state.update(_was)
+cs.SHIFT_ZERO = ago(12)
+checks.append(("... past the hour too, while the other only sells", beat(B, 60_000_000, fullest=10)["you"], "buyer"))
+cs.SHIFT_ZERO = ago(15.9)
+checks.append(("... its first 8 hours: the next turn's account is the new one then",
+               (cs.trade_shift(B)["new"], cs.trade_shift(C)["on"]), (True, False)))
+db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (I,))
+db.commit()
+checks.append(("... nobody else up: buyer and seller", beat(B, 60_000_000, fullest=10)["you"], "both"))
+orders_off()
+cs.SHIFT_ZERO = ago(9.5)   # (Brahma in for an hour and a half)
+db.execute("UPDATE traders SET chosen_at = NULL")
+db.commit()
+beat(I, 60_000_000, fullest=3)
+beat(B, 60_000_000, fullest=10)
+beat(I, 60_000_000, fullest=3)
+o = order(400_000)
+hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
+checks.append(("after the hour the one staying is a seller that takes orders too: a hot order raced to both, the other to "
+               "the buyer", (buyer(), pending(I), pending(B), cs.trader_state(db, I)["sells_until"]), (B, 1, 2, {})))
 orders_off()
 time.sleep(0.01)
 beat(B, 60_000_000, fullest=cs.FULL_AT)

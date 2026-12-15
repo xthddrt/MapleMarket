@@ -1536,7 +1536,21 @@ def _live_traders(db):
             t["tabs"] = dict(json.loads(t["tabs"] or "{}"))
         except (TypeError, ValueError):
             t["tabs"] = {}
+    until = _turn_hour(out)
+    for t in out:   # (its PC's own role, role_set, goes before the server's)
+        t["sells_until"] = until if until and not t["role_set"] and not trade_shift(t["account"])["new"] else None
     return out
+
+
+def _turn_hour(live, now=None):
+    """The end of the first hour after a shift's turn (TURN_SELL_S), while the account that came in at it is live with
+    another; None: not in one. A swap whose new account isn't up is none: the one staying goes on as buyer and seller."""
+    now = now or datetime.now(timezone.utc)
+    shifts = [trade_shift(t["account"], now) for t in live]
+    if len(live) < 2 or not all(shifts):   # (shifts off, or one not of TRADE_SHIFTS)
+        return None
+    ends = [s["since"] + timedelta(seconds=TURN_SELL_S) for s in shifts if s["new"]]
+    return ends[0] if ends and now < ends[0] else None
 
 
 FULL_AT = 29       # the buyer with this many slots used in any one tab (of TAB_SLOTS) is full: a seller takes over (owner,
@@ -1623,9 +1637,9 @@ TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", 
 # new is buyer. you know the drill"; then: "the swaped in account becomes buyer and the existing stay in account is made
 # seller buyer (not seller only) when the swap first happens ... new account is buyer then when they become 8h in they
 # become seller ... and of course whatever swap in between is needed they do"): the one leaving closes at once, the one
-# coming in is the buyer (_shift_buyer), the one staying a seller that takes orders too; the swap rules (slots, mesos) go
-# on after. (Before: 12 h shifts 6 h apart, the one leaving a seller from 2 h before its logout and our store only from
-# 1 h before.)
+# coming in is the buyer (_shift_buyer), the one staying only sells for an hour (TURN_SELL_S, 2026-12-15), then is a seller
+# that takes orders too; the swap rules (slots, mesos) go on after that hour. (Before: 12 h shifts 6 h apart, the one
+# leaving a seller from 2 h before its logout and our store only from 1 h before.)
 SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "shifts_on")   # the switch, by hand on the server:
 #   the shifts run only while this file is there. Without it every PC's timer leaves its displays as they are and no
 #   account is wound down (a deploy changes nothing until the PCs' timers are in; and the way to stop it all at once)
@@ -1643,6 +1657,11 @@ SHIFT_ASKED_S = 600   # (a timer asks every 2 minutes)
 # (linux/shift_follow.sh with the three as one group, 5+6+7: two sign-ins, two tunnels at a time). A Mini takes its
 # rotation only once named in MINI_ROTATION_ON, its third display crawling; until then its displays keep their 12 h sets.
 ROTATION_H = 8
+TURN_SELL_S = 3600   # the first hour after a turn the account staying only sells (owner, 2026-12-15: "anytime you have a
+#   swap. immediately after the new account is a buyer only and the stay on account turns seller only for 1 hour"; from
+#   2026-12-13 to then it was a seller that took orders too): no order goes to it (_can_take) and neither the slots nor the
+#   stock swap moves the buyer; after the hour as before. The new one is the buyer with no store from its first beat,
+#   also when the one staying is in shop sell only mode by its PC and so not among the live (_buys_alone)
 MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one, slot 2: the new third; each Mini's own
     #                     report 2026-12-12, after the owner's "set all the mini-pcs each individually up so that they can
     #                     fully functionally operate 2 waylands")
@@ -1774,7 +1793,7 @@ def _shift_buyer(db, live):
         s = trade_shift(t["account"])
         if s and s["new"] and (t.get("chosen_at") or "") < s["since"].strftime("%Y-%m-%dT%H:%M:%S.000Z"):
             _make_buyer(db, t["account"], f"{t['account']}'s 16 h shift began {s['since'].strftime('%H:%M')} UTC: the buyer, "
-                                          "the one staying a seller")
+                                          "the one staying only sells for an hour")
             return t["account"]
     return None
 
@@ -1932,8 +1951,8 @@ def _has_slot(t, o):
 
 def _can_take(t, orders, tried=()):
     """Account t can take these orders together: its mesos cover them, a slot free for each, none tried by it before,
-    and it isn't past its logout (trade_shift's stage)."""
-    return (_affords(t, sum(order_cost(o) for o in orders)) and t["machine"] not in tried
+    and it isn't past its logout (trade_shift's stage) or only selling in the hour after a turn (TURN_SELL_S)."""
+    return (not t.get("sells_until") and _affords(t, sum(order_cost(o) for o in orders)) and t["machine"] not in tried
             and all(_has_slot(t, o) for o in orders) and not _stage(t["account"]))
 
 
@@ -2031,6 +2050,18 @@ def route_order(o, live):
     return o.get("room_to") or route_room([o], live)
 
 
+def _buys_alone(live, rows, now=None):
+    """True: the one live account came in at the last turn (trade_shift "new") and another of ours is up in shop sell only
+    mode by its PC (role_set seller_only: not among the live): it is the buyer, no store, as at any turn (owner,
+    2026-12-15: Illusionists "was already seller only regardless brahma should have been buyer only"; it was told
+    "both" and kept setting up a store between orders, 04:00 to 04:27). Nobody else up: buyer and seller."""
+    if len(live) != 1 or not (trade_shift(live[0]["account"], now) or {}).get("new"):
+        return False
+    since = ((now or datetime.now(timezone.utc)) - timedelta(seconds=TRADER_LIVE_S)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return any(t["account"] != live[0]["account"] and t["role_set"] == "seller_only" and (t["at"] or "") >= since
+               and not _stage(t["account"]) for t in rows)
+
+
 def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
@@ -2042,7 +2073,8 @@ def trader_state(db, account=None):
         rows = []
     live = _live_traders(db)
     buyer = _buyer(live)
-    roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
+    roles = {t["account"]: ("buyer" if t["account"] == buyer or _buys_alone(live, rows) else "both" if len(live) == 1
+                            else "seller") for t in live}
     made = next((t for t in rows if t["account"] == buyer), None)   # (the last swap: when the buyer was made it, and why)
     shift = trade_shift(account) if account else None
     dual = _dual(live)
@@ -2052,6 +2084,7 @@ def trader_state(db, account=None):
             # (past its logout: its runner turns it off at once; traders.sell_only, sell_only_until)
             "sell_only": {"until": shift["since"].timestamp()} if shift and shift["stage"] == "off" else None,
             "full_at": FULL_AT, "room_at": ROOM_AT, "dual": dual,   # (the buyer keeps a store too)
+            "sells_until": {t["account"]: t["sells_until"].strftime(_TS) for t in live if t["sells_until"]},   # (TURN_SELL_S)
             # (taking turns: who goes for the next room, of those live, as route_room picks it when both can take it)
             "turns": turns, "next_turn": _next_turn(_pc_buyers(live) or live)["account"] if turns and len(live) >= 2
             else None,
@@ -2101,7 +2134,9 @@ def trader_beat(body):
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         stay = [t for t in live if not _stage(t["account"])]   # (one past its logout is never made the buyer)
-        swapped = _shift_buyer(db, live) or _swap_if_full(db, stay) or _swap_if_short(db, stay) or _pc_buyer_made(db, live)
+        hour = any(t["sells_until"] for t in live)   # (the hour after a turn: the new one stays the buyer, TURN_SELL_S)
+        swapped = (_shift_buyer(db, live) or not hour and (_swap_if_full(db, stay) or _swap_if_short(db, stay))
+                   or _pc_buyer_made(db, live))
         db.commit()
         state = trader_state(db, account)
     if (stale or swapped or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
@@ -5423,6 +5458,7 @@ def buyers_api(url):
         st = trader_state(db)   # (each account's role now and the last swap: owner, 2026-12-05, "if they are designated
         for a in out["accounts"]:   # as buyer or seller. and the time of last swap and why")
             a["role"] = st["roles"].get(a["account"])
+            a["sells_until"] = st["sells_until"].get(a["account"])   # (the hour after a turn: TURN_SELL_S)
         out["swap"], out["dual"] = st["swap"], st.get("dual")
         out["turns"], out["next_turn"] = st.get("turns"), st.get("next_turn")   # (dual sellers taking turns)
         # (every Trades row's seconds since its room was visited before: the buy orders by when the scraper saw the shop,

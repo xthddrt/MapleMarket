@@ -2569,3 +2569,19 @@ this file behind the live code); each cites the commit that carries the owner's 
        5% on 3,145, what we buy on on 581 (276 of the 9,866 with 3+ sales, all but 3 down). The Dark Pilfer 16,124; a Green
        Maro (six sales at 9,700 to 25,000) 95,604 -> 14,429; a Blue Calas (last ten sales 48,000 to 89,999) 154,132 ->
        66,627. The state and the Fair tab files before it: sales_fair.db and fair_web .before-20261215-091848.
+
+229. **At every turn of the shifts the new account is buyer only and the one staying only sells for an hour (2026-12-15
+     ~04:50 CST, HOME-2).** Owner, on Brahma setting up a store after the 04:00 turn with Illusionists in sell only mode:
+     "why isnt brahma in buy mode and is setting up shop", then "the logic is anytime you have a swap. immediately after the
+     new account is a buyer only and the stay on account turns seller only for 1 hour. so in this case illusionist was
+     already seller only regardless brahma should have been buyer only". Replaces the 2026-12-13 turn, where the one staying
+     was "made seller buyer (not seller only)" at once.
+     - The hour (central_server.TURN_SELL_S) is from the turn's clock time (8 PM, 4 AM, noon Regina) and counts while the
+       new account is up: no order goes to the one staying, not even one worth 250k+ or one the buyer can't take, and no
+       swap for full slots, short stock or mesos. After it as before: a seller that takes orders too, and the swap rules.
+       The new account not up (the swap didn't come off): the one staying buys and sells.
+     - The new account is the buyer with no store also when the one staying is in sell only mode by its PC. Such an account
+       isn't among the live ones (2026-12-02), so the new one counted as the only one and was told to buy and sell. Through
+       its first 8 hours while the other is up and only selling; with nobody else up it buys and sells.
+     - A PC's own role ("buyer_only", "seller_only") still goes before the server's. The Buyers tab: "seller only until".
+     - The server alone: no change in the runners.
