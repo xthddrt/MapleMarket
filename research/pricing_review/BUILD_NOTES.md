@@ -20,6 +20,7 @@ drop equipment s-curve. yes or no. again remove all S-curve".
 - The bargain line (pricing.bargain): the curves drew it too. Items 0.80 x list price (their curve's cap, where it
   stood from a fair of 30,000); equipment the higher of our bid and 0.42 x list price x chance (its curve's floor).
   The flat 0.75 for equipment was built first and measured: 2,262 groups' 3-hour price-down 50% higher. Not that.
+  Since OWNER_DECISIONS 221 (owner, 12-14 night): cap x list price x chance, every kind; the 0.42 gone.
 - C3 not asked for.
 
 ## The replay (scratch scripts, not in git; 72 h of every PC's shop reads from /api/rows, 12-11..12-14)

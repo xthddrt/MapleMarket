@@ -135,19 +135,20 @@ check("blend(): the same blend at another kind's premium (a scroll: 100,000 ^ 0.
       round(10 ** P.blend("Scroll", S, NS, lg(93_600), NQ)), 94_868)
 
 # THE CREDIBLE LOW: the cheapest other offer over our bargain line with another within 15% over it
-check("bargain(): an offer at or under what we would bid ourselves is no price to go by; an item's line is its cap x "
-      "our list price whatever the minimum profit (a scroll at 50,000: 40,000, though we bid 28,499.03)",
+check("bargain(): an offer at or under our buy level is no price to go by: cap x our list price whatever the minimum "
+      "profit (a scroll at 50,000: 40,000, though we bid 28,499.03)",
       (r2(P.bargain("Scroll", 100_000)), r2(P.bargain("Scroll", 50_000)), r2(P.bid("Scroll", 50_000)),
        r2(P.bargain("Stars", 300_000)), P.bargain("Scroll", None)), (80_000.0, 40_000.0, 28_499.03, 240_000.0, 0.0))
-check("... equipment: our bid (0.80 x list x chance, or what leaves 80,000), and never under 0.42 x our list price x "
-      "chance: at 1,000,000 chance 1/2 the cap's 400,000; at 300,000 the profit's 210,999.03; at 100,000 chance 3/4 we bid "
-      "16,999.03 but anything at or under 31,500 is a giveaway; at 60,000 we never buy, the line 25,200",
-      (r2(P.bargain("Equipment", 1_000_000, 0.5)), r2(P.bargain("Equipment", 300_000)), r2(P.bid("Equipment", 100_000, 0.75)),
-       r2(P.bargain("Equipment", 100_000, 0.75)), r2(P.bid("Equipment", 60_000)), r2(P.bargain("Equipment", 60_000))),
-      (400_000.0, 210_999.03, 16_999.03, 31_500.0, 0.0, 25_200.0))
-check("the table's giveaway share (bargain): items their cap 0.80, equipment 0.42, NX none (offers never move it)",
-      {k: P.KINDS[k]["bargain"] for k in P.KINDS},
-      {"NX": None, "Scroll": 0.80, "Use": 0.80, "Etc": 0.80, "Stars": 0.80, "Equipment": 0.42})
+check("... equipment: 0.80 x our list price x the chance it sells, the bid's cap line, where the minimum profit holds "
+      "the bid under it too (OWNER_DECISIONS 221): at 1,000,000 chance 1/2 400,000 (the bid); at 300,000 240,000 (we bid "
+      "210,999.03); at 100,000 chance 3/4 60,000 (we bid 16,999.03); at 60,000 48,000 (we never buy)",
+      (r2(P.bargain("Equipment", 1_000_000, 0.5)), r2(P.bid("Equipment", 1_000_000, 0.5)), r2(P.bargain("Equipment", 300_000)),
+       r2(P.bid("Equipment", 100_000, 0.75)), r2(P.bargain("Equipment", 100_000, 0.75)), r2(P.bid("Equipment", 60_000)),
+       r2(P.bargain("Equipment", 60_000))),
+      (400_000.0, 400_000.0, 240_000.0, 16_999.03, 60_000.0, 0.0, 48_000.0))
+check("one line for every kind: cap x list price (x chance where the kind has one); a chance passed to an item changes "
+      "nothing", [r2(P.bargain(k, 1_000_000, 0.5)) for k in P.KINDS],
+      [400_000.0 if P.KINDS[k]["chance"] else 800_000.0 for k in P.KINDS])
 check("no price read: never a buy", (P.why_not("Scroll", 100_000, 0), P.units({"group": "Scroll", "fair": 100_000, "kind": "stackable"}, 50, 0)[0]),
       ("no price read", 0))
 check("credible_low: 100 with 115 exactly 15% over it; 116 is too far: none",

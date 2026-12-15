@@ -167,8 +167,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     n_chance = n_new + F.Q_SAY * (group.get("nq") or 0.0)
     chance = P.chance(n_new, group.get("nq") or 0.0)
     # step 2 (pricing.list_fair): the table's credible low ("cl", the server's, over line0) and the cheapest identical
-    # copy listed now that is no bargain. A copy at or under pricing.bargain (what we would bid ourselves, or a
-    # giveaway) is no offer to go by, and the line is on the list fair (owner, 2026-12-14; OWNER_DECISIONS 212; the bid
+    # copy listed now that is no bargain. A copy at or under pricing.bargain (our buy level, 0.80 x list x chance) is
+    # no offer to go by, and the line is on the list fair (owner, 2026-12-14; OWNER_DECISIONS 212; the bid
     # itself never over the formula's fair since 218, the line and so the list fair as before): the two are settled in
     # turns from the highest list fair down, never back up (a copy between the fair and the higher list fair's line made
     # the two take turns for ever: 4 of 27,699 groups on 12-14; the lower stands).

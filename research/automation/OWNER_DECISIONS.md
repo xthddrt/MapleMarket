@@ -2407,4 +2407,25 @@ this file behind the live code); each cites the commit that carries the owner's 
      our list price on average (73.7% median), against main's live 58.6%. Where 80,000 decides the bid moved with the
      cap: an equipment copy's bid is the cap's from a list price of about 471,000 (chance 1; was about 364,000), as a
      star set's. The bargain line (pricing.bargain) unchanged here: its equipment floor, 0.42 x list x chance, is the
-     old S-curve's floor, put to the owner the same night with the line 0.80 x list x chance in its place.
+     old S-curve's floor, put to the owner the same night with the line 0.80 x list x chance in its place (221).
+
+221. **The bargain line is our buy level: cap x our list price x the chance it sells, every kind; no S-curve left
+     (2026-12-14 night CST, HOME-2; branch pricing-consolidation).** Owner, on the proposal "the line becomes 0.80 x our
+     list price x chance for every kind": "i like this, it should again bargain line fully reflect our buy levels", and
+     before it: "again s-curve should be fully phased out". pricing.bargain(k, list price, chance) = KINDS cap x the list
+     price x the chance (a kind with "chance": equipment); the table's "bargain" column (items 0.80, equipment 0.42, NX
+     none) is gone. Items: 0.80 x list price as before. Equipment: was the higher of our bid and 0.42 x list x chance
+     (the old curve's floor). The bid's minimum profit is left out of the line: an offer that cheap is a giveaway
+     whether or not it pays us a trip; where the cap decides the bid (an equipment copy from a list price of about
+     471,000 at chance 1) the line is the bid. Where it is used: the credible low (offers over it, on the formula's
+     fair), step 2's cheapest other offer, equipment's cheapest identical copy and the store's 3-hour price-down (copies
+     over it). Not the buy line: 0.875 x the 60-minute low counts every other offer, as it has since 2026-12-09 (176:
+     "no i like this"). On the equipment table of 12-14 ~21:00 (27,805 copy groups priced, cap 0.80, a 0.1): no bid
+     changes; the line moves only under ~500k list (median 0.39 -> 0.74 of list under 200k; 0.70 -> 0.74 at 200k-500k);
+     78 groups' list fair higher (median +16%, 75 of them under 200k); 112 credible lows higher (+23%, from the copies
+     listed now); 2,489 groups' 3-hour price-down target higher (median +50%; 2,459 of them under 200k): a cheaper copy
+     under 0.80 x list x chance that stands unsold no longer pulls our store down. The line at our bid exactly (minimum
+     profit in) was measured too and not taken: under ~83k of list price it is 0, and 417 groups' price-down went to a
+     third (the Blue Sauna Robe at 8,499 of 2026-12-10).
+     Note for the merge: main's decision numbers since (217 on main, 2026-12-15) clash with this branch's 217-221;
+     renumber the branch's on merging.

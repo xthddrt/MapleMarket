@@ -140,15 +140,15 @@ _got = [round(_fair_of(1002000, _copy, h) if h is not None else _fair_of(1002000
 _g["a"][0] = [96_000, "f", "06"]
 _got.append(round(_fair_of(1002000, _copy, 4)))
 # our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
-# is no offer to price this one by. (Its 50,000 is a price to go by for anyone else's: over the bargain line, the
-# higher of what we would bid for it, 16,999, and 0.42 x fair 100,000 x chance 3/4 = 31,500: pricing.bargain)
-_g["a"], _g["w"] = [[50_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
+# is no offer to price this one by. (Its 85,000 is a price to go by for anyone else's: over the bargain line, our buy
+# level 0.80 x fair 100,000 x chance 3 / (3 + 0.1) = 77,419: pricing.bargain, OWNER_DECISIONS 221)
+_g["a"], _g["w"] = [[85_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
 _rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
-_g["a"][0][0] = 31_000
+_g["a"][0][0] = 77_000
 _rower.append(round(_fair_of(1002000, _copy, 99)))
 checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price; "
-               "another seller's ask at or under the bargain line (31,500): a giveaway, no price to go by either",
-               (_rower[0], _rower[1], _rower[2]), (50_000, 100_000, 100_000)))   # (its fair, the sales median: this
+               "another seller's ask at or under the bargain line (77,000 under 77,419): a giveaway, no price to go by either",
+               (_rower[0], _rower[1], _rower[2]), (85_000, 100_000, 100_000)))   # (its fair, the sales median: this
 # table has no quote side; until 2026-12-07 half the 10th percentile of the three 120,000 asks, 109,545)
 checks.append(("listed 3 h+ unsold (owner, 2026-11-27; listed time, 2026-12-07; 3 h, 2026-12-09): the lowest of fair, the "
                "cheapest offer now and the cheapest unsold one of the last 3 days (97,000); under 3 h listed its fair (100,000); not "

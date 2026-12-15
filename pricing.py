@@ -19,8 +19,9 @@ simplicity"; OWNER_DECISIONS 217; research/pricing_review).
                                 blend raises what we list at, never what we pay (bid_on)
   5. buy line     over_line()   never over BUY_LINE x the lowest other offer of the last OFFERS_MIN minutes
 
-"Another seller's offer" is one we would not buy ourselves and no giveaway: an offer at or under bargain() is a
-bargain, no price to go by. The server's feed does steps 1 and 2 for items (research/lean, central_server.feed_cl); equip_feed.price
+"Another seller's offer" is one we would not buy ourselves: an offer at or under bargain(), cap x our list price (x the
+chance it sells), is a bargain, no price to go by (the credible low, the cheapest other offer, the 3-hour price-down; the
+buy line counts every offer). The server's feed does steps 1 and 2 for items (research/lean, central_server.feed_cl); equip_feed.price
 does them for an equipment copy (same item, stats and slots left); the scraper, the server's order check and the buyer
 all ask step 4 here, and the store lists at step 3. The owner's numbers change only at the owner's word.
 
@@ -50,11 +51,6 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 #   cap         the bid is never over this x the list price: 0.80, every kind (owner: 0.80 since 2026-10-14; equipment 0.75
 #               2026-12-13 to 12-14, then "lets do 0.8 for equipments cap to stay consistent with all other items")
 #   chance      True: the bid also x the chance the copy sells, chance() (equip_feed.price; owner, 2026-12-13)
-#   bargain     another seller's offer at or under this x our list price (x chance) is a giveaway, no price to go by,
-#               whether or not it pays us a trip (bargain(): that, or anything we would bid for). What the curves' low
-#               ends did until 2026-12-14: the items' curve stood at its 0.80 cap from a fair of 30,000; equipment's
-#               floor was 0.42, so a store follows a cheaper identical copy down to 42% of its list price, not lower
-#               (owner, 2026-12-10: "fix the 3h price down that didn't remove bargain items")
 #   min_profit  what one unit must bring at our list price, the fee taken (owner, 2026-12-13 and 12-14: 10,000 NX, 20,000
 #               scrolls and the rest, 80,000 equipment; star and bullet sets with equipment, 2026-12-14: "equipments
 #               stars and bullets are all one grouping ... so min 80k profit")
@@ -67,17 +63,17 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 # S-curve and have it where min .8 * list_price as a filter and the min profit. for all items", then "again remove all
 # S-curve": equipment's too). The curves' history: git, buy_rule.py and equip_feed.py before this file.
 KINDS = {
-    "NX":        {"fair": "blend", "premium": F.PREMIUM["NX"], "offers": None,    "cap": 0.80, "chance": False, "bargain": None, "min_profit": 10_000,
+    "NX":        {"fair": "blend", "premium": F.PREMIUM["NX"], "offers": None,    "cap": 0.80, "chance": False, "min_profit": 10_000,
                   "sales": 5, "new_cut": (0.20, 2, 0.16, 16, None)},     # 36 / 15 / 10 / 6 / 2 / 0% at 0 / 6 / 12 / 24 / 48 / 96 h
-    "Scroll":    {"fair": "lower", "premium": F.PREMIUM["scroll"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
+    "Scroll":    {"fair": "lower", "premium": F.PREMIUM["scroll"], "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.56, 3, 0.13, None, 2)},      # 69 / 27 / 16 / 13 / 11 / 5%
-    "Use":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
+    "Use":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.03, 12, 0.22, 16, None)},    # 25 / 19 / 15 / 9 / 3 / 0%
-    "Etc":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 20_000,
+    "Etc":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
-    "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "bargain": 0.80, "min_profit": 80_000,
+    "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "chance": False, "min_profit": 80_000,
                   "sales": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
-    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.80, "chance": True,  "bargain": 0.42, "min_profit": 80_000,
+    "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.80, "chance": True,  "min_profit": 80_000,
                   "sales": 3, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
 }
 # What an item is (trade_items.item_group, the one place that says so) -> its row. A pet is NX; a Setup item is priced
@@ -135,14 +131,13 @@ def chance(ns, nq):
 
 def bargain(k, list_price, chance=1.0):
     """The price at or under which another seller's offer is a bargain, no price to go by (the credible low, the
-    cheapest other offer, the store's 3-hour price-down): what we would bid for it ourselves (bid()), and never under the
-    kind's "bargain" share of our list price (x chance): that far under it is a giveaway even where the minimum profit
-    keeps us from buying it. Items: 0.80 x the price (their cap). Equipment: our bid, at least 0.42 x the price x chance.
-    The bid on this price as it is, not capped at fair (bid_on): the line is step 2's, and step 2 stays as it was when
-    the bid was capped (owner, 2026-12-14: only the listing goes by the blend; OWNER_DECISIONS 218)."""
+    cheapest other offer, the store's 3-hour price-down): our buy level on that list price, cap x the list price (x the
+    chance it sells, a kind with "chance"), every kind alike. The bid's cap line, its minimum profit left out: an offer
+    that cheap is a giveaway whether or not it pays us a trip (owner, 2026-12-14: "it should again bargain line fully
+    reflect our buy levels"; OWNER_DECISIONS 221; until then equipment's was the higher of our bid and 0.42 x the list
+    price x chance, the old S-curve's floor). On the list price as it is, not capped at fair (step 2's line)."""
     row = KINDS[k]
-    lp = list_price or 0.0
-    return max(bid(k, lp, chance), (row["bargain"] or 0.0) * lp * (chance if row["chance"] else 1.0))
+    return row["cap"] * (list_price or 0.0) * (chance if row["chance"] else 1.0)
 
 
 def credible_low(prices, above):
