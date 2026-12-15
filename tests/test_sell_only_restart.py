@@ -91,6 +91,9 @@ import pricing  # noqa: E402
 import store  # noqa: E402
 
 tmp = tempfile.mkdtemp()
+store_policy.STORE_LISTED = os.path.join(tmp, "store_listed.jsonl")   # (none of this checkout's own logs)
+store_policy.STORE_SALES = os.path.join(tmp, "store_sales.jsonl")
+store.LIST_RULE_LOG = os.path.join(tmp, "list_rule.jsonl")
 store_policy.OPEN_ROWS = os.path.join(tmp, "store_open_rows.json")
 
 
@@ -104,7 +107,7 @@ opened(O)
 f.visitors = None
 due = lambda at, asked=0.0, since=since: store_policy.timed_relist(since, asked, now=at)[0]   # noqa: E731
 checks.append(("up 29.9 min, nobody came: not yet (from its opening, not its set-up's start)", due(O + 29.9 * MIN), False))
-checks.append(("up 30 min and 5 s, nobody came: relisted", store_policy.timed_relist(since, now=O + 1805), (True, 1805.0)))
+checks.append(("up 30 min and 5 s, nobody came: relisted", store_policy.timed_relist(since, now=O + 1805), (True, 1805.0, 0)))
 f._take(msg(int((O + 1790) * 1e9), members("xWave")))
 checks.append(("someone in it at 30 min: not while they're in", [due(O + 1805), due(O + 45 * MIN)], [False, False]))
 f._take(msg(int((O + 2400) * 1e9), left(1)))
@@ -137,6 +140,56 @@ os.remove(store_policy.OPEN_ROWS)
 checks.append(("its opening's time not kept: by the runner's own", [due(since + 29 * MIN), due(since + 31 * MIN)], [False, True]))
 checks.append(("what stood from the opening to the earliest such restart, its closing logged to the second below, is due one cut",
                pricing.cuts_due(store.time_stood([(O + 0.999, int(O + 0.999 + store_policy.RELIST_STOOD_S))], None, {O + 0.999})), 1))
+
+# ... or sooner, once 9 of its items have stood 30 minutes since their last cut, a buy trip in between (owner, 2026-12-15:
+# "we should relist earlier at 25min mark if say 9 or more items get a cut"; OWNER_DECISIONS 237)
+import time  # noqa: E402
+
+R = float(int(time.time())) - 7200   # (the set-ups' record keeps the last days only)
+W = [{"item_id": 1002000 + i, "name": "t", "kind": "equip", "price": 1000 - i, "next": 900, "timer_min": 5.0} for i in range(9)]
+new = [{"item_id": 1003000 + i, "name": "n", "kind": "equip", "price": 500, "next": 450, "timer_min": 0.0} for i in range(9)]
+f.visitors = None
+
+
+def stands(rows, at=R, gone=(), before=()):
+    """The store opened at `at` with these rows (their set-up 90 s before), the gone ones sold since."""
+    with open(store_policy.STORE_LISTED, "w") as fh:
+        fh.write("".join(json.dumps({"opened_at": t, "rows": []}) + "\n" for t in (at - 600, at)))
+    with open(store.LIST_RULE_LOG, "w") as fh:
+        fh.write("".join(json.dumps({"at": t, "rows": r}) + "\n" for t, r in ((at - 690, list(before)), (at - 90, rows))))
+    opened(at)
+    store_policy._SETUP_ROWS[:] = [None, []]
+    ps.store_list = lambda since: [(r["item_id"], 0 if k in gone else 1, r["price"]) for k, r in enumerate(rows)]
+
+
+at_min = lambda m, asked=0.0: store_policy.timed_relist(R - 130, asked, now=R + m * 60)   # noqa: E731
+stands(W + new)
+checks.append(("9 items 5 min into their 30 when the store opened again, 9 new: not at 25 min, 6 s later relisted",
+               [at_min(25)[::2], at_min(25.1)[::2]], [(False, 0), (True, 9)]))
+checks.append(("... asked for and the store left standing: after 5 min", [at_min(26, R + 1510)[0], at_min(30.3, R + 1510)[0]], [False, True]))
+stands(W[:8] + new)
+checks.append(("8 of them: at 30 min up", [at_min(25.1)[::2], at_min(30.1)[0]], [(False, 8), True]))
+stands(W + new, gone=(3,))
+checks.append(("9, one of them sold: at 30 min up", [at_min(25.1)[::2], at_min(30.1)[0]], [(False, 8), True]))
+stands(W[:8] + [dict(W[8], next=W[8]["price"])] + new)
+checks.append(("9, one that can't go lower (an NX piece at its floor): at 30 min up", at_min(25.1)[::2], (False, 8)))
+stands([dict(r, kind="scroll") for r in W] + new)
+with open(store_policy.STORE_SALES, "w") as fh:
+    from datetime import datetime
+    fh.write(json.dumps({"item_id": W[0]["item_id"], "units": 1, "at": datetime.fromtimestamp(R + 600).astimezone().isoformat()}) + "\n")
+checks.append(("9 stacks, some of one sold since (its clock starts again): 8", at_min(25.1)[::2], (False, 8)))
+stands(W[:5] + new, before=W[5:])
+checks.append(("the set-up of the store before, 10 minutes earlier: its rows not counted", at_min(25.1)[::2], (False, 5)))
+stands([{k: v for k, v in r.items() if k not in ("timer_min", "next")} for r in W + new])
+checks.append(("set up by an older runner (no timers kept): at 30 min up", [at_min(25.1)[::2], at_min(30.1)[0]], [(False, 0), True]))
+stands(W + new)
+f.visitors = (int((R + 1000) * 1e9), 1)   # (as _take keeps it; a message of today has a newer build's numbers)
+checks.append(("9 due, someone in it: not while they're in", at_min(25.1)[0], False))
+f.visitors = (int((R + 1520) * 1e9), 0)
+checks.append(("... they leave: relisted", at_min(25.4)[0], True))
+checks.append(("pricing.cut_clock: the cuts and the timer left at a set-up: 5 min in; 35 min takes the cut, from 0; 10 min after it",
+               [(n, round(m, 6)) for n, m in map(pricing.cut_clock, ([5 / 60], [0, 35 / 60], [0, 0.5, 0.5 + 10 / 60], []))],
+               [(0, 5.0), (1, 0.0), (1, 10.0), (0, 0.0)]))
 
 bad = 0
 for name, g, want in checks:

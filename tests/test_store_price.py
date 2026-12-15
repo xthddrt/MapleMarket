@@ -194,10 +194,11 @@ buyer_report.listed_spans = lambda: ([], 0)
 chosen, _ = store.plan({**USE, **hats}, feed, hb)
 store.note_list_rule(chosen, now=time.time())
 row = {r["name"]: r for r in store.set_ups()[-1][1]}
-checks.append(("the record: the item, the copy's key and serial, the blend, the hours, the cuts and the price",
+checks.append(("the record: the item, the copy's key and serial, the blend, the hours, the cuts, the price, the timer and the price after the next cut",
                (row["S"], {k: row["Hat a"][k] for k in ("key", "serial", "fair", "price")}),
                ({"item_id": SCROLL, "name": "S", "kind": "scroll", "key": str(SCROLL), "serial": None, "count": 10, "fair": 500_000,
-                 "at_fair": 499_999, "listed_h": 0.0, "cuts": 0, "step": "the blend", "price": 499_999},
+                 "at_fair": 499_999, "listed_h": 0.0, "cuts": 0, "step": "the blend", "price": 499_999,
+                 "timer_min": 0.0, "next": 482_999},
                 {"key": f"{HAT}|x", "serial": A_, "fair": 500_000, "price": 499_999})))
 store.note_list_rule([{"no": "row"}])
 checks.append(("a row that can't be written: nothing written, no error", len(store.set_ups()), 1))

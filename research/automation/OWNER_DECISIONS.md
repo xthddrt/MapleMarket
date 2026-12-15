@@ -2660,3 +2660,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The 2026-12-11 replay of 6 days (the 5-sold rule): 1 s empty against 60 s saved 207 minutes of waiting and cut off
        62 sales, 10.0M, about what the saved minutes sell: even.
      - The first relist for its time (Illusionists, 05:58) came 2 minutes after its 30 for the minute's wait and a visitor.
+
+237. **The store is relisted as soon as 9 of its items are due a cut, not only 30 minutes after it opened (2026-12-15 ~06:20
+     CST, HOME-2; changes 230).** Owner: "some items have listed for 5min into next relist, we go for a buy order >250k. we
+     list again. are we relisting at 30min mark or the 25 min mark when certain number of items get a cut? I personally think
+     we should relist earlier at 25min mark if say 9 or more items get a cut". It was the 30 minute mark: an item's minutes
+     are kept over a trip, but the store's own 30 started again at its opening, so that item got its cut after 35.
+     - store_policy.cuts_ready, CUTS_READY 9: the unsold items whose own 30 minutes since their last cut are up and whose
+       price a cut would lower. 9 or more: relisted the moment nobody is in it (236), by way of storage when short (235).
+       Fewer: at 30 minutes up, as before. Each set-up keeps its items' timers (list_rule.jsonl, "timer_min" and "next").
+     - 4 days of the three stores' openings (274, about 3 in 4 up under 30 minutes) replayed with one clock for all a store
+       holds: 33 minutes listed a cut on average before, 59 at most, 30 now; 349 such relists against 258. One in 10 comes
+       within 5 minutes of the store's opening: no least time up is set.

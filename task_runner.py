@@ -905,10 +905,11 @@ try:
                     #  10-s sales look it came up to 10 s late)
                     last_relist_look = time.time()
                     due, sold = store_policy.sell_only_restart(store_since, asked=last_asked)
-                    timed, stood = (False, 0) if due else store_policy.timed_relist(store_since, last_asked)
+                    timed, stood, ready = (False, 0, 0) if due else store_policy.timed_relist(store_since, last_asked)
                     if due or timed:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD,
                         #                 RELIST_STOOD_S: 30 minutes up, what's due a cut listed at it; owner, 2026-12-15)
-                        why = f"{sold} of our store's slots sold" if due else f"our store up for {stood / 60:.0f} min"
+                        why = f"{sold} of our store's slots sold" if due else (
+                            f"our store up for {stood / 60:.0f} min" + (f", {ready} of its items due a cut" if ready else ""))
                         # (short of 18 with more in storage: the full relist, by way of storage; owner, 2026-12-15:
                         #  "have relists go to storage anytime it's short of 18"; OWNER_DECISIONS 235)
                         import storage_policy

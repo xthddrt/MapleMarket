@@ -1036,7 +1036,8 @@ def listing_key(tab, item_id, slot):
 
 def note_list_rule(listings, now=None):
     """This set-up's line in logs/list_rule.jsonl: when, and for each listing its item, copy (its key and serial), blend,
-    the price at it, the hours it had stood in our store, the cuts it has had (pricing.cuts_due) and the price listed:
+    the price at it, the hours it had stood in our store, the cuts it has had (pricing.cuts_due), the price listed,
+    the minutes its timer stood at and the price after its next cut (store_policy.cuts_ready):
     the record the next set-ups tell a copy's openings by (set_ups). Never in the way of the set-up."""
     try:
         rows = []
@@ -1044,7 +1045,8 @@ def note_list_rule(listings, now=None):
             q = e.get("rule") or {}
             rows.append({"item_id": e["item_id"], "name": e["name"], "kind": e["kind"], "key": e.get("key"),
                          "serial": e.get("serial"), "count": e["count"], "fair": round(e["fair"]), "at_fair": q.get("at_fair"),
-                         "listed_h": e.get("listed_h"), "cuts": q.get("cuts"), "step": q.get("step"), "price": e["price"]})
+                         "listed_h": e.get("listed_h"), "cuts": q.get("cuts"), "step": q.get("step"), "price": e["price"],
+                         "timer_min": q.get("timer_min"), "next": q.get("next")})
         os.makedirs(os.path.dirname(LIST_RULE_LOG), exist_ok=True)
         with open(LIST_RULE_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": round(time.time() if now is None else now, 3), "rows": rows}, ensure_ascii=False,
@@ -1310,10 +1312,11 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             # (the list price, pricing.list_price: the blend, cut once at each set-up after another half hour in the store)
-            cuts = pricing.cuts_due(stood)
+            cuts, timer = pricing.cut_clock(stood)
             price = sell_price(pricing.list_price(blend, cuts, floor))
             rule = {"at_fair": sell_price(blend), "cuts": cuts,
-                    "step": f"{cuts} cut{'s' * (cuts > 1)} of {100 * pricing.list_cut(blend):.1f}%" if cuts else "the blend"}
+                    "step": f"{cuts} cut{'s' * (cuts > 1)} of {100 * pricing.list_cut(blend):.1f}%" if cuts else "the blend",
+                    "timer_min": round(timer, 2), "next": sell_price(pricing.list_price(blend, cuts + 1, floor))}
             dk = price_drops.kind_of(tab, iid, kind)
             p_drop, d = price_drops.pct(drops, dk, blend, (paid if tab == "equip" else cost_each) or None,
                                         got_at if tab == "equip" else bought_at.get(iid))

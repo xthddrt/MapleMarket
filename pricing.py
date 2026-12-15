@@ -232,11 +232,16 @@ def cuts_due(stood):
     have more than 1 cut per relist ... the cut count timer adds as you list it. but once it hits the next cut, you don't
     keep adding on to it until you reslist it at that cut"): the timer stops at CUT_EVERY_MIN minutes, the set-up that takes
     the cut starts it again from 0. 1.2 hours in one opening is one cut, and so is a night."""
+    return cut_clock(stood)[0]
+
+
+def cut_clock(stood):
+    """(the cuts due at a set-up, cuts_due; the minutes its timer stands at as the store opens: 0 when this set-up takes one)."""
     n, last = 0, 0.0
     for h in stood:
         if (h - last) * 60 >= CUT_EVERY_MIN - 1e-6:
             n, last = n + 1, h
-    return n
+    return n, (stood[-1] - last) * 60 if stood else 0.0
 
 
 def list_price(fair_, cuts, floor=None):

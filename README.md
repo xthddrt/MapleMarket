@@ -272,7 +272,8 @@ blend of the sales median and the quote median over its kind's premium (OWNER_DE
 blend** and cuts the price by 10% x 250k / (blend + 250k) at the first set-up after every 30 more minutes in the store (one cut a
 relist, the timer from 0 again there), with no end to the cuts (an NX piece: never under the palette floor); no other seller's offer moves it (OWNER_DECISIONS
 227, 233, 234; `pricing.list_price`, `pricing.cuts_due`, `store.plan`). A store up for 30 minutes is closed and opened again on its spot the
-moment nobody is in it, so what's due a cut gets it (OWNER_DECISIONS 230, 236; `store_policy.timed_relist`); when that relist would be short of 18
+moment nobody is in it, so what's due a cut gets it (OWNER_DECISIONS 230, 236), or sooner, once 9 of its items have stood their 30
+minutes since their last cut over the openings before and after a buy trip (OWNER_DECISIONS 237; `store_policy.timed_relist`); when that relist would be short of 18
 and storage can fill it, it goes to storage first, the same spot tried first after (OWNER_DECISIONS 235; `storage_policy.short`). What we buy on is the lower of
 the two medians (NX: the blend). A buy goes through the same five steps for every item (fair,
 list fair, list price, bid, buy line), its list price a careful resale price, not the store's; every number that differs by kind is one row of `pricing.KINDS`. The bid of every

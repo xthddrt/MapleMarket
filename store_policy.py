@@ -486,16 +486,67 @@ def opened_at():
         return None
 
 
-def timed_relist(since, asked=0.0, now=None):
-    """(due, seconds it has stood): our store to be closed and opened again for its time (RELIST_STOOD_S), by the game
-    server's data only. since: the runner's own time for it (its set-up's start, or when a runner started again took it
-    over); asked: when the last one was asked for. Not due while someone is in it, or that isn't known."""
+# ...or sooner, once this many of its unsold items have stood their 30 minutes since their last cut (a buy trip closes the
+# store and starts its own 30 minutes again, not the items': 5 minutes before it and 25 after are an item's 30; owner,
+# 2026-12-15: "we should relist earlier at 25min mark if say 9 or more items get a cut"; OWNER_DECISIONS 237)
+CUTS_READY = 9
+_SETUP_ROWS = [None, []]   # (our standing store's opening, its set-up's rows: cuts_ready)
+
+
+def _setup_rows(opened):
+    """The rows our standing store's set-up listed (store.note_list_rule), read once an opening."""
+    if _SETUP_ROWS[0] != opened:
+        import store
+        before = 0.0   # (the opening before it: a set-up earlier than that is another store's)
+        try:
+            with open(STORE_LISTED, encoding="utf-8") as f:
+                before = max([t for t in (float(json.loads(x)["opened_at"]) for x in f if x.strip()) if t < opened - 1] or [0.0])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        _SETUP_ROWS[:] = [opened, [r for t, rows in store.set_ups() if before < t <= opened + 5 and opened - t <= store.SET_UP_S
+                                   for r in rows]]
+    return _SETUP_ROWS[1]
+
+
+def cuts_ready(now=None):
+    """How many of our standing store's unsold rows are due a cut that lowers their price if it were set up again now:
+    each one's timer as the store opened (its set-up's "timer_min") and the time since. Anything but equipment starts
+    again at a sale of it (store.plan's clock). 0 when the opening, its set-up or its rows aren't known."""
+    import packet_shop
     now = time.time() if now is None else now
-    stood = now - (opened_at() or since)
-    if stood < RELIST_STOOD_S or now - asked < RELIST_AGAIN_S:
-        return False, stood
+    opened, left = opened_at(), {}
+    if opened is None:
+        return 0
+    up = (now - opened - (RELIST_STOOD_S - pricing.CUT_EVERY_MIN * 60)) / 60   # (the same 5 s more)
+    rows = [r for r in _setup_rows(opened) if r.get("timer_min") is not None and (r.get("next") or r["price"]) < r["price"]
+            and r["timer_min"] + up >= pricing.CUT_EVERY_MIN]
+    if len(rows) < CUTS_READY:   # (the usual case: no look at what sold)
+        return len(rows)
+    for iid, units, price in packet_shop.store_list(0) or []:
+        if units:
+            left[(iid, price)] = left.get((iid, price), 0) + 1
+    sales, n = last_sales(), 0
+    for r in rows:
+        k = (r["item_id"], r["price"])
+        if left.get(k) and (r["kind"] == "equip" or (sales.get(r["item_id"]) or 0) <= opened):
+            left[k] -= 1
+            n += 1
+    return n
+
+
+def timed_relist(since, asked=0.0, now=None):
+    """(due, seconds it has stood, its items due a cut): our store to be closed and opened again for its time
+    (RELIST_STOOD_S) or for CUTS_READY items due a cut (cuts_ready), by the game server's data only. since: the runner's own
+    time for it (its set-up's start, or when a runner started again took it over); asked: when the last one was asked for
+    (not again within RELIST_AGAIN_S while the store from before it still stands). Not due while someone is in it, or that
+    isn't known."""
+    now = time.time() if now is None else now
+    opened = opened_at()
+    stood, ready = now - (opened or since), cuts_ready(now)
+    if (stood < RELIST_STOOD_S and ready < CUTS_READY) or (now - asked < RELIST_AGAIN_S and (opened or 0.0) <= asked):
+        return False, stood, ready
     empty = _empty_since(since)
-    return empty is not None and now - empty >= SELL_ONLY_EMPTY_S, stood
+    return empty is not None and now - empty >= SELL_ONLY_EMPTY_S, stood, ready
 
 
 def store_gone(since, hwnd):
