@@ -185,7 +185,7 @@ f = use(Fake(bb, {}))
 f.tops["bb"] = 2   # (turned before: back to the top first)
 xy = npc_trip._show_row(None, npc_trip.BB_LIST, npc_trip.BB_WHEEL_AT, f.rows("bb"), 8, log=lambda m: None)
 checks.append(("Buy Back's 9th row: wheeled to the top, 3 notches down, the 6th row on screen double-clicked at (549, 532)",
-               (xy, f.notches, f.tops["bb"]), ((549, 532), [("bb", -npc_trip.WHEEL_MAX), ("bb", 3)], 3)))
+               (xy, f.notches, f.tops["bb"]), ((549, 532), [("bb", -5), ("bb", 3)], 3)))
 f = use(Fake(bb, {}))
 f.stuck = True
 try:
@@ -235,7 +235,7 @@ f = use(Fake(bb, held))
 checks.append(("_equip_row: place 10 is the 6th row (no wheel); place 12 the 7th: one notch, the 6th on screen",
                (npc_trip._equip_row(None, 9, "Black Napoleon"), f.notches[-1:],
                 npc_trip._equip_row(None, 11, "Black Napoleon"), f.notches[-1], f.tops["equip"]),
-               ((779, 532), [("equip", -npc_trip.WHEEL_MAX)], (779, 532), ("equip", 1), 1)))
+               ((779, 532), [("equip", -4)], (779, 532), ("equip", 1), 1)))   # (8 rows: 2 out of view, 2 more to be sure)
 try:
     npc_trip._equip_row(None, 2, "Black Napoleon")
     got = "found"

@@ -29,6 +29,7 @@ class Shop:
         self.wheel = []
         self.mesos = [0, 1_000_000]
         self.reads = 0
+        self.tab_clicks, self.paces = [], []
 
     @property
     def top(self):   # (each tab's list keeps where it was turned to)
@@ -58,7 +59,9 @@ class Shop:
 
     def click(self, hwnd, x, y, double=False, **kw):
         tab = next((t for t, p in npc_trip.TABS.items() if p == (x, y)), None)
+        self.paces.append((sr.HUMAN, sr.RUSH, sr.HUMAN_PACE[0]))
         if tab:
+            self.tab_clicks.append(tab)
             self.tab = tab   # (a tab click: the game keeps where that tab's list was)
         elif double:
             self.picked = self.tabs[self.tab][self.top + (y - 330) // 40]
@@ -111,6 +114,20 @@ setup(shop)
 got = npc_trip.trip(None, [("use", "Power Elixir", 15, 2500), ("use", "Mana Elixir", 10, 500)], log)
 checks.append(("an item above the scrolled list: wheeled up to the top, then found", (got, shop.wheel),
                (42500, [("down", 1), ("down", 1), ("down", 1), ("up", 4)])))
+
+# a tab is clicked once, and again only after another tab (owner, 2026-12-15); everything at a person's pace, put back after
+shop = Shop({"use": [("Mana Elixir", 5000), ("Power Elixir", 37500)], "etc": [("Silver Ingot", 10000), ("Opal", 900)]})
+setup(shop)
+sr.HUMAN, sr.RUSH = False, False
+got = npc_trip.trip(None, [("use", "Power Elixir", 15, 2500), ("use", "Mana Elixir", 10, 500), ("etc", "Silver Ingot", 25, 400),
+                           ("etc", "Opal", 1, 900)], log)
+checks.append(("two items a tab, two tabs: each tab clicked once", (got, shop.tab_clicks), (53400, ["use", "etc"])))
+checks.append(("... every click at a person's pace, 1.2x slower, from a script that set none; as it was after it",
+               (set(shop.paces), sr.HUMAN, sr.HUMAN_PACE[0]), ({(True, False, npc_trip.NPC_PACE)}, False, 1.0)))
+shop = Shop({"use": [("Mana Elixir", 5000)]})
+setup(shop)
+npc_trip.trip(None, [("use", "Mana Elixir", 10, 500)], log)
+checks.append(("the next trip: clicked again (another shop window)", shop.tab_clicks, ["use"]))
 
 # not on the list at all: turned down to its end, left (6 h), the trip goes on with the ingots
 shop = Shop({"use": SCROLLS + [("Mana Elixir", 5000)], "etc": [("Silver Ingot", 10000)]})

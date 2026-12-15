@@ -2597,3 +2597,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The 34 relists of the three days before all got their spot back; one takes about 2 minutes, the store shut meanwhile.
      - A one-off the same night, by hand and in no rule: Illusionists' Dark Pilfer and Golden Pride (listed at 8,149 and
        6,419) sold to the NPC for 4,200 and 1,900 ("i want you to npc the dark piler and golden price the two items under 10k").
+
+231. **An NPC trip goes at a person's pace and clicks each tab once (2026-12-15 ~05:00 CST, HOME-2).** Owner, after the
+     trip of 04:49: "the npc mouse movements were slightly inhumanely fast, slow it down. and i see it clicks the equip tab
+     each time. it should only click it once it stays in equip tab until you move it". The fast part was that trip alone: a
+     script by hand had left the person's pace (shop_reader.HUMAN) off; the runner's own trips had it.
+     - npc_trip.pace: every look, glide and key of a trip, and of tools/npc_buyback.py, at a person's times 1.2, whoever
+       starts it (300 px ~0.4 s; that trip's 0.15 s). A tab is clicked once and again only after another one. The wheel turns
+       a list up only as far as it has rows out of view (30 notches before, a list of 5 too).
+     - A second one-off, by hand and in no rule: Illusionists' Green Maro (listed at 13,599, paid 9,999) to the NPC before its
+       next relist ("put it on npc list as well and next relist sell it first").

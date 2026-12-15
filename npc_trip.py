@@ -12,6 +12,7 @@ places are the owner's clicks, in the game window (its client area at (4, 30) on
 
     python tests/npc_trip_live.py [item_id ...]    the trip on this display, selling those items (all their units)
 """
+import contextlib
 import difflib
 import json
 import os
@@ -59,6 +60,20 @@ NOTCH_ROWS = 1                  # rows one wheel notch moves a shop's list
 ROW_NAME_MIN = 0.6              # a row's name as read, this alike the game server's name for it (or 4 letters of it and
                                 # more, inside it: a highlighted row read "Robe" for Blue Sauna Robe)
 BUYBACK_LOG = os.path.join(sr.ROOT, "logs", "npc_buybacks.jsonl")
+NPC_PACE = 1.2                  # a trip's looks, glides and keys: a person's (shop_reader.HUMAN) times this, whoever starts it
+#                                 (owner, 2026-12-15: "the npc mouse movements were slightly inhumanely fast, slow it down":
+#                                 a script by hand had left HUMAN off, so 300 px took the scraper's 0.15 s; now ~0.4 s)
+
+
+@contextlib.contextmanager
+def pace():
+    """Everything inside at a person's pace (NPC_PACE), the paces set before put back after it."""
+    was = sr.HUMAN, sr.RUSH, sr.HUMAN_PACE[0]
+    sr.HUMAN, sr.RUSH, sr.HUMAN_PACE[0] = True, False, NPC_PACE
+    try:
+        yield
+    finally:
+        sr.HUMAN, sr.RUSH, sr.HUMAN_PACE[0] = was
 
 
 class Failed(Exception):
@@ -134,6 +149,7 @@ _OPENED = [0.0]   # when open_shop double-clicked the shopkeeper (epoch s): his 
 
 def open_shop(hwnd, log=print):
     t0 = _OPENED[0] = time.time()
+    _TAB[0] = None
     sr.click(hwnd, *SHOPKEEPER, double=True, jitter_x=4, jitter_y=4)
     if not _wait_text(hwnd, SHOP_TOP, "sellitem"):
         raise Failed("the shopkeeper's shop didn't open")
@@ -141,6 +157,7 @@ def open_shop(hwnd, log=print):
 
 
 _SCROLLED = {}   # (this trip: notches each tab's list was turned down; trip() clears it)
+_TAB = [None]    # our items' tab the shop shows, once an item was found on it (None: not known); open_shop and trip() clear it
 
 
 def _wheel(hwnd, down, notches=1, at=WHEEL_AT):
@@ -223,11 +240,13 @@ def _fits(want, seen):
 
 def _show_row(hwnd, box, at, rows, k, log=print):
     """(x, y) to double-click row k of a shop list whose rows the game server told (rows: [(name, price)] top to bottom):
-    the list wheeled to its top, then down until k is in view (NOTCH_ROWS a notch), and the rows the screen shows checked
+    a list longer than its ROWS wheeled to its top, then down until k is in view (NOTCH_ROWS a notch), and the rows the screen shows checked
     against the server's there: the row wanted read and fitting, none read that doesn't. By the place, not the name
     (owner, 2026-12-10: the trip sold a Black Napoleon of 270,000 for the one of 100,000 by its name: the first row
     named so). Raises Failed when the screen doesn't fit."""
-    _wheel(hwnd, False, WHEEL_MAX, at=at)
+    over = len(rows) - ROWS   # (the rows out of view, as far as it can be turned: no 30 notches up a list of 5)
+    if over > 0:
+        _wheel(hwnd, False, min(WHEEL_MAX, over // NOTCH_ROWS + 2), at=at)
     top = 0
     if k >= ROWS:
         notches = -(-(k - ROWS + 1) // NOTCH_ROWS)
@@ -280,10 +299,13 @@ def sell(hwnd, tab, name, units, npc_price, slot=None, log=print):
     equipment copy by the place our request named (another copy sold: Failed, the trip stops). Returns the mesos it
     brought."""
     import packet_shop
-    sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
-    time.sleep(0.3)
+    if _TAB[0] != tab:   # (clicked once: the shop stays on it; owner, 2026-12-15: "i see it clicks the equip tab each
+        _TAB[0] = None   #  time. it should only click it once it stays in equip tab until you move it")
+        sr.click(hwnd, *TABS[tab], jitter_x=3, jitter_y=1)
+        time.sleep(0.3)
     by_place = tab == "equip" and slot is not None
     x, y = _equip_row(hwnd, slot, name, log) if by_place else _find_row(hwnd, tab, name, log)
+    _TAB[0] = tab
     before, t0_ns = packet_shop.mesos_now(), time.time_ns()
     sr.click(hwnd, x, y, double=True, jitter_x=3, jitter_y=2)
     if not _wait_text(hwnd, BOX, "sell", timeout=3.0):
@@ -424,9 +446,15 @@ MISSING = {}   # {item name: until (epoch s)}: not on the NPC's list even scroll
 def trip(hwnd, items, log=print):
     """items: [(tab, name, units, npc_price[, inventory slot])]. The mesos the NPC paid. Raises Failed with where it stopped. An item the
     list doesn't show, scrolled to its end (NotListed), is left (MISSING, no trip for it for MISSING_S) and the others
-    are still sold (it stopped the whole trip before, every time)."""
+    are still sold (it stopped the whole trip before, every time). At a person's pace (pace)."""
+    with pace():
+        return _trip(hwnd, items, log)
+
+
+def _trip(hwnd, items, log):
     t0 = time.time()
     _SCROLLED.clear()
+    _TAB[0] = None
     to_store(hwnd, log)
     open_shop(hwnd, log)
     got, sold = 0, 0

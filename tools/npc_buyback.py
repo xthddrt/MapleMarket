@@ -87,4 +87,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    with npc_trip.pace():   # (a person's, by hand too)
+        code = main(sys.argv[1:])
+    sys.exit(code)
