@@ -51,6 +51,11 @@ if sys.platform != "win32":
     except OSError:
         print("task_runner.py: another runner of this folder is running (logs/runner.lock): not started", file=sys.stderr)
         sys.exit(2)
+try:   # (the logs a crash left NUL bytes in, mended before anything reads or appends: log_repair.py; owner, 2026-12-15)
+    import log_repair
+    _mended = log_repair.repair_all(os.path.join(ROOT, "logs"))
+except Exception as _e:   # noqa: BLE001  (never a reason not to start)
+    _mended = f"failed: {_e}"
 log = open(os.path.join(ROOT, "logs", "crawler.log"), "w", encoding="utf-8", buffering=1)   # latest run
 run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%S}.log"), "w",
                encoding="utf-8", buffering=1)                                             # kept per run
@@ -199,6 +204,8 @@ mem_trim.start()
 faulthandler.enable(file=log)   # (a real crash, e.g. an access violation, still says where it was)
 print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" (by the {os.environ['MM_STARTED_BY']})"
                                                         if os.environ.get("MM_STARTED_BY") else ""))
+if _mended:
+    print(f"logs mended after a crash (NUL runs overwritten, log_repair.py): {_mended}")
 import account_block   # noqa: E402  (an account Nexon blocked: nothing run for it; owner, 2026-12-05)
 _blocked_mark = account_block.current()
 if _blocked_mark is not None:
