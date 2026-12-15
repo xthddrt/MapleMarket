@@ -44,7 +44,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import packet_numbers  # noqa: E402
 import packet_shop as ps  # noqa: E402
-from buyers import no_trip  # noqa: E402
+from buyers import _skey as serial_key, no_trip  # noqa: E402
 
 PACKETS = os.path.join(ROOT, "captures", "packets")
 # The report at once when the runner logs a sale or a buy (kick; owner, 2026-12-15: Realized profit up to 2 min behind
@@ -392,6 +392,37 @@ def with_serials(sales, root=ROOT):
     return out
 
 
+CUTS_BACK_S = 24 * 3600   # a sale's set-up is looked for this far back (a store stands hours; the newest match is its)
+
+
+def with_cuts(sales, root=ROOT):
+    """The sales, each with the timed cuts it had had when it sold ("cuts") and its price before any ("full"): its row in
+    the newest set-up before the sale that listed it at the price it sold for (logs/list_rule.jsonl, store.note_list_rule),
+    the same copy where both have a serial (owner, 2026-12-15: "in realized sales tab ... add a column for cut number and
+    cut % for all the sales"). A sale from before the timed cuts (2026-12-15 01:46), or with no such row: neither.
+    An equipment copy's own hours in the store too ("listed_h": the row's, and from that opening to the sale): the tab's
+    count by the item's units gave a Skull Earrings with 4 cuts 0.0 h, its 7.8 on a copy gone without a sale logged."""
+    ups = sorted(((r["at"], r["rows"]) for r in _jsonl(os.path.join(root, "logs", "list_rule.jsonl"))
+                  if isinstance(r, dict) and isinstance(r.get("at"), (int, float)) and isinstance(r.get("rows"), list)),
+                 key=lambda x: x[0], reverse=True)
+    opens = sorted(t for t in (_secs(r.get("opened_at")) for r in _jsonl(os.path.join(root, "logs", "store_listed.jsonl"))) if t)
+    out = []
+    for s in sales:
+        s, t, units = dict(s), _secs(s.get("at")), int(s.get("units") or 1)
+        each = round((s.get("paid") or 0) / max(units, 1))
+        mine = lambda q: (q.get("item_id") == s.get("item_id") and q.get("price") == each   # noqa: E731
+                          and (not q.get("serial") or not s.get("serial") or serial_key(q["serial"]) == serial_key(s["serial"])))
+        at, row = next(((at, q) for at, rows in ups if t is not None and t - CUTS_BACK_S <= at <= t for q in rows if mine(q)),
+                       (None, None))
+        if row and row.get("cuts") is not None and row.get("at_fair"):
+            s.update(cuts=row["cuts"], full=row["at_fair"])
+            k = bisect.bisect_right(opens, at)
+            if row.get("kind") == "equip" and row.get("serial") and row.get("listed_h") is not None and k < len(opens) and opens[k] <= t:
+                s["listed_h"] = round(row["listed_h"] + (t - opens[k]) / 3600, 2)
+        out.append(s)
+    return out
+
+
 def online_spans(since, root=ROOT):
     """The stretches logged in since `since` (unix s), from the runner's logs/online.json (online.py)."""
     import online
@@ -544,7 +575,8 @@ def main():
     since = time.time() - SPAN_H * 3600
     body = {"machine": machine, "account": account, "verdicts": verdicts, "since": since,
             "buys": log_rows(os.path.join(a.root, "logs", "buys.jsonl"), BUY_KEYS, lambda r: r.get("outcome") == "bought"),
-            "sales": with_serials(log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS + ("row",)), a.root),
+            "sales": with_cuts(with_serials(log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS + ("row",)),
+                                             a.root), a.root),
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
     sp, body["listed_since"] = listed_spans(a.root, units=True)
     # (the units beside the spans, not in them: a server before them reads each span as four numbers and drops the key)

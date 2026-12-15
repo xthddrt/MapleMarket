@@ -177,6 +177,43 @@ fl, held = buyers.lots_of(repu["buys"], [{"at": iso(T0 + 3.5 * H), "item_id": X,
                           (), buyers.opens_of(repu))
 checks.append(("flips: each unit sold with its own hours in the store (the second not the first one's opening)",
                [(f["paid"], f["listed_s"] / H, f["held_h"]) for f in fl], [(100.0, 2.5, 4.5), (300.0, 0.75, 2.8)]))
+# a sale's timed cuts (owner, 2026-12-15: "in realized sales tab ... add a column for cut number and cut % for all the
+# sales", "like it would be 35% (5)"): its row in the newest set-up before it that listed it at the price it sold for
+cr = os.path.join(tmp, "cuts")
+os.makedirs(os.path.join(cr, "logs"))
+lr = lambda price, cuts, serial=None, iid=X: {"item_id": iid, "price": price, "at_fair": 1000, "cuts": cuts, "serial": serial}   # noqa: E731
+with open(os.path.join(cr, "logs", "list_rule.jsonl"), "w") as fh:
+    for at, rows in ((T0 - 2 * H, [{"item_id": X, "price": 950, "at_fair": 1000}]),   # (a set-up from before the cuts)
+                     (T0, [lr(1000, 0, "aaaaaaaaaa01"), lr(950, 1, "bbbbbbbbbb01")]),
+                     (T0 + H, [lr(850, 3, "aaaaaaaaaa01"), lr(850, 2, "bbbbbbbbbb01"), lr(20, 5, iid=Y)]),
+                     (T0 + 3 * H, [lr(650, 5, "aaaaaaaaaa01")])):
+        fh.write(json.dumps({"at": at, "rows": rows}) + "\n")
+cs = lambda t, paid, serial=None, iid=X, units=1: {"at": loc(t), "item_id": iid, "units": units, "paid": paid,   # noqa: E731
+                                                    "net": paid, "serial": serial}
+got = buyer_report.with_cuts([cs(T0 - H, 950), cs(T0 + 1, 1000), cs(T0 + 2 * H, 850, "bbbbbbbbbbff"), cs(T0 + 2 * H, 850, "aaaaaaaaaa01"),
+                              cs(T0 + 2 * H, 60, iid=Y, units=3), cs(T0 + 4 * H, 650), cs(T0 + 4 * H, 700), cs(T0 + 40 * H, 650)], cr)
+checks.append(("buyer_report.with_cuts: none before the cuts; at the full price 0; each copy its own; a stack by its price each; "
+               "the newest set-up; a price no set-up had, or a set-up over a day old: none",
+               [(g.get("cuts"), g.get("full")) for g in got],
+               [(None, None), (0, 1000), (2, 1000), (3, 1000), (5, 1000), (5, 1000), (None, None), (None, None)]))
+with open(os.path.join(cr, "logs", "store_listed.jsonl"), "w") as fh:
+    fh.write("".join(json.dumps({"opened_at": t, "rows": []}) + "\n" for t in (T0 + 100, T0 + H + 1800, T0 + 3 * H + 100)))
+with open(os.path.join(cr, "logs", "list_rule.jsonl"), "a") as fh:
+    fh.write(json.dumps({"at": T0 + H + 1, "rows": [dict(lr(840, 4, "cccccccccc01"), kind="equip", listed_h=7.0),
+                                                   dict(lr(30, 1, iid=Y), kind="scroll", listed_h=7.0)]}) + "\n")
+own = buyer_report.with_cuts([cs(T0 + 2 * H, 840, "cccccccccc01"), cs(T0 + 2 * H, 30, iid=Y)], cr)
+gone = [{"at": iso(T0 - 9 * H), "item_id": X, "units": 1, "price_each": 5, "serial": "dddddddddd01"},
+        {"at": iso(T0 - 8 * H), "item_id": X, "units": 1, "price_each": 5, "serial": "cccccccccc01"}]
+of = buyers.lots_of(gone, [dict(own[0], at=iso(T0 + 2 * H))], (), {X: [(T0, T0 + 2 * H, 1)]})[0]
+checks.append(("...an equipment copy's own hours (7 at the set-up, half an hour since it opened), not a stack's; its flip has them "
+               "though an older copy, gone without a sale, stands in the count by units",
+               ([o.get("listed_h") for o in own], [f["listed_s"] / H for f in of]), ([7.5, None], [7.5])))
+checks.append(("...no set-up log: the sales as they were", buyer_report.with_cuts([cs(T0, 5)], os.path.join(cr, "none")), [cs(T0, 5)]))
+cf, _ = buyers.lots_of([{"at": iso(T0 - H), "item_id": X, "units": 3, "price_each": 100}],
+                       [dict(cs(T0 + H, 650), at=iso(T0 + H), cuts=5, full=1000), dict(cs(T0 + 2 * H, 1000), at=iso(T0 + 2 * H), cuts=0, full=1000),
+                        dict(cs(T0 + 3 * H, 650), at=iso(T0 + 3 * H))])
+checks.append(("flips: the cuts and the percent under the full price, 35% (5); none cut: 0; a report without them: none",
+               [(f["cuts"], f["cut_pct"]) for f in cf], [(5, 35.0), (0, 0.0), (None, None)]))
 checks.append(("...the lots without openings as before (fifo): the same flips, no listed seconds",
                ([sorted(f) == sorted(set(g) - {"listed_s"}) for f, g in zip(buyers.fifo(repu["buys"], [
                    {"at": iso(T0 + 3.5 * H), "item_id": X, "name": "X", "units": 2, "net": 800}])[0], fl)],

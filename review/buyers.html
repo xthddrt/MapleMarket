@@ -73,7 +73,7 @@
   <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what the low line skipped: Low 60m, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
-  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
+  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th title="how far under its full price it sold, and in brackets how many timed cuts that took; — : sold before the timed cuts began (Dec 15)">Cut</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
   <details class="sec" data-sec="low"><summary>Low 60m <span class="hint">what other sellers' offers of the last 60 min refused (the low line: over 87.5% of the lowest; or not a buy once our list price is cut under a lower one): our orders and the no-orders it would have; click a column to sort, a row for its item's 7 days</span></summary>
@@ -347,12 +347,15 @@ async function drawChart(r) {
 
 // (Realized profit's rows open the same chart as a trade's: the sold item's 7 days, an equipment copy's variant by its
 //  serial; owner, 2026-12-15)
+// (a sale's cuts: "21% (4)" is 21% under its full price after 4 timed cuts; owner, 2026-12-15: "like it would be 35% (5)")
+const cutText = x => x.cuts == null || x.cut_pct == null ? "—" : `${x.cut_pct.toFixed(x.cut_pct >= 10 || !x.cut_pct ? 0 : 1)}% (${x.cuts})`;
+
 function flipsTable(W) {
   const f = data.flips, fid = x => `f${x.sold_at}|${x.item_id}|${x.account}|${x.serial || ""}`;
   $("flips").innerHTML = f.map((x, i) => `<tr class="click" data-i="${i}"><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
-    <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>` +
-    (openRow === fid(x) ? `<tr><td colspan="9" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("") +
-    (f.length ? `<tr><td class="l" colspan="7"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="9">No sales matched to our buys in the last ${W}.</td></tr>`);
+    <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td${x.cuts ? "" : ` class="muted"`}>${cutText(x)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>` +
+    (openRow === fid(x) ? `<tr><td colspan="10" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("") +
+    (f.length ? `<tr><td class="l" colspan="8"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="10">No sales matched to our buys in the last ${W}.</td></tr>`);
   $("flips").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => {
     const x = f[+tr.dataset.i];
     openRow = openRow === fid(x) ? null : fid(x);

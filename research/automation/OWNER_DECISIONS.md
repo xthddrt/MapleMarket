@@ -2689,3 +2689,10 @@ this file behind the live code); each cites the commit that carries the owner's 
        offer those rules would have bought counts as ours at once, as the server does when it sends an order.
      - Held against a separate replay of 386 of a trader's real buys (12-07 to 12-15): the same buy or not on 359, the
        level within 1% on 263 of the 328 with one.
+
+239. **Realized profit shows each sale's cuts: "21% (4)" (2026-12-15 ~07:05 CST, HOME-2; nothing about selling changes).**
+     Owner: "in realized sales tab is add a column for cut number and cut % for all the sales", "like it would be 35% (5)".
+     - How far under its full price it sold, in all, and how many timed cuts that took. Each PC's report looks the sale up in
+       the set-up that listed it at that price (`buyer_report.with_cuts`); "—" for sales from before the cuts (12-15 01:46).
+     - "Listed" for an equipment copy is its own hours from the same record: by units, an older copy gone with no sale logged
+       took them (a Skull Earrings with 4 cuts and 7.8 h in the store showed 0.0 h).

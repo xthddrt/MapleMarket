@@ -261,7 +261,7 @@ def _skey(serial):
 def lots_of(buys, sales, outs=(), opens=None):
     """Every unit bought followed to its sale: each store sale unit matched to the oldest unsold unit bought of its item
     (one in the store before one in the tabs). -> (flips [{item_id, name, bought_at, sold_at, units, paid, sold_each, net,
-    profit, held_h, listed_s, serial (the copy's key or None)}], held lots {item_id: [[bought_at, units, paid each, fair,
+    profit, held_h, listed_s, serial (the copy's key or None), cuts, cut_pct}], held lots {item_id: [[bought_at, units, paid each, fair,
     listed s, in the store since or None, the copy's serial or None], ...]}, oldest first).
     A sale with the copy's serial (equipment: the game server's own word on which copy sold; store_policy) is that
     copy's (owner, 2026-12-09, Counterfeits' Blue Sauna Robe: paid 560,000, "sold" at 112,999: a 12-01 copy gone with
@@ -335,8 +335,13 @@ def lots_of(buys, sales, outs=(), opens=None):
                 flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(x[0]), "sold_at": iso(t),
                               "units": take, "paid": x[2], "sold_each": sold_each, "net": net_each,
                               "profit": round((net_each - x[2]) * take), "held_h": round((t - x[0]) / 3600, 1),
-                              "listed_s": x[4] + (max(0.0, t - x[5]) if x[5] is not None else 0.0),
-                              "serial": x[6] or sk})   # (the copy's serial key: its row's chart, the variant's)
+                              "listed_s": r["listed_h"] * 3600 if r.get("listed_h") is not None   # (the copy's own:
+                              else x[4] + (max(0.0, t - x[5]) if x[5] is not None else 0.0),   # buyer_report.with_cuts)
+                              "serial": x[6] or sk,   # (the copy's serial key: its row's chart, the variant's)
+                              # (the timed cuts it had had and how far under its full price it sold, percent, in all:
+                              #  buyer_report.with_cuts; None: before the cuts, or a report from before this)
+                              "cuts": r.get("cuts"), "cut_pct": round(100 * (1 - sold_each / r["full"]), 1)
+                              if r.get("cuts") is not None and r.get("full") and sold_each else None})
             x[1] -= take
             units -= take
             if not x[1]:
