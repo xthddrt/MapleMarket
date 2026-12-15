@@ -2281,6 +2281,18 @@ this file behind the live code); each cites the commit that carries the owner's 
      drops 1.5% of the quotes of the traded items at 100k+ and 3.3% of those of equipment copies at 250k+, the junk
      asks on thin groups. Same model (four_fair_5): the kept quotes from before stay until newer ones push them out,
      unless the state is rebuilt with --whole (the owner's word).
+217. **A copy our buy orders bought is no market offer (2026-12-15, HOME-1).**
+     A Work Gloves copy (WATK 3, WDEF 6, CR 1) bought at 1,500,000 by order 5191 (23:53 UTC) stayed in the equipment
+     table as its seller's live ask until a scraper would read that shop again; Brahma's store, pricing a copy under 10
+     sales at the cheapest other ask, listed ours (bought at 1,800,000) at 1,499,999 and sold it within minutes. Owner:
+     "yes" to never counting a copy any of our accounts bought as a market offer; "Push and deploy"; then "if its a buy
+     order it should be removed ... we don't always buy it" (7 days' 1,310 equipment orders: 89% bought, 8% sold before
+     the click or gone from the shop, ~3% skipped or declined). The refresh (research/lean/sales_fair.ordered) takes the
+     copy of every buy order of the last STOOD_D + 1 days, bought or not (ops.db, by serial; the reads up to 2 minutes
+     after the order was sent, low_offers.TAKE_SLACK_MS) out of its ask table each run: no live ask, unsold copy or
+     credible-low price; a later read of it (still listed, or our own store's listing) stands again. The server's low-offer
+     memory already left them out (low_offers.take); a store already left out the copies its own account holds (11-27).
+
 218. **One pricing module, one table; no S-curves; stars and bullets with equipment; one 60-minute window (2026-12-14
      afternoon, HOME-2).** After the pricing review (research/pricing_review/REVIEW_2026-12-14.md) the owner: "do A1,
      do A2, lets just delete the S-curve and have it where min .8 * list_price as a filter and the min profit. for all

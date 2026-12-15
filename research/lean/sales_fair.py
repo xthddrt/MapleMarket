@@ -64,6 +64,7 @@ import fair_formula as F  # noqa: E402
 import pricing as P  # noqa: E402  (each kind's fair rule and premium, the credible low)
 import trade_items  # noqa: E402
 from fair_item import line_since  # noqa: E402,F401  (deviation.py reads an item's line with it)
+from low_offers import TAKE_SLACK_MS  # noqa: E402
 from trade_items import RECHARGE  # noqa: E402
 
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
@@ -600,10 +601,36 @@ def update_asks(db, st, gi, perm, sold, last_listing, now):
     st.executemany("INSERT INTO ask VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item, serial) DO UPDATE SET seller = excluded.seller, "
                    "ck = excluded.ck, t = excluded.t, price = excluded.price WHERE excluded.t >= ask.t", rows())
     st.executemany("DELETE FROM ask WHERE item = ? AND serial = ? AND t <= ?", sold)
+    st.executemany("DELETE FROM ask WHERE item = ? AND serial = ? AND t <= ?", ordered(db, now - (EF.STOOD_D + 1) * DAY))
     st.execute("DELETE FROM ask WHERE t < ?", (now - (EF.STOOD_D + 1) * DAY,))
     set_meta(st, "ask_listing", last_listing)
     set_meta(st, "ask_now", now)
     return n
+
+
+def ordered(db, since):
+    """[(item, serial key, when)] of the copies a buy order of ours was sent for since then (ms), bought or not, from
+    central_server's ops.db beside the database (MARKET_OPS_DB; none without it): no offer any more, though no scraper
+    has read their shops again to see them gone (owner, 2026-12-15, a Work Gloves copy bought at 1.5M still read as its
+    seller's offer: Brahma listed ours at 1,499,999 and sold it at a loss; then "if its a buy order it should be
+    removed ... we don't always buy it": of 7 days' 1,310 equipment orders 89% bought, 8% sold before the click or gone
+    from the shop, ~3% skipped or declined).
+    The listings read up to the order (low_offers.TAKE_SLACK_MS after it: the PCs' and the server's clocks): one read
+    later stands again (a copy still listed, or our own store's listing it anew). Each run takes the last days' again: a
+    read uploaded late comes back in by the upsert and goes out the same run."""
+    path = db.execute("PRAGMA database_list").fetchone()[2]
+    ops = os.environ.get("MARKET_OPS_DB") or (os.path.join(os.path.dirname(path), "ops.db") if path else "")
+    if not os.path.exists(ops):
+        return []
+    o = sqlite3.connect(f"file:{ops}?mode=ro", uri=True)
+    try:
+        rows = o.execute("SELECT item_id, serial, julianday(created_at) FROM buy_orders WHERE serial IS NOT NULL "
+                         "AND julianday(created_at) >= ?", (since / DAY + 2440587.5,)).fetchall()
+    except sqlite3.OperationalError:   # (an ops.db from before the buy orders)
+        rows = []
+    finally:
+        o.close()
+    return [(i, EF.serial_key(s), jd_ms(t) + TAKE_SLACK_MS) for i, s, t in rows if EF.serial_key(s)]
 
 
 def _newest_scan(db, upto=1 << 62):
