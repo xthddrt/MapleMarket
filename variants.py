@@ -41,7 +41,7 @@ def q_used(g, kept=None):
     return (min(kept, most) if kept is not None else None), half
 
 
-def index(table, names, kept=None, level=None):
+def index(table, names, kept=None, level=None, now_ms=None):
     """Every variant of the buyers' table (equip_feed.json: the ones with a sale): [{key, item, name, variant, left,
     fair (what we'd list a copy at now), sales, last_sale, last_price, q_med (quote median), low (its cheapest live
     offer), s_n, s_med, q_n (the fair's sales N, sales median and quotes N, its own group's: equip_feed.price's, as the
@@ -49,8 +49,10 @@ def index(table, names, kept=None, level=None):
     median read and its half: q_used)}] (owner, 2026-12-12: "can you on variants tab include sales N, sales median,
     quotes N, quotes median"). kept: {key: quotes kept} (the refresh's state's, for the groups under a quote N of 300).
     level: (item id, copy key, its own equip_feed.price numbers or None) -> buy_level.copy_level's answer: "pay" the most
-    we'd pay for a copy and "pay_why" what sets it (owner, 2026-12-15); None: both None."""
-    rows = []
+    we'd pay for a copy and "pay_why" what sets it (owner, 2026-12-15); None: both None. m7: the mesos of its sales in
+    the last 7 days (owner, 2026-12-15: "total mesos 7 days"), from the table's newest 60 ("s0" + "s"); m7_more: all 60
+    inside the 7 days, so it's at least that (the refresh keeps no more of an equipment group's)."""
+    rows, since = [], (time.time() * 1000 if now_ms is None else now_ms) - 7 * 864e5
     for iid, groups in ((table or {}).get("items") or {}).items():
         for vk, g in groups.items():
             p = EF.price_held(groups, vk, None, None)
@@ -59,9 +61,12 @@ def index(table, names, kept=None, level=None):
             own = p if p and not p.get("near") else None   # (a nearer variant's fair: its N and medians aren't this one's)
             qu, qh = q_used(g, (kept or {}).get(key))
             lv = level(int(iid), vk, own) if level else None
+            kept_s = (g.get("s0") or []) + s
+            in7 = [r[0] for r in kept_s if len(r) > 3 and r[3] and r[3] >= since]
             rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk),
                          "left": json.loads(vk)[1], "fair": round(p["blend"]) if p and p.get("blend") else None,
-                         "sales": len(s), "last_sale": s[-1][3] if s else None,
+                         "sales": len(s), "m7": sum(in7), "m7_more": len(in7) >= F.keep(F.SALES) or None,
+                         "last_sale": s[-1][3] if s else None,
                          "last_price": s[-1][0] if s else None, "q_med": g.get("q"),
                          "low": min((a[0] for a in g.get("a") or ()), default=None),
                          "s_n": own and round(own["s_n"], 2), "s_med": own and round(own["s_med"]),
@@ -148,6 +153,9 @@ def selfcheck():
     assert r["fair"] and r["last_price"] == 5000, r
     assert 0 < r["s_n"] <= 2 and 4000 <= r["s_med"] <= 5000 and 0 < r["q_n"] <= 2 and r["q_med"] == 4800, r
     assert r["s_used"] == 2 and r["s_half"] == 2 and r["q_used"] is None and r["q_half"] == 3, r   # (2 quotes N: count not known)
+    assert r["m7"] == 9000 and r["m7_more"] is None, r   # (both sales inside 7 days)
+    (r,) = index(tab, {}, now_ms=T + 5e8)
+    assert r["m7"] == 5000, r   # (by then the older one is 8.1 days back, the newer 6.9)
     (r,) = index(tab, {}, kept={'1002128|[[["INT", 3]], 7]': 7})
     assert r["q_used"] == 7, r
     assert q_used({"q": 1, "nq": 100.0}) == (None, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 50)
