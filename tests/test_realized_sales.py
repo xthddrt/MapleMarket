@@ -53,10 +53,16 @@ checks.append(("with_cuts: the copy's key, blend, full price, cuts and its own h
 os.makedirs(TMP, exist_ok=True)
 db = sqlite3.connect(os.environ["MARKET_DB"])
 db.executescript("CREATE TABLE game_items (item_id INTEGER, category TEXT, is_cash INTEGER);"
-                 "CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT);")
+                 "CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT);"
+                 "CREATE TABLE listings (id INTEGER PRIMARY KEY, scan_id INTEGER, item_id INTEGER, serial TEXT, stats TEXT);")
 db.executemany("INSERT INTO game_items VALUES (?, ?, 0)", [(GLOVE, "Equip"), (SCROLL, "Use")])
-db.executemany("INSERT INTO listings (serial, stats) VALUES (?, ?)",
-               [(A, json.dumps(stats(2, 5))), (B, json.dumps(stats(3, 0))), (C, json.dumps(stats(1, 7)))])
+# (reads, some in another zone: B read as we sold it, then scrolled by its buyer, under an earlier row number too; C only
+#  after its sale)
+db.executemany("INSERT INTO scans VALUES (?, ?)", [(1, "2026-12-15T07:59:00-06:00"), (2, "2026-12-15T14:30:00Z"),
+                                                   (3, "2026-12-15T05:00:00Z"), (4, "2026-12-15T16:00:00Z")])
+db.executemany("INSERT INTO listings (scan_id, item_id, serial, stats) VALUES (?, ?, ?, ?)",
+               [(2, GLOVE, B, json.dumps(stats(9, 0))), (1, GLOVE, B, json.dumps(stats(3, 0))), (3, GLOVE, B, json.dumps(stats(3, 1))),
+                (2, GLOVE, B, json.dumps(stats(9, 0))), (4, GLOVE, C, json.dumps(stats(1, 0))), (1, SCROLL, C, json.dumps(stats(1, 7)))])
 db.commit()
 ops = cs.OPS = sqlite3.connect(cs.OPS_DB_PATH, check_same_thread=False)
 ops.executescript(buyers.SCHEMA)
@@ -94,16 +100,22 @@ second = dict(first, buys=[{"at": "2026-12-15T10:00:00Z", "item_id": GLOVE, "uni
                      {"at": "2026-12-15T15:00:00Z", "item_id": GLOVE, "name": "Work Gloves", "units": 1, "paid": 120_000, "net": 116_400, "serial": C}])
 R2 = report(second)
 checks.append(("a later report without the first one's sales: they stay, as they were", R2[:3], R))
-checks.append(("a copy's variant by its serial when the report has none; another copy's buy never taken for its own",
+checks.append(("a copy's variant by its serial when the report has none: as last read before the sale, not what its buyer "
+               "made of it; read only after the sale: none; another copy's buy never taken for its own",
                cols(R2[3:], "variant", "paid_each", "bought_at", "profit", "full_each", "cut_pct"),
-               [[KEY[B], None, None, None, None, None], [KEY[C], 70_000, "2026-11-20T12:00:00Z", 46_400, None, None]]))
-R3 = report(dict(second, sales=[dict(second["sales"][0], key="other", blend=150_000, full=149_999, cuts=3), second["sales"][1]]))
-checks.append(("a later report fills in what wasn't known and changes nothing that was",
-               cols(R3[3:4], "variant", "blend", "full_each", "cuts", "cut_pct", "sold_each"),
-               [[KEY[B], 150_000, 149_999, 3, 33.33, 100_000]]))
+               [[KEY[B], None, None, None, None, None], [None, 70_000, "2026-11-20T12:00:00Z", 46_400, None, None]]))
+ops.execute("UPDATE realized_sales SET variant = 'wrong' WHERE serial IN (?, ?)", (B, C))
+ops.commit()
+checks.append(("a variant worked out wrong stays while the server runs; a restart's first report puts it right",
+               (cols(report(second)[3:], "variant"), cs._REALIZED_RUN.clear(), cols(report(second)[3:], "variant")),
+               ([["wrong"], ["wrong"]], None, [[KEY[B]], [None]])))
+R3 = report(dict(second, sales=[dict(second["sales"][0], blend=150_000, full=149_999, cuts=3), dict(second["sales"][1], key=KEY[C])]))
+checks.append(("a later report fills in what wasn't known and changes nothing that was; the PC's own key for a copy",
+               cols(R3[3:], "variant", "blend", "full_each", "cuts", "cut_pct", "sold_each"),
+               [[KEY[B], 150_000, 149_999, 3, 33.33, 100_000], [KEY[C], None, None, None, None, 120_000]]))
 checks.append(("realized(since, until)", [len(buyers.realized(ops, *x)["sales"]) for x in
                (("2026-12-15T13:00:00Z", None), (None, "2026-12-15T13:00:00Z"), ("2026-12-15T08:30:00-06:00", None))], [2, 3, 1]))
-keep, buyers.realized_rows = buyers.realized_rows, lambda *a: 1 / 0
+keep, buyers.realized_rows = buyers.realized_rows, lambda *a, **k: 1 / 0
 try:
     checks.append(("a failure there isn't the report's", (cs.keep_realized(first), cs._REALIZED_LOCK.locked()), (None, False)))
 finally:

@@ -2775,8 +2775,10 @@ this file behind the live code); each cites the commit that carries the owner's 
        time sold, item, variant (the Variants tab's key; the item id for what isn't regular equipment), serial, units, sold
        at and net each, the blend and full price it was listed by, cuts, % under full in all, hours in our store, hours
        held, when and at what we bought it and its fair then, profit. A later report only fills in what wasn't known.
-     - A variant the PC doesn't send is looked up by the copy's serial in the shop reads. A copy whose own buy isn't in the
-       report takes its buy order's price, never another copy's.
+     - A variant the PC doesn't send is looked up by the copy's serial in the shop reads: the last one before the sale. (As
+       first deployed, 12-15 11:50, the table took the newest read: buyers scroll what we sell and put it up again, so 109 of
+       546 were saved as what the copy became. The server's next start puts them right by itself.)
+     - A copy whose own buy isn't in the report takes its buy order's price, never another copy's.
      - `cuts` is empty for sales from before the timed cuts (12-15 01:46); their % is how far under the listing's fair price
        they sold, where a set-up's record has it (since 12-09).
      - Read it with the PCs' token: `GET /api/realized?since=&until=`.

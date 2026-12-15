@@ -5595,6 +5595,8 @@ def _load_json(path):
 
 
 _REALIZED_LOCK = threading.Lock()
+_REALIZED_RUN = set()   # the accounts whose sales were worked out since the server started: at its first report each one's
+#                         are gone over whole, so a change to how a field is found reaches the 14 days still in the reports
 
 
 def keep_realized(body):
@@ -5607,13 +5609,17 @@ def keep_realized(body):
         ro, central = _ops_ro(), _central_ro()
         try:
             equip = _equip_ids()
-            rows = buyers.realized_rows(ro, central, str(body.get("account") or ""), body, lambda i: i in equip) if equip else []
+            account = str(body.get("account") or "")
+            rows = buyers.realized_rows(ro, central, account, body, lambda i: i in equip,
+                                        again=account not in _REALIZED_RUN) if equip else []
         finally:
             ro.close()
             central.close()
         if rows:
             with ops_lock:
                 buyers.keep_realized(ops(), rows)
+        if equip:
+            _REALIZED_RUN.add(account)
     except Exception as e:   # noqa: BLE001
         print(f"realized sales not kept: {type(e).__name__}: {e}", flush=True)
     finally:
