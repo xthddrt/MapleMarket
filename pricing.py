@@ -16,8 +16,9 @@ simplicity"; OWNER_DECISIONS 218; research/pricing_review).
                                 something's first FIRST_LIST_MIN minutes in our store are listed at the blend instead
                                 (the store's price alone: no bid, no order and no bargain line stands on it)
   4. bid          bid()         the most we pay for one unit: the lower of cap x the list price x the chance it sells
-                                (chance(): an item's from the Fair table's N, row_chance; an equipment copy's from its
-                                identical copies, equip_feed.price) and what leaves the kind's minimum profit after the fee; a new
+                                (chance(): its sales in mesos, N x its fair, against CHANCE_BAR; an item's N the
+                                Fair table's, row_chance; an equipment copy's its identical copies', equip_feed.price)
+                                and what leaves the kind's minimum profit after the fee; a new
                                 item's list price cut first (new_share). On the list price, never over fair: step 2's
                                 blend raises what we list at, never what we pay (bid_on)
   5. buy line     over_line()   never over BUY_LINE x the lowest other offer of the last OFFERS_MIN minutes
@@ -126,15 +127,22 @@ def blend(k, s, ns, q, nq):
 # need to toggle the N/N+a, where N = new sales N + Quotes N/20"; every kind since that night, "Yes, all kinds", after
 # "chance is not just 1 its just close to 1 for items right"; OWNER_DECISIONS 223): N the sales N as of the newest sale
 # plus the quotes N as of the newest quote at the fair's weight (fair_formula.Q_SAY, twenty quotes a sale), both halving
-# every day. An item's: the Fair table's "chance" (research/lean/sales_fair), carried by the feed row (row_chance); an
-# equipment copy's: its identical copies' (equip_feed.price)
-CHANCE_A = 0.1     # (owner, 2026-12-14: "lets do a = 0.1"; OWNER_DECISIONS 221)
+# every day. An item's: the feed row's "chance" (research/lean/feed.build, on the Fair table's N, its "chance_n";
+# row_chance); an equipment copy's: its identical copies' (equip_feed.price).
+# On its sales in mesos since 2026-12-15 (owner: "so maybe the chance metric is a function of N(sales and quotes) and
+# Fair together in a intuitive way?", "simple and intuitive formulation that also accurate represents real sales data";
+# on N x fair / (N x fair + 250k): "Yes, every kind"; OWNER_DECISIONS 225; before it N / (N + 0.1), 221): N x fair is
+# about the mesos of it sold in a day, CHANCE_BAR the mesos a day at which the chance is a half. It is N / (N + a) with
+# a = CHANCE_BAR / fair: 2.5 for a 100,000 item, 0.25 for a 1,000,000 one. The fair: step 1's, the one the bid is
+# never over (an item's: the feed row's "fair"; an equipment copy's: its "fair_formula")
+CHANCE_BAR = 250_000
 
 
-def chance(ns, nq):
-    """The chance it sells, N / (N + CHANCE_A), from its sales N ns and quotes N nq (each as of its newest point)."""
-    n = (ns or 0.0) + F.Q_SAY * (nq or 0.0)
-    return n / (n + CHANCE_A) if n > 0 else 0.0
+def chance(ns, nq, fair):
+    """The chance it sells, N x fair / (N x fair + CHANCE_BAR): N from its sales N ns and quotes N nq (each as of its
+    newest point), fair its fair in mesos (step 1's). No N or no fair: 0."""
+    t = ((ns or 0.0) + F.Q_SAY * (nq or 0.0)) * (fair or 0.0)
+    return t / (t + CHANCE_BAR) if t > 0 else 0.0
 
 
 def bargain(k, list_price, chance=1.0):
@@ -312,8 +320,8 @@ def row_list_fair(row):
 
 
 def row_chance(row):
-    """A feed row's chance it sells (its "chance": the Fair table's, research/lean/sales_fair); a row without one (a feed
-    from before 2026-12-14 night): 1."""
+    """A feed row's chance it sells (its "chance": research/lean/feed.build's, pricing.chance on the Fair table's N and
+    the row's fair); a row without one (a feed from before 2026-12-14 night): 1."""
     c = row.get("chance")
     return 1.0 if c is None else float(c)
 
@@ -349,7 +357,8 @@ def units(row, qty, price, low=None, at_ms=None):
 def describe():
     """The buy rule in one line (logs, the website)."""
     by = lambda col: ", ".join(f"{k} {KINDS[k][col]:,}" for k in KINDS)   # noqa: E731
-    return (f"bid = the lower of cap x our list price x the chance it sells and what leaves the minimum "
+    return (f"bid = the lower of cap x our list price x the chance it sells (N x fair / (N x fair + {CHANCE_BAR:,}), "
+            f"N = sales N + quotes N / {round(1 / F.Q_SAY)}) and what leaves the minimum "
             f"profit after the {FEE:.0%} fee, on our list price never over fair (the blend lifts the list price only); "
             f"cap: {by('cap')}; minimum profit a unit: {by('min_profit')}; never over {BUY_LINE:g} x the lowest other "
             f"offer of the last {OFFERS_MIN} minutes")
@@ -382,8 +391,10 @@ def self_check():
     assert could_list_at("Scroll", 500_000, 499_999) and could_list_at("Scroll", 500_000, 486_999) and could_list_at("Scroll", 500_000, 474_999)
     assert not could_list_at("Scroll", 500_000, 529_999) and not could_list_at("Scroll", 500_000, 489_999) and not could_list_at("Scroll", 500_000, 473_999)
     assert could_list_at("NX", 500_000, 499_999) and not could_list_at("NX", 500_000, 486_999)
-    # the chance: N / (N + a), N the sales N + the quotes N / 20
-    assert abs(chance(1, 20) - 2 / (2 + CHANCE_A)) < 1e-12 and chance(0, 0) == 0.0 and chance(3, 0) == 3 / (3 + CHANCE_A)
+    # the chance: N x fair / (N x fair + the bar), N the sales N + the quotes N / 20: a half at the bar's mesos a day
+    assert abs(chance(1, 20, CHANCE_BAR / 2) - 0.5) < 1e-12 and abs(chance(3, 0, 1_000_000) - 3e6 / (3e6 + CHANCE_BAR)) < 1e-12
+    assert chance(0, 0, 1_000_000) == 0.0 and chance(3, 0, 0) == 0.0 and chance(3, 0, None) == 0.0
+    assert chance(8.5, 0, 6_540_000) > 0.99 > 0.7 > chance(5, 0, 88_000) > 0.6   # (a 6.5M piece at N 8.5; an 88k one at N 5)
     assert KINDS["Use"]["premium"] == F.PREMIUM["stackable"] and KINDS["Equipment"]["premium"] == F.PREMIUM["equipment"]
     # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
     assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 400_000

@@ -444,16 +444,16 @@ check("row_price: the same numbers without the decision (kind, list, step, new, 
       (["bid", "chance", "kind", "list", "new", "step"], 96_000, 73_119.03))
 
 # ---------------------------------------------------------------------------------------------------------------------
-# AN EQUIPMENT COPY (equip_feed.price / decide, on the table of identical copies): the same rule, its chance N / (N + a),
-# N the sales N + the quotes N / 20 (pricing.chance; a: pricing.CHANCE_A, the owner's to set: OWNER_DECISIONS 220)
+# AN EQUIPMENT COPY (equip_feed.price / decide, on the table of identical copies): the same rule, its chance
+# N x fair / (N x fair + bar), N the sales N + the quotes N / 20 (pricing.chance; pricing.CHANCE_BAR: OWNER_DECISIONS 225)
 STATS = {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
 KEY = EF.key_of({"WATK": 7}, 0)
 three = {"s": [[1_000_000, "a", "01"], [1_000_000, "b", "02"], [1_000_000, "c", "03"]], "a": []}   # (no sale times: N = 3)
 tab = {"items": {"1": {KEY: three}}}
 p = EF.price(three, "x", None)
-C3 = 3 / (3 + P.CHANCE_A)
+C3 = 3e6 / (3e6 + P.CHANCE_BAR)
 B3 = 0.80 * 1_000_000 * C3
-check(f"an equipment copy with 3 identical sales at 1,000,000: list fair 1,000,000, chance 3 / (3 + {P.CHANCE_A:g}), bid "
+check(f"an equipment copy with 3 identical sales at 1,000,000: list fair 1,000,000, chance 3M / (3M + {P.CHANCE_BAR:,}), bid "
       f"0.80 x 1,000,000 x {C3:.4f} = {B3:,.0f}", (round(p["sell"]), p["sell"] == p["fair"], r2(p["chance"]), r2(p["bid"])),
       (1_000_000, True, r2(C3), r2(B3)))
 check("... 2 identical sales by others (the third the offering seller's own): not priced to buy",
@@ -499,7 +499,7 @@ check("... a copy listed exactly at the fair is not an offer over it: no blend (
 # credible low 3,200,000
 turns = {"s": [[2_500_000, k, f"{i:02d}", 0] for i, k in enumerate("abcde")], "ns": 5.0, "nt": 0, "q": 3_300_000, "nq": 50.0,
          "nqt": 0, "cl": 3_200_000}
-CT = 7.5 / (7.5 + P.CHANCE_A)
+CT = 7.5 * 2_500_000 / (7.5 * 2_500_000 + P.CHANCE_BAR)   # (on the formula's fair, 2,500,000)
 LINE, LINE0 = 0.80 * 2_664_746 * CT, 0.80 * 2_500_000 * CT
 UNDER = round((LINE + LINE0) / 2 / 1000) * 1000    # (between the two lines)
 OVER = round(LINE / 1000) * 1000 + 100_000         # (over both, under the formula's fair)

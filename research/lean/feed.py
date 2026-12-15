@@ -58,6 +58,17 @@ def floor_of(r, floor):
     return floor if floor and r["kind"] == "NX" and iid // 10000 not in RECHARGE and iid != PALETTE_COUPON else None
 
 
+def chance_of(r, f):
+    """The chance the table's row r sells, on f, the fair it is bought by (nx_fair's; pricing.chance: N x fair / (N x fair +
+    the bar); OWNER_DECISIONS 225): the table's N as of the newest sale and quote ("chance_n"); a table from before it: its
+    N as of now; no N in it at all: None (pricing.row_chance takes 1)."""
+    if r.get("chance_n") is not None:
+        return pricing.chance(r["chance_n"], 0.0, f)
+    if r.get("s_n") is not None or r.get("q_n") is not None:
+        return pricing.chance(r.get("s_n"), r.get("q_n"), f)
+    return None
+
+
 def build(db, st, fair_out):
     table = json.load(open(os.path.join(fair_out, "items.json"), encoding="utf-8"))
     stack = deviation._stackable(db, st)
@@ -72,9 +83,7 @@ def build(db, st, fair_out):
         kind = ("NX piece" if iid // 10000 in RECHARGE else "stackable" if iid in stack
                 else "NX piece" if r["kind"] == "NX" or iid in NX_LIKE else "equip piece")
         group = (recs.get(iid) or {}).get("group", "Unknown")
-        chance = (r["chance"] if r.get("chance") is not None
-                  else pricing.chance(r.get("s_n"), r.get("q_n")) if r.get("s_n") is not None or r.get("q_n") is not None
-                  else None)   # (no N in the table at all: none, pricing.row_chance takes 1)
+        chance = chance_of(r, f)
         rows.append({
             "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "group": group, "fair": fair.rnd(f, 6),
             "n_sales": r["sales"], "sales_24h": r["sales_24h"],
@@ -85,7 +94,7 @@ def build(db, st, fair_out):
             # once every PC is past it
             "sigma_log10": fair.rnd(math.log10(1 + r["sigma_pct"] / 100), 4), "stock_cap": None, "sell_at": fair.rnd(f, 6),
             # the chance it sells (pricing.row_chance: the bid and the bargain line x it, every kind; OWNER_DECISIONS
-            # 223): the table's, as of the newest sale and quote; a table from before it: on its N as of now
+            # 223, 225): on this row's fair and the table's N as of the newest sale and quote
             "chance": fair.rnd(chance, 6) if chance is not None else None,
             "buy_limit": fair.rnd(pricing.bid(pricing.kind(group), f, 1.0 if chance is None else chance), 6),
             "s_n": r.get("s_n")})

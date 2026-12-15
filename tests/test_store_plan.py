@@ -141,13 +141,14 @@ _g["a"][0] = [96_000, "f", "06"]
 _got.append(round(_fair_of(1002000, _copy, 4)))
 # our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
 # is no offer to price this one by. (Its 85,000 is a price to go by for anyone else's: over the bargain line, our buy
-# level 0.80 x fair 100,000 x chance 3 / (3 + 0.1) = 77,419: pricing.bargain, OWNER_DECISIONS 222)
+# level 0.80 x fair 100,000 x chance 3 x 100,000 / (3 x 100,000 + 250,000) = 43,636: pricing.bargain, OWNER_DECISIONS
+# 222, 225)
 _g["a"], _g["w"] = [[85_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
 _rower = [round(_fair_of(1002000, _copy, 99, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
-_g["a"][0][0] = 77_000
+_g["a"][0][0] = 43_000
 _rower.append(round(_fair_of(1002000, _copy, 99)))
 checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price; "
-               "another seller's ask at or under the bargain line (77,000 under 77,419): a giveaway, no price to go by either",
+               "another seller's ask at or under the bargain line (43,000 under 43,636): a giveaway, no price to go by either",
                (_rower[0], _rower[1], _rower[2]), (85_000, 100_000, 100_000)))   # (its fair, the sales median: this
 # table has no quote side; until 2026-12-07 half the 10th percentile of the three 120,000 asks, 109,545)
 checks.append(("listed 3 h+ unsold (owner, 2026-11-27; listed time, 2026-12-07; 3 h, 2026-12-09): the lowest of fair, the "

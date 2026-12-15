@@ -371,7 +371,7 @@ sent = []
 buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 try:
-    # (3 sales without times: chance 3 / (3 + a), pricing.chance; the bid the lower of 0.75 x 200,000 x chance and what
+    # (3 sales without times: chance 3 x 200,000 / (3 x 200,000 + bar), pricing.chance; the bid the lower of 0.75 x 200,000 x chance and what
     #  leaves equipment's 80,000, 113,999 (at a 0.25 the 80,000's). Until 2026-12-14 the equipment S-curve's ~65,700)
     got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)
     # a new item (first sold 3 h ago by the feed's row): its list price cut 27% (pricing.KINDS's new_cut) to ~146,900,
@@ -387,12 +387,12 @@ finally:
 _p = equip_feed.price(_group, "Tester", None)
 _fair = round(_p["fair"])
 checks.append(("equipment: a copy at 30,000 under the equipment rule's bid: one unit, sent as a buy order with its copy's "
-               "list price (200,000) and its bid (the lower of 0.75 x 200,000 x chance 3 / (3 + a) and 0.97 x 199,999 - "
+               "list price (200,000) and its bid (the lower of 0.75 x 200,000 x its chance and 0.97 x 199,999 - "
                "80,000); the same copy at 190,000: nothing",
                ((_fair, round(_p["chance"], 6)), got,
                 [(o["item_id"], o["price"], o["units"], round(o["fair"]), round(o["buy_limit"])) for o in sent]),
-               ((200_000, round(3 / (3 + equip_feed.P.CHANCE_A), 6)), [(0, 1, None)],
-                [(CUTLUS, 30_000, 1, _fair, round(equip_feed.P.bid("Equipment", 200_000, 3 / (3 + equip_feed.P.CHANCE_A))))])))
+               ((200_000, round(equip_feed.P.chance(3, 0, 200_000), 6)), [(0, 1, None)],
+                [(CUTLUS, 30_000, 1, _fair, round(equip_feed.P.bid("Equipment", 200_000, equip_feed.P.chance(3, 0, 200_000))))])))
 checks.append(("... a new item's copy (first sold 3 h ago): at 100,000 over its cut bid, nothing; at 25,000 under it, sent; "
                "at 100,000 when the item isn't new: sent",
                (got_new, sent_new), (([], [(0, 1, None)], [(0, 1, None)]), [25_000, 100_000])))

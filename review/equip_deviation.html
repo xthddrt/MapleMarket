@@ -88,8 +88,9 @@
       <span id="t-cap">80%</span> of <b>our list fair</b> × the <b>chance it sells</b>, and what our list price leaves
       after the <span id="t-fee">3%</span> fee and the minimum profit of <span id="t-min">80,000</span> a copy.
       <b>Our list fair</b> = what our store would list that exact copy at (our list price: it rounded down as our store
-      rounds it); <b>chance it sells</b> = N ÷ (N + <span id="t-a">1</span>), N its recent identical sales, each counting
-      half as much every 4 days, and its recent quotes<span id="chancenote"></span>. The rule every other kind goes by,
+      rounds it); <b>chance it sells</b> = N × fair ÷ (N × fair + <span id="t-a">250,000</span>): N its recent
+      identical sales, each counting half as much every day, and its recent quotes at a twentieth of a sale; N × fair is about
+      the mesos of that copy sold in a day<span id="chancenote"></span>. The rule every other kind goes by,
       with equipment's numbers and the chance. Nothing here buys anything: it shows what the rule would have picked.</p>
     <div class="tblwrap"><table class="cmp" id="cmp"></table></div>
     <p class="muted" style="margin:8px 0 0">Over the offers the filters below let through. <b>Profit at our list</b>: each
@@ -142,10 +143,10 @@ const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Ro
   ["profit", "Profit at our list"], ["pick", "Rule buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (owner, 2026-11-19: price / base lowest first)
 // The equipment rule's numbers (pricing.py: FEE and KINDS["Equipment"]'s cap, minimum profit and identical sales
-// needed; pricing.CHANCE_A, the chance a copy sells N / (N + a), N = sales N + quotes N / 20): the data's meta.rule when it has one, else these,
-// the code's of 2026-12-14 (owner: cap 0.80 and a 0.1 since 12-14 evening, 3 identical sales and 80,000 since 12-14; no minimum fair).
+// needed; pricing.CHANCE_BAR, the chance a copy sells N x fair / (N x fair + bar), N = sales N + quotes N / 20): the data's meta.rule when it has one, else these,
+// the code's of 2026-12-15 (owner: cap 0.80 since 12-14 evening, the chance's bar 250,000 since 12-15, 3 identical sales and 80,000 since 12-14; no minimum fair).
 // They change at the owner's word, in pricing.py alone.
-let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, chance_a: 0.1};
+let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, chance_bar: 250000};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
@@ -167,7 +168,8 @@ let OWN_CHANCE = false;   // (the data has the buyer's own chance for each copy:
 function recompute() {
   for (const r of DATA) {
     // (as equip_feed.price: the chance it sells, the base = our list fair x the chance, and pricing.bid on them)
-    if (!OWN_CHANCE) r.chance = r.N / (r.N + RULE.chance_a);
+    // (this tab's own: on the list fair shown here; the buyer's is on the formula's fair, never over it)
+    if (!OWN_CHANCE) r.chance = r.N * r.fair > 0 ? r.N * r.fair / (r.N * r.fair + RULE.chance_bar) : 0;
     r.fu = r.fair * r.chance;
     r.bid = bidOf(r.fair, r.chance, r.cut ?? 1);
     r.profit = (1 - RULE.fee) * storePrice(r.fair) - r.price;
@@ -175,7 +177,7 @@ function recompute() {
   }
   const pct = x => `${+(100 * x).toFixed(2)}%`;
   $("t-sales").textContent = RULE.sales; $("t-cap").textContent = pct(RULE.cap); $("t-fee").textContent = pct(RULE.fee);
-  $("t-min").textContent = fmt(RULE.min_profit); $("t-a").textContent = RULE.chance_a;
+  $("t-min").textContent = fmt(RULE.min_profit); $("t-a").textContent = fmt(RULE.chance_bar);
   $("chancenote").textContent = OWN_CHANCE ? "" : " (this tab's N: the sales alone, as of the offer; the live buyer's adds the quotes, so its chance runs a little higher)";
   $("ruletext").textContent = RULE.text ? `The rule as the code says it (pricing.py), every kind's: ${RULE.text}.` : "";
   apply();
@@ -241,7 +243,7 @@ function evidence(r) {
           `<td class="l">${esc(r.pc ?? "–")}</td><td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l">${esc(r.shop ?? "–")}</td>` +
           `<td class="l">${esc(r.item)}</td><td class="l">${esc(r.copy)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td></tr></table>` +
           `<p class="lead">Its recent identical sales: <b>N = ${r.N.toFixed(2)}</b> (each sale counting half as much every 4 days); ` +
-          `the chance it sells: <b>${Math.round(100 * r.chance)}%</b>${OWN_CHANCE ? " (the buyer's: the quotes counted too)" : ` = N ÷ (N + ${RULE.chance_a})`}; ` +
+          `the chance it sells: <b>${Math.round(100 * r.chance)}%</b>${OWN_CHANCE ? " (the buyer's: the quotes counted too)" : ` = N × fair ÷ (N × fair + ${fmt(RULE.chance_bar)})`}; ` +
           `base ${fmt(r.fu)} (our list fair × the chance), bid ${fmt(r.bid)}.</p>` +
           (r.c1 != null ? `<p class="lead">The cheapest identical copy another seller listed then: <b>${fmt(r.c1)}</b>.</p>` : "") +
           (ev.b ? `<p class="lead">The item's clean normal price then: ${fmt(ev.b)}.</p>` : "");
@@ -268,7 +270,7 @@ function toggle(tr) {
 }
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
-  // the data's numbers over the built-in ones: meta.rule {fee, cap, min_profit, sales, chance_a, text}, or the Deviation
+  // the data's numbers over the built-in ones: meta.rule {fee, cap, min_profit, sales, chance_bar, text}, or the Deviation
   // tab's shape with equipment's row ({fee, kinds: {Equipment: {cap, min_profit, sales}}, text})
   const mr = m.rule || {};
   RULE = {...RULE, ...(m.fee != null ? {fee: m.fee} : {}), ...mr, ...((mr.kinds || {}).Equipment || {})};

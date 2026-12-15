@@ -272,9 +272,9 @@ checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"],
                (3, 150, 3, 4)))
 checks.append(("...the fair: the blend of S and Q / premium", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - w5) < 2e-3),
                (True, True)))
-checks.append(("...the chance it sells (pricing.chance, every kind: OWNER_DECISIONS 223): N 4 sales + 3 quotes / 20, "
-               "N / (N + 0.1), on the N as of the newest sale and quote (never under the table's N as of now)",
-               (abs(row["chance"] - P.chance(4, 3)) < 1e-3, row["chance"] >= P.chance(row["s_n"], row["q_n"]) - 1e-9),
+checks.append(("...the chance's N (pricing.chance, every kind: OWNER_DECISIONS 223, 225): 4 sales + 3 quotes / 20, as of the "
+               "newest sale and quote (never under the table's N as of now)",
+               (abs(row["chance_n"] - 4.15) < 5e-3, row["chance_n"] >= row["s_n"] + F.Q_SAY * row["q_n"] - 1e-4),
                (True, True)))
 # the ask cap (owner, 2026-12-15): a quote over 3x the group's sales median as of its time is left out of Q and Nq; one
 # before the group's first sale is kept

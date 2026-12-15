@@ -510,10 +510,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      # the formula's four numbers, and the sales median's share of the fair
                      "s_med": rnd(10 ** g["S"], 6), "s_n": rnd(ns, 3), "q_med": rnd(10 ** q[0], 6) if q else None,
                      "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn) if q else 1.0, 3),
-                     # the chance it sells (pricing.chance, every kind: OWNER_DECISIONS 223): the sales N as of the
-                     # newest sale and the quotes N as of the newest quote, not faded to now (as an equipment copy's:
-                     # flat between sales, so the bid doesn't slide down hour by hour)
-                     "chance": rnd(P.chance(g["N"], q[1] if q else 0.0), 6),
+                     # the chance's N (pricing.chance, every kind: OWNER_DECISIONS 223): the sales N as of the newest
+                     # sale plus the quotes N as of the newest quote at a twentieth of a sale, not faded to now (as an
+                     # equipment copy's: flat between sales, so the bid doesn't slide down hour by hour). The chance
+                     # itself is the feed's, on the fair it buys by (research/lean/feed.build; OWNER_DECISIONS 225)
+                     "chance_n": rnd(g["N"] + F.Q_SAY * (q[1] if q else 0.0), 4),
                      "group": rec.get("group", "Unknown"), "tags": rec.get("tags", [])})
     by_key = {r["key"]: r for r in rows}
     rows += [{**by_key[str(top)], "key": str(i), "group": (recs.get(i) or {}).get("group", "Unknown"),
@@ -764,7 +765,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
                  "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": P.FEE, "last_n": EQ_LAST_N,
                  "spread": {}, "fair_model": FAIR_MODEL,
                  "rule": dict({k: P.KINDS["Equipment"][k] for k in ("cap", "min_profit", "sales")}, fee=P.FEE,
-                              chance_a=EF.CHANCE_A, text=P.describe())},
+                              chance_bar=P.CHANCE_BAR, text=P.describe())},
         "cols": TAB_COLS, "rows": rows, "sales": sales, "cells": cells})
     return len(rows)
 

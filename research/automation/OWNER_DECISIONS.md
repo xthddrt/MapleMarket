@@ -2470,3 +2470,23 @@ this file behind the live code); each cites the commit that carries the owner's 
      10 for over 1.6 hours (7 at Illusionists), up to 18 hours in a quiet night. Counterfeits' 328 sales of that week
      within 30 minutes of listing: sold for 84.06M, listed by the branch before this at 87.23M, with it at 93.18M;
      whether buyers pay the blend over a cheaper offer is not known from past sales.
+225. **The chance on the sales in mesos: N x fair / (N x fair + 250,000), every kind (2026-12-15, HOME-2; branch
+     pricing-consolidation; replaces 221's a = 0.1 and 223's N / (N + a)).** Owner: "so maybe the chance metric is a
+     function of N(sales and quotes) and Fair together in a intuitive way?", "simple and intuitive formulation that also
+     accurate represents real sales data"; on the formula: "Yes, every kind". pricing.CHANCE_BAR 250,000: N as before
+     (sales N + quotes N / 20, each as of its newest point; an item's own, an equipment copy's identical copies'), fair
+     step 1's, so N x fair is about the mesos of it sold in a day and the chance is a half at 250,000 a day. It is
+     N / (N + a) with a = 250,000 / fair. The Fair table keeps the N ("chance_n", in place of "chance"); the feed works
+     the chance out on the fair it buys by (feed.chance_of), the NX floor included.
+     - The week's 1,743 real lots by this chance: under 0.50, 58% took over 2 h listed and a slot-hour earned 16k;
+       0.50-0.75 44%, 31k; 0.75-0.90 40%, 55k; 0.90-0.97 21%, 66k; 0.97 up 14%, 316k. Fair alone doesn't tell slow from
+       fast (0.54 of 1 on items, 0.52 on equipment; 0.5 a coin), nor does it add to N there: it says what the wait costs.
+     - The 7 days' offers, every one judged again by this code: buys 2,335 -> 1,731 (equipment 710 -> 552, NX 949 -> 527,
+       scrolls 574 -> 553), 356.9M -> 267.8M spent, profit checked on later sales 214.1M -> 205.2M, losing buys 35 -> 13;
+       nothing bought that wasn't before. Equipment's profit at list 202.4M -> 181.9M, most of the dropped copies with no
+       later identical sale to check on. Item a = 2, the other way looked at: 1,862 buys, 203.1M, 17 losing.
+     - The bargain line (222) goes by the same chance, so it is lower for what sells little: another seller's cheap copy
+       of it is a price to go by again. At the week's sales our list price moves on 52 of 1,376 item lots (306.48M ->
+       306.34M) and 49 of 384 equipment lots (167.34M -> 166.51M); equipment's price-down from 3 hours follows the cheap
+       copies further, as main's does (Counterfeits' store of 12-14 23:29: Pink-Flowered Earrings 149,999 -> 75,999, Steel
+       Avarice 111,999 -> 89,999, Adamantium Avarice 119,999 -> 99,999).

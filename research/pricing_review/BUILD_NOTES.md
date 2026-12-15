@@ -44,7 +44,7 @@ only the equipment curve flat and rule 2 off, and this branch. Results: OWNER_DE
 - What we buy on and list at stays this branch's (the owner, same evening): the lower of the two medians
   (fair_formula.fair_min, back; research/lean/feed.step1 for items, equip_feed.price for copies), step 2's blend
   (207, back: low_offers.Store.cheapest), the bid never over the lower (219).
-- The chance: pricing.chance, N = sales N + quotes N / 20, N / (N + CHANCE_A); a 0.1 (owner, same night: OWNER_DECISIONS 221, with the equipment cap 0.80).
+- The chance: pricing.chance, N = sales N + quotes N / 20, N / (N + CHANCE_A); a 0.1 (owner, same night: OWNER_DECISIONS 221, with the equipment cap 0.80). Since 2026-12-15 on the sales in mesos: N x fair / (N x fair + CHANCE_BAR), bar 250,000, every kind (OWNER_DECISIONS 225).
 - The branch's decisions 215 and 216 renumbered 217 and 218, then 218 and 219 (main took 215 and 216).
 - Every kind's bid and bargain line x the chance (OWNER_DECISIONS 223): items from the Fair table's new "chance" column
   (sales_fair), through the feed row (pricing.row_chance). Deploy the refresh with the web app: a feed row without a

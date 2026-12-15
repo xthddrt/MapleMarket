@@ -10,7 +10,8 @@ equip_feed.json, served at /api/equip-feed). The same five steps as every item (
           Spear at 100,000,000,000)
   sell    step 2, our list fair (the store's price, an order's fair): pricing.list_fair on the table's credible low
           ("cl", the last 24 h) and the cheapest identical copy listed now, both over the bargain line
-  chance  pricing.chance: N / (N + a), N the group's sales N (each sale weighing 0.5 ^ (age in days / 1), the offering
+  chance  pricing.chance: N x fair / (N x fair + pricing.CHANCE_BAR), fair step 1's (the formula's, "fair_formula":
+          OWNER_DECISIONS 225), N the group's sales N (each sale weighing 0.5 ^ (age in days / 1), the offering
           seller's and our own copies left out) as of its newest sale plus its quotes N as of its newest quote at a
           twentieth of a sale (the fair's weight, fair_formula.Q_SAY; owner, 2026-12-14: "N/N+a, where N = new sales N
           + Quotes N/20")
@@ -42,7 +43,7 @@ STOOD_D = 3                      # the price-down's asks: each copy's latest lis
 ASK_MAX = 10                     # an ask over this many times the sales' weighted median: no offer
 HALF_D = F.HALF_D               # a sale's weight halves every HALF_D days, the fair's (owner, 2026-12-14: "i want equipment
 #                                 buy chance to use the 1 day as well"; 4 before)
-CHANCE_A = P.CHANCE_A           # (pricing.chance's a: the meta and the self-check read it here)
+CHANCE_BAR = P.CHANCE_BAR       # (pricing.chance's bar, mesos a day: the meta and the self-check read it here)
 # Equipment too little traded to buy (owner, 2026-12-02: "for the filter lets build this at 2M and just one time remove all
 # the currently filtered equipments out of the tradable list. but not a recurring updated one. i'll manually update it when i
 # want"): the items in equip_excluded.json, made once by tools/equip_exclude.py (under 2,000,000 mesos of market sales in the
@@ -165,7 +166,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     # quote at the fair's weight (the table's own, not faded to now: flat between sales and quotes, so the bid doesn't
     # slide down every hour); pricing.chance
     n_chance = n_new + F.Q_SAY * (group.get("nq") or 0.0)
-    chance = P.chance(n_new, group.get("nq") or 0.0)
+    chance = P.chance(n_new, group.get("nq") or 0.0, fair_formula)   # (on the formula's fair: OWNER_DECISIONS 225)
     # step 2 (pricing.list_fair): the table's credible low ("cl", the server's, over line0) and the cheapest identical
     # copy listed now that is no bargain. A copy at or under pricing.bargain (our buy level, 0.80 x list x chance) is
     # no offer to go by, and the line is on the list fair (owner, 2026-12-14; OWNER_DECISIONS 212; the bid
@@ -312,9 +313,10 @@ def self_check():
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
          "w": [[199_999, "d", "04"], [150_000, "e", "05"]]}
     p = price(g, "x", None)
-    # (a table without sale times: each sale weighs 1, N = 3, chance 3 / (3 + CHANCE_A))
-    assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["value"] == 750_000 and abs(p["chance"] - 3 / (3 + CHANCE_A)) < 1e-12
-    assert abs(p["base"] - p["fair"] * 3 / (3 + CHANCE_A)) < 1e-6 and p["sell"] == p["fair"]
+    # (a table without sale times: each sale weighs 1, N = 3, chance 3 x fair / (3 x fair + CHANCE_BAR))
+    ch = lambda n, f: n * f / (n * f + CHANCE_BAR)   # noqa: E731  (pricing.chance on an N and the formula's fair)
+    assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["value"] == 750_000 and abs(p["chance"] - ch(3, p["fair_formula"])) < 1e-12
+    assert abs(p["base"] - p["fair"] * ch(3, p["fair_formula"])) < 1e-6 and p["sell"] == p["fair"] and 0.89 < p["chance"] < 0.91
     assert abs(p["bid"] - cap * p["base"]) < 1e-6 and p["bid"] == P.bid(K, p["sell"], p["chance"]) and p["line"] == cap * p["base"]
     assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
     assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None
@@ -330,7 +332,7 @@ def self_check():
     p = price(slain, "Growths", "06")
     assert round(p["fair"]) == 1_299_999 and p["sell"] == p["fair"] and p["value"] == 1_299_999
     assert p["c1"] == 1_049_999 and p["c1b"] == 1_049_999 and p["stoodb"] == 1_049_999
-    assert abs(p["base"] - p["sell"] * 5 / (5 + CHANCE_A)) < 1e-6 and abs(p["bid"] - cap * p["base"]) < 1e-6
+    assert abs(p["base"] - p["sell"] * ch(5, p["fair_formula"])) < 1e-6 and abs(p["bid"] - cap * p["base"]) < 1e-6
     # an ask at or under our line is a bargain (we'd buy it ourselves): no price for the price-down
     q = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")
     assert q["line"] > 300_000 and q["c1"] == 300_000 and q["stood"] == 300_000 and q["c1b"] is None and q["stoodb"] is None
@@ -344,8 +346,8 @@ def self_check():
     st_ = {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
     p = price(g, "x", None, now_ms=6 * D_)   # (the 100,000 six days old, the 220,000 three: half the weight reached at 210,000)
     n6 = 0.5 ** (6 / HALF_D) + 0.5 ** (3 / HALF_D) + 2
-    assert p["value"] == 210_000 and abs(p["N"] - n6) < 1e-12 and abs(p["chance"] - n6 / (n6 + CHANCE_A)) < 1e-12
-    assert abs(p["base"] - p["fair"] * n6 / (n6 + CHANCE_A)) < 1e-6 and round(p["sell"]) == 210_000
+    assert p["value"] == 210_000 and abs(p["N"] - n6) < 1e-12 and abs(p["chance"] - ch(n6, p["fair_formula"])) < 1e-12
+    assert abs(p["base"] - p["fair"] * ch(n6, p["fair_formula"])) < 1e-6 and round(p["sell"]) == 210_000
     assert abs(p["bid"] - P.bid(K, p["sell"], p["chance"], fair=p["fair_formula"])) < 1e-6
     # six days on with no sale: every weight down alike, the value the same; the chance stands at the newest sale's N
     # (owner, 2026-12-09: the bid flat between sales, not sliding down every hour)
@@ -354,7 +356,11 @@ def self_check():
     assert abs(later["chance"] - p["chance"]) < 1e-12 and abs(later["bid"] - p["bid"]) < 1e-6
     assert decide(tab, 1, st_, p["bid"], "x", None, now_ms=6 * D_)[0] and decide(tab, 1, st_, p["bid"] - 1, "x", None, now_ms=12 * D_)[0]
     ok, why, q = decide(tab, 1, st_, p["bid"] + 1, "x", None, now_ms=12 * D_)
-    assert not ok and "under the 80,000 a unit of Equipment needs" in why and q is not None   # (the profit line the lower here)
+    assert not ok and "over the bid" in why and q is not None   # (the chance's line the lower here: 107,960 under 123,699)
+    many = dict(g, ns=200.0, nt=6 * D_)   # (the same copy selling all day: the profit line the lower, 0.97 x 209,999 - 80,000)
+    pm = price(many, "x", None, now_ms=6 * D_)
+    assert pm["chance"] > 0.99 and abs(pm["bid"] - (0.97 * P.store_price(pm["sell"]) - 80_000)) < 1e-6
+    assert "under the 80,000 a unit of Equipment needs" in decide({"items": {"1": {key: many}}}, 1, st_, pm["bid"] + 1, "x", None, now_ms=6 * D_)[1]
     assert q["list"] == q["sell"] and q["new"] == 1.0
     assert price({"s": [r[:3] for r in g["s"]], "a": []}, "x", None)["N"] == 4   # (no times: each sale 1)
     # the owner's case: a +10 attack Work Gloves 9 days after its last sale, offered at 3M on a fair of 28.5M: still bought;
@@ -363,10 +369,10 @@ def self_check():
                 [29_999_999, "e", "05", 4]], "a": []}
     p = price(wg, "x", None, now_ms=216 * H_)
     n9 = 5 * 0.5 ** (9 / HALF_D)
-    assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - 5 / (5 + CHANCE_A)) < 1e-6
-    assert abs(p["bid"] - cap * p["sell"] * 5 / (5 + CHANCE_A)) < 1 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
+    assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - ch(5, p["fair_formula"])) < 1e-6
+    assert abs(p["bid"] - cap * p["sell"] * ch(5, p["fair_formula"])) < 1 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
     ok, why, _ = decide({"items": {"1": {key: wg}}}, 1, st_, 23_000_000, "x", None, now_ms=216 * H_)
-    assert not ok and why.startswith("over the bid") and f"chance {5 / (5 + CHANCE_A):.2f}" in why
+    assert not ok and why.startswith("over the bid") and f"chance {ch(5, p['fair_formula']):.2f}" in why
     # the cheapest other listing and the cheapest unsold copy as they are
     ts = {"s": [[100_000, "a", "01", 1 * D_], [100_000, "b", "02", 2 * D_], [100_000, "c", "03", 3 * D_]],
           "a": [[90_000, "r", "09"]], "w": [[80_000, "q", "08"]]}
@@ -389,7 +395,7 @@ def self_check():
     assert abs(p["blend"] - 100_000 ** w * qp ** (1 - w)) < 1e-3
     # the chance's N: the sales N 3 plus the quotes N 30 at a twentieth of a sale (owner, 2026-12-14); a day on with no
     # sale or quote, both held at their newest point's value (the fair's weight, s_w, fades both to now as before)
-    assert abs(p["chance"] - 4.5 / (4.5 + CHANCE_A)) < 1e-12 and abs(p["chance_n"] - 4.5) < 1e-12
+    assert abs(p["chance"] - ch(4.5, p["fair_formula"])) < 1e-12 and abs(p["chance_n"] - 4.5) < 1e-12
     later = price(fq, "x", None, now_ms=86_400_000)
     assert abs(later["chance"] - p["chance"]) < 1e-12 and abs(later["q_n"] - 15) < 1e-12 and abs(later["s_n"] - 1.5) < 1e-12
     assert abs(price(dict(fq, q=99_000), "x", None, now_ms=0)["fair"] - 99_000 / F.PREMIUM["equipment"]) < 1e-3
@@ -409,7 +415,7 @@ def self_check():
     assert round(price(busy, "x", None, now_ms=0)["s_med"]) == 250_000
     busy["s0"] = [[800_000, "c", f"1{i:02d}", 0] for i in range(100)]
     p = price(busy, "x", None, now_ms=0)
-    assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9 and abs(p["chance"] - 200 / (200 + CHANCE_A)) < 1e-12
+    assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9 and abs(p["chance"] - ch(200, p["fair_formula"])) < 1e-12
     assert round(price(busy, "x", None, now_ms=8 * 86_400_000)["s_med"]) == 800_000   # (8 quiet days: the same median)
     # step 2. The credible low (owner, 2026-12-10): the table's "cl" under the formula's fair is our list fair, the bid
     # on it; over the formula's fair, nothing changes
