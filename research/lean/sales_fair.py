@@ -493,7 +493,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         ln = lines.setdefault(k, {"f": [], "s": []})
         ln["f"].append([t, rnd(10 ** f), rnd(10 ** (f - sg)), rnd(10 ** (f + sg))])
         ln["s"].append([t, jd_ms(after), KIND.get(kind, kind), rnd(pe, 6), int(qty), int(bundle or 1), ch, rm,
-                        rnd(10 ** before, 6) if before is not None else None, "a" if assumed == 1 else ""])
+                        rnd(10 ** before, 6) if before is not None else None,
+                        # (a star or bullet slot is one set: never assumed, owner 2026-12-15 "nothing should be assumed")
+                        "a" if assumed == 1 and item // 10000 not in RECHARGE else ""])
         n += 1
         if n % LINES_HELD == 0:
             write_lines()

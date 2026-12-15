@@ -190,8 +190,8 @@ function drawChart(d) {
   const pin = (x, v, fill) => { const up = side(v) > 0, y = up ? M.t + 1 : M.t + ph - 1;   // a small triangle at the edge
     return `<path d="M${f1(x - 3.5)} ${f1(up ? y + 6 : y - 6)} L${f1(x)} ${f1(y)} L${f1(x + 3.5)} ${f1(up ? y + 6 : y - 6)} Z" fill="${fill}" opacity=".75"/>`; };
   const f1 = n => n.toFixed(1);
-  const edgeText = (fv, pe, n, mu, mg, inWin) => (fv == null ? "fair –" : `fair before it ${each(fv)} · ${pe < fv ? "below fair" : pe > fv ? "above fair" : "at fair"}`)
-    + (!inWin || S.noEdge ? "" : mu > 0 ? `<br>round trip: ${fmt(mu, 1)} of ${fmt(n)} matched ${pe < fv ? "as a buy" : `as a sell, earning ${signed(mg)}`}`
+  // (no "fair before it · below/above fair" line: owner, 2026-12-15, "i don't need to see ... if it was sold below or above fair")
+  const edgeText = (fv, pe, n, mu, mg, inWin) => (!inWin || S.noEdge ? "" : mu > 0 ? `<br>round trip: ${fmt(mu, 1)} of ${fmt(n)} matched ${pe < fv ? "as a buy" : `as a sell, earning ${signed(mg)}`}`
        : fv != null && pe !== fv ? "<br>not matched in a round trip" : "");
   marks = [];
   let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Price over time for ${esc(d.name)}">
@@ -239,8 +239,7 @@ function drawChart(d) {
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
   svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f" || k === "pf";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
-      html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}<br>
-      ${edgeText(fv, pe, n, mu, mg, t >= w0)}${copyNote(p.cf, p.cd, pe, t)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(v)}`});
+      html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}${edgeText(fv, pe, n, mu, mg, t >= w0)}${copyNote(p.cf, p.cd, pe, t)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(v)}`});
     if (side(v)) return pin(x, v, "var(--sale)");
     return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="0.9"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
@@ -301,7 +300,7 @@ function drawChart(d) {
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     crossy.setAttribute("y1", py); crossy.setAttribute("y2", py); crossy.setAttribute("visibility", "visible");
     tip.innerHTML = (best ? best.html + "<br>" : "") + `<b>${fmt(Math.round(priceAt(py)))}</b> <span class="h">at the cursor</span><br>`
-      + `<span class="h">${when(t)} · fair ${fp ? `${each(fp[1])}${fp[2] !== fp[3] ? ` (±1σ ${each(fp[2])}–${each(fp[3])})` : ""}` : "–"}</span>`;   // (no band: none shown)
+      + `<span class="h">${when(t)} · fair ${fp ? each(fp[1]) : "–"}</span>`;   // (no ±1σ: owner, 2026-12-15)
     const pp = payAt(d, t);
     if (pp) tip.innerHTML += `<br><span class="h">we'd pay ${pp[1] > 0 ? `up to <b style="color:var(--ink)">${each(pp[1])}</b>` : "nothing"}: ${payWhy(pp, d.payRule)}</span>`;
     tip.style.display = "block";

@@ -1833,7 +1833,9 @@ def listing(slot, position):
           "raw_price": f"{bundle} for {slot['price']} mesos (server data)", "name_checked": True,
           "price_checked": True, "item_id_checked": True, "stats": None, "stats_checked": None, "has_stats": False,
           # (what only the server's data has: schema.ensure explains each)
-          "listed_quantity": (None if slot["item_id"] // 10000 in RECHARGEABLE else
+          # (a star or bullet slot is one set, 1 put up, 0 or 1 left: exact; NULL before 2026-12-15 made every star sale
+          #  "quantity assumed": owner, "we have packet data. nothing should be assumed")
+          "listed_quantity": (1 if slot["item_id"] // 10000 in RECHARGEABLE else
                               slot["qty"] if slot["kind"] == 2 else slot["per"]),
           "serial": slot["serial"], "upgrades": slot["upgrades"], "expires_at": slot["expires_at"], "tag": slot["tag"],
           "pet_name": slot["pet_name"], "pet_level": slot["pet_level"]}

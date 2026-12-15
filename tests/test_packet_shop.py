@@ -123,8 +123,8 @@ check("what only the server's data has: equipment",
       {k: items[0][k] for k in ("listed_quantity", "serial", "upgrades", "expires_at", "tag")},
       {"listed_quantity": 1, "serial": "25e387eb5ab81e05", "upgrades": 0, "expires_at": None, "tag": "XiaoMeng"})
 check("... a scrolled copy: 7 upgrades", items[1]["upgrades"], 7)
-check("... a stack: put up 1323, stars: not known (one stack per slot)",
-      (items[2]["listed_quantity"], items[3]["listed_quantity"]), (1323, None))
+check("... a stack: put up 1323, stars: 1 (one set per slot: exact, owner 2026-12-15)",
+      (items[2]["listed_quantity"], items[3]["listed_quantity"]), (1323, 1))
 check("... a time-limited pet: its NX serial, end date, name and level",
       (items[4]["serial"], items[4]["expires_at"][:10], items[4]["pet_name"], items[4]["pet_level"]),
       ("0b3fcf0000000000", time.strftime("%Y-%m-%d", time.localtime(1796000000)), "Brown Puppy", 0))
