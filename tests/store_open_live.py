@@ -218,7 +218,7 @@ if not already_open:
     store.close_inventory(hwnd)
     _where = store.store_location()
     print(f"PLAN: {len(listings)} listings at the blended fair, cut once at each set-up after {store.pricing.CUT_EVERY_MIN} "
-          f"more minutes in our store, never under {store.pricing.LIST_FLOOR:.0%} of it, rounded down ("
+          f"more minutes in our store, rounded down ("
           + (f"channel {_where[0]} room {_where[1]}" if _where else "where the store stands isn't known") + ")", flush=True)
     for e in listings:
         _q = e.get("rule")

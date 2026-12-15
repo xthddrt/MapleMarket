@@ -35,9 +35,9 @@ checks.append(("a cut: 6% x 250k / (fair + 250k): 4.3% at 100,000, 2% at 500,000
                [round(100 * P.list_cut(f), 2) for f in (100_000, 500_000, 1_000_000, 5_000_000)], [4.29, 2.0, 1.2, 0.29]))
 checks.append(("the price after 0 to 3 cuts of 500,000: 2% off the price each",
                [round(P.list_price(500_000, n)) for n in range(4)], [500_000, 490_000, 480_200, 470_596]))
-checks.append(("never under 70% of the blend, nor an NX piece's floor; a floor over the blend: the blend; no fair: nothing",
-               (P.list_price(500_000, 99), P.list_price(500_000, 99, 400_000), P.list_price(500_000, 3, 600_000), P.list_price(None, 2)),
-               (350_000, 400_000, 500_000, None)))
+checks.append(("no end to the cuts (233: no 70% floor) but an NX piece's floor; a floor over the blend: the blend; no fair: nothing",
+               (round(P.list_price(500_000, 99)), P.list_price(500_000, 99, 400_000), P.list_price(500_000, 3, 600_000), P.list_price(None, 2)),
+               (67_663, 400_000, 500_000, None)))
 checks.append(("cuts_due: none under 30 minutes in the store, one at 30; a relist every 20 minutes cuts at every other one; "
                "a night in one opening is one cut",
                [P.cuts_due(x) for x in ([0], [0, 29 / 60], [0, 0.5], [0, 1 / 3, 2 / 3, 1, 4 / 3], [0, 0.5, 1, 1.5], [0, 8])],
@@ -50,9 +50,12 @@ checks.append(("store_floor: NX's palette floor; a row from before the feed sent
                "another kind: none",
                [P.store_floor(r) for r in (nx, {"group": "NX", "fair": 80_000}, {"group": "NX", "fair": 80_000, "floor": None},
                                            {"group": "Scroll", "fair": 80_000, "floor": 5})], [90_000, 80_000, None, None]))
-checks.append(("could_list_at: the price at any number of cuts, nothing between, nothing over the blend or under its floor",
-               [P.could_list_at(500_000, p) for p in (499_999, 489_999, 480_999, 479_999, 349_999, 339_999, 494_999, 529_999)],
-               [True, True, False, True, True, False, False, False]))
+checks.append(("could_list_at: the price at any number of cuts, nothing between, nothing over the blend, far down too; a dear one's small cuts; NX's floor and nothing under it",
+               [P.could_list_at(500_000, p) for p in (499_999, 489_999, 480_999, 479_999, 349_999, P.store_price(P.list_price(500_000, 60)),
+                                                      494_999, 529_999)]
+               + [all(P.could_list_at(80_000_000, P.store_price(P.list_price(80_000_000, n))) for n in (0, 1, 7, 40, 400))]
+               + [P.could_list_at(90_000, p, 73_000) for p in (72_999, 71_999)],
+               [True, True, False, True, False, True, False, False, True, True, False]))
 
 # ---- the clocks
 buyer_report.listed_spans = lambda: ([[1, "A", 0, 4 * H], [1, "A", 5 * H, 8 * H], [2, "B", 0, 10 * H], [3, "C", 0, None]], 0)
@@ -122,8 +125,8 @@ half = lambda n: [(40 * k, 40 * k + 30) for k in range(n)]   # (n openings of 30
 checks.append(("never listed: the blend, whatever the buy side's fair (100,000) or list fair (95,000) is", plan([], old), {"S": (499_999, 0, 0.0)}))
 checks.append(("29 minutes in the store: still the blend; 30: one cut; 8 hours in one opening: one cut",
                [plan([(0, m)], old)["S"] for m in (29, 30, 480)], [(499_999, 0, 0.48), (489_999, 1, 0.5), (489_999, 1, 8.0)]))
-checks.append(("openings of 30 minutes: a cut at each set-up after one: 490,000, 480,200, 470,596, rounded down; then the 70% floor",
-               [plan(half(n), old)["S"][:2] for n in (1, 2, 3, 40)], [(489_999, 1), (479_999, 2), (469_999, 3), (349_999, 40)]))
+checks.append(("openings of 30 minutes: a cut at each set-up after one: 490,000, 480,200, 470,596, rounded down; then on, no 70% floor",
+               [plan(half(n), old)["S"][:2] for n in (1, 2, 3, 40)], [(489_999, 1), (479_999, 2), (469_999, 3), (P.store_price(P.list_price(500_000, 40)), 40)]))
 # (owner, 2026-12-15: "say you listed for 1.2 hours, then relist, you can't just cut double the cut amount as you haven't
 #  even given it a chance at one cut ... once it hits the next cut, you don't keep adding on to it until you reslist it at
 #  that cut")

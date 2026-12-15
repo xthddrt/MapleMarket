@@ -84,7 +84,7 @@ try:
     checks.append(("use of fair 50,000 or less 20% lower: the cheap scroll alone",
                    price([{"id": 1, "kind": "use", "fair_max": 50_000, "pct": 20}]),
                    {"Cheap Scroll": 31_999, "Dear Scroll": 399_999, "Red Hat": 499_999}))
-    checks.append(("equipment of fair 1M or less 40% lower: the hat at 300,000, under the timed cuts' 70% too (asked by hand); "
+    checks.append(("equipment of fair 1M or less 40% lower: the hat at 300,000, whatever the timed cuts (asked by hand); "
                    "an old \"down\" drop: at fair",
                    (price([{"id": 2, "kind": "equip", "fair_max": 1_000_000, "pct": 40}])["Red Hat"],
                     price([{"id": 2, "kind": "equip", "down": True}])["Red Hat"]), (299_999, 499_999)))

@@ -27,9 +27,9 @@ OUR STORE'S PRICE is one rule for every kind, and nothing else moves it (owner, 
 other listing price logic in terms of price adjustments. you just list at blended fair. and then use this to cut every
 30min"; OWNER_DECISIONS 227): store_fair(), the blend, for something's first CUT_EVERY_MIN minutes in our store; then a cut
 of list_cut() of its price at the first set-up after each further CUT_EVERY_MIN minutes there (cuts_due(): one cut a
-set-up, our store relisted by itself after CUT_EVERY_MIN minutes up: store_policy.timed_relist), never under LIST_FLOOR of
-the blend, nor an NX piece under the palette floor:
-list_price(), rounded down by store_price(). No other seller's offer is in it.
+set-up, our store relisted by itself after CUT_EVERY_MIN minutes up: store_policy.timed_relist), with no end to it (owner,
+2026-12-15: "there should be no 70% floor. you should just keep cutting"; OWNER_DECISIONS 233) but an NX piece's palette
+floor: list_price(), rounded down by store_price(). No other seller's offer is in it.
 
 "Another seller's offer" is one we would not buy ourselves: an offer at or under bargain(), cap x our list price (x the
 chance it sells), is a bargain, no price to go by (the credible low, the cheapest other offer; the buy line counts every
@@ -41,6 +41,8 @@ Standard library only: no game, no network.
 
     python pricing.py      its self-check
 """
+import math
+
 import fair_formula as F
 
 FEE = 0.03            # the market's fee on a sale
@@ -56,7 +58,6 @@ LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # step 3: 2.5% under an offer below 
 # parameter", 1,000,000 looked at first)
 CUT_EVERY_MIN = 30
 CUT_MOST, CUT_FAIR = 0.06, 250_000
-LIST_FLOOR = 0.70     # never under this x the blend
 BUY_LINE = 0.875      # the buy line: 12.5% under the lowest other offer (owner, 2026-12-10; OWNER_DECISIONS 176)
 NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
 NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
@@ -239,11 +240,11 @@ def cuts_due(stood):
 
 
 def list_price(fair_, cuts, floor=None):
-    """What our store lists something of this blend at after so many cuts (before rounding): never under LIST_FLOOR of it,
-    nor under floor (store_floor)."""
+    """What our store lists something of this blend at after so many cuts (before rounding): each cut is off the price the
+    one before it left, never under floor (store_floor), else with no end (OWNER_DECISIONS 233)."""
     if not fair_ or fair_ <= 0:
         return fair_
-    return max(fair_ * (1 - list_cut(fair_)) ** cuts, LIST_FLOOR * fair_, min(floor or 0.0, fair_))
+    return max(fair_ * (1 - list_cut(fair_)) ** cuts, min(floor or 0.0, fair_))
 
 
 def low_of(lows):
@@ -256,15 +257,11 @@ def low_of(lows):
 def could_list_at(fair_, price, floor=None):
     """True when a store row at this price can be our listing of something of this blend: the price at some number of cuts
     (list_price). For telling items of one cut-short name apart."""
-    n = 0
-    while fair_ and price:
-        p = list_price(fair_, n, floor)
-        if price == store_price(p):
-            return True
-        if p <= max(LIST_FLOOR * fair_, floor or 0.0) or store_price(p) < price:
-            return False
-        n += 1
-    return False
+    if not fair_ or not price or price > fair_:
+        return False
+    cuts = lambda p: math.log(min(1.0, p / fair_)) / math.log(1 - list_cut(fair_))   # noqa: E731
+    top = price + 10 ** max(len(str(int(price))) - 3, 0)   # (store_price rounds down by under this)
+    return any(price == store_price(list_price(fair_, n, floor)) for n in range(int(cuts(top)), int(cuts(price)) + 2))
 
 
 def store_price(p):
@@ -434,11 +431,11 @@ def self_check():
     assert cut("Etc", 1_000_000, 960_000)[0] == 960_000 and cut("Equipment", 1_000_000, 1)[0] == 950_000
     assert cut("Stars", 1_000_000, None)[0] == 1_000_000 and cut("NX", 85_524, 65_000)[0] == 85_524 and cut("Use", 0, 5)[1] == "no fair"
     assert low_of({"30": [5, 1], "60": [4, 2]}) == 4 and low_of({"30": [5, 1], "60": None}) is None and low_of(None) is None
-    # the store's price: the blend, then 6% x 250k / (blend + 250k) off a cut; never under 70% of it, nor an NX piece's floor
+    # the store's price: the blend, then 6% x 250k / (blend + 250k) off a cut, with no end but an NX piece's floor
     assert store_fair({"fair": 100_000, "blend": 120_000}) == 120_000 and store_fair({"fair": 100_000}) == 100_000 and store_fair({}) is None
     assert abs(list_cut(100_000) - 0.0428571) < 1e-6 and list_cut(250_000) == 0.03 and abs(list_cut(1_000_000) - 0.012) < 1e-12
     assert list_price(250_000, 0) == 250_000 and list_price(250_000, 1) == 242_500 and abs(list_price(250_000, 2) - 235_225) < 1e-6
-    assert list_price(100_000, 50) == 70_000 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
+    assert abs(list_price(100_000, 50) - 11_190) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
     assert list_price(None, 3) is None and list_price(0, 3) == 0
     assert [cuts_due(x) for x in ([0], [0, 0.49], [0, 0.5], [0, 0.4, 0.8, 1.2, 1.3], [0, 7.0], [0, 0.6, 1.1, 1.5, 1.7])] == [0, 0, 1, 2, 1, 3]
     assert [cuts_due(x) for x in ([0, 1.2], [0, 1.2, 1.6], [0, 1.2, 1.7], [9.0])] == [1, 1, 2, 1]   # (the timer from 0 at each cut)
@@ -446,7 +443,7 @@ def self_check():
     assert store_fair(nx) == 90_000 and store_floor(nx) == 90_000 and store_floor(dict(nx, floor=73_000)) == 73_000
     assert store_floor(dict(nx, floor=None)) is None and store_floor({"group": "Scroll", "fair": 5, "floor": 4}) is None
     assert all(could_list_at(500_000, store_price(list_price(500_000, n))) for n in range(40)) and not could_list_at(500_000, 529_999)
-    assert not could_list_at(500_000, 486_999) and not could_list_at(500_000, 348_999) and not could_list_at(None, 5) and not could_list_at(5, None)
+    assert not could_list_at(500_000, 486_999) and not could_list_at(500_000, 349_999) and could_list_at(500_000, store_price(list_price(500_000, 90))) and not could_list_at(None, 5) and not could_list_at(5, None)
     assert could_list_at(90_000, 72_999, 73_000) and not could_list_at(90_000, store_price(70_000), 73_000)
     # the chance: N x fair / (N x fair + the bar), N the sales N + the quotes N / 20: a half at the bar's mesos a day
     assert abs(chance(1, 20, CHANCE_BAR / 2) - 0.5) < 1e-12 and abs(chance(3, 0, 1_000_000) - 3e6 / (3e6 + CHANCE_BAR)) < 1e-12

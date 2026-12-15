@@ -2618,3 +2618,11 @@ this file behind the live code); each cites the commit that carries the owner's 
        its PC (229) too, from its last beat. Then, or when the other is past its logout: buyer and seller, as before.
      - The seller left alone buys and sells at once, as before. Orders still go only to an account with a beat in 60 s.
      - The server alone: no change in the runners.
+
+233. **The store's timed cuts have no floor (2026-12-15 ~05:40 CST, HOME-2; changes 227).** Owner: "i think there should be no
+     70% floor. you should just keep cutting". pricing.LIST_FLOOR is gone: each cut is off the price the one before it left,
+     for as long as the thing stands unsold (the 7th cut of a 50,000 item, the 11th of a 183,000 one went under 70%). An NX
+     piece is still never under its palette floor. It can be listed under what we paid, as it could before.
+     - Last week's three stores replayed with a relist every 30 minutes (230): 91.2M with the floor, 90.8M without, 994 and
+       1,014 sales, 7.4% and 9.1% of them at a loss: about even.
+     - The runners alone: the server doesn't ask it.
