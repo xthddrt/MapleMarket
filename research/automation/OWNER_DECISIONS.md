@@ -2523,7 +2523,12 @@ this file behind the live code); each cites the commit that carries the owner's 
        an NX piece under its palette floor (the feed's new "floor"; a feed without it: NX isn't cut). Every kind alike, NX
        too (until now never cut, 195).
      - pricing.cuts_due: one cut at the first set-up after 30 more minutes in the store. No store is closed for it
-       ("dont force a store reopen"), so a long opening is one cut.
+       ("dont force a store reopen"). Never two cuts at one relist (owner, same day: "you can't have more than 1 cut per
+       relist. so say you listed for 1.2 hours, then relist, you can't just cut double the cut amount as you haven't even
+       given it a chance at one cut", "once it hits the next cut, you don't keep adding on to it until you reslist it at
+       that cut"): the timer stops at 30 minutes and starts again from 0 at the relist that takes the cut. Only a set-up
+       that listed it by this rule counts (store.cut_openings: the price log's "cuts"), so what stood for days under the
+       old rules starts at one cut at most when this goes live, not ten. On the week's 9,061 relists: never over one.
      - The clock: for equipment the copy's own, from its buy, over the openings it was listed in itself (the price log's
        serial, from now on; its stats on older lines): until now by the item, other copies' hours in it. For anything else
        from the buy of the oldest unit held, stored ones too, or its last sale in our store, the later: a stack that sells

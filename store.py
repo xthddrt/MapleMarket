@@ -724,13 +724,22 @@ def copy_openings(openings, rows_of, item_id, copy):
     return [(f, t) for f, t in openings if not rows(f) or any(map(is_it, rows(f)))]
 
 
-def time_stood(openings, since):
-    """The hours something had stood in our store at each of these openings, and last at the set-up planned now
-    (pricing.cuts_due's): openings [(from, to)] (epoch s), since its clock's start (None: all of them)."""
+def cut_openings(rows_of, item_id):
+    """When the openings began whose set-up listed this item by the timed cuts (its row has "cuts", note_list_rule). Only a
+    cut it was really listed at counts (pricing.cuts_due): an opening from before the rule, or with no record of the item,
+    adds its time and no cut, so what stood for days when the rule came starts one cut down at most, not ten."""
+    return {f for f, rows in rows_of.items() if any(r.get("item_id") == item_id and r.get("cuts") is not None for r in rows)}
+
+
+def time_stood(openings, since, by_cuts):
+    """The hours something had stood in our store at each of these openings that went by the timed cuts (by_cuts:
+    cut_openings), and last at the set-up planned now (pricing.cuts_due's): openings [(from, to)] (epoch s), since its
+    clock's start (None: all of them)."""
     since, total, out = since or 0, 0.0, []
     for f, t in sorted(openings):
         if t > since:
-            out.append(total)
+            if f in by_cuts:
+                out.append(total)
             total += (t - max(f, since)) / 3600
     return out + [total]
 
@@ -1171,7 +1180,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
     the buyer's average cost where it bought it; an Equip tab's piece by its own copy's blend (equip_fair). THE PRICE is
     pricing.py's one rule, the same for every kind: the blend, then a cut at the first set-up after every
-    pricing.CUT_EVERY_MIN minutes it has stood in our store unsold (pricing.list_price, cuts_due; OWNER_DECISIONS 227),
+    pricing.CUT_EVERY_MIN minutes it has stood in our store unsold, never two at once (pricing.list_price, cuts_due; OWNER_DECISIONS 227),
     rounded down (sell_price); no store is closed for it (owner, 2026-12-15: "dont force a store reopen"); even below cost
     (owner, 2026-10-12: "you sell at what will sell. if it is loss you take it, take the capital and keep going"). Its
     clock runs from the copy's own buy for equipment; for anything else from the buy of the oldest unit held or its last
@@ -1234,7 +1243,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
     lot = store_policy.lot_costs(held, buys)
     ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
     spans = listed_spans()   # (when each item stood in our store: a listing's clock, time_stood)
-    rows_of = opening_rows(spans, set_ups()) if spans and inventory.get("equip") else {}   # (which copy stood when)
+    rows_of = opening_rows(spans, set_ups()) if spans else {}   # (which copy stood when, and at which cut)
     stock = dict(held)   # (the clock of everything but equipment runs from its oldest held unit's buy, stored ones too)
     try:
         import storage
@@ -1266,7 +1275,8 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                 own = copy_buy.get(equip_feed.serial_key((s.get("copy") or {}).get("serial"))) or (None, None)
                 paid, got_at = own[0] or lot.get(iid) or None, own[1] or bought_at.get(iid)
                 fair_copy = equip_fair(iid, s.get("copy"), ours)
-                stood = time_stood(copy_openings(spans.get(iid, ()), rows_of, iid, s.get("copy")), got_at)
+                stood = time_stood(copy_openings(spans.get(iid, ()), rows_of, iid, s.get("copy")), got_at,
+                                   cut_openings(rows_of, iid))
                 npc = npc_sell(tab, iid, s.get("copy"))
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (bought to sell there)" if npc else
@@ -1275,7 +1285,8 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                 blend, floor = fair_copy, None
             else:
                 row = feed.get(iid)
-                stood = time_stood(spans.get(iid, ()), max(since.get(iid) or 0, last_sale.get(iid) or 0))
+                stood = time_stood(spans.get(iid, ()), max(since.get(iid) or 0, last_sale.get(iid) or 0),
+                                   cut_openings(rows_of, iid))
                 blend, floor = pricing.store_fair(row or {}), pricing.store_floor(row or {})
                 npc = npc_sell(tab, iid)
                 if npc and (row is None or trade_items.not_traded(iid)):   # (no market price, or not traded: sold there)

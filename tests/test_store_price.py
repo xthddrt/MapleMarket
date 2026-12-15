@@ -59,8 +59,11 @@ buyer_report.listed_spans = lambda: ([[1, "A", 0, 4 * H], [1, "A", 5 * H, 8 * H]
 spans = store.listed_spans()
 checks.append(("the spans by item, each (from, to); one with no end left out", spans, {1: [(0, 4 * H), (5 * H, 8 * H)], 2: [(0, 10 * H)]}))
 checks.append(("time_stood: the hours stood at each opening, and now; only since the clock's start; never listed: 0",
-               (store.time_stood(spans[1], None), store.time_stood(spans[1], 3 * H), store.time_stood(spans[2], 11 * H), store.time_stood((), None)),
+               (store.time_stood(spans[1], None, {0, 5 * H}), store.time_stood(spans[1], 3 * H, {0, 5 * H}),
+                store.time_stood(spans[2], 11 * H, {0}), store.time_stood((), None, set())),
                ([0.0, 4.0, 7.0], [0.0, 1.0, 4.0], [0.0], [0.0])))
+checks.append(("... an opening that didn't go by the timed cuts adds its time and no set-up of its own",
+               (store.time_stood(spans[1], None, {5 * H}), store.time_stood(spans[1], None, set())), ([4.0, 7.0], [7.0])))
 buyer_report.listed_spans = lambda: 1 / 0
 checks.append(("logs unreadable: no spans", store.listed_spans(), {}))
 
@@ -97,8 +100,19 @@ USE = {"use": [{"slot": 0, "name": "S", "count": 10, "item_id": SCROLL, "why": "
 DECO = {"deco": [{"slot": 0, "name": "N", "count": 1, "item_id": NXP, "why": "ok"}]}
 
 
-def plan(openings, buys, inv=USE, fd=feed):
-    """{name: (price, cuts, hours stood)} after these openings [(from, to)] (minutes after T0) of every item."""
+def record(*ups):
+    """The store's record: (minute, its rows [{...}])."""
+    os.makedirs(os.path.dirname(store.LIST_RULE_LOG), exist_ok=True)
+    with open(store.LIST_RULE_LOG, "w", encoding="utf-8") as f:
+        f.write("".join(json.dumps({"at": T0 + t * M, "rows": rows}) + "\n" for t, rows in ups))
+
+
+def plan(openings, buys, inv=USE, fd=feed, ruled=True):
+    """{name: (price, cuts, hours stood)} after these openings [(from, to)] (minutes after T0) of every item; ruled: the
+    record has each opening's set-up, a minute before it, listing the scroll and the NX piece by the timed cuts (False:
+    the record as it is)."""
+    if ruled:
+        record(*((a - 1, [{"item_id": i, "cuts": 0} for i in (SCROLL, NXP)]) for a, _ in openings))
     buyer_report.listed_spans = lambda: ([[i, "x", T0 + a * M, T0 + b * M] for a, b in openings for i in (SCROLL, NXP, HAT)], 0)
     return {e["name"]: (e["price"], e["rule"]["cuts"], e["listed_h"]) for e in store.plan(inv, fd, buys)[0]}
 
@@ -110,6 +124,18 @@ checks.append(("29 minutes in the store: still the blend; 30: one cut; 8 hours i
                [plan([(0, m)], old)["S"] for m in (29, 30, 480)], [(499_999, 0, 0.48), (489_999, 1, 0.5), (489_999, 1, 8.0)]))
 checks.append(("openings of 30 minutes: a cut at each set-up after one: 490,000, 480,200, 470,596, rounded down; then the 70% floor",
                [plan(half(n), old)["S"][:2] for n in (1, 2, 3, 40)], [(489_999, 1), (479_999, 2), (469_999, 3), (349_999, 40)]))
+# (owner, 2026-12-15: "say you listed for 1.2 hours, then relist, you can't just cut double the cut amount as you haven't
+#  even given it a chance at one cut ... once it hits the next cut, you don't keep adding on to it until you reslist it at
+#  that cut")
+checks.append(("1.2 hours, then a relist: one cut, not two; 25 more minutes: the same price (the timer from 0 at that relist, "
+               "nothing carried over); 5 more: the second cut",
+               [plan(o, old)["S"][:2] for o in ([(0, 72)], [(0, 72), (80, 105)], [(0, 72), (80, 105), (110, 115)])],
+               [(489_999, 1), (489_999, 1), (479_999, 2)]))
+record(*((40 * k - 1, [{"item_id": SCROLL, "key": str(SCROLL), "price": 450_000}]) for k in range(10)))
+_before = plan(half(10), old, ruled=False)["S"]
+record(*((40 * k - 1, [{"item_id": SCROLL, **({"cuts": 1} if k == 10 else {})}]) for k in range(11)))
+checks.append(("ten openings from before the rule (rows without \"cuts\"): the first relist by it takes one cut, not ten; the "
+               "next one the second", (_before, plan(half(11), old, ruled=False)["S"]), ((489_999, 1, 5.0), (479_999, 2, 5.5))))
 checks.append(("the time between stores isn't counted", plan([(0, 20), (300, 305)], old), {"S": (499_999, 0, 0.42)}))
 checks.append(("more of it bought: the clock runs on; only the new ones held: it starts at their buy",
                (plan(half(2), [B(SCROLL, 10, 0), B(SCROLL, 4, 60)])["S"], plan(half(2), [B(SCROLL, 10, 0), B(SCROLL, 10, 60)])["S"]),
@@ -138,31 +164,26 @@ A_, B_, C_ = "aaaaaaaaaa000000", "bbbbbbbbbb000000", "cccccccccc000000"
 hats = {"equip": [{"slot": k, "name": f"Hat {s[0]}", "count": 1, "item_id": HAT, "why": "ok", "copy": {"serial": s, "ck": ck}}
                   for k, (s, ck) in enumerate(((A_, "x"), (B_, "x"), (C_, "y")))]}
 hb = [B(HAT, 1, 0, serial=A_), B(HAT, 1, 45, serial=B_)]
-checks.append(("no record of the set-ups: each copy from its own buy (minutes 0 and 45), the one with no buy of its own from "
-               "the item's latest",
-               plan(half(3), hb, hats), {"Hat a": (469_999, 3, 1.5), "Hat b": (489_999, 1, 0.92), "Hat c": (489_999, 1, 0.92)}))
+checks.append(("no record of the copies in the set-ups: each copy's time from its own buy (minutes 0 and 45), the one with no "
+               "buy of its own from the item's latest; one cut at most",
+               plan(half(3), hb, hats), {"Hat a": (489_999, 1, 1.5), "Hat b": (489_999, 1, 0.92), "Hat c": (489_999, 1, 0.92)}))
 
 
-def record(*ups):
-    """The store's record: (minute, its Hat rows [{...}])."""
-    os.makedirs(os.path.dirname(store.LIST_RULE_LOG), exist_ok=True)
-    with open(store.LIST_RULE_LOG, "w", encoding="utf-8") as f:
-        f.write("".join(json.dumps({"at": T0 + t * M, "rows": rows}) + "\n" for t, rows in ups))
-
-
-sr_ = lambda s, ck="x": {"item_id": HAT, "serial": s, "key": f"{HAT}|{ck}", "price": 499_999}   # noqa: E731
+sr_ = lambda s, ck="x": {"item_id": HAT, "serial": s, "key": f"{HAT}|{ck}", "price": 499_999, "cuts": 0}   # noqa: E731
 old_ = lambda ck: {"item_id": HAT, "key": f"{HAT}|{ck}", "price": 499_999}   # noqa: E731
 every = [B(HAT, 1, 0, serial=s) for s in (A_, B_, C_)]
 record((-2, [sr_(A_)]), (38, [sr_(A_), sr_(B_)]), (78, [sr_(B_)]))
 checks.append(("by the record: a listed in the 1st and 2nd openings, b in the 2nd and 3rd, c in none",
-               {k: v[1:] for k, v in plan(half(3), every, hats).items()}, {"Hat a": (2, 1.0), "Hat b": (2, 1.0), "Hat c": (0, 0.0)}))
+               {k: v[1:] for k, v in plan(half(3), every, hats, ruled=False).items()}, {"Hat a": (2, 1.0), "Hat b": (2, 1.0), "Hat c": (0, 0.0)}))
 record((-2, [old_("x")]), (38, [old_("y")]), (78, [{"item_id": SCROLL, "key": str(SCROLL)}]))
-checks.append(("rows from before the serial was kept: by the copy's stats (a and b alike); a set-up that didn't name the item counts",
-               {k: v[1:] for k, v in plan(half(3), every, hats).items()}, {"Hat a": (2, 1.0), "Hat b": (2, 1.0), "Hat c": (2, 1.0)}))
+checks.append(("rows from before the serial and the cuts were kept: the time by the copy's stats (a and b alike), a set-up that "
+               "didn't name the item too; one cut",
+               {k: v[1:] for k, v in plan(half(3), every, hats, ruled=False).items()},
+               {"Hat a": (1, 1.0), "Hat b": (1, 1.0), "Hat c": (1, 1.0)}))
 record((-20, [sr_(C_)]), (38, [sr_(C_)]), (39.5, [sr_(A_)]))
 checks.append(("a set-up over 15 minutes before an opening isn't its (the opening counts for every copy); a store filled again: "
                "both set-ups' rows",
-               {k: v[1] for k, v in plan(half(2), every, hats).items()}, {"Hat a": 2, "Hat b": 1, "Hat c": 2}))
+               {k: v[1] for k, v in plan(half(2), every, hats, ruled=False).items()}, {"Hat a": 2, "Hat b": 1, "Hat c": 2}))
 os.remove(store.LIST_RULE_LOG)
 
 # ---- the set-up's record, read back

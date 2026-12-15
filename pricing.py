@@ -225,9 +225,11 @@ def list_cut(fair_):
 
 
 def cuts_due(stood):
-    """How many cuts are due at a set-up. stood: the hours something had stood in our store at each set-up that listed it
-    since its clock began (the first: 0), and last at this one. One cut at each set-up CUT_EVERY_MIN minutes or more of
-    standing after the last cut (or the start): a long night in one opening is one cut, not many."""
+    """How many cuts are due at a set-up. stood: the hours something had stood in our store at each set-up that listed it by
+    this rule since its clock began, and last at this one. Never more than one cut a relist (owner, 2026-12-15: "you can't
+    have more than 1 cut per relist ... the cut count timer adds as you list it. but once it hits the next cut, you don't
+    keep adding on to it until you reslist it at that cut"): the timer stops at CUT_EVERY_MIN minutes, the set-up that takes
+    the cut starts it again from 0. 1.2 hours in one opening is one cut, and so is a night."""
     n, last = 0, 0.0
     for h in stood:
         if (h - last) * 60 >= CUT_EVERY_MIN - 1e-6:
@@ -438,6 +440,7 @@ def self_check():
     assert list_price(100_000, 50) == 70_000 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
     assert list_price(None, 3) is None and list_price(0, 3) == 0
     assert [cuts_due(x) for x in ([0], [0, 0.49], [0, 0.5], [0, 0.4, 0.8, 1.2, 1.3], [0, 7.0], [0, 0.6, 1.1, 1.5, 1.7])] == [0, 0, 1, 2, 1, 3]
+    assert [cuts_due(x) for x in ([0, 1.2], [0, 1.2, 1.6], [0, 1.2, 1.7], [9.0])] == [1, 1, 2, 1]   # (the timer from 0 at each cut)
     nx = {"group": "NX", "fair": 90_000, "blend": 80_000}
     assert store_fair(nx) == 90_000 and store_floor(nx) == 90_000 and store_floor(dict(nx, floor=73_000)) == 73_000
     assert store_floor(dict(nx, floor=None)) is None and store_floor({"group": "Scroll", "fair": 5, "floor": 4}) is None
