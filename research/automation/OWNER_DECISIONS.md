@@ -3002,3 +3002,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        no-order it would have refused (lows "why"). Owner: "is that min 5 identical sales rule?": it was the 5 sales of
        the item (all 13 no-orders of 24 h, new Christmas NX); the identical one is equipment's, 3.
      - A refused row stays there even when today's minimums would hide it from Trades (buyers.rule_skips).
+
+262. **The green line puts a late sale at its own date (2026-12-16 ~20:10 UTC, HOME-2).** Owner, on the Ink-and-Wash Painting Name Tag
+     Ring's dip: "why was there a dip. and is that justified"; then "yes push and implement and deploy this. i want our sales
+     to be accurate in when its put in".
+     - 255 put 3,290 old sales of our stores in at once at 13:21 UTC. The buy rule (sales_fair.add_sale) has them at their own
+       times; the line's replay (buy_level.Group) put each last, as if just sold: the ring's line fell to 6.79M, then 4.77M,
+       beside a real bid of 7.5-7.6M. Of 525 traded items' lines 158 moved over 3% then, 73 were still off six hours later.
+     - Group puts a sale or quote at its own time now. The lines of every item our ledgers' sales came into are worked out
+       again once, from 13:21 UTC on (level_store.LATE); the points before it stay as drawn.
+     - A sale at a price we'd have paid ourselves still counts (tested on 227,193 sales of 554 items, the sales median alone:
+       the next sale missed by 9.55% as now, 11.84% never counting them, 9.51% only once a second follows). Not changed.

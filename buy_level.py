@@ -117,7 +117,10 @@ class Group:
                 del self.s[i]
                 self.n -= 1
                 break
-        self.s.append([math.log10(price), price, seller, serial, t, slot])
+        i = len(self.s)
+        while i and self.s[i - 1][4] > t:   # (at its own time, as sales_fair.add_sale: our ledger's come in late, own_sales.py)
+            i -= 1
+        self.s.insert(i, [math.log10(price), price, seller, serial, t, slot])
         del self.s[:-F.keep(F.SALES)]
         self.n += 1
         self.v += 1
@@ -128,7 +131,10 @@ class Group:
         if F.over_cap(lp, self.S()):
             return
         self.v += 1
-        self.q.append([t, rid, lp])
+        i = len(self.q)
+        while i and self.q[i - 1][0] > t:
+            i -= 1
+        self.q.insert(i, [t, rid, lp])
         del self.q[:-F.keep(F.QUOTES)]
         self.nq, self.nqt = F.add_n(self.nq, self.nqt, t)
         self._q = None

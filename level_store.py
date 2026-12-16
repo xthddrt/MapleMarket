@@ -43,6 +43,10 @@ FLOOR = "floor"    # the key of the NX pieces' least fair (the palette coupon's 
 NEW_MOST = 300     # points in a line's newest part before they join the older ones
 STATE = "1"        # the replay state's shape (buy_level.Item, Copy): another one is worked out again from the first sale, the
 #                    points drawn so far staying as they are
+# Once (meta "late"): the lines of every item our ledgers' old sales came into on 2026-12-16 at 07:21 CST (own_sales.py, 3,290
+# at once), worked out again from there on: each had been put last, as if just sold, and not at its own time, so an old price
+# bent the line (the name tag ring's, 4.8M for 7.5M). The points before it stay.
+LATE = 1797427260000
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = ("pricing.py", "equip_feed.py", "fair_formula.py", "low_offers.py", "trade_items.py", "buy_level.py")
 SCHEMA = """CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -442,8 +446,9 @@ def whole(db, s, ops, items, t, ck, until, floor, ps, pl, top, keep=None):
     m = Floor(t["info"]) if floor is FLOOR else B.Copy(t["info"], ck) if ck is not None else B.Item(t["info"], floor)
     key = FLOOR if floor is FLOOR else key_of(t["iid"], ck)
     pts, at = B.replay(m, ev, until)
-    if keep:
-        pts = keep[0] + [p for p in pts if p[0] > keep[1]]
+    if keep:   # (the level in force when they end, where it is another one, is a point of its own)
+        then = [p for p in pts if p[0] <= keep[1]][-1:] if keep[0] else []
+        pts = keep[0] + [[keep[1] + 1, *p[1:]] for p in then if p[1:3] != keep[0][-1][1:3]] + [p for p in pts if p[0] > keep[1]]
         s.execute("DELETE FROM old WHERE key = ?", (key,))
     put(s, key, t["iid"], m, at, pts[:-1], pts[-1:], *top, od, until)
 
@@ -488,8 +493,9 @@ def floor_of(db, s, ops, items, until, new=None):
     return lambda u: pts[max(0, bisect.bisect_right(ts, u) - 1)][1] if ts else None
 
 
-def make_item(db, s, ops, items, iid, until, floor, only=None):
-    """Every line of an item we buy that has none yet, from its first sale (only: that copy's); returns how many."""
+def make_item(db, s, ops, items, iid, until, floor, only=None, keep=None):
+    """Every line of an item we buy that has none yet, from its first sale (only: that copy's); returns how many. keep: {key:
+    (the points drawn already, until when)}, whole's."""
     t = items.get(iid)
     if t is None or t["never"]:
         return 0
@@ -506,7 +512,7 @@ def make_item(db, s, ops, items, iid, until, floor, only=None):
         if pl is None:
             pl = rows_of(db, s, "li", t["name"], t["ids"], 0, top[0])
             by = split(ps, pl) if t["equip"] and only is None else None
-        whole(db, s, ops, items, t, ck, until, floor if t["piece"] else None, *(by(ck) if by else (ps, pl)), top)
+        whole(db, s, ops, items, t, ck, until, floor if t["piece"] else None, *(by(ck) if by else (ps, pl)), top, (keep or {}).get(key))
         s.execute("DELETE FROM few WHERE key = ?", (key,))
         n += 1
     return n
@@ -564,6 +570,39 @@ def split(ps, pl):
 
 
 # ---------- the update ----------
+def late(db, s, ops, items, rest, log=print):
+    """LATE's repair, an item at a time (meta "late": those still to do, so a stop goes on where it was)."""
+    todo = meta(s, "late")
+    if todo is None:
+        ids = {int(i) for (i,) in db.execute("SELECT DISTINCT l.item_id FROM scans c CROSS JOIN listings l ON l.scan_id = c.id WHERE c.source = 'own'") if i}
+        if B.COUPON in ids:   # (the NX pieces' least fair, no line of a page: the whole of it)
+            s.execute("DELETE FROM at WHERE key = ?", (FLOOR,))
+            s.execute("DELETE FROM old WHERE key = ?", (FLOOR,))
+        have = {i for (i,) in s.execute("SELECT DISTINCT item FROM at WHERE key != ?", (FLOOR,))}
+        todo = sorted(i for i in have if not (items.get(i) or {"never": True})["never"] and ids & items.get(i)["ids"])
+        set_meta(s, "late", todo)
+    if not todo:
+        return
+    t0, n, k, floor = time.time(), 0, len(todo), floor_of(db, s, ops, items, int(time.time() * 1000))
+    while todo:
+        t1, iid = time.time(), todo.pop()
+        s.execute("BEGIN IMMEDIATE")
+        try:
+            was = s.execute("SELECT * FROM at WHERE item = ? AND key != ?", (iid, FLOOR)).fetchall()
+            keep = {r[0]: ([p for p in points(s, r[0]) if p[0] < LATE], LATE - 1) for r in was}
+            s.executemany("DELETE FROM at WHERE key = ?", [r[:1] for r in was])
+            n += make_item(db, s, ops, items, iid, int(time.time() * 1000), floor, keep=keep)
+            s.executemany("INSERT OR IGNORE INTO at VALUES (?, ?, ?, ?, ?, ?, ?)", was)   # (one not made again: as it was)
+            set_meta(s, "late", todo)
+            s.execute("COMMIT")
+        except Exception as e:   # noqa: BLE001  (one item's: its lines stay as they were)
+            s.execute("ROLLBACK")
+            set_meta(s, "late", todo)
+            log(f"{iid}: not worked out again: {type(e).__name__}: {e}")
+        time.sleep(rest * (time.time() - t1))
+    log(f"our ledgers' old sales at their own time: {n:,} lines of {k:,} items worked out again in {time.time() - t0:.0f} s")
+
+
 def make(db, s, ops, items, rest, log=print):
     """Every line there is, once (meta "todo": the items still to do, so a stop goes on where it was)."""
     todo = meta(s, "todo")
@@ -572,7 +611,7 @@ def make(db, s, ops, items, rest, log=print):
         ids = {i for (i,) in s.execute("SELECT DISTINCT item FROM sa")} | {int(i) for (i,) in db.execute("SELECT DISTINCT item_id FROM sales WHERE id > ?", (meta(s, "sa", 0),)) if i}
         size = dict(s.execute("SELECT item, SUM(LENGTH(b)) FROM li GROUP BY item"))
         todo = sorted((i for i in ids if not (items.get(i) or {"never": True})["never"]), key=lambda i: size.get(i, 0))
-        for k, v in (("b_li", li), ("b_sa", sa), ("b_od", last_order(ops)), ("b_ref", sale_ref(db, sa)), ("todo_all", len(todo)), ("todo", todo)):
+        for k, v in (("b_li", li), ("b_sa", sa), ("b_od", last_order(ops)), ("b_ref", sale_ref(db, sa)), ("todo_all", len(todo)), ("todo", todo), ("late", [])):
             set_meta(s, k, v)
         log(f"{len(todo):,} items to work out from their first sale")
     floor, n, t0 = floor_of(db, s, ops, items, int(time.time() * 1000)) if todo else None, 0, time.time()
@@ -666,6 +705,7 @@ def update(db, s, st, ops, rows, rest=0.0, log=print, again=False):
         s.execute("ROLLBACK")
         raise
     fill(db, s, rest, log)
+    late(db, s, ops, items, rest, log)
 
 
 # ---------- for the pages ----------

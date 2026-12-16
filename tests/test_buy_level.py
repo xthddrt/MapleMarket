@@ -228,6 +228,47 @@ for x in ("sales", "listings", "scans"):
 db.execute("DELETE FROM game_items WHERE item_id IN (?, ?)", (CAT, CAT2))
 db.commit()
 
+# sales that come in late (our ledgers', own_sales.py): each counts at its own time, not as the newest; and the lines they had
+# bent before that (level_store.LATE): worked out again from then on, the points before it staying
+LAST = n[0]
+for i in range(3):
+    scan(39.5 - i / 10, f"o{i}", SCROLL, 400_000, 1)
+db.execute("UPDATE scans SET source = 'own' WHERE id > ?", (LAST,))
+db.commit()
+for x in ("late.db", "bent.db"):
+    S.execute("VACUUM INTO ?", (os.path.join(TMP, x),))
+U, G, V = (level_store.open_store(os.path.join(TMP, x)) for x in ("whole.db", "late.db", "bent.db"))
+for x in (G, V):   # (kept as "other" by the check above: gone on with from here, not made whole)
+    x.execute("UPDATE lv SET shape = ?", (level_store.STATE,))
+drawn = level_store.points(S, str(SCROLL))
+refreshed(U, -1)                                                         # (an hour on; made whole: every sale in time order)
+refreshed(G, -1)
+now_ = lambda s: level_store.points(s, str(SCROLL))[-1]   # noqa: E731
+checks.append(("old sales that come in late count at their own time: the line as made whole", (near(now_(G)[1], now_(U)[1]), now_(U)[1] > 600_000), (True, True)))
+right = buy_level.Group.sale
+
+
+def last(self, t, price, seller, serial, slot=None):
+    """Group.sale as it was: a late sale put last."""
+    right(self, t, price, seller, serial, slot)
+    self.s.append(self.s.pop(next(i for i, r in enumerate(self.s) if r[4] == t and r[2] == seller)))
+    self._s = None
+
+
+buy_level.Group.sale = last
+refreshed(V, -1)
+buy_level.Group.sale = right
+checks.append(("... put last they bent it", now_(V)[1] < 400_000, True))
+level_store.LATE = at(0)
+V.execute("DELETE FROM meta WHERE k = 'late'")
+log = refreshed(V, -1.1)
+got = level_store.points(V, str(SCROLL))
+checks.append(("... worked out again from then on, the points before it as drawn, once", (near(got[-1][1], now_(U)[1]), [p for p in got if p[0] < level_store.LATE],
+               "1 lines of 1 items" in log[-1], level_store.meta(V, "late"), len(refreshed(V, -1.2))), (True, [p for p in drawn if p[0] < level_store.LATE], True, [], 1)))
+for x in ("sales", "listings", "scans"):
+    db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} > ?", (LAST,))
+db.commit()
+
 # something we stop buying: no line from there on
 old, trade_items.buy_ids = trade_items.buy_ids, lambda d: {CHEAP}
 level_store.rules_now = lambda: "none of it"
