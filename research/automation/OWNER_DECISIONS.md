@@ -2980,3 +2980,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        ones parked unused in mm5, mm6 and mm8: never connect them, sallyliu has no room.
      - A Mini's three displays stay one group, so its two sign-ins go on at each turn and its count never changes. No sign-in is
        added or moved to the other account without counting every shift first.
+
+260. **"Shop not there" shows the order's room with the shop's place ringed, not the Entrance (2026-12-16 ~19:00 UTC, HOME-2).** Owner:
+     "when i get shop not there, i get a screenshot of the character in the fm main room. which is useless information to
+     me. you can just not take that screen shot ... just shows the room the shop was suppose to be in. and circle where the
+     shop was suppose to be from packet data ... check to make sure that is computationally fast and not a drag on server".
+     - room_mover.order_trip: a "not seen" order's picture is taken as the trip leaves its room, after the buying, with a
+       red ring at the order's sign point (the server's place for that shop when the scraper read it; buyer.ring_shop). The
+       picture after the trip, back at the Entrance, is no longer taken for any order.
+     - Checked on 4 live rooms of both layouts: all 66 shops inside their ring, 64 of them by points stored at an earlier
+       read. The picture takes 3 ms, the ring under 1 ms; one picture of ~300 KB a miss, as before (about 5 a day, kept a
+       week). No server change.

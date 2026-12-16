@@ -1205,19 +1205,36 @@ threading.Thread(target=_saver, daemon=True, name="trigger-shots").start()
 # taking screenshot for investigation"): the page at its offer (if we got that far) and the screen as it ended, in
 # captures/<day>/failed/<time>_order<id>_<n>_<why>.png; pc_share sends those to the server (kept a week, as every failure
 # shot) and the Buyers tab shows them with the order. Only misses: a bought order keeps none (SAVE_SHOP_IMAGES, the owner's
-# 2026-11-24 "don't have it screenshot anything that isn't going to be saved in server").
+# 2026-11-24 "don't have it screenshot anything that isn't going to be saved in server"). A shop not there: the room as the
+# trip leaves it, ringed where the shop stood (owner, 2026-12-16; room_mover.order_trip), not the Entrance after it.
 MISS_SHOTS = True
 _SHOT_IDS = set()   # the orders shot already (one set of pictures an order)
 
 
-def miss_shot(hwnd, order_id, why, frames=()):
+# A shop from its sign point (its coins): the middle of its sign and its owner, right of and below the point, and the
+# radius round both (a balloon or booth ~110 px wide, its owner's feet ~95 px under the point)
+SHOP_RING = (45, 25, 85)
+
+
+def ring_shop(frame, spot):
+    """frame with a red ring where the shop with its sign point at spot (x, y) stands or stood; as it is without one."""
+    if spot is None or spot[0] is None or spot[1] is None:
+        return frame
+    at = (int(spot[0]) + SHOP_RING[0], int(spot[1]) + SHOP_RING[1])
+    frame = frame.copy()
+    for colour, width in (((255, 255, 255), 11), ((0, 0, 255), 6)):   # (edged in white: seen on any background, small too)
+        cv2.circle(frame, at, SHOP_RING[2], colour, width, cv2.LINE_AA)
+    return frame
+
+
+def miss_shot(hwnd, order_id, why, frames=(), spot=None):
     """A buy order not bought (why): frames taken before (its offer's page) and the screen now, saved as failure shots.
-    Never in the way of the trip."""
+    spot: the screen is the room the order's shop isn't in, ringed there (ring_shop). Never in the way of the trip."""
     if not MISS_SHOTS or order_id is None or order_id in _SHOT_IDS or (isinstance(order_id, int) and order_id < 0):
         return
     _SHOT_IDS.add(order_id)
     try:
-        shots = [f for f in frames if f is not None] + ([sr.grab(hwnd)] if hwnd is not None else [])
+        shots = [f for f in frames if f is not None] + ([ring_shop(sr.grab(hwnd), spot)] if hwnd is not None else [])
         for n, f in enumerate(shots, 1):
             _SAVE_Q.put((sr.capture_path("failed", what=f"order{order_id}_{n}_{str(why)[:40]}"), f))
     except Exception:   # noqa: BLE001

@@ -2779,6 +2779,11 @@ def order_trip(hwnd, batch, log=print, db=None):
                 for o in batch:
                     if (results.get(o["id"]) or "").startswith("not seen"):
                         results[o["id"]] = why
+            for o in batch:   # (owner, 2026-12-16: the Entrance after the trip "is useless information to me ... just shows
+                #  the room the shop was suppose to be in. and circle where the shop was suppose to be from packet data":
+                #  the order's sign point, where the server's list of the room put the shop when the scraper read it)
+                if (results.get(o["id"]) or "").startswith("not seen") and not orders.cancelled(o):
+                    buyer.miss_shot(hwnd, o["id"], results[o["id"]], spot=(o.get("sign_x"), o.get("sign_y")))
         buyer.after_buy_pause()   # (the buying is done: the way out at a person's pace)
         # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
         if not turned and not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
@@ -2972,9 +2977,6 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             for o in retry:
                 log(f"  order {o['id']} ({o['item_name']}): {results[o['id']]}: open again, for us too")
             batch = [o for o in batch if o not in retry]
-        for o in batch:   # (every miss on screen once: the ones not shot in the shop yet, as the trip ended)
-            if not (results.get(o["id"]) or "").startswith("bought") and not orders.cancelled(o):
-                buyer.miss_shot(hwnd, o["id"], results.get(o["id"]) or "no result")
         if money_swap.dual() or traders.multi():   # (the game said "not enough mesos": that order handed on too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
             cant += short

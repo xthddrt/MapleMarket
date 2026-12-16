@@ -522,6 +522,20 @@ try:
     checks.append(("miss_shot: the opening frame and the screen now, once an order, named for the order",
                    sorted(os.listdir(shots)), ["failed_order801_1_not bought: sold before the click.png",
                                                "failed_order801_2_not bought: sold before the click.png"]))
+    # a shop not there: the room ringed where the order's sign point puts the shop (owner, 2026-12-16)
+    sr.grab = lambda hwnd: np.full((768, 1366, 3), 90, np.uint8)
+    buyer.miss_shot(1, 802, "not seen", spot=(400, 300))
+    buyer.miss_shot(1, 803, "not seen", spot=(None, None))   # (an order without its point: the room as it is)
+    ringed, plain = (os.path.join(shots, f"failed_order{i}_1_not seen.png") for i in (802, 803))
+    for _ in range(100):
+        if os.path.exists(plain) and buyer._SAVE_Q.empty():
+            break
+        time.sleep(0.05)
+    time.sleep(0.2)
+    f, (cx, cy, r) = buyer.cv2.imread(ringed), (400 + buyer.SHOP_RING[0], 300 + buyer.SHOP_RING[1], buyer.SHOP_RING[2])
+    checks.append(("miss_shot with the shop's point: a red ring round it, the shop's place itself left clear; none without one",
+                   ([f[y, x].tolist() for x, y in ((cx + r, cy), (cx - r, cy), (cx, cy + r))], f[cy, cx].tolist(),
+                    bool((buyer.cv2.imread(plain) == 90).all())), ([[0, 0, 255]] * 3, [90, 90, 90], True)))
 finally:
     sr.grab, sr.capture_path = grab, cpath
 

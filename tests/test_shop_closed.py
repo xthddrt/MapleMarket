@@ -253,7 +253,10 @@ rc.fast_order_visit = step("shop", lambda hwnd, room, go, trip=None: did.append(
 rc.crawl_room = step("room read")
 rc.dismiss_popup = rc.leave_shop = lambda *a, **k: True
 buyer.after_buy_pause = lambda: None
-orders.outcomes = lambda batch, since: {o["id"]: "not seen: the shop or the offer wasn't there" for o in batch}
+orders.outcomes = lambda batch, since: {o["id"]: "not seen: the shop or the offer wasn't there" if o["id"] < 8 else
+                                        "bought 1 at 200000" for o in batch}
+# (a shop not there: the room pictured before the trip leaves it, ringed at the order's sign point; owner, 2026-12-16)
+buyer.miss_shot = lambda hwnd, i, why, frames=(), spot=None: did.append(("shot", i, why[:8], spot))
 order = lambda i: {"id": i, "channel": 18, "room": 4, "item_name": "Mushmom Spore", "units": 1, "price": 200000,   # noqa: E731
                    "seller": "PDaddy", "slot": 3, "machine": "mini-5-13", "seen_at": None, "sign_x": 300, "sign_y": 400}
 
@@ -276,9 +279,17 @@ checks.append(("... at the portal: in the room, out again at once, no shop click
 checks.append(("... as it clicked the shop: the room isn't read for it", trip("shop"),
                (GONE, ["entrance", "channel", "floor", "portal", "shop", [1], "out"])))
 checks.append(("one of two cancelled: the trip goes on for the other", trip("channel", batch=(1, 2)),
-               ({1: WHY, 2: NOT}, ["entrance", "channel", "floor", "portal", "shop", [2], "room read", "out"])))
-checks.append(("none cancelled: as before", trip(None),
-               ({1: NOT}, ["entrance", "channel", "floor", "portal", "shop", [1], "room read", "out"])))
+               ({1: WHY, 2: NOT}, ["entrance", "channel", "floor", "portal", "shop", [2], "room read",
+                                   ("shot", 2, "not seen", (300, 400)), "out"])))
+checks.append(("none cancelled: as before; not there: the room pictured with the shop's place, then out", trip(None),
+               ({1: NOT}, ["entrance", "channel", "floor", "portal", "shop", [1], "room read",
+                           ("shot", 1, "not seen", (300, 400)), "out"])))
+checks.append(("one bought, one not there: the room's picture for the second only", trip(None, batch=(8, 1))[1][-3:],
+               ["room read", ("shot", 1, "not seen", (300, 400)), "out"]))
+rc.crawl_room = step("room read", lambda *a, **k: 1 / 0)
+checks.append(("the visit failed before it could look (open again, another trip): no picture", trip(None)[1][-2:],
+               ["room read", "out"]))
+rc.crawl_room = step("room read")
 checks.append(("a cancelled order isn't opened again for another account", orders.still_open(WHY), False))
 try:
     cs.order_closes({"closes": got})
