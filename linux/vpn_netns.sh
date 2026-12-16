@@ -350,6 +350,15 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # (2026-11-26 07:40); the one that waited is done when the first left a tunnel that reaches out
          exec 9>"$CONF/connect.lock"
          flock -w 900 9 || { echo "$NS: another connect has run for 15 min" >&2; exit 1; }
+         # (a saved connection whose WireGuard config file isn't here: mystvpn refuses every connect, "invalid local
+         #  WireGuard config ... no such file". take moves the sign-in's folder, configs and all, and leaves each display its
+         #  own session.json, so a display can get back a session.json whose config went away with its old sign-in.
+         #  linux-B :6, 2026-12-15 20:00-20:50: not one connect in 50 min. Moved aside, a fresh connect works)
+         sj=$CONF/mystvpn/session.json
+         if [ -s "$sj" ] && ! [ -e "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("config_path") or "/nonexistent")' "$sj" 2>/dev/null || echo /nonexistent)" ]; then
+             mv "$sj" "$CONF/session.json.no-config-$(date +%F-%H%M%S)"
+             echo "$NS: its saved connection's WireGuard config is gone (it left with an earlier sign-in): a new connection" >&2
+         fi
          if [ -z "${3:-}" ] && tunnel_up && reaches; then
              cc_now=$(exit_cc)
              if [ -z "$cc_now" ] || allowed_cc "$cc_now"; then echo "$NS: connected, and it reaches out"; exit 0; fi
@@ -410,7 +419,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                  unavailable=$(printf '%s\n%s' "$unavailable" "$pcc $pcity"); attempts=$((attempts - 1)); continue
              fi
              if [ -z "$ip" ] || grep -qxF "$ip" <<< "$taken"; then
-                 echo "$NS: $pcc $pcity: exit IP '${ip:-none}' was passed over in this connect (dead or unreliable), or missing" >&2; ip=""; continue
+                 echo "$NS: $pcc $pcity: exit IP '${ip:-none}' was passed over in this connect (dead or unreliable), or missing${out:+ (mystvpn: $(tail -n1 <<< "$out" | cut -c1-160))}" >&2; ip=""; continue
              fi
              mark_wg
              if ! reaches; then

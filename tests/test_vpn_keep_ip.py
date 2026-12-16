@@ -83,4 +83,24 @@ check("a resting display's IP doesn't count", in_use({"mm7": ("K7", "3.3.3.3", "
 check("resumed onto mm7's exit IP: in use", in_use({"mm7": ("K7", "3.3.3.3", "174.95.3.110")}, ("K8", "5.5.5.5", ""), "174.95.3.110"), "yes")
 check("resumed onto a free IP", in_use({"mm7": ("K7", "3.3.3.3", "174.95.3.110")}, ("K8", "5.5.5.5", ""), "6.6.6.6"), "no")
 
+# a saved connection whose WireGuard config left with an earlier sign-in is moved aside before connecting (linux-B :6,
+# 2026-12-15 20:00: "invalid local WireGuard config ... no such file" on every connect for 50 min)
+block = re.search(r"^         sj=\$CONF/mystvpn/session\.json\n.*?^         fi\n", loop, re.S | re.M).group(0)
+
+
+def stale_moved(conf_exists):
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(f"{d}/mystvpn/wireguard/configs")
+        conf = f"{d}/mystvpn/wireguard/configs/mvpn-1.conf"
+        if conf_exists:
+            open(conf, "w").write("x")
+        open(f"{d}/mystvpn/session.json", "w").write(f'{{"config_path": "{conf}"}}')
+        subprocess.run(["bash", "-c", f"NS=mm6; CONF={d}\n{block}"], capture_output=True)
+        return not os.path.exists(f"{d}/mystvpn/session.json")
+
+
+check("config gone: session.json moved aside", stale_moved(False), True)
+check("config there: session.json kept", stale_moved(True), False)
+check("the check runs before any resume", loop.index("sj=$CONF/mystvpn/session.json") < loop.index("ip=$(resume"), True)
+
 print(f"FAILURES: {failures}")
