@@ -309,8 +309,7 @@ checks.append(("...the chance's N (pricing.chance, every kind: OWNER_DECISIONS 2
                "newest sale and quote (never under the table's N as of now)",
                (abs(row["chance_n"] - 4.20) < 5e-3, row["chance_n"] >= row["s_n"] + F.Q_SAY * row["q_n"] - 1e-4),
                (True, True)))
-# the ask cap (owner, 2026-12-15): a quote over 3x the group's sales median as of its time is left out of Q and Nq; one
-# before the group's first sale is kept
+# no ask cap (owner, 2026-12-16; OWNER_DECISIONS 265): every quote counts in Q and Nq, whatever its price beside the sales
 dbk = make_db(os.path.join(TMP, "cap.db"))
 listing(dbk, 1, 4000000, 999, "early", None, None, shop=9)
 for i in range(2, 6):
@@ -319,8 +318,8 @@ for i, (price, shop) in enumerate(((150, 1), (299, 2), (301, 3), (5_000, 4))):
     listing(dbk, 10 + i, 4000000, price, f"k{i}", None, None, shop=shop)
 rk = SF.run(dbk, SF.open_state(os.path.join(TMP, "cap")), os.path.join(TMP, "ocap"), log=lambda m: None)
 rowk = next(r for r in json.load(open(os.path.join(TMP, "ocap", "fair_web", "items.json")))["items"] if r["key"] == "4000000")
-checks.append(("the ask cap: 301 and 5,000 over 3 x 100 left out; 299 kept, and 999 seen before the first sale",
-               (rk["quotes"], rk["capped"], round(rowk["q_n"])), (5, 2, 3)))   # (kept: 999, 150, 299)
+checks.append(("no ask cap: 301 and 5,000 count beside sales at 100, as 150, 299 and 999 do",
+               (rk["quotes"], round(rowk["q_n"]), rowk["q_med"]), (5, 5, 301)))
 # ...an NX item the same numbers: still the blend, S^w x (Q / 1.10)^(1 - w) (owner, 2026-12-10: "for all items except NX")
 dbx = make_db(os.path.join(TMP, "x.db"))
 dbx.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (5000000, 'Kitty', 'Cash', 1, '1')")
@@ -403,7 +402,7 @@ checks.append(("the one-off glove: its group is the one named, with its half-lif
 checks.append(("...the buyer's sales median: a real sale for it, a throwaway for the twin",
                [round(EF.price(g, "someone", "ffff", now_ms=g["s"][-1][3])["s_med"]) for g in (g5, g4)], [1_000_000, 2_000]))
 stw = SF.open_state(os.path.join(TMP, "wg"))
-checks.append(("...and the refresh's own (the ask cap's)", [round(10 ** json.loads(stw.execute("SELECT g FROM grp WHERE key = ?", (f"1082000|{k}",)).fetchone()[0])["S"])
+checks.append(("...and the refresh's own", [round(10 ** json.loads(stw.execute("SELECT g FROM grp WHERE key = ?", (f"1082000|{k}",)).fetchone()[0])["S"])
                                                           for k in (k5, k4)], [1_000_000, 2_000]))
 
 # twin worlds: one market, one of its shops named ours in the first and a stranger in the second: the same fair, quotes, N,

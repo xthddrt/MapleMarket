@@ -18,11 +18,8 @@ our stores list at (pricing.store_fair) and what step 2 takes when the other sel
            3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
            max(6 H, 20) or at N missed the same). One group's sales H is a fixed 20, a one-off: SALES_HALF_FIXED
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
-  premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, the ask cap's refit)
-  ASK_CAP  a quote over 3x its group's sales median as of its time is left out of Q and Nq (none before the group's first
-           sale: kept); since 2026-12-15 (owner: "lets implement the 3x cap for all items as new fair with premium (1.06
-           1.04 1.1 1.09)"; OWNER_DECISIONS 216). On the tape (11-10 to 12-15) a wash on the miss: 10.17% either way, the
-           holdout 10.74 vs 10.72%; it drops 1.5-6% of the quotes, the junk asks on thin items (research/bt/cap_dashboard.py)
+  premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, fitted with the
+           3x ask cap of then; every quote counts, whatever its price, since 2026-12-16: OWNER_DECISIONS 265)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)
 Backtest (research/bt/half_life_grid.py on the market tape, tools/market_tape.py: every sale of a traded item 11-10 to
 12-14, the mesos-weighted miss of the next sale): the fair before 10.58% -> 10.14%; C and the premiums fitted on the
@@ -50,8 +47,6 @@ SALES, QUOTES = (2.0, 10.0), (3.0, 50.0)    # ... inside these limits (sales 3-2
 Q_SAY = 0.05                                # a quote's say in the weight, in sales (every kind; 0.1 until 2026-12-14)
 PREMIUM = {"stackable": 1.060, "scroll": 1.040, "NX": 1.100, "equipment": 1.090}   # (stackable: Etc, Use, stars too)
 # (owner, 2026-12-15, with the ask cap: 1.06 1.04 1.1 1.09, its refit on all days; 1.05 / 1.04 / 1.10 / 1.10 before)
-ASK_CAP = 3.0                               # a quote over this x its group's sales median is left out (owner, 2026-12-15)
-LOG_CAP = math.log10(ASK_CAP)               # (worked out once: the refresh checks every quote)
 # (owner, 2026-12-09: "lets keep it just by kind. and best on all data is the new fit 1.05 1.04 1.1 1.1": the premium
 #  that misses the next sale least at c = 0.1, every sale 11-10 to 12-09; was 1.043 / 1.041; research/premium)
 # One-off (owner, 2026-12-07: "for the glove accuracy scroll, you will just not consider any quotes or sales above
@@ -108,11 +103,6 @@ def half_fixed(key):
     """A group's one-off for whoever puts its table group together ({"sh": its SALES_HALF_FIXED}; none: {}):
     equip_feed.price takes "sh" as the sales median's H in place of half_n's."""
     return {"sh": SALES_HALF_FIXED[key]} if key in SALES_HALF_FIXED else {}
-
-
-def over_cap(lp, s):
-    """True for a quote (log price) over ASK_CAP x its group's sales median s (log) as of its time; never before a sale."""
-    return s is not None and lp > s + LOG_CAP
 
 
 def wmedian(lps, half):
@@ -180,7 +170,6 @@ def self_check():
     # (the glove's week: 1 throwaway in 3 the newest two. Halving every 2 the median is a throwaway, every 20 a real sale)
     week = [6.0, 6.0, 3.3] * 6 + [3.3, 3.3]
     assert wmedian(week, half_n(8.0, SALES)) == 3.3 and wmedian(week, SALES_HALF_FIXED[glove]) == 6.0
-    assert over_cap(math.log10(301), 2.0) and not over_cap(math.log10(299), 2.0) and not over_cap(9.0, None)
     assert wmedian([1.0, 5.0], 3.0) == 5.0 and wmedian([3.0, 1.0, 2.0], 3.0) == 2.0
     assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (the 9s 20+ points back weigh 1% of the rest: the newest decide)
     assert wmedian([9.0] * 3 + [1.0] * 2, 1.0) == 1.0 and wmedian([9.0] * 3 + [1.0] * 2, 9.0) == 9.0

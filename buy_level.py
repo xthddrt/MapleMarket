@@ -128,8 +128,6 @@ class Group:
         self._s = None
 
     def quote(self, t, rid, lp):
-        if F.over_cap(lp, self.S()):
-            return
         self.v += 1
         i = len(self.q)
         while i and self.q[i - 1][0] > t:

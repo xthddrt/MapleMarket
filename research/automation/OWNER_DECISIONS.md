@@ -3037,3 +3037,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      - pricing.CUT_MOST 15% -> 10%, CUT_FAIR stays 400,000 (253): each 30-min cut 10% x 400k / (blend + 400k): 8% at
        100,000, 4.4% at 500,000, 2.9% at 1,000,000, 0.7% at 5,000,000. NX still never under its palette floor.
      - Only our stores use it (store.py, on the PC): they take it at their runner restart. Nothing on the server reads it.
+
+265. **No limit on offers in the fair (2026-12-16 ~23:55 UTC, HOME-2).** Owner: "i want us to just remove this 3x offer logic limit for
+     offers. so everything the same except just include all offer data point and not limit it ... make sure everything else is
+     exactly the same. you don't need to refit all the lines just make sure this is what is going forwards how fairs are
+     calculated."
+     - The 3x ask cap (216) is out of the refresh (sales_fair.run) and the buy line (buy_level.Group.quote);
+       fair_formula.over_cap and ASK_CAP gone. Premiums, weights, half-lives, the buy and list rules: as they were.
+     - From the first refresh on: the offers left out until then stay out (no --whole, no line drawn again). What was
+       read before fades (half every day), so a fair is wholly on the new rule after a few days.
+     - Tested before (894,894 sales, 7.84M offers, 11-10 to 12-16, the mesos-weighted miss of the next sale): 9.80 -> 9.75%
+       (the lower of the two 10.47 -> 10.45%), equipment 19.79 -> 19.54%; 3x the blended fair 9.78%, 2x it 9.83%.
