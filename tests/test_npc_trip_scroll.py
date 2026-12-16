@@ -154,7 +154,7 @@ setup(shop)
 npc_trip.trip(None, [("use", "Power Elixir", 15, 2500)], log)
 checks.append(("OCR spacing differences aren't new rows: the end seen after 2 notches", shop.wheel, [("down", 1)] * 2))
 
-# the trip before a store: an item left (missing) isn't counted, so the ingots alone (10,000) make no trip
+# the trip: an item left (missing) isn't counted; whatever the rest brings, a trip (OWNER_DECISIONS 254: no minimum)
 trips = []
 npc_trip.trip = lambda hwnd, items, log: trips.append(items) or 0
 store.server_tab = lambda tab: {"use": [{"slot": 9, "name": "Power Elixir", "count": 15, "item_id": 2000005}],
@@ -164,13 +164,24 @@ sync_client.load_config = lambda: {}
 store_policy._buys = lambda: []
 store.plan = lambda *a, **k: ([], [])
 store.partner_held_ids = lambda: set()
-store.npc_bound = lambda inv, listing: [("use", "Power Elixir", 15, 2500), ("etc", "Silver Ingot", 25, 400)]
+store.npc_bound = lambda inv, listing=(): [("use", "Power Elixir", 15, 2500), ("etc", "Silver Ingot", 25, 400)]
 npc_trip.MISSING.clear()
 checks.append(("sell_held: both (47,500): the trip", (npc_trip.sell_held(None, log=lambda m: None) == 0, len(trips)), (True, 1)))
 npc_trip.MISSING["Power Elixir"] = time.time() + 3600
 trips.clear()
-checks.append(("sell_held: the elixir left last trip: the ingots alone (10,000), no trip",
-               (npc_trip.sell_held(None, log=lambda m: None), trips), (0, [])))
+checks.append(("sell_held: the elixir left last trip: the ingots alone (10,000), still a trip (no minimum since 12-16)",
+               (npc_trip.sell_held(None, log=lambda m: None), list(trips)), (0, [[("etc", "Silver Ingot", 25, 400)]])))
+npc_trip.MISSING.clear()
+trips.clear()
+store.npc_bound = lambda inv, listing=(): [("etc", "Silver Ingot", 1, 400)]
+checks.append(("sell_held: one unit worth 400 alone: a trip", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
+               (0, [[("etc", "Silver Ingot", 1, 400)]])))
+_fetched = []
+sync_client.get = lambda cfg, path, timeout=0: _fetched.append(path) or {"items": []}
+store.npc_bound = lambda inv, listing=(): []
+trips.clear()
+checks.append(("sell_held: nothing bought for an NPC: no trip, and no feed fetched (the buyer asks every minute)",
+               (npc_trip.sell_held(None, log=lambda m: None), list(trips), _fetched), (0, [], [])))
 
 bad = 0
 for name, g, want in checks:

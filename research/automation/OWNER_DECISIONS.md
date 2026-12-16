@@ -2900,3 +2900,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        1,000,000, 1.1% at 5,000,000 (227, 246).
      - The buy-level line follows from the next refresh after the deploy (no backfill). Scrapers, buyers and stores at
        their runner restart.
+
+254. **What was bought for an NPC is sold there at the first chance, whatever it brings (2026-12-16 ~05:30 UTC,
+     HOME-1).** Owner: "i want to add npc logic that each time you have npc sellable items you just go and sell them asap
+     after next buy order or shop will restart. no matter what amount. just go sell exactly what yo ushould sell to npc at
+     first availability".
+     - store.NPC_TRIP_MIN 25,000 -> 1: any amount makes the trip.
+     - The seller: as before, before its store opens or restarts (store.open_own -> npc_trip.sell_held).
+     - The buyer, which has no store and so never went: npc_trip.sell_held in its wait between buy orders (task_runner),
+       at most a minute after a buy trip, never with an order waiting or our store's window up.
+     - What goes is unchanged: store.npc_bound, only what was bought on an NPC order (decision 177), not the hold list,
+       not what the store's plan lists. A trip once started isn't cut short by an order (the order waits for it).

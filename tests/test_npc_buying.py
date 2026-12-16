@@ -3,7 +3,7 @@ trigger if its a good enough order ... have all those items classified as npc se
 you go to npc to sell them if theres atleast 25k of liquidation value or more ... some sort of discount factor based
 on total fair price (in this case npc price)"). Offline: the NPC S-curve (buyer.npc_share / npc_buy), the scraper's
 order (buyer.on_page -> npc_offer), the buyer's check of it (order_units), the items we sell to an NPC
-(store.npc_sell / plan) and the trip before a store at 25,000+ (npc_trip.sell_held).
+(store.npc_sell / plan) and the NPC trip at any amount (npc_trip.sell_held; 25,000+ until 2026-12-16).
 
     python tests/test_npc_buying.py      ends with FAILURES: n
 """
@@ -147,17 +147,18 @@ checks.append(("the NPC trip: an NPC buy the store will list stays (no trip)",
                (npc_trip.sell_held(None, log=lambda m: None), trips), (0, [])))
 sync_client.get = lambda cfg, path, timeout=0: {"items": []}
 
-# the trip before a store: from 25,000 at the NPC
+# the trip: whatever it brings at the NPC (OWNER_DECISIONS 254; from 25,000 until 2026-12-16)
 trips = []
 inv = lambda n: (lambda tab: {"etc": [{"slot": 0, "name": "Orihalcon Ore", "count": n, "item_id": 4010005}]}.get(tab, []))
-npc_trip.trip = lambda hwnd, items, log: trips.append(items) or 24900
+npc_trip.trip = lambda hwnd, items, log: trips.append(items) or 100 * len(trips)
 npc_trip.SALES_LOG = os.path.join(TMP, "npc_sales.jsonl")
-store.server_tab = inv(249)
-checks.append(("249 ores (24,900 at the NPC): no trip", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
-               (0, [])))
+store.server_tab = inv(1)
+checks.append(("1 ore (100 at the NPC): the trip, no minimum", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
+               (100, [[("etc", "Orihalcon Ore", 1, 100, 0)]])))
+trips.clear()
 store.server_tab = inv(250)
-checks.append(("250 ores (25,000): the trip, every unit", (npc_trip.sell_held(None, log=lambda m: None), trips),
-               (24900, [[("etc", "Orihalcon Ore", 250, 100, 0)]])))
+checks.append(("250 ores (25,000): the trip, every unit", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
+               (100, [[("etc", "Orihalcon Ore", 250, 100, 0)]])))
 
 bad = 0
 for name, g, want in checks:

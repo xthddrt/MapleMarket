@@ -828,6 +828,14 @@ try:
                             store.close_inventory(hwnd)
                             trader_tick()
                             traders.beat_now()
+                        if in_game and not orders.pending() and sr.find_anchor(sr.grab(hwnd)) is None:
+                            # (the buyer has no store, so open_own's NPC trip never ran for it: what it bought for an
+                            #  NPC sold now, whatever it brings; owner, 2026-12-16, OWNER_DECISIONS 254)
+                            try:
+                                import npc_trip
+                                npc_trip.sell_held(hwnd, print)
+                            except Exception as e:   # noqa: BLE001  (never stops the runner)
+                                print(f"=== the NPC sale didn't run: {type(e).__name__}: {e}", flush=True)
                         if traders.no_store() and in_game and not orders.pending():
                             room_mover.to_wait_spot(hwnd, print)
                         next_store = time.time() + 60

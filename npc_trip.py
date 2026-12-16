@@ -494,9 +494,9 @@ def _recover(hwnd, log):
 
 
 def sell_held(hwnd, log=print):
-    """Before a store opens (store.open_own; owner, 2026-11-25): what we sell to an NPC (store.npc_bound: only what was
-    bought to sell there, decision 177) sold there when it brings store.NPC_TRIP_MIN or more. The mesos it brought (0:
-    no trip)."""
+    """Before a store opens or restarts (store.open_own), and the buyer's after a buy trip (task_runner): what we sell to
+    an NPC (store.npc_bound: only what was bought to sell there, decision 177) sold there, whatever it brings
+    (store.NPC_TRIP_MIN; OWNER_DECISIONS 254). The mesos it brought (0: no trip)."""
     import store
     import store_policy
     import sync_client
@@ -504,6 +504,8 @@ def sell_held(hwnd, log=print):
     if any(v is None for v in inv.values()):
         return 0   # (not the game server's data: no trip on a screen read)
     inv["equip"] = store.server_tab("equip") or []
+    if not store.npc_bound(inv):
+        return 0   # (nothing bought for an NPC: no feed fetched, no plan; the buyer asks every minute)
     # (the store's plan first: an NPC buy it lists, in a slot nothing else needs, stays; owner, 2026-11-29)
     try:
         feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}

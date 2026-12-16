@@ -582,9 +582,11 @@ def server_tab(tab):
             for pos, v in sorted(inv[tab].items()) if v[0] not in PERMIT_IDS and pos < 0x8000]
 
 
-NPC_TRIP_MIN = 25_000   # what we sell to an NPC (npc_sell) is sold there before a store opens, once it brings this much
-                        # there (owner, 2026-11-25: "anytime before a shop is open you go to npc to sell them if theres
-                        # atleast 25k of liquidation value or more"; open_own -> npc_trip.sell_held)
+NPC_TRIP_MIN = 1   # what we sell to an NPC (npc_sell) is sold there at the first chance, whatever it brings: before
+                   # the seller's store opens or restarts (open_own -> npc_trip.sell_held), and by the buyer, which has no
+                   # store, when it waits after a buy trip (task_runner). Owner, 2026-12-16: "each time you have npc
+                   # sellable items you just go and sell them asap after next buy order or shop will restart. no matter
+                   # what amount"; OWNER_DECISIONS 254. Was 25,000 (2026-11-25), and the buyer never went)
 
 
 # (Equipment worth 60,000 or less sold to an NPC (decision 169, cheap_equip), the owner's one-off serials (config's
