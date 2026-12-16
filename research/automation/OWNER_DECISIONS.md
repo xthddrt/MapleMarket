@@ -2888,3 +2888,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Where: pricing.units (item_id), equip_feed.decide_key, central_server._judge_order and _rule, buyer.order_units and
        the scraper's page loop. The Variants and Fair tabs' green buy-level line (research/lean/buy_level.py) still draws
        the usual rule for these 3. tests/test_hold_list_buy.py.
+
+253. **The chance's bar and the listing cut's both 400,000, the cut 15% (2026-12-16 ~04:30 UTC, HOME-1).** Owner, after the replay of
+     our buys since 12-15 (400k: 29 of 269 buys not made, 3.8M of 56.9M expected profit) and the tables by fair: "ok lets
+     do both for now 400k is the parameter for both for now", then "actually reduce equipments back to 80k, just the 250k
+     to 400k for those 2 formulas" (equipment's minimum profit stays 80,000; 100,000 was asked, then taken back).
+     - pricing.CHANCE_BAR 250,000 -> 400,000: the chance N x fair / (N x fair + 400,000), every kind (226). Our bid on
+       what we buy: about 74.5% -> 71.6% of fair at the median.
+     - pricing.CUT_FAIR 250,000 -> 400,000 and CUT_MOST 10% -> 15% (owner, same hour: "lets increase the cut % from 10 to
+       15%. and implement that"): each 30-min cut 15% x 400k / (blend + 400k): 12% at 100,000, 6.7% at 500,000, 4.3% at
+       1,000,000, 1.1% at 5,000,000 (227, 246).
+     - The buy-level line follows from the next refresh after the deploy (no backfill). Scrapers, buyers and stores at
+       their runner restart.

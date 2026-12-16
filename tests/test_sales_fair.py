@@ -183,9 +183,9 @@ checks.append(("...its sales N and its quote side for the formula: the three sel
 checks.append(("a group's unsold copies: each seller's cheapest, ours too; its live asks the same",
                ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", OURS, "dear"], ["cheap", OURS, "dear"])))
 checks.append(("...the cheapest unsold copy is kept, and doesn't cap the bid: pricing.bid on the list fair and the chance, "
-               "no S-curve (here what leaves 80,000 at our store's 274,999, under 0.80 x 275,229 x chance)",
+               "no S-curve (here 0.80 x 275,229 x chance, under what leaves 80,000 at our store's 274,999: the chance's bar 400,000 since 2026-12-16)",
                (p["stood"], abs(p["bid"] - P.bid("Equipment", p["sell"], p["chance"])) < 1e-6, round(p["bid"]),
-                p["bid"] < 0.80 * p["sell"] * p["chance"]), (200_000, True, round(0.97 * 274_999 - 80_000), True)))
+                p["bid"] < 0.97 * 274_999 - 80_000), (200_000, True, round(0.80 * p["sell"] * p["chance"]), True)))
 checks.append(("...the price to sell at is the list fair, here the fair Q / 1.09 (275,229), the lower of the two medians "
                "(owner, 2026-12-10 and 12-14); the blend beside it (THE fair) over it; the cheapest other ask is over it",
                (round(p["sell"]), round(p["fair"]), p["blend"] > p["fair"], p["c1"]), (275_229, 275_229, True, 200_000)))

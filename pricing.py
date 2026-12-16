@@ -53,13 +53,14 @@ CL_BAND = 0.15        # the credible low: the cheapest other offer with another 
 LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # step 3: 2.5% under an offer below the list fair, never more than 5%
 #                                             (owner, 2026-12-09 and 12-10; OWNER_DECISIONS 118, 135)
 # The store's price (OWNER_DECISIONS 227): a cut of CUT_MOST x CUT_FAIR / (blend + CUT_FAIR) every CUT_EVERY_MIN minutes in
-# our store: 7.1% at 100,000, 3.3% at 500,000, 2% at 1,000,000, 0.5% at 5,000,000. A cheap item holds a slot another sale
+# our store: 12% at 100,000, 6.7% at 500,000, 4.3% at 1,000,000, 1.1% at 5,000,000. A cheap item holds a slot another sale
 # could have, a dear one is worth the wait. CUT_FAIR is the owner's (2026-12-15: "ok lets do 250k for the listing cut
-# parameter", 1,000,000 looked at first), and so is CUT_MOST (same day: "Go to 10%", 6% before; then
-# "lets increase it to 15%", "lets increase the cut from 15 to 20%", "lets reduce it from 20% to 10%"; OWNER_DECISIONS 234,
-# 240, 242, 246)
+# parameter", 1,000,000 looked at first; 2026-12-16: "400k is the parameter for both for now", OWNER_DECISIONS 253), and so
+# is CUT_MOST (same day: "Go to 10%", 6% before; then
+# "lets increase it to 15%", "lets increase the cut from 15 to 20%", "lets reduce it from 20% to 10%"; 2026-12-16: "lets increase the cut % from
+# 10 to 15%"; OWNER_DECISIONS 234, 240, 242, 246, 253)
 CUT_EVERY_MIN = 30
-CUT_MOST, CUT_FAIR = 0.10, 250_000
+CUT_MOST, CUT_FAIR = 0.15, 400_000
 BUY_LINE = 0.875      # the buy line: 12.5% under the lowest other offer (owner, 2026-12-10; OWNER_DECISIONS 176)
 NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
 NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
@@ -148,11 +149,12 @@ def blend(k, s, ns, q, nq):
 # row_chance); an equipment copy's: its identical copies' (equip_feed.price).
 # On its sales in mesos since 2026-12-15 (owner: "so maybe the chance metric is a function of N(sales and quotes) and
 # Fair together in a intuitive way?", "simple and intuitive formulation that also accurate represents real sales data";
-# on N x fair / (N x fair + 250k): "Yes, every kind"; OWNER_DECISIONS 226; before it N / (N + 0.1), 222): N x fair is
+# on N x fair / (N x fair + 250k): "Yes, every kind"; OWNER_DECISIONS 226; before it N / (N + 0.1), 222; 400k since
+# 2026-12-16: "400k is the parameter for both for now", 253): N x fair is
 # about the mesos of it sold in a day, CHANCE_BAR the mesos a day at which the chance is a half. It is N / (N + a) with
-# a = CHANCE_BAR / fair: 2.5 for a 100,000 item, 0.25 for a 1,000,000 one. The fair: step 1's, the one the bid is
+# a = CHANCE_BAR / fair: 4 for a 100,000 item, 0.4 for a 1,000,000 one. The fair: step 1's, the one the bid is
 # never over (an item's: the feed row's "fair"; an equipment copy's: its "fair_formula")
-CHANCE_BAR = 250_000
+CHANCE_BAR = 400_000
 
 
 def chance(ns, nq, fair):
@@ -467,11 +469,11 @@ def self_check():
     assert cut("Etc", 1_000_000, 960_000)[0] == 960_000 and cut("Equipment", 1_000_000, 1)[0] == 950_000
     assert cut("Stars", 1_000_000, None)[0] == 1_000_000 and cut("NX", 85_524, 65_000)[0] == 85_524 and cut("Use", 0, 5)[1] == "no fair"
     assert low_of({"30": [5, 1], "60": [4, 2]}) == 4 and low_of({"30": [5, 1], "60": None}) is None and low_of(None) is None
-    # the store's price: the blend, then 10% x 250k / (blend + 250k) off a cut, with no end but an NX piece's floor
+    # the store's price: the blend, then 15% x 400k / (blend + 400k) off a cut, with no end but an NX piece's floor
     assert store_fair({"fair": 100_000, "blend": 120_000}) == 120_000 and store_fair({"fair": 100_000}) == 100_000 and store_fair({}) is None
-    assert abs(list_cut(100_000) - 0.0714286) < 1e-6 and list_cut(250_000) == 0.05 and abs(list_cut(1_000_000) - 0.02) < 1e-12
-    assert list_price(250_000, 0) == 250_000 and list_price(250_000, 1) == 237_500 and abs(list_price(250_000, 2) - 225_625) < 1e-6
-    assert abs(list_price(100_000, 50) - 2_459) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
+    assert abs(list_cut(100_000) - 0.12) < 1e-12 and abs(list_cut(400_000) - 0.075) < 1e-12 and abs(list_cut(1_000_000) - 0.0428571) < 1e-6
+    assert list_price(400_000, 0) == 400_000 and abs(list_price(400_000, 1) - 370_000) < 1e-6 and abs(list_price(400_000, 2) - 342_250) < 1e-6
+    assert abs(list_price(100_000, 50) - 168) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
     assert list_price(None, 3) is None and list_price(0, 3) == 0
     assert [cuts_due(x) for x in ([0], [0, 0.49], [0, 0.5], [0, 0.4, 0.8, 1.2, 1.3], [0, 7.0], [0, 0.6, 1.1, 1.5, 1.7])] == [0, 0, 1, 2, 1, 3]
     assert [cuts_due(x) for x in ([0, 1.2], [0, 1.2, 1.6], [0, 1.2, 1.7], [9.0])] == [1, 1, 2, 1]   # (the timer from 0 at each cut)
@@ -484,7 +486,7 @@ def self_check():
     # the chance: N x fair / (N x fair + the bar), N the sales N + the quotes N / 20: a half at the bar's mesos a day
     assert abs(chance(1, 20, CHANCE_BAR / 2) - 0.5) < 1e-12 and abs(chance(3, 0, 1_000_000) - 3e6 / (3e6 + CHANCE_BAR)) < 1e-12
     assert chance(0, 0, 1_000_000) == 0.0 and chance(3, 0, 0) == 0.0 and chance(3, 0, None) == 0.0
-    assert chance(8.5, 0, 6_540_000) > 0.99 > 0.7 > chance(5, 0, 88_000) > 0.6   # (a 6.5M piece at N 8.5; an 88k one at N 5)
+    assert chance(8.5, 0, 6_540_000) > 0.99 > 0.55 > chance(5, 0, 88_000) > 0.5   # (a 6.5M piece at N 8.5; an 88k one at N 5)
     assert KINDS["Use"]["premium"] == F.PREMIUM["stackable"] and KINDS["Equipment"]["premium"] == F.PREMIUM["equipment"]
     # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
     assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 400_000

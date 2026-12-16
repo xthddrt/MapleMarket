@@ -324,7 +324,7 @@ def self_check():
     # (a table without sale times: each sale weighs 1, N = 3, chance 3 x fair / (3 x fair + CHANCE_BAR))
     ch = lambda n, f: n * f / (n * f + CHANCE_BAR)   # noqa: E731  (pricing.chance on an N and the formula's fair)
     assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["value"] == 750_000 and abs(p["chance"] - ch(3, p["fair_formula"])) < 1e-12
-    assert abs(p["base"] - p["fair"] * ch(3, p["fair_formula"])) < 1e-6 and p["sell"] == p["fair"] and 0.89 < p["chance"] < 0.91
+    assert abs(p["base"] - p["fair"] * ch(3, p["fair_formula"])) < 1e-6 and p["sell"] == p["fair"] and 0.84 < p["chance"] < 0.86
     assert abs(p["bid"] - cap * p["base"]) < 1e-6 and p["bid"] == P.bid(K, p["sell"], p["chance"]) and p["line"] == cap * p["base"]
     assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
     assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None
