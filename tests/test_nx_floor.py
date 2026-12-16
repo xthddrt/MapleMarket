@@ -45,6 +45,13 @@ checks.append(("the feed: each row's blend and floor; our store's price and the 
                {"2430045": (400_000, 400_000, None, 400_000, None), "1002000": (80_000, 5_000, 80_000, 80_000, 80_000),
                 "1002001": (900_000, 900_000, 80_000, 900_000, 80_000), "2070000": (3_000, 3_000, None, 3_000, None),
                 "2040301": (9_000, 9_000, None, 9_000, None)}))
+# an NX piece bought on the lower of its two medians, listed at the blend, the floor under both (owner, 2026-12-15: "nx stays
+# consistent with equip scrolls etc where it uses lower of two median quotes / premium and sales"; OWNER_DECISIONS 250)
+nx = lambda fair_, s, q: {"key": "1002001", "fair": fair_, "kind": "NX", "category": "Equip", "s_med": s, "q_med": q, "s_n": 4.0, "q_n": 80.0}   # noqa: E731
+checks += [("NX: its quotes the lower, 880,000 / 1.10", round(feed.nx_fair(nx(894_427, 1_000_000, 880_000), fl)), 800_000),
+           ("... its sales the lower", round(feed.nx_fair(nx(894_427, 800_000, 1_100_000), fl)), 800_000),
+           ("... only quotes", round(feed.nx_fair(nx(800_000, None, 880_000), fl)), 800_000),
+           ("... both under the palette floor: the floor", feed.nx_fair(nx(50_000, 60_000, 44_000), fl), 80_000)]
 bad = 0
 for name, g, want in checks:
     ok = g == want

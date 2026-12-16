@@ -31,7 +31,7 @@ lg = math.log10
 # THE TABLE (written out again here, the owner's numbers): kind: fair rule, premium, the minutes of other sellers' offers
 # its list price reads (None: never moved by them), cap, minimum profit a unit, sales needed. Every kind's bid is x the
 # chance it sells since OWNER_DECISIONS 224: no column for it
-TABLE = {"NX":        ("blend", 1.10, None, 0.80, 10_000, 5),
+TABLE = {"NX":        ("lower", 1.10, None, 0.80, 10_000, 5),
          "Scroll":    ("lower", 1.04, 60,   0.80, 20_000, 5),
          "Use":       ("lower", 1.06, 60,   0.80, 20_000, 5),
          "Etc":       ("lower", 1.06, 60,   0.80, 20_000, 5),
@@ -119,16 +119,16 @@ check("... under the count at the unrounded price (0.97 x 47,682 - 30,000 = 16,2
       P.profit(47_682, 30_000) < 16_251.54, True)
 
 # ---------------------------------------------------------------------------------------------------------------------
-# STEP 1, THE FAIR: the lower of the sales median and the quote median over the kind's premium; NX the blend of the two
+# STEP 1, THE FAIR: the lower of the sales median and the quote median over the kind's premium, NX too
 S, NS, NQ = lg(100_000), 5, 100   # (sales median 100,000; 5 sales and 100 quotes: the blend's weight 5 / (5 + 0.05 x 100) = 0.5)
 for k, (_, prem, *_rest) in TABLE.items():
-    if k == "NX":
-        continue
     check(f"fair, {k}: quotes at 90,000 x {prem} against sales at 100,000: the quotes over the premium, 90,000, the lower",
           round(10 ** P.fair(k, S, NS, lg(90_000 * prem), NQ)), 90_000)
     check(f"... {k}: quotes at 150,000: the sales median, 100,000, the lower", round(10 ** P.fair(k, S, NS, lg(150_000), NQ)), 100_000)
-check("fair, NX: the blend, 100,000 ^ 0.5 x (99,000 / 1.10) ^ 0.5 = 94,868, over the lower of the two (90,000)",
-      round(10 ** P.fair("NX", S, NS, lg(99_000), NQ)), 94_868)
+check("NX buys on the lower, 99,000 / 1.10 = 90,000, and our store lists it at the blend, 100,000 ^ 0.5 x 90,000 ^ 0.5 = 94,868 "
+      "(owner, 2026-12-15; OWNER_DECISIONS 250)",
+      (round(10 ** P.fair("NX", S, NS, lg(99_000), NQ)), round(10 ** P.blend("NX", S, NS, lg(99_000), NQ)),
+       P.store_fair({"group": "NX", "fair": 90_000, "blend": 94_868, "floor": 73_000})), (90_000, 94_868, 94_868))
 check("... one side only: that side (no quotes: the sales median; no sales: the quotes over the premium), every kind",
       [(round(10 ** P.fair(k, S, NS, None, 0)), round(10 ** P.fair(k, None, 0, lg(90_000 * TABLE[k][1]), NQ))) for k in TABLE],
       [(100_000, 90_000)] * 6)

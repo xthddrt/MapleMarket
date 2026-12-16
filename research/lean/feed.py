@@ -3,7 +3,7 @@ made (owner, 2026-11-24: "why can't we just update fair price tab and immediatel
 price feed ... literally as minimal of a run for updated price for buy trigger as possible").
 
 No model run of its own: each item's fair (pricing.py's step 1: the lower of the table's two medians, the quote median
-over its kind's premium; NX the table's fair, the blend) and sales counts are the table's (fair.py, this run's), a row
+over its kind's premium, NX too: OWNER_DECISIONS 250) and sales counts are the table's (fair.py, this run's), a row
 an item by item_id; "blend" the table's fair itself (THE fair, the Fair tab's: OWNER_DECISIONS 215). Added from the game's item table: its group (trade_items.item_group: pricing.kind_of reads
 it) and whether it stacks. What the rule reads of a row: fair, group, kind ("stackable": the whole offer is bought),
 n_sales, first_seen_ms, blend (the server's step 2: central_server.feed_cl), chance (the bid's and the bargain line's). An equipment item's row is its clean
@@ -30,7 +30,7 @@ PALETTE_COUPON = 2430045   # Mystery Palette Exchange Coupon (the store lists ev
 
 def step1(r):
     """r's fair by pricing.py's step 1 (pricing.fair): the lower of its sales median and its quote median over its kind's
-    premium (the one there is when only one); a kind on the blend (NX): the table's fair, the blend itself."""
+    premium (the one there is when only one); a kind on the blend (none since OWNER_DECISIONS 250): the table's fair."""
     k = pricing.fair_kind(int(r["key"]), r.get("category"), r.get("kind") == "NX")
     if pricing.KINDS[k]["fair"] == "blend" or not (r.get("s_med") or r.get("q_med")):
         return float(r["fair"])

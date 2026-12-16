@@ -3,9 +3,9 @@ in one table, KINDS (owner, 2026-12-14: "i want to try to simplify the logic as 
 category is slightly different ... consolidation that makes sense and logically is correct while maintaining maximum
 simplicity"; OWNER_DECISIONS 219; research/pricing_review).
 
-  1. fair         fair()        the lower of the sales median and the quote median over the kind's premium; NX: the blend
-                                of the two (fair_formula.py holds the medians, the two formulas and the premiums). The
-                                blend is THE fair (the Fair tab's, the most accurate: OWNER_DECISIONS 215) and what our
+  1. fair         fair()        the lower of the sales median and the quote median over the kind's premium, every kind
+                                (NX too since 2026-12-15, the blend before: OWNER_DECISIONS 250; fair_formula.py holds
+                                the medians, the two formulas and the premiums). The blend of the two is THE fair (the Fair tab's, the most accurate: OWNER_DECISIONS 215) and what our
                                 store lists at (below); what we buy on goes by the lower (owner, 2026-12-14: "i still
                                 want to have the logic of the buy price being based on the lower of sales, quotes
                                 median/premium, credible low and the 60min low")
@@ -65,7 +65,9 @@ NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
 NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
 
 # THE TABLE: every number that differs by kind.
-#   fair        "lower": min(sales median, quote median / premium); "blend": S^w x (Q / premium)^(1 - w) (fair_formula)
+#   fair        "lower": min(sales median, quote median / premium), every kind (owner, 2026-12-15: "make it so nx stays
+#               consistent with equip scrolls etc where it uses lower of two median quotes / premium and sales as the buying
+#               trigger"; OWNER_DECISIONS 250); "blend": S^w x (Q / premium)^(1 - w) (fair_formula), NX's until then
 #   premium     how far the kind's quotes run over its next sale: fair_formula.PREMIUM's, fitted with the fair's other
 #               numbers (owner, 2026-12-15: "1.06 1.04 1.1 1.09", with the 3x ask cap; OWNER_DECISIONS 216)
 #   offers      the minutes of other sellers' offers its credible low reads; None: other sellers' offers never move
@@ -84,7 +86,7 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 # S-curve and have it where min .8 * list_price as a filter and the min profit. for all items", then "again remove all
 # S-curve": equipment's too). The curves' history: git, buy_rule.py and equip_feed.py before this file.
 KINDS = {
-    "NX":        {"fair": "blend", "premium": F.PREMIUM["NX"], "offers": None,    "cap": 0.80, "min_profit": 10_000,
+    "NX":        {"fair": "lower", "premium": F.PREMIUM["NX"], "offers": None,    "cap": 0.80, "min_profit": 10_000,
                   "sales": 5, "new_cut": (0.20, 2, 0.16, 16, None)},     # 36 / 15 / 10 / 6 / 2 / 0% at 0 / 6 / 12 / 24 / 48 / 96 h
     "Scroll":    {"fair": "lower", "premium": F.PREMIUM["scroll"], "offers": 60,      "cap": 0.80, "min_profit": 20_000,
                   "sales": 5, "new_cut": (0.56, 3, 0.13, None, 2)},      # 69 / 27 / 16 / 13 / 11 / 5%
@@ -426,7 +428,8 @@ def self_check():
     import math
     lg = math.log10
     assert fair("Scroll", 5.0, 5, 6.0, 50) == 5.0 and abs(fair("Equipment", 6.0, 5, 6.0, 50) - (6.0 - lg(F.PREMIUM["equipment"]))) < 1e-12
-    assert fair("NX", 5.0, 5, 6.0 + lg(1.1), 50) == F.fair(5.0, 5, 6.0 + lg(1.1), 50, 1.1) == blend("NX", 5.0, 5, 6.0 + lg(1.1), 50)
+    assert fair("NX", 5.0, 5, 6.0 + lg(1.1), 50) == 5.0 and abs(fair("NX", 6.0, 5, 5.0 + lg(1.1), 50) - 5.0) < 1e-12   # (the lower)
+    assert blend("NX", 5.0, 5, 6.0 + lg(1.1), 50) == F.fair(5.0, 5, 6.0 + lg(1.1), 50, 1.1) > 5.0   # (what our store lists at)
     # step 2: the credible low under fair; the blend when the credible low and the cheapest offer are over fair; NX never
     assert list_fair("Scroll", 100_000, 120_000, 90_000, 85_000) == 90_000
     assert list_fair("Scroll", 100_000, 120_000, 130_000, 125_000) == 120_000 and list_fair("Scroll", 100_000, 140_000, 130_000, 125_000) == 130_000

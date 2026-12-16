@@ -275,7 +275,7 @@ relist, the timer from 0 again there), with no end to the cuts (an NX piece: nev
 moment nobody is in it, so what's due a cut gets it (OWNER_DECISIONS 230, 236), or sooner, once 9 of its items have stood their 30
 minutes since their last cut over the openings before and after a buy trip (OWNER_DECISIONS 237; `store_policy.timed_relist`); when that relist would be short of 18
 and storage can fill it, it goes to storage first, the same spot tried first after (OWNER_DECISIONS 235; `storage_policy.short`). What we buy on is the lower of
-the two medians (NX: the blend). A buy goes through the same five steps for every item (fair,
+the two medians (NX too, OWNER_DECISIONS 250). A buy goes through the same five steps for every item (fair,
 list fair, list price, bid, buy line), its list price a careful resale price, not the store's; every number that differs by kind is one row of `pricing.KINDS`. The bid of every
 kind is the lower of cap x our list price x the chance it sells and what leaves the kind's minimum profit
 after the fee (the cap 0.80 for every kind; the chance N x fair / (N x fair + 250,000), N = sales N + quotes N / 20, every kind;

@@ -2841,3 +2841,15 @@ this file behind the live code); each cites the commit that carries the owner's 
        rule for a swap that doesn't.
      - In a runner from its next start: Illusionists 8 PM, Brahma midnight, Counterfeits 4 AM, all before the limit would
        have taken one out. 248's "first day only" falls away.
+
+250. **NX is bought on the lower of its two medians, as every other kind (2026-12-15 ~18:25 CST, HOME-2).** Owner: "can you
+     make it so nx stays consistent with equip scrolls etc where it uses lower of two median quotes / premium and sales as
+     the buying trigger" (the same evening, shown the what-if, first "lets keep it as is for now").
+     - pricing.KINDS NX "fair" "lower": min(sales median, quote median / 1.10), the blend before. The bid, its chance (N x
+       fair) and the green line go by it; the palette floor (the coupon's / 5) still holds it up.
+     - Only the buying: our store lists NX at the blend and cuts from there (227), as before. Still NX's own: no credible low
+       and no 2.5% to 5% cut on other sellers' offers (164, 195), 10,000 minimum profit.
+     - The what-if on 7 days (12-08 to 12-15, 687 NX buys): of the 466 (49.1M) the rules of that evening still bought, 47
+       (15.4M) are refused by this, 419 (33.7M) bought. 6 of the 47 had sold (+0.12M), 41 not.
+     - The server works it out (research/lean/feed.step1), so every PC has it from the server's first refresh after the
+       deploy, no runner restart. The green line's past stays as drawn.

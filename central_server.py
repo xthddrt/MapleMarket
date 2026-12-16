@@ -1188,7 +1188,7 @@ def feed_cl(feed, now_ms, credible=None, cheapest=None):
     rows, lower = [r for r, _ in made], sum(down for _, down in made)
     meta = dict(feed.get("meta") or {}, cl_at_ms=now_ms, cl_lower=lower,
                 fair_rule="every item but NX: the lower of the formula's fair and the credible low of the hour, 15% band; "
-                          "NX: the formula's blend alone (pricing.py)")
+                          "NX: the formula's fair alone (pricing.py)")
     return {"meta": meta, "items": rows}
 
 

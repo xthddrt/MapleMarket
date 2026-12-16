@@ -389,7 +389,7 @@ def self_check():
     for grp in (g, slain, ts, wg):
         q = price(grp, "x", None, now_ms=216 * H_)
         assert q["bid"] <= cap * q["sell"] * q["chance"] + 1e-6 and q["base"] == q["sell"] * q["chance"]
-    # the fair (every kind but NX): the lower of the sales median and Q / premium; the blend beside it (THE fair, the tabs'),
+    # the fair (every kind): the lower of the sales median and Q / premium; the blend beside it (THE fair, the tabs'),
     # w = Ns / (Ns + 0.05 Nq); a table without the quote side: the sales median
     fq = {"s": [[100_000, "a", "01", 0], [100_000, "b", "02", 0], [100_000, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0,
           "q": 220_000, "nq": 30.0, "nqt": 0}

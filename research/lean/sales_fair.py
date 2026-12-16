@@ -89,7 +89,7 @@ EQ_LAST_N = 20          # an equipment group's sales in the buyer's table's "s" 
 DAY = 86_400_000
 OWN_BACK = 1   # days of our buy orders before the newest one done that each run looks at again (own_quotes)
 FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq), the one there is "
-              "when only one; what we buy on and list at: the lower of S and Q / premium (NX: this fair), then the credible low "
+              "when only one; what we buy on: the lower of S and Q / premium, then the credible low "
               "and the other sellers' offers (pricing.py: 15% band, none for NX); S the "
               "sales median, Q the quote median (first-scan asks; weighted medians of the newest 60 sales / 300 quotes, half every "
               "N / 8 points, 2-10 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
@@ -188,7 +188,7 @@ def new_group(first):
 def fair_at(g, q, prem, now, kind=None):
     """The group's fair (log) as of now: the blend (fair_formula.fair, THE fair of every kind since 2026-12-14; OWNER_DECISIONS
     215) on its sales median and N and its quote side q ([median, N, N's time], None: no quotes), prem its kind's premium
-    (pricing.KINDS). kind: unused (what we buy on and list at, the lower of the two medians for every kind but NX, is
+    (pricing.KINDS). kind: unused (what we buy on, the lower of the two medians, is
     worked out from the table's medians: research/lean/feed.step1, equip_feed.price; pricing.fair)."""
     s, ns, qm, nq = g["S"], F.n_at(g["N"], g["Nt"], now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0
     return F.fair(s, ns, qm, nq, prem)
