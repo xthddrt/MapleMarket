@@ -227,7 +227,7 @@ resume() {
     clear_wg
     myst cities --country "$1" >/dev/null 2>&1   # (an API call of its own: renews an expired access token)
     ip=$(ip netns exec "$NS" python3 -I - "$d" "$1" "${2:-}" <<'PY'
-import json, os, sys, urllib.request
+import json, os, sys, urllib.error, urllib.request
 d, cc, city = sys.argv[1:4]
 s = json.load(open(f"{d}/session.json"))
 if s["country"].upper() != cc.upper() or (city and s["city"].lower() != city.lower()):
@@ -238,7 +238,12 @@ req = urllib.request.Request("https://api.mysteriumvpn.com/api/v1/connection/con
                              {"Content-Type": "application/json", "Accept": "application/json",
                               "User-Agent": "Go-http-client/1.1",   # (mystvpn's own; Python's gets 403)
                               "Authorization": "Bearer " + open(f"{d}/credentials/access_token").read().strip()})
-r = json.load(urllib.request.urlopen(req, timeout=60))
+try:
+    r = json.load(urllib.request.urlopen(req, timeout=60))
+except urllib.error.HTTPError as e:   # (a refusal's own words: which limit a 429 is, and how long to wait; 2026-12-16)
+    told = [f"{k}: {v}" for k, v in e.headers.items() if "ratelimit" in k.lower().replace("-", "") or k.lower() == "retry-after"]
+    sys.exit(f"saved connection: Mysterium's HTTP {e.code} {e.reason}; {', '.join(told) or 'no limit headers'}; "
+             + " ".join(e.read(400).decode(errors="replace").split())[:300])
 if not r.get("exit_ip") or "%private_key%" not in r.get("wg_config", ""):
     sys.exit("no connection in the answer")
 tmp = s["config_path"] + ".new"

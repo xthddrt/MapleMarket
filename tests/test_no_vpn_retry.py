@@ -40,6 +40,38 @@ for mode, want, name in (("ok2", "0|connected|3", "429 twice, then through: conn
     got = subprocess.run(["bash", script], env={**os.environ, "MODE": mode}, capture_output=True, text=True).stdout.strip()
     checks.append((f"myst_connect: {name}", got, want))
 
+# a refused saved connection says Mysterium's own words: the wait and the limit (2026-12-16)
+import http.server   # noqa: E402
+import json   # noqa: E402
+import threading   # noqa: E402
+
+
+class Refuses(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(429)
+        self.send_header("Retry-After", "42")
+        self.send_header("X-RateLimit-Limit", "15")
+        self.end_headers()
+        self.wfile.write(b'{"error": "too many\\n connects"}')
+
+    def log_message(self, *a):
+        pass
+
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), Refuses)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+py = re.search(r"^resume\(\) \{.*?<<'PY'\n(.*?)^PY$", src, re.S | re.M).group(1)
+conf = tempfile.mkdtemp()
+os.makedirs(os.path.join(conf, "credentials"))
+open(os.path.join(conf, "credentials", "access_token"), "w").write("t")
+json.dump({"country": "CA", "city": "toronto", "public_key": "k", "ip_type": "residential"}, open(os.path.join(conf, "session.json"), "w"))
+r = subprocess.run([sys.executable, "-I", "-", conf, "CA", "toronto"], capture_output=True, text=True,
+                   input=py.replace("https://api.mysteriumvpn.com", f"http://127.0.0.1:{srv.server_port}"))
+srv.shutdown()
+checks.append(("resume refused: Mysterium's words in the log, no traceback", (r.returncode, r.stdout, all(
+    w in r.stderr for w in ("HTTP 429", "Retry-After: 42", "X-RateLimit-Limit: 15", "too many")), "Traceback" in r.stderr), (1, "", True, False)))
+
 d = tempfile.mkdtemp()
 os.makedirs(os.path.join(d, "logs"))
 saved, sr.ROOT, os.environ["DISPLAY"] = sr.ROOT, d, ":6"
