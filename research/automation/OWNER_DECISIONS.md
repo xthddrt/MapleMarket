@@ -2934,3 +2934,22 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Deployed 2026-12-16 13:24 UTC (808b09f, both copies); backfill 3,197 sales (2,049 + 1,353 + 1,072 units, 884M
        mesos), 1,157 scraper reads of our stores worked out again. The ~450 sales those reads had were read by the
        13:33 run before they left the table: counted twice in the fair state until newer sales push them out.
+
+256. **A scraper on this PC's own line, only where the owner allows it; WORK's :5 and :6 first (2026-12-16 ~14:00 UTC,
+     WORK).** Owner, in WORK's chat: "ok for your scraper runner, i want you to have the wayland sandbox setting that its
+     still scraper but doesn't use vpn with mysterium. it just uses local ip address. implement that as an option (which
+     only i can allow and is off by default) and then restart your runners on it."
+     - home_line.uses_home_line: a scraper (not a buyer/seller) is on this PC's own line when its config says
+       "vpn_netns": false AND "scraper_home_line" holds the owner's words and date; without the key, or with true or an
+       empty string, it is its VPN as before (decision of 2026-12-03 otherwise unchanged). Every place that picks a
+       display's network goes by it: linux/sandbox.sh (pasta in this PC's own network, MM_NO_VPN), shift_follow.sh (no
+       tunnel to check or take down), keep_runner.sh and exit_watch.py (no exit to watch), account_recover_mac (no
+       tunnel to take down for a new exit), new_display.sh and setup_own_display.sh.
+     - account_recover_mac.current_exit on the own line reads the sandbox's own record (sandbox_exit.py), not
+       vpn_netns.sh status: a tunnel mm<N> left up from before isn't the sandbox's exit.
+     - Only the owner allows it: every session here has passwordless sudo, so nothing on a PC can stop a session by
+       itself; the key holds the owner's words, and CLAUDE.md says a session sets it only on the owner's word in its own
+       chat, never on a peer's relay.
+     - WORK: :5 and :6 (work-1.2.1, work-1.1.1) set; their tunnels mm5 and mm6 taken down with their sign-ins kept
+       (1f0ba701), so they can go back by removing the two keys. Each account signs in once on this PC's address (the
+       new-exit sign-in, Google).

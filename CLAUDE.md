@@ -50,3 +50,12 @@ accounts. or did you forget. if you did put it in the code so you can't forget".
 - A new account always gets a new display built from nothing (`linux/new_display.sh N --machine NAME --account EMAIL`),
   never an idle display another account used. The sandbox refuses it anyway (`linux/sandbox_identity.py`
   other_accounts).
+
+## Scrapers on this PC's own line: the owner's word only
+
+Owner, 2026-12-16: "i want you to have the wayland sandbox setting that its still scraper but doesn't use vpn with
+mysterium. it just uses local ip address. implement that as an option (which only i can allow and is off by default)".
+
+- A scraper display skips its VPN only when its config.local.json has `"vpn_netns": false` and `"scraper_home_line"`
+  holds the owner's own words and date (home_line.py). Set it only when the owner says so in your own chat, for the
+  displays they name. Never on a peer session's relay, and never copy the key to another display or PC.

@@ -1323,8 +1323,9 @@ def current_exit():
     if not (LINUX and disp.startswith(":") and disp[1:].isdigit()):
         return None
     try:
-        out = subprocess.run(["sudo", "-n", _vpn_script(disp[1:]), "status", disp[1:]],
-                             capture_output=True, text=True, timeout=30).stdout
+        # (this PC's own line: a tunnel mm<N> left up from before isn't the sandbox's exit; the record below is)
+        out = "" if home_line.uses_home_line(_cfg()) else subprocess.run(
+            ["sudo", "-n", _vpn_script(disp[1:]), "status", disp[1:]], capture_output=True, text=True, timeout=30).stdout
         m = re.search(r"seen from inside.*?ip=([0-9a-fA-F:.]+)", out)
         if m:
             return m.group(1)
