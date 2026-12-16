@@ -300,7 +300,7 @@ def history(db, s, perm, iid, ck):
     (name, ids), top = got, tops(db)
     sales, _ = sales_of(rows_of(db, s, "sa", name, ids, 0, top[1]), ck, perm)
     quotes, _ = offers_of(rows_of(db, s, "li", name, ids, 0, top[0]), iid, ck, perm)
-    return (sorted((t, pe, seller, sk) for t, _, _, pe, seller, sk, _ in sales),
+    return (sorted(((t, pe, seller, sk) for t, _, _, pe, seller, sk, _ in sales), key=lambda r: r[:2]),   # (a serial or seller may be None)
             sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
 
 
