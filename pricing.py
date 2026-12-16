@@ -357,6 +357,26 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
             f"{row['min_profit']:,} a unit of {k} needs" + new_txt)
 
 
+# The owner's hold list (trade_items.held_key: 3 items, held for ever): bought at HOLD_BID x fair (step 1: the lower of
+# the sales median and the quote median / premium) in place of steps 3 to 5, no cap, minimum profit, chance, new item's
+# cut, sales count or buy line (owner, 2026-12-16: "instead of our usual buy trigger, have a new buy trigger just for
+# these 3 items. it is: .99 * lower of sales median and offer median/ premium"; OWNER_DECISIONS 252)
+HOLD_BID = 0.99
+
+
+def held_bid(fair):
+    """The most we pay for a unit of a held item of this fair (0: no fair, never a buy)."""
+    return HOLD_BID * fair if fair and fair > 0 else 0.0
+
+
+def held_why(price, fair):
+    """Why a held item at price each is no buy (None: it is), by held_bid."""
+    if not price or price <= 0:
+        return "no price read"
+    b = held_bid(fair)
+    return None if b and price <= b else f"over the hold list's bid {b:,.0f}: {HOLD_BID:g} x fair {fair or 0:,.0f}"
+
+
 def over_line(price, low):
     """Step 5. True when the buy line refuses this price each: over BUY_LINE x the lowest other offer of the last
     OFFERS_MIN minutes (low; None: none known, never refused)."""
@@ -391,12 +411,18 @@ def row_price(row, low=None, at_ms=None):
     return {"kind": k, "list": lp, "step": step, "new": new, "chance": c, "bid": bid(k, lp, c, new=new, fair=row.get("fair"))}
 
 
-def units(row, qty, price, low=None, at_ms=None):
+def units(row, qty, price, low=None, at_ms=None, item_id=None):
     """THE BUY DECISION for an item (the scraper, the server and the buyer alike): (units of an offer of qty at price
     each to buy, why not when 0, row_price's numbers). The whole offer of a stackable when one unit is a buy (owner,
     2026-10-12: "there should be no limit"), one of anything else; nothing before the kind's `sales` are known (then
-    "sales_short": True in the numbers: a buy by its price, waiting for sales)."""
+    "sales_short": True in the numbers: a buy by its price, waiting for sales). item_id: a held one (trade_items.held_key)
+    goes by held_bid on the row's fair alone."""
     p = dict(row_price(row, low, at_ms), sales_short=False)
+    import trade_items
+    if item_id is not None and trade_items.held_key(item_id):
+        p["bid"] = held_bid(row.get("fair"))
+        why = held_why(price, row.get("fair"))
+        return (0 if why else int(qty) if row.get("kind") == "stackable" else 1), why, p
     why = why_not(p["kind"], p["list"], price, p["chance"], new=p["new"], fair=row.get("fair"))
     if why:
         return 0, why, p
@@ -482,6 +508,10 @@ def self_check():
     assert first_seen_new(None, 0) is None and first_seen_new(5, 0) is None and first_seen_new(4 * 86_400_000, 0) == 4 * 86_400_000
     # step 5
     assert over_line(880, 1_000) and not over_line(875, 1_000) and not over_line(880, None)
+    # the hold list: 0.99 x fair, nothing else (a held NX item, 1112223)
+    ring = {"fair": 10_000_000, "group": "NX", "n_sales": 0, "first_seen_ms": None}
+    assert units(ring, 1, 9_900_000, item_id=1112223)[:2] == (1, None) and units(ring, 1, 9_900_001, item_id=1112223)[0] == 0
+    assert units(ring, 1, 9_900_000)[0] == 0   # (the usual rule: under 5 sales known, never at 0.99 x fair)
     # a feed row: the whole offer of a stackable, one of a piece, none under the sales needed or over the bid
     row = {"fair": 100_000, "group": "Scroll", "kind": "stackable", "n_sales": 9}
     assert units(row, 7, 70_000)[0] == 7 and units(row, 7, 78_000)[0] == 0 and units(dict(row, n_sales=4), 7, 1)[0] == 0

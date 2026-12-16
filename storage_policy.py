@@ -63,8 +63,8 @@ def listable(item_id, record, fair):
     ... not listing just the 18 equipments but also scrolls"): its fair known and not on the owner's hold list (no NPC
     line any more: decision 177, only NPC buys go to an NPC, and one without a fair isn't listable). The ones that
     aren't take a store slot's place in the 18 nowhere: GEAR_MIN counts only these, and the others are stored first."""
-    import trade_items
-    if not is_gear(item_id) or int(item_id) in trade_items.HOLD_IDS:
+    import store
+    if not is_gear(item_id) or store.on_hold(item_id, record):
         return False
     return fair(item_id, record) is not None
 

@@ -63,32 +63,28 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # (central_server.HOLD_IDS, the same ids, for the retired swap).
 # (owner, 2026-12-08: "lets put a few items on the buy and hold list": the top pieces of each fashion crate by fair; both
 #  White Label Ring ids, the crate's 1112222 and 1112100, share the name; 2026-11-19 the list was emptied)
+# (owner, 2026-12-16: "for my held list, i want to remove everything on that list and only have 3 items": the two NX
+#  below and one Work Gloves variant, HOLD_COPIES; the 20 before, crate pieces and NX at a fair of 1M+, are sold again)
 HOLD_IDS = {
-            1007077: 'Angel Halo',
-            1112222: 'White Label Ring',
-            1112100: 'White Label Ring',
-            1027029: 'Frameless Glasses',
-            1107007: 'Michael Wings',
-            1702326: 'Cat Soul',
-            1702325: 'Evil Skull',
-            1007525: 'Devil Horns',
-            1107024: 'Dark Musician Scarf',
-            1702048: 'Soft Chocolate Fondue Scepter',
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
-            1702046: 'Starlight Heart Scepter',
-            1112227: 'Ink-and-Wash Thought Bubble Ring',
-            # (owner, 2026-12-11: every NX item at a fair of 1M or more held too: "Add all 7")
-            # (owner, 2026-12-11 ~22:50 CST: "held list is just the nx items thats 1mil or higher in fair right now":
-            #  the 6 under 1M taken off, Tania Sword, Tania Cloak, Chained Princess Chain, Frog Label Ring, Pink
-            #  Angel Syringe, Pink Rabbit Puppet; OWNER_DECISIONS 194)
-            1007144: 'White Choco Bunny',
-            1067047: 'Torn-Up Jeans',
-            1017021: 'Mummy Mask',
-            1047042: 'Black Blazer',
-            1047060: 'Ragged Top',
-            1067030: 'Black Suit Pants',
-            1037002: 'Silver Earrings',
+            1702048: 'Soft Chocolate Fondue Scepter',
 }
+# Equipment held by the copy, not the item (equip_feed.copy_key: stats and slots left): Work Gloves WATK 10, WDEF 6, CR 2,
+# 0 slots (owner, 2026-12-16); every other Work Gloves is sold as usual.
+HOLD_COPIES = {1082000: {'[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'}}
+
+
+def held_key(item_id, key=None):
+    """On the owner's hold list (bought at pricing.HOLD_BID, never sold): the item (HOLD_IDS), or an equipment copy whose
+    key (equip_feed.copy_key; an order's low key "id|copy key" too) is in HOLD_COPIES."""
+    if item_id is None:
+        return False
+    if int(item_id) in HOLD_IDS:
+        return True
+    if key and "|" in str(key):
+        key = str(key).split("|", 1)[1]
+    return bool(key) and key in HOLD_COPIES.get(int(item_id), ())
+
 
 
 GROUPS = ("Equipment", "NX", "Pet", "Throwing Stars", "Bullets", "Scroll", "Use", "Setup", "Etc")

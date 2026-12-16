@@ -646,6 +646,21 @@ def bought_for():
     return _BOUGHT_FOR["npc"], _BOUGHT_FOR["listed"]
 
 
+def on_hold(item_id, copy=None):
+    """On the owner's hold list (trade_items.held_key; never listed or sold to an NPC): an item, or an equipment copy by
+    its record (an inventory's or a shop's, as packet_shop.copy_stats reads it). Here, not in trade_items: the server
+    loads that module and has no packet_shop."""
+    if item_id is None:
+        return False
+    if int(item_id) in trade_items.HOLD_IDS:
+        return True
+    if not copy or int(item_id) not in trade_items.HOLD_COPIES:
+        return False
+    import equip_feed
+    import packet_shop
+    return trade_items.held_key(item_id, equip_feed.copy_key(packet_shop.copy_stats(copy)))
+
+
 def npc_bound(inventory, listing=()):
     """[(tab, name, units, NPC price each, slot)] of what we hold that we sell to an NPC (npc_sell), from plan()'s inventory
     (slot: its place there - 1, server_tab's: an equipment copy is sold by its place, npc_trip._equip_row):
@@ -655,7 +670,7 @@ def npc_bound(inventory, listing=()):
     kept = {(e["tab"], e["slot"]) for e in listing}
     return [(tab, s["name"], s.get("count") or 1, buyer.npc_price(s["item_id"]), s.get("slot"))
             for tab in ("equip", "use", "setup", "etc") for s in inventory.get(tab) or []
-            if s.get("item_id") is not None and s["item_id"] not in trade_items.HOLD_IDS
+            if s.get("item_id") is not None and not on_hold(s["item_id"], s.get("copy"))
             and (tab, s.get("slot")) not in kept
             and npc_sell(tab, s["item_id"], s.get("copy"))]
 
@@ -1269,7 +1284,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                 notes.append(f"{s['name']}: NX: the game won't take NX in this account's store until "
                              f"{datetime.fromtimestamp(nx_until):%m-%d %H:%M} (its first NX charge's wait): not listed")
                 continue
-            if iid in trade_items.HOLD_IDS:   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
+            if on_hold(iid, s.get("copy")):   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
                 notes.append(f"{s['name']}: held, not sold (the owner's hold list)")
                 continue
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)

@@ -45,6 +45,7 @@ import shop_reader as sr
 import equip_feed
 import equip_value
 import pricing
+import trade_items
 import sync_client
 import mem_trim
 
@@ -194,6 +195,8 @@ def order_units(order):
     if not order.get("price") or not order.get("bundle_size"):
         return None, "the rule can't be applied here"
     now_ms, each = time.time() * 1000, order["price"] / order["bundle_size"]
+    if iid is not None and is_equip(iid) and trade_items.held_key(iid, order.get("low_key")):
+        return None, "the hold list's copy: the server's rule decided it"   # (pricing.HOLD_BID, not the cap here)
     if iid is not None and is_equip(iid):
         # (an equipment copy: its list price and its chance are the server's, from the table of identical copies; here
         #  the same bid on the list price the order carries, the chance taken as 1: what must hold whatever the chance;
@@ -209,7 +212,7 @@ def order_units(order):
         return None, "the rule can't be applied here"
     if order.get("fair"):   # (the list price the server judged on: never above it)
         row = dict(row, list_fair=min(pricing.row_list_fair(row), order["fair"]))
-    n, why, p = pricing.units(row, int(order.get("units") or order["bundle_size"]), each, at_ms=now_ms)
+    n, why, p = pricing.units(row, int(order.get("units") or order["bundle_size"]), each, at_ms=now_ms, item_id=iid)
     if not n:
         return 0, (f"not a buy by the rule here (the feed changed since it was sent?): {why}; {each:,.0f} each, our "
                    f"list price {p['list']:,.0f}")
@@ -560,7 +563,8 @@ def over_low_line(batch):
         lows = d["lows"]
     except (Exception, SystemExit):   # noqa: BLE001  (no server, no config: never in the way of the buy)
         return set()
-    return {i for i, (k, each) in keys.items() if low_offers.over_line(each, lows.get(k) or {})}
+    return {i for i, (k, each) in keys.items() if low_offers.over_line(each, lows.get(k) or {})
+            and not trade_items.held_key(k.split("|", 1)[0], k)}   # (the hold list: no buy line, pricing.HOLD_BID)
 
 
 def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
@@ -826,7 +830,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if row is None or row["kind"] == "equip piece":
                 continue   # (no price for it; or another piece, e.g. a chair: no rule for it, never bought)
             # THE RULE for an item (pricing.units): the whole offer of a stackable, one of anything else
-            want, why, p = pricing.units(row, available, each, at_ms=now_ms)
+            want, why, p = pricing.units(row, available, each, at_ms=now_ms, item_id=it["item_id"])
             row, bid = dict(row, fair=p["list"]), p["bid"]   # (its fair, the order's too: our list price)
             if not want and not p["sales_short"] or row["kind"] == "stackable" and available < it["bundle_size"]:
                 if not gone:   # (not a buy; or less than one bundle left of a stack: nothing to buy)

@@ -1231,7 +1231,8 @@ def _judge_order(row):
         return None, None
     now = int(time.time() * 1000)
     lows = LOWS.lows(key, now, row["seller_id"], row["seller"])
-    over = row["purpose"] != "npc" and low_offers.over_line(each, lows)
+    import trade_items   # (the hold list: no buy line, pricing.HOLD_BID alone; owner, 2026-12-16, OWNER_DECISIONS 252)
+    over = row["purpose"] != "npc" and not trade_items.held_key(row["item_id"], key) and low_offers.over_line(each, lows)
     lows.update(at=now, scans_30=LOWS.scans_30(now), each=each, over=over, on=os.path.exists(LOW_LINE_ON))
     if over and lows["on"]:
         low = low_offers.low_of(lows)
@@ -1269,7 +1270,7 @@ def _rule(row, key, each, lows, now):
     else:
         if frow is None or not frow.get("fair") or pricing.kind_of(frow) == "Equipment":
             return None, None
-        n, why, p = pricing.units(frow, int(row.get("units") or row.get("bundle_size") or 1), each, low, now)
+        n, why, p = pricing.units(frow, int(row.get("units") or row.get("bundle_size") or 1), each, low, now, item_id=iid)
         ok, lf, lp = n > 0, pricing.row_list_fair(frow), p["list"]
     if lp and lf and lp < lf:
         lows["list"] = round(lp, 1)
@@ -4170,11 +4171,9 @@ def money_swap(body):
 STORE_SLOTS = 18   # a store's listing slots
 SWAP_NX = True     # NX pieces among the shop's items again (owner, 2026-10-16: "we buy and sell nx and stat scrolls";
                    # 2026-10-15 for a day: scrolls only) ...
-HOLD_IDS = {1007077, 1112222, 1112100, 1027029, 1107007, 1702326, 1702325, 1007525, 1107024, 1702048, 1112223, 1702046, 1112227,
-            1007144, 1067047, 1017021, 1047042, 1047060, 1067030, 1037002}   # ... but never these:
-                   # held, never sold (owner, 2026-12-08: the buy and hold list's 18 crate pieces; 2026-12-11: 7 more NX
-                   #  at a fair of 1M+, "Add all 7"; then only NX at a fair of 1M+, the 6 under it off; the same as
-                   # trade_items.HOLD_IDS, which has the names)
+HOLD_IDS = {1112223, 1702048}   # ... but never these:
+                   # held, never sold (owner, 2026-12-16: only these two NX; the same ids as trade_items.HOLD_IDS,
+                   # which has the names; its Work Gloves variant, HOLD_COPIES, is held by the copy, not here)
 SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops
                    # rotate every hour now; 2026-10-14 briefly 20: "so relisting is easily done without another swap")
 

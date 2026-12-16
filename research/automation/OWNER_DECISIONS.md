@@ -2873,3 +2873,18 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Known and told the owner: an item few others offer follows our own timed cuts down (227: a relist every 30 minutes or
        so is a new opening, so a new quote). Simulated for 1,000,000 with 10 other quotes a day, no sale, every opening read:
        after 12 hours our price at 2% of the starting fair, 62% before this; with 50 other quotes a day no difference.
+
+252. **The hold list is 3 items, held for ever, bought at 0.99 x the lower median (2026-12-16 ~02:30 UTC, HOME-1).** Owner:
+     "these are the 3 items on my hold. make sure this is working. and i hold them forever. and no other items are on my
+     hold list" and "we instead of our usual buy trigger, have a new buy trigger just for these 3 items. it is: .99 * lower
+     of sales median and offer median/ premium"; then "Yes, build it".
+     - Held (trade_items.HOLD_IDS, HOLD_COPIES; central_server.HOLD_IDS for the swap): Ink-and-Wash Painting Name Tag Ring
+       (1112223), Soft Chocolate Fondue Scepter (1702048), and only the Work Gloves copy WATK 10, WDEF 6, CR 2, 0 slots
+       (1082000 by its copy key). Never listed, never sold to an NPC, never moved in a swap. The 20 held before (crate
+       pieces, NX at a fair of 1M+) are sold again as usual.
+     - Bought at pricing.HOLD_BID 0.99 x fair (step 1's lower: min(sales median, quote median / premium); for the gloves
+       the copy's own, equip_feed's fair_formula) in place of the cap, minimum profit, chance, new item's cut, sales count
+       and the 12.5% buy line. Every other item as before. No limit on how many: mesos and space only.
+     - Where: pricing.units (item_id), equip_feed.decide_key, central_server._judge_order and _rule, buyer.order_units and
+       the scraper's page loop. The Variants and Fair tabs' green buy-level line (research/lean/buy_level.py) still draws
+       the usual rule for these 3. tests/test_hold_list_buy.py.

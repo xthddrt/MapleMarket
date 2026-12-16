@@ -186,6 +186,18 @@ checks.append(("the owner's hold list (2026-10-16: bought, never sold): the hat 
                (sorted(e["name"] for e in chosen), any(n.startswith("Hat NX: held") for n in notes)),
                (["Big Margin", "Cheap Bulk", "Dear Single"], True)))
 del store.trade_items.HOLD_IDS[4]
+# One Work Gloves variant held by the copy (owner, 2026-12-16): WATK 10, WDEF 6, CR 2, 0 slots never listed, another listed
+_ps2, _ef2 = __import__("packet_shop"), store.equip_fair
+_st2, _ps2.copy_stats = _ps2.copy_stats, lambda it: it.get("st")
+store.equip_fair = lambda item_id, copy, *_: 40_000_000.0
+_wg = lambda slot, watk: {"slot": slot, "name": "Work Gloves", "count": 1, "item_id": 1082000, "why": "ok", "copy": {"st": {   # noqa: E731
+    "Weapon Attack": {"value": watk}, "Weapon Def.": {"value": 6}, "Critical Rate": {"value": 2}, "Remaining Enhancements": {"value": 0}}}}
+chosen, notes = store.plan({"equip": [_wg(0, 10), _wg(1, 8)]}, feed, buys)
+checks.append(("the hold list's Work Gloves variant (WATK 10, WDEF 6, CR 2, 0 slots): not listed, noted as held; WATK 8 listed",
+               ([e["slot"] for e in chosen if e["name"] == "Work Gloves"], sum(n.startswith("Work Gloves: held") for n in notes),
+                store.on_hold(1082000, _wg(0, 10)["copy"]), store.on_hold(1082000), store.on_hold(1112223),
+                store.on_hold(1007077)), ([1], 1, True, False, True, False)))
+_ps2.copy_stats, store.equip_fair = _st2, _ef2
 # One of each NX item per store (owner, 2026-10-15: "if we have multiple of nx items even if they would each
 # individually fall into the top 18, we can only list 1 per shop")
 two_hats = dict(inventory, deco=[{"slot": 0, "name": "Hat NX", "count": 1, "why": "ok"},
