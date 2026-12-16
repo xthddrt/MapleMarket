@@ -487,11 +487,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             nq += 1
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
-    if not meta(st, "once"):
+    if meta(st, "once") != 2:   # (2: the star and bullet sets too, left by the first one, 2026-12-16 21:35 UTC)
         if not first:
             changed |= once(db, fair_out, groups, one, lambda k: (None, 1.0, None) if "|" in k else (
                 quotes.get(k), premium(int(k)), fkind(int(k))), log)
-        set_meta(st, "once", 1)
+        set_meta(st, "once", 2)
     gen = int(time.time() * 1000)
 
     def write_lines():

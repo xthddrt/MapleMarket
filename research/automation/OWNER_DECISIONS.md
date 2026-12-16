@@ -3026,6 +3026,8 @@ this file behind the live code); each cites the commit that carries the owner's 
        a sale is at the second it sold (262).
      - Tried on 2026-12-14 12:00 on: 535 ledger sales (594 units), 71 of them also read sold by a scraper, every one of the
        71 found at its item and price; 594 counted whatever order the two came in, in 400 scrambled orders and in a rebuild.
+     - A star or bullet set sold out has no listed_quantity in a scraper's read: counted as sold all the same (own_sales.SOLD;
+       missed by the first cleanup, 21:35 UTC, taken by the second).
      - One time, at the first refresh on this code (sales_fair.once, the state's meta "once"): the scraper's copies of our
        sales out of the kept fair, the buyer's equipment groups and the Fair tab's sales, where our ledger's copy is in
        too. The fair line so far stays as drawn.

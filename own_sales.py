@@ -100,6 +100,9 @@ def add(db, account, sales):
 
 SLACK_S = 120   # (the PCs' clocks, and the list of our store read a moment after the sale)
 OPEN_DAYS = 3   # (an opening we have no read of another one before: it began this long ago at most)
+# (a listing's units sold, as sales.record_for_scan has them: a star or bullet set sold out has no listed_quantity, 2026-12-16)
+SOLD = ("CASE WHEN l.listed_quantity > 0 THEN l.listed_quantity - COALESCE(l.quantity, 0) WHEN l.sold THEN COALESCE(l.bundle_size, 1) "
+        "ELSE 0 END")
 MARK = "auto: counted by a scraper's read of slot "   # (scans.excluded of a ledger's sale left out)
 
 
@@ -134,8 +137,8 @@ def counted(db, ev):
             "AND c.excluded IS NOT ? AND l.item_id = ? AND l.price = ?",
             (who, lo, t + slack, SOURCE, MARK + str(slot or ev["scan_id"]), item, each)).fetchone()[0]
         before = have and db.execute(
-            "SELECT COALESCE(SUM(listed_quantity - COALESCE(quantity, 0)), 0) FROM listings WHERE scan_id = ? AND id < ? AND item_id = ? "
-            "AND price / MAX(COALESCE(bundle_size, 1), 1) = ? AND listed_quantity > COALESCE(quantity, 0)",
+            f"SELECT COALESCE(SUM({SOLD}), 0) FROM listings l WHERE l.scan_id = ? AND l.id < ? AND l.item_id = ? "
+            "AND l.price / MAX(COALESCE(l.bundle_size, 1), 1) = ?",
             (ev["scan_id"], ev["listing_id"], item, each)).fetchone()[0]
         return min(q, max(0, have - before))
     t = db.execute("SELECT julianday(?)", (ev["seen_at"],)).fetchone()[0]
@@ -169,7 +172,7 @@ def uncounted(db, sellers):
                 "AND julianday(o.scanned_at) > julianday(c.scanned_at) - ? AND julianday(o.scanned_at) <= julianday(c.scanned_at) + ? "
                 "AND o.source = ? AND k.item_id = l.item_id AND k.price = l.price / MAX(COALESCE(l.bundle_size, 1), 1)) "
                 "FROM scans c CROSS JOIN listings l ON l.scan_id = c.id WHERE c.seller = ? COLLATE NOCASE AND julianday(c.scanned_at) >= ? "
-                "AND c.source IS NOT ? AND l.item_id IS NOT NULL AND l.listed_quantity > COALESCE(l.quantity, 0) "
+                f"AND c.source IS NOT ? AND l.item_id IS NOT NULL AND {SOLD} > 0 "
                 "AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.scan_id = c.id AND s.listing_id = l.id)",
                 (OPEN_DAYS, SLACK_S / 86400, SOURCE, who, since, SOURCE)) if since is not None else ():
             if ours and slot:

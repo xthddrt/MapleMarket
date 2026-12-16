@@ -138,6 +138,20 @@ checks.append(("another opening, another price, another item: its own sale",
 before_ = db.execute("SELECT SUM(quantity) FROM sales").fetchone()[0]
 sales.rebuild(db)
 checks.append(("...all worked out again: as many", db.execute("SELECT SUM(quantity) FROM sales").fetchone()[0], before_))
+STAR = 2070008   # (a star set sold out has no listed_quantity in a scraper's read)
+for late in (False, True):
+    fresh()
+    first = [sold("10:00:00", 1, 1, 149999, item=STAR)]
+    star = read("Brahma", f"{DAY}10:05:00-06:00", [(STAR, None, 0, 149999, None, None)] * 3 + [(STAR, None, 1, 149999, None, None)], 5, 50)
+    more = [sold(f"10:0{i}:00", 1, 1 + i, 149999, item=STAR) for i in (1, 2)]
+    checks.append((f"three star sets sold, {'the scraper first' if late else 'one of them in by the ledger, then the scraper'}: 3 in all",
+                   counts(star, *first, *more) if late else counts(*first, star, *more), [3, 0, 0, 0] if late else [1, 2, 0, 0]))
+checks.append(("...uncounted has the star slots too: none while the scraper's count", len(own_sales.uncounted(db, ("Brahma",))[0]), 0))
+fresh()
+counts(*[sold(f"10:0{i}:00", 1, i, 149999, item=STAR) for i in range(3)],
+       read("Brahma", f"{DAY}10:05:00-06:00", [(STAR, None, 0, 149999, None, None)] * 3, 5, 50))
+checks.append(("...and the three once the ledger's count", sorted(k[1] for k in own_sales.uncounted(db, ("Brahma",))[0]),
+               ["5|50|0", "5|50|1", "5|50|2"]))
 fresh()
 one = [sold("10:00:00", 1), shop("10:05:00", 50, (1, 0))]
 counts(*one)
