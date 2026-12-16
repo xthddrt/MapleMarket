@@ -6,12 +6,15 @@ Each sale of a trader's ledger (its logs/store_sales.jsonl: the game server's ow
 buyer report's "sales", 14 days of it, every 2 minutes) goes into the central database as a read of our store that saw
 that slot sold: one scan (seller: the account, source "own", no machine, local_id: the sale's key) and its one listing
 (the units sold put up, none left, the price each), so sales.record_for_scan works its sale out as any shop's, and a
-rebuild of every sale works it out again. A scraper's read of our store from the ledger's first sale on is no sale
-(central_server.our_units): the ledger has every one, exactly when and how many.
+rebuild of every sale works it out again.
+Each sale counts ONCE, by the copy that was in first (owner, 2026-12-16: "we need to make sure our sales only gets
+included once. so logic should be when it sold it gets sent to sales data. but it is checked if it was already scraped.
+if scraped then ignore. if not then included"; OWNER_DECISIONS 263): counted(), asked for both copies as each is worked
+out (central_server.our_units). A copy is known by our account, the item, the price each and the opening it sold in.
 
     python own_sales.py --db central.db --account Brahma FILE.jsonl [...]   the ledger's sales not in yet put in
     python own_sales.py --db central.db --again                             a scraper's reads of our stores since our
-                                                                            ledgers began worked out again (no sale now)
+                                                                            ledgers began worked out again (counted)
 Standard library only."""
 import argparse
 import json
@@ -95,15 +98,96 @@ def add(db, account, sales):
     return len(rows)
 
 
+SLACK_S = 120   # (the PCs' clocks, and the list of our store read a moment after the sale)
+OPEN_DAYS = 3   # (an opening we have no read of another one before: it began this long ago at most)
+MARK = "auto: counted by a scraper's read of slot "   # (scans.excluded of a ledger's sale left out)
+
+
+def _opened(db, seller, scan_id):
+    """(no earlier than when this read's opening of our store began, when it was read), julian days: the last read of
+    another opening before it."""
+    t, shop = db.execute("SELECT julianday(scanned_at), shop_id FROM scans WHERE id = ?", (scan_id,)).fetchone()
+    was = db.execute("SELECT MAX(julianday(scanned_at)) FROM scans WHERE seller = ? COLLATE NOCASE AND julianday(scanned_at) < ? "
+                     "AND julianday(scanned_at) > ? - ? AND source IS NOT ? AND shop_id IS NOT ?",
+                     (seller, t, t, OPEN_DAYS, SOURCE, shop)).fetchone()[0]
+    return was or t - OPEN_DAYS, t
+
+
+def counted(db, ev):
+    """How many units of this sale of our own store (a sales.record_for_scan event) the sales have by its other copy.
+    Our ledger's: all of it when a scraper's read of that opening counts it: a slot sold at that price with units no
+    other sale of the ledger has taken (the slot it took is kept on its read, scans.excluded "auto: ..."). A scraper's:
+    those our ledger has in that opening already; a read covers every sale of its opening so far, its slots of one
+    item and price taken in their order."""
+    who, item, q, slack = ev["seller"], ev["item_id"], ev["quantity"] or 0, SLACK_S / 86400
+    if item is None or not ev["unit_price"] or not q:
+        return 0
+    each = ev["unit_price"] // (ev["bundle_size"] or 1)
+    if ev["source"] != SOURCE:
+        lo, t = _opened(db, who, ev["scan_id"])
+        (slot,) = db.execute("SELECT c.seller_id || '|' || c.shop_id || '|' || l.position FROM scans c JOIN listings l ON l.scan_id = c.id "
+                             "WHERE l.id = ?", (ev["listing_id"],)).fetchone()
+        # (one left out for another slot's count used that one up: it is still one of this read's)
+        have = db.execute(
+            "SELECT COALESCE(SUM(l.listed_quantity), 0) FROM scans c CROSS JOIN listings l ON l.scan_id = c.id WHERE c.seller = ? COLLATE NOCASE "
+            "AND julianday(c.scanned_at) > ? AND julianday(c.scanned_at) <= ? AND c.source = ? AND c.session_note IS NOT NULL "
+            "AND c.excluded IS NOT ? AND l.item_id = ? AND l.price = ?",
+            (who, lo, t + slack, SOURCE, MARK + str(slot or ev["scan_id"]), item, each)).fetchone()[0]
+        before = have and db.execute(
+            "SELECT COALESCE(SUM(listed_quantity - COALESCE(quantity, 0)), 0) FROM listings WHERE scan_id = ? AND id < ? AND item_id = ? "
+            "AND price / MAX(COALESCE(bundle_size, 1), 1) = ? AND listed_quantity > COALESCE(quantity, 0)",
+            (ev["scan_id"], ev["listing_id"], item, each)).fetchone()[0]
+        return min(q, max(0, have - before))
+    t = db.execute("SELECT julianday(?)", (ev["seen_at"],)).fetchone()[0]
+    for scan, slot, n in db.execute(
+            "SELECT c.id, c.seller_id || '|' || c.shop_id || '|' || l.position, s.quantity FROM scans c CROSS JOIN sales s ON s.scan_id = c.id "
+            "JOIN listings l ON l.id = s.listing_id WHERE c.seller = ? COLLATE NOCASE AND julianday(c.scanned_at) >= ? "
+            "AND julianday(c.scanned_at) <= ? AND c.source IS NOT ? AND s.item_id = ? AND s.unit_price / MAX(COALESCE(s.bundle_size, 1), 1) = ? "
+            "ORDER BY julianday(c.scanned_at), s.id", (who, t - slack, t + OPEN_DAYS, SOURCE, item, each)).fetchall():
+        if _opened(db, who, scan)[0] >= t:
+            break   # (an opening after the sale, and so are the next)
+        mark = MARK + str(slot or scan)
+        took = db.execute("SELECT COALESCE(SUM(l.listed_quantity), 0) FROM scans c CROSS JOIN listings l ON l.scan_id = c.id "
+                          "WHERE c.seller = ? COLLATE NOCASE AND julianday(c.scanned_at) BETWEEN ? - ? AND ? + ? AND c.source = ? "
+                          "AND c.excluded = ? AND c.id != ?", (who, t, OPEN_DAYS, t, OPEN_DAYS, SOURCE, mark, ev["scan_id"])).fetchone()[0]
+        if n - took >= q:
+            db.execute("UPDATE scans SET excluded = ? WHERE id = ?", (mark, ev["scan_id"]))
+            return q
+    return 0   # (no scraper's copy: included)
+
+
+def uncounted(db, sellers):
+    """The slots a scraper read sold in our stores (sellers) since each ledger's first sale whose sale isn't in the sales,
+    our ledger's of it is: ({(item id, "seller id|shop id|slot"): [(ms, channel, room) of each read]}, how many more
+    have no sale of the ledger's). What a fair from before they left the sales may hold a second time."""
+    out, alone = {}, 0
+    for who in sellers:
+        since = first_sale(db, who)
+        for i, jd, slot, ch, rm, ours in db.execute(
+                "SELECT l.item_id, julianday(c.scanned_at), c.seller_id || '|' || c.shop_id || '|' || l.position, c.channel, c.room, "
+                "EXISTS (SELECT 1 FROM scans o CROSS JOIN listings k ON k.scan_id = o.id WHERE o.seller = c.seller COLLATE NOCASE "
+                "AND julianday(o.scanned_at) > julianday(c.scanned_at) - ? AND julianday(o.scanned_at) <= julianday(c.scanned_at) + ? "
+                "AND o.source = ? AND k.item_id = l.item_id AND k.price = l.price / MAX(COALESCE(l.bundle_size, 1), 1)) "
+                "FROM scans c CROSS JOIN listings l ON l.scan_id = c.id WHERE c.seller = ? COLLATE NOCASE AND julianday(c.scanned_at) >= ? "
+                "AND c.source IS NOT ? AND l.item_id IS NOT NULL AND l.listed_quantity > COALESCE(l.quantity, 0) "
+                "AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.scan_id = c.id AND s.listing_id = l.id)",
+                (OPEN_DAYS, SLACK_S / 86400, SOURCE, who, since, SOURCE)) if since is not None else ():
+            if ours and slot:
+                out.setdefault((int(i), slot), []).append((int(round((jd - 2440587.5) * 86_400_000)), ch, rm))
+            else:
+                alone += 1
+    return out, alone
+
+
 def first_sale(db, seller):
-    """The julian day of the first sale of our ledger of this seller (None: we have none): from then on it is every sale."""
+    """The julian day of the first sale of our ledger of this seller (None: we have none)."""
     return db.execute("SELECT MIN(julianday(scanned_at)) FROM scans WHERE seller = ? COLLATE NOCASE AND source = ?",
                       (seller, SOURCE)).fetchone()[0]
 
 
 def again(db):
     """A scraper's reads of our stores since each ledger's first sale left for the central server to work out again
-    (our_units: no sale now). Returns how many."""
+    (what the ledger has is no second sale: counted). Returns how many."""
     n = 0
     for (seller,) in db.execute("SELECT DISTINCT seller FROM scans WHERE machine IS NULL AND source = ?", (SOURCE,)).fetchall():
         n += db.execute("UPDATE scans SET session_note = NULL WHERE seller = ? COLLATE NOCASE AND source IS NOT ? AND "

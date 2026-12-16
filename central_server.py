@@ -687,12 +687,10 @@ def our_units(ev):
     """sales.OURS: how many of a sale's units were our own buy (owner, 2026-12-10: our buys are never a sale, "in all
     things that touch sales"): our orders done "bought N at P" from that seller of that item at that price, bought
     before the read that saw the slot sold and at most OURS_DAYS before it, an equipment copy's only when its serial
-    is the sale's (both known). 0: none. A read of our own store by a scraper from its ledger's first sale on: all of it
-    (owner, 2026-12-16: the ledger's sales are in, every one: own_sales; OWNER_DECISIONS 255)."""
-    if (ev.get("source") != own_sales.SOURCE and (ev.get("seller") or "").lower() in OUR_LOWER and ev.get("seen_at")
-            and (first := own_sales.first_sale(DB, ev["seller"])) is not None
-            and DB.execute("SELECT julianday(?) >= ?", (ev["seen_at"], first)).fetchone()[0]):
-        return ev.get("quantity") or 0
+    is the sale's (both known). 0: none. A sale of our own store, by our ledger or a scraper's read: the units already in
+    by the other copy, so each counts once (owner, 2026-12-16; own_sales.counted; OWNER_DECISIONS 255, 263)."""
+    if (ev.get("seller") or "").lower() in OUR_LOWER and ev.get("seen_at"):
+        return own_sales.counted(DB, ev)
     if ev.get("item_id") is None or ev.get("unit_price") is None or not ev.get("seller") or not ev.get("seen_at"):
         return 0
     if _OURS_DB[0] is None:

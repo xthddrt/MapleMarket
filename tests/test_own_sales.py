@@ -1,7 +1,7 @@
 """Our own stores' sales, every one, in the market's (owner, 2026-12-16; OWNER_DECISIONS 255): own_sales puts a ledger's
 sales in as reads of our store (new ones only, the same key in the file and in a report), sales.record_for_scan works
-each out as a sale, a scraper's read of our store from the ledger's first sale on is no sale (central_server.our_units)
-and own_sales.again leaves those reads to be worked out again. A throwaway central database; ends with "FAILURES: n".
+each out as a sale; a sale both our ledger and a scraper's read have counts once, by the copy in first (own_sales.counted;
+OWNER_DECISIONS 263); own_sales.again leaves a scraper's reads of our stores to be worked out again. A throwaway central database; ends with "FAILURES: n".
 
     python tests/test_own_sales.py
 """
@@ -75,8 +75,8 @@ checks.append(("...the one without a serial: our listing's stats at its price",
 checks.append(("no machine on our reads (the PCs tab's dots), nothing left for the server to work out",
                db.execute("SELECT COUNT(*) FROM scans WHERE source = 'own' AND (machine IS NOT NULL OR session_note IS NULL)").fetchone()[0], 0))
 
-# a scraper's reads of our store: before our ledger's first sale a sale as before; after it none (the ledger has it);
-# a stranger's the same time a sale
+# a scraper's reads of our store: before our ledger's first sale a sale as before; after it none (the ledger has those 3
+# of its 6); a stranger's the same time a sale
 before = read("brahma", "2026-12-06T23:00:00-06:00", [(2040002, 3, 0, 1999, None, None)], 5, 6)
 after = read("Brahma", "2026-12-07T02:00:00-06:00", [(2040002, 3, 0, 1999, None, None)], 5, 7)
 other = read("Kim", "2026-12-07T02:00:00-06:00", [(2040002, 3, 0, 1999, None, None)], 8, 9)
@@ -85,6 +85,65 @@ checks.append(("a scraper's read of our store: before the ledger 3 sold, after i
 db.execute("UPDATE scans SET session_note = 'read'")
 checks.append(("again: only our store's scraper read since the ledger's first sale waits to be worked out again",
                (own_sales.again(db), [i for (i,) in db.execute("SELECT id FROM scans WHERE session_note IS NULL")]), (1, [after])))
+
+# each sale of ours once, by the copy in first (owner, 2026-12-16: "if scraped then ignore. if not then included")
+ITEM, DAY = 2040002, "2026-12-09T"
+
+
+def sold(at, units, slot=1, each=5000, serial=None, item=ITEM):
+    """A sale of our ledger's put in: its read's id."""
+    s = {"buyer": f"{at}{slot}{serial}", "slot": slot, "item_id": item, "units": units, "paid": units * each, "at": f"{DAY}{at}-06:00"}
+    assert own_sales.add(db, "Brahma", [{**s, "serial": serial} if serial else s]) == 1
+    return db.execute("SELECT MAX(id) FROM scans").fetchone()[0]
+
+
+def shop(at, shop_id, *rows, item=ITEM, each=5000):
+    """A scraper's read of our store: rows (put up with, left)."""
+    return read("Brahma", f"{DAY}{at}-06:00", [(item, n, left, each, None, None) for n, left in rows], 5, shop_id)
+
+
+def fresh():
+    for t in ("sales", "listings", "scans"):
+        db.execute(f"DELETE FROM {t}")
+
+
+def counts(*ids):
+    """What the sales hold of each read, every one worked out in this order first."""
+    for i in ids:
+        work(i)
+    return [db.execute("SELECT COALESCE(SUM(quantity), 0) FROM sales WHERE scan_id = ?", (i,)).fetchone()[0] for i in ids]
+
+
+fresh()
+checks.append(("sold, then scraped: the ledger's counts, the scraper's copy not",
+               counts(sold("10:00:00", 2), shop("10:05:00", 50, (5, 3))), [2, 0]))
+fresh()
+checks.append(("scraped, then the ledger's comes in: already there, ignored; a sale after that read is included",
+               counts(shop("10:05:00", 50, (5, 3)), sold("10:00:00", 2), sold("10:09:00", 1)), [2, 0, 1]))
+checks.append(("...and the next read of that opening: its 3 sold, nothing new of the ledger's",
+               (counts(shop("10:20:00", 50, (5, 2))), db.execute("SELECT SUM(quantity) FROM sales").fetchone()[0]), ([2], 3)))
+fresh()
+checks.append(("one slot sold in two goes, one of them in by the ledger: the scraper's adds the other one only, "
+               "and the ledger's late copy of it is ignored",
+               counts(sold("10:00:00", 2), shop("10:05:00", 50, (5, 2)), sold("10:02:00", 1)), [2, 1, 0]))
+fresh()
+checks.append(("two slots of one item at one price, both scraped: each of the ledger's two ignored, a third one isn't",
+               counts(shop("10:05:00", 50, (1, 0), (1, 0)), sold("10:00:00", 1, 0), sold("10:01:00", 1, 1), sold("10:02:00", 1, 2)), [2, 0, 0, 1]))
+fresh()
+a, b = sold("10:00:00", 1), sold("11:00:00", 1)
+shop("10:30:00", 50, (1, 1))
+checks.append(("another opening, another price, another item: its own sale",
+               counts(a, shop("10:05:00", 49, (1, 0)), shop("11:10:00", 51, (1, 0)), b, shop("11:20:00", 52, (1, 0), each=6000),
+                      shop("11:30:00", 53, (1, 0), item=1051016)), [1, 0, 1, 0, 1, 1]))
+before_ = db.execute("SELECT SUM(quantity) FROM sales").fetchone()[0]
+sales.rebuild(db)
+checks.append(("...all worked out again: as many", db.execute("SELECT SUM(quantity) FROM sales").fetchone()[0], before_))
+fresh()
+one = [sold("10:00:00", 1), shop("10:05:00", 50, (1, 0))]
+counts(*one)
+gone, alone = own_sales.uncounted(db, ("Brahma", "AMWF"))
+checks.append(("uncounted: the scraper's copy of a sale our ledger has, with its slot and where it was read",
+               ([(k, [x[1:] for x in v]) for k, v in gone.items()], alone), ([((ITEM, "5|50|0"), [(1, 2)])], 0)))
 
 bad = 0
 for name, got_, want_ in checks:

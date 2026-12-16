@@ -63,6 +63,7 @@ for _p in (HERE, REPO):
         sys.path.insert(0, _p)
 import equip_feed as EF  # noqa: E402
 import fair_formula as F  # noqa: E402
+import own_sales  # noqa: E402
 import pricing as P  # noqa: E402  (each kind's fair rule and premium, the credible low)
 import trade_items  # noqa: E402
 from fair_item import line_since  # noqa: E402,F401  (deviation.py reads an item's line with it)
@@ -230,6 +231,57 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
             g["f0"] = s[len(s) - keep - 1][6]
             del s[:len(s) - keep]
     return before
+
+
+def once(db, fair_out, groups, one, side, log):
+    """One time (owner, 2026-12-16: "we need to make sure our sales only gets included once"; OWNER_DECISIONS 263): the
+    scraper's copies of our own stores' sales out of the kept groups and the Fair tab's sales, where our ledger's copies
+    are in too (both were read before the scraper's left the sales, OWNER_DECISIONS 255). The fair line so far stays as
+    drawn. side(key): the group's (quote side, premium, kind). Returns the groups changed."""
+    gone, alone = own_sales.uncounted(db, trade_items.OUR_SELLERS)
+    slots, reads = collections.defaultdict(set), collections.defaultdict(set)
+    for (item, slot), seen in gone.items():
+        k = str(one.get(item, item))
+        slots[k].add(slot)
+        reads[k].update((t, ch, rm) for t, ch, rm in seen)
+    changed, n, left = set(), 0, 0
+    for k, g in groups.items():
+        drop = slots.get(k.split("|", 1)[0])
+        out = [r for r in g["s"] if r[5] in drop] if drop else []
+        if not out:
+            continue
+        if len(out) == len(g["s"]):   # (the ledger's copy isn't in this group: its stats weren't known)
+            left += len(out)
+            continue
+        g["s"] = [r for r in g["s"] if r[5] not in drop]
+        g["n"] -= len(out)
+        g["N"] = max(0.0, g["N"] - sum(0.5 ** (max(0.0, g["Nt"] - r[0]) / F.HALF_MS) for r in out))
+        g["N"] *= 2 ** ((g["Nt"] - g["s"][-1][0]) / F.HALF_MS)   # (as of its newest sale left)
+        g["Nt"] = g["s"][-1][0]
+        g["S"] = F.wmedian([r[1] for r in g["s"][-KEEP_MIN:]], F.SALES_HALF_FIXED.get(k) or F.half_n(g["N"], F.SALES))
+        g["f"] = fair_at(g, *side(k)[:2], g["Nt"], side(k)[2])
+        changed.add(k)
+        n += len(out) if "|" not in k else 0
+    rows = 0
+    for k, seen in reads.items():
+        path = os.path.join(fair_out, "hist", f"{k}.jsonl")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            lines = [json.loads(x) for x in fh]
+        had = sum(len(d.get("s", ())) for d in lines)
+        for d in lines:
+            if "s" in d:
+                d["s"] = [r for r in d["s"] if (r[0], r[6], r[7]) not in seen]
+        now = sum(len(d.get("s", ())) for d in lines)
+        if now < had:
+            with open(path + ".tmp", "w", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(d, separators=(",", ":")) + "\n" for d in lines)
+            os.replace(path + ".tmp", path)
+            rows += had - now
+    log(f"sales fair: our sales once each: the scraper's copy of {n:,} out of {len(changed):,} groups, {rows:,} out of the Fair "
+        f"tab's sales ({alone:,} of its reads have no sale in our ledger, {left:,} the only copy of their group: kept)")
+    return changed
 
 
 class Quotes:
@@ -435,6 +487,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             nq += 1
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
+    if not meta(st, "once"):
+        if not first:
+            changed |= once(db, fair_out, groups, one, lambda k: (None, 1.0, None) if "|" in k else (
+                quotes.get(k), premium(int(k)), fkind(int(k))), log)
+        set_meta(st, "once", 1)
     gen = int(time.time() * 1000)
 
     def write_lines():

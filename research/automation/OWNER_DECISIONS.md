@@ -3013,3 +3013,18 @@ this file behind the live code); each cites the commit that carries the owner's 
        again once, from 13:21 UTC on (level_store.LATE); the points before it stay as drawn.
      - A sale at a price we'd have paid ourselves still counts (tested on 227,193 sales of 554 items, the sales median alone:
        the next sale missed by 9.55% as now, 11.84% never counting them, 9.51% only once a second follows). Not changed.
+263. 2026-12-16 ~14:50, HOME-2's chat: "yes we need to make sure our sales only gets included once. so logic should be when it
+     sold it gets sent to sales data. but it is checked if it was already scraped. if scraped then ignore. if not then
+     included." (Asked: the sales counted twice in the live fair taken out, or left to clear on their own.)
+     - Each sale of our stores counts once, by the copy that was in first (own_sales.counted, asked by
+       central_server.our_units as each is worked out). Our ledger's sale: left out when a scraper's read of that opening
+       already counts it, included otherwise. A scraper's read: only what our ledger doesn't have in already. The same
+       sale: our account, the item, the price each, the opening it sold in, unit for unit. Replaces 255's "a scraper's
+       read of our store never counts", which lost a sale if a ledger ever missed one.
+     - In practice the ledger's copy is first (it has the sale's own second, and the sales are worked out in time order), so
+       a sale is at the second it sold (262).
+     - Tried on 2026-12-14 12:00 on: 535 ledger sales (594 units), 71 of them also read sold by a scraper, every one of the
+       71 found at its item and price; 594 counted whatever order the two came in, in 400 scrambled orders and in a rebuild.
+     - One time, at the first refresh on this code (sales_fair.once, the state's meta "once"): the scraper's copies of our
+       sales out of the kept fair, the buyer's equipment groups and the Fair tab's sales, where our ledger's copy is in
+       too. The fair line so far stays as drawn.
