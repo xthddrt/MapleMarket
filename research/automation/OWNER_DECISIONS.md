@@ -2958,3 +2958,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      with :12 waiting while Mysterium answered 429: "shorten sign-in tries to 1min". login.WAIT_NO_VPN_S 120 -> 60. The
      other waits stay: 30 s between the 5 tries of a round, 5 min after a round that failed for another reason, 30 min
      in the game's maintenance.
+
+258. **A good VPN connection is kept, never dropped for an older one (2026-12-16 ~14:00 UTC, HOME-2).** Owner, after :12 dropped
+     two working exits because they were new to it and then got Mysterium's 429 on every connect: "i prefer an older
+     connection but you shouldn't be dropping good connected vpn if you are already on one... fix that". vpn_netns.sh
+     connect: the saved connection and the display's own cities are still tried first; the first exit that reaches out
+     and is fast enough is kept, new or not (KNOWN_TRIES, up to 3 connects more, removed; it was owner, 2026-12-14: "try
+     to use one of the ones we had before"). A new exit can mean a Google sign-in. Exits that are dead, slow or marked
+     unreliable are passed over as before.

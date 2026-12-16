@@ -1,7 +1,7 @@
 """The account keeps its exit IP across a shift's rest (owner, 2026-12-14: "retain the same ip address as before or try to
 use one of the ones we had before"): a shift's end takes the tunnel down with `keep` (Mysterium's connection held, so the
-next start's resume gets the same IP back), `take` leaves each display its own saved connection, and connect tries up to
-KNOWN_TRIES more times for an IP the display had before. Offline: `take` run on a fake /root.
+next start's resume gets the same IP back), `take` leaves each display its own saved connection, and connect keeps a
+good new exit instead of dropping it for one the display had (owner, 2026-12-16). Offline: `take` run on a fake /root.
 
     python tests/test_vpn_keep_ip.py      ends with FAILURES: n
 """
@@ -44,11 +44,14 @@ with tempfile.TemporaryDirectory() as d:
     check("mm9 resumes its own connection", open(f"{d}/mystvpn-mm9/mystvpn/session.json").read(), "lucas")
     check("mm10's connection stays with mm10", open(f"{d}/mystvpn-mm10/session.json").read(), "hmmi")
 
-# connect: a fast new IP is passed over up to KNOWN_TRIES times when the display has IPs of its own
-check("KNOWN_TRIES set", re.search(r"^KNOWN_TRIES=3\b", VPN, re.M) is not None, True)
+# connect: a fast new IP is kept, never dropped for one the display had (owner, 2026-12-16: "you shouldn't be dropping good
+# connected vpn if you are already on one"); dead or unreliable ones are still passed over
+check("no connect more for a known IP", "known_tries" in VPN.lower() and "KNOWN_TRIES=" in VPN, False)
 loop = re.search(r"^connect\).*?;;\n(?=\S)", VPN, re.S | re.M).group(0)
-check("a new IP: once more for a known one", '[ "$known_tries" -lt "$KNOWN_TRIES" ] && fast_enough "$ip"' in loop, True)
-check("not on a display with no IPs yet", '[ -n "$mine" ] && ! grep -qxF "$ip" <<< "$mine"' in loop, True)
+after = loop[loop.index('is_bad "$ip" && [ "$bad_skips"'):]
+after = after[after.index("             fi\n") + len("             fi\n"):]
+check("a fast exit that reaches out: kept at once", after.lstrip().startswith(
+    'measured=$((measured + 1)); cur=$ip\n             fast_enough "$ip" && break'), True)
 
 # a saved connection another live tunnel is on is never resumed (linux-B, 2026-12-15 12:00: mm7 and mm8 on one connection)
 helpers = re.search(r"^other_live\(\) \{.*?^ip_in_use\(\) \{[^\n]*\n", VPN, re.S | re.M).group(0)

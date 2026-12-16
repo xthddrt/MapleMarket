@@ -131,8 +131,10 @@ TRIES=3              # exits measured at most in one connect, then the fastest o
                      # the best of 3 tries. if you can't find one that meets the 100ms")
 ATTEMPTS_MAX=4       # connects at most, those that gave no exit or a dead one included (was 6: with FINAL_TRIES up to 10
                      # connects per attempt, on every PC at once: Mysterium's 429, 2026-11-30)
-KNOWN_TRIES=3        # a fast exit new to this display: up to this many connects more for one it had before (a new IP is a
-                     # Google check; owner, 2026-12-14: "try to use one of the ones we had before")
+# A new exit that reaches out and is fast is kept, never dropped for one this display had before (owner, 2026-12-16: "i prefer an
+# older connection but you shouldn't be dropping good connected vpn if you are already on one"; :12 that morning had a good one
+# twice, dropped both, then Mysterium's 429 to every connect after). The older one is still tried first: the saved connection,
+# then the display's own cities. (2026-12-14 to 16: up to 3 connects more for one it had)
 FINAL_TRIES=3        # none fast enough: connects at most to get one of the measured places' exits back (final_connect; was 4)
 FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto"
              "CA ottawa" "CA calgary" "CA vancouver")
@@ -383,7 +385,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          #  left :5 with no exit at 01:45: US washington's one IP refused 3 times while Mysterium answered 429 to the rest.
          #  Only an exit that reached nothing in this connect is passed over, below)
          taken=""
-         bad_skips=0; known_tries=0
+         bad_skips=0
          best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0; ranked=""
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
              [ "$measured" -ge "$TRIES" ] || [ "$attempts" -ge "$ATTEMPTS_MAX" ] && break
@@ -430,11 +432,6 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                  echo "$NS: $pcc $pcity: exit IP $ip is unreliable (vpn_quality: it dropped soon after a start lately): the next" >&2
                  bad_skips=$((bad_skips + 1)); attempts=$((attempts - 1))
                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
-             fi
-             if [ -n "$mine" ] && ! grep -qxF "$ip" <<< "$mine" && [ "$known_tries" -lt "$KNOWN_TRIES" ] && fast_enough "$ip"; then
-                 known_tries=$((known_tries + 1)); attempts=$((attempts - 1))
-                 echo "$NS: $pcc $pcity: exit IP $ip is new to this display: once more for one it had ($known_tries/$KNOWN_TRIES)" >&2
-                 ip=""; continue
              fi
              measured=$((measured + 1)); cur=$ip
              fast_enough "$ip" && break
