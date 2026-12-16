@@ -95,6 +95,7 @@ const n1 = v => v == null ? "–" : v.toLocaleString(undefined, {maximumFraction
 const used = (n, h) => n == null ? (h == null ? "–" : `? <span class="muted">half ${n1(h)}</span>`) : h == null ? fmt(n) : `${fmt(n)} <span class="muted">half ${n1(h)}</span>`;
 const COLS = [   // [key, label, cell, class, first-click direction]
   ["name", "Item", r => esc(r.name), "wrap", 1],
+  ["cls", "Class", r => r.cls ? esc(r.cls) : "–", "wrap", 1],   // (who can wear it, "All": Beginner too; owner, 2026-12-15: "a column which is by class")
   ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
   ["left", "Slots left", r => fmt(r.left), "num", -1],
   ["fair", "Fair", r => each(r.fair), "num", -1],
@@ -114,6 +115,8 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   ["sales", "Sales", r => fmt(r.sales), "num", -1],
   // (owner, 2026-12-15: "total mesos 7 days. between sales and last sales"; "≥": 60 sales or more in 7 days, only 60 kept)
   ["m7", "Mesos 7 d", r => r.m7 ? `${r.m7_more ? '<span class="muted" title="60 sales or more in 7 days: only the newest 60 are kept, so at least this">≥ </span>' : ""}${fmt(r.m7)}` : "–", "num", -1],
+  // (owner, 2026-12-15: "total lifetime mesos. not just 7days"): every sale kept, the chart's "All" window's
+  ["m_all", "Mesos all", r => r.m_all ? fmt(r.m_all) : "–", "num", -1],
   ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
 ];
 
@@ -181,7 +184,7 @@ async function start() {
 function drawTable() {
   const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name + stats)
   const {k, dir} = S.sort;
-  const all = S.items.filter(r => { const t = `${r.name} ${r.variant} ${r.item}`.toLowerCase(); return colFilter.pass(r) && words.every(w => t.includes(w)); })
+  const all = S.items.filter(r => { const t = `${r.name} ${r.variant} ${r.item} ${r.cls || ""}`.toLowerCase(); return colFilter.pass(r) && words.every(w => t.includes(w)); })
     .sort((a, b) => { const x = a[k], y = b[k];
       return (x == null || y == null ? (x == null) - (y == null) : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir)
         || (b.last_sale || 0) - (a.last_sale || 0); });

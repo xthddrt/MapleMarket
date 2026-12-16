@@ -5440,19 +5440,19 @@ class Handler(review_server.Handler):
 
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
-_VARIANTS = {"mtime": None, "body": None, "quotes": {}, "lock": threading.Lock()}   # "quotes": key -> (its quote median, N and time, how many were kept then)
-_ITEM_NAMES = {"names": None, "at": 0.0}
+_VARIANTS = {"mtime": None, "body": None, "quotes": {}, "life": {}, "lock": threading.Lock()}   # "quotes": key -> (its quote median, N and time, how many were kept then)
+_ITEM_NAMES = {"names": None, "jobs": None, "at": 0.0}
 
 
 def _item_names():
-    """{item_id: name} from game_items, read again every 10 min."""
+    """{item_id: name} from game_items, read again every 10 min (with _ITEM_NAMES["jobs"]: {item_id: req_job})."""
     if _ITEM_NAMES["names"] is None or time.time() - _ITEM_NAMES["at"] > 600:
         db = _central_ro()
         try:
-            _ITEM_NAMES["names"] = dict(db.execute("SELECT item_id, name FROM game_items"))
+            rows = db.execute("SELECT item_id, name, req_job FROM game_items").fetchall()
         finally:
             db.close()
-        _ITEM_NAMES["at"] = time.time()
+        _ITEM_NAMES.update(names={i: n for i, n, _ in rows}, jobs={i: j for i, _, j in rows}, at=time.time())
     return _ITEM_NAMES["names"]
 
 
@@ -5468,11 +5468,34 @@ def variants_list():
             kept = _quotes_kept(table)
             buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
             rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
-                                  buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)))
+                                  buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)),
+                                  jobs=_ITEM_NAMES["jobs"], life=_lifetime())
             cols = list(rows[0]) if rows else []
             body = {"generated_ms": int(made * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
             _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=made)
         return _VARIANTS["body"]
+
+
+def _lifetime():
+    """level_store.lifetime: every equipment copy's sales mesos (the Variants tab's "Mesos all"), the sales since the last
+    list added to it; None: not to be had."""
+    if not os.path.exists(LEVELS_DB):
+        return None
+    try:
+        st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
+        try:
+            perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0]))
+        finally:
+            st.close()
+        s, db = sqlite3.connect(f"file:{LEVELS_DB}?mode=ro", uri=True, timeout=15), _central_ro()
+        try:
+            return level_store.lifetime(db, s, perm, _VARIANTS["life"])
+        finally:
+            s.close()
+            db.close()
+    except sqlite3.Error as e:
+        print(f"Variants: no lifetime mesos: {e}", flush=True)
+        return None
 
 
 def _quotes_kept(table):

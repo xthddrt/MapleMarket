@@ -33,11 +33,12 @@ open(cs.LOW_LINE_ON, "w").close()   # (the buy line's switch, as on the server)
 db = cs.DB = cs.open_db()
 sales.ensure_table(db)
 cs.ensure_web_changes(db)
-db.execute("CREATE TABLE game_items (item_id INTEGER PRIMARY KEY, name TEXT, category TEXT, item_type TEXT, is_cash INTEGER, nx_period_days INTEGER, info TEXT, sub_category TEXT, untradeable INTEGER)")
+db.execute("CREATE TABLE game_items (item_id INTEGER PRIMARY KEY, name TEXT, category TEXT, item_type TEXT, is_cash INTEGER, nx_period_days INTEGER, info TEXT, sub_category TEXT, untradeable INTEGER, req_job INTEGER)")
 SCROLL, SWORD, CHEAP = 2040800, 1302010, 2048005
 assert not trade_items.not_traded(SCROLL) and not trade_items.not_traded(CHEAP) and SWORD not in equip_feed.excluded()
-db.executemany("INSERT INTO game_items VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)", [(SWORD, "Sword", "Equip", "One-Handed Sword", 0),
+db.executemany("INSERT INTO game_items VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL)", [(SWORD, "Sword", "Equip", "One-Handed Sword", 0),
                (SCROLL, "Scroll for Gloves", "Use", "Scroll", 0), (CHEAP, "Cheap Scroll", "Use", "Scroll", 0)])
+db.execute("UPDATE game_items SET req_job = 1 WHERE item_id = ?", (SWORD,))   # (warriors')
 NAME = {SWORD: "Sword", SCROLL: "Scroll for Gloves", CHEAP: "Cheap Scroll"}
 iso = lambda ms: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000))   # noqa: E731
 at = lambda h: NOW - int(h * H)   # (hours ago)                                  # noqa: E731
@@ -200,7 +201,7 @@ checks.append(("the sales numbered again: gone on from the same one", (log[0].st
 
 # an NX item all of whose sales so far came under another id of its name
 CAT, CAT2 = 1007430, 1007003
-db.executemany("INSERT INTO game_items VALUES (?, 'Cat Hat', 'Equip', 'Hat', 1, NULL, NULL, NULL, NULL)", [(CAT,), (CAT2,)])
+db.executemany("INSERT INTO game_items VALUES (?, 'Cat Hat', 'Equip', 'Hat', 1, NULL, NULL, NULL, NULL, NULL)", [(CAT,), (CAT2,)])
 NAME.update({CAT: "Cat Hat", CAT2: "Cat Hat"})
 for i in range(5):
     scan(0.02, f"c{i}", CAT2, 2_000_000, 1)
@@ -281,6 +282,7 @@ checks.append(("the Variants list's We'd pay", (near(row["pay"], cs.buy_level_no
 # ... the quotes each median read: looked up again only for the copies with others since
 st = sqlite3.connect(cs.LEAN_STATE)
 st.execute("CREATE TABLE quote (key TEXT PRIMARY KEY, pts TEXT)")
+st.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
 st.execute("INSERT INTO quote VALUES (?, '[1,2,3]')", (key,))
 st.commit()
 Q = dict(G, q=3_100_000, nq=3.0, nqt=NOW)
@@ -296,6 +298,8 @@ cs._equip_table = lambda: {"meta": {"snapshot_ms": NOW}, **quoted}
 cs._EQUIP_TABLE["mtime"] = 1.0
 d = json.loads(cs.gzip.decompress(cs.variants_list()))
 checks.append(("the Variants list as it is sent", (d["generated_ms"], [dict(zip(d["cols"], r))["key"] for r in d["rows"]], cs.variants_list() is cs.variants_list()), (1000, [key], True)))
+r = dict(zip(d["cols"], d["rows"][0]))
+checks.append(("... its class and every sale's mesos (3 sold at 3m; the packed ones and the newest)", (r["cls"], r["m_all"], cs._lifetime()[key]), ("Warrior", 9_000_000, 9_000_000)))
 
 bad = 0
 for what, got, want in checks:

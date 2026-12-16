@@ -304,6 +304,33 @@ def history(db, s, perm, iid, ck):
             sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
 
 
+def lifetime(db, s, perm, was=None, step=20_000):
+    """{"item id|copy key": the mesos of every sale of that equipment copy, the chart's sales (sales_of's rules)} for the
+    Variants tab (owner, 2026-12-15: "a column which is total lifetime mesos. not just 7days"): the packed sales (~2 s) and
+    the newest of the database, `step` at a time (~3,000 a second on the server's disk: 74,000 took 25 s). was: the last
+    call's {} (kept up to date here): only the sales since are read while no chunk was packed since."""
+    sa, top = meta(s, "sa", 0), tops(db)[1]
+    was = {} if was is None else was
+
+    def add(out, packed):
+        for item, e in packed:
+            for _, _, price, bundle, _, _, _, c, exp in e["r"]:
+                pe = c is not None and not (exp and item in perm) and low_offers.price_each(item, price, bundle)
+                if pe:
+                    out[f"{item}|{e['st'][c][0]}"] += pe
+        return out
+    if (was.get("sa"), was.get("perm")) != (sa, perm):   # (kept only once whole: an error halfway reads it all again)
+        out = add(collections.Counter(), ((i, unpack(b)) for i, b in s.execute("SELECT item, b FROM sa WHERE upto <= ?", (sa,))))
+        was.update(sa=sa, perm=perm, to=sa, out=out)   # (upto <= sa: a chunk packed since, its sales are read below)
+    k = Packer(db)
+    for lo in range(was["to"], top, step):
+        for r in db.execute(SALES + "x.id > ? AND x.id <= ?", (lo, min(lo + step, top))):
+            k.sale(*r)
+        was["out"].update(add(collections.Counter(), k.out()))   # (a step's whole or nothing)
+        was["to"] = min(lo + step, top)
+    return was["out"]
+
+
 def orders_of(ops, iid, after):
     """(our buy orders of the item after that order's id: [(t, 3, "order", seller, price each, serial)], the newest's id)."""
     if not ops:
