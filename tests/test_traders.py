@@ -570,6 +570,7 @@ checks.append(("... the role removed on its PC: by turns again (Brahma went last
 orders_off()
 cs._make_buyer(db, B, "test"); db.commit()   # (as before this part: Brahma the buyer)
 cs.DUAL_SELLERS = False
+time.sleep(0.01)   # (the swap below in the same millisecond would tie with this one, and a tie is Brahma's: failed 1 run in ~15)
 # (owner, 2026-12-09: "swap at 29 no matter what if other account has less than 29")
 beat(I, 2_000_000, fullest=28)
 beat(B, 57_000_000, fullest=29)
@@ -630,7 +631,7 @@ checks.append(("a swap every 4 h: who is in from 8 PM, midnight, 4 AM, 8 AM, noo
                [[(a[0], cs.trade_shift(a, at(h))["new"]) for a in cs.TRADE_SHIFTS if cs.trade_shift(a, at(h))["on"]]
                 for h in (0, 4, 8, 12, 16, 20)],
                [[("I", True), ("C", False)], [("I", False), ("B", True)], [("B", False), ("C", True)]] * 2))
-checks.append(("each account in 16 of any 24 hours, every half hour of 3 days looked at (the login limit is 19)",
+checks.append(("each account in 16 of any 24 hours, every half hour of 3 days looked at (as on the 16 h shifts before)",
                {sum(cs.trade_shift(a, at(h / 2 + k / 2))["on"] for k in range(48)) / 2 for a in cs.TRADE_SHIFTS for h in range(96)}, {16.0}))
 checks.append(("the same hours every day: each one's two shifts, from the one it is in or its next; not a shift account: none",
                (cs.trade_hours(I, at(1)), cs.trade_hours(B, at(1)), cs.trade_hours(C, at(25)), cs.trade_hours("Thrifty"),

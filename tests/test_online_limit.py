@@ -1,4 +1,5 @@
-"""The buy-order runner's login limit (online.py; owner, 2026-11-25: at most 16 h in the game in any 24 h, the time
+"""The buy-order runner's time in the game (online.py): counted, no limit since 2026-12-15 (owner: "turn that off the 19
+hour limit"), and the limit's own rule as it works when one is set (owner, 2026-11-25: at most 16 h in any 24 h, the time
 logged out waiting for orders counted out). Temp ledger, no game. Ends with "FAILURES: n"."""
 import os
 import sys
@@ -13,6 +14,14 @@ checks = []
 T = 1_800_000_000.0   # (a fixed "now")
 near = lambda a, b: abs(a - b) < 61   # noqa: E731  (the minute steps)
 
+day = [[T - 24 * H, T]]   # (in the game all day and night)
+checks.append(("no limit: in for 24 h straight, a day may still be spent, and one out may come in at once",
+               (online.LIMIT_S, online.available(T, day) >= online.BACK_S, online.available(T, day), online.back_at(now=T)),
+               (None, True, 24 * H, T)))
+online.note(True, T - 20 * H)
+checks.append(("... the hours still counted, and said so", (near(online.used(T), 20 * H), online.why(T)),
+               (True, "no login limit: 20.0 h in the game over the last 24 h")))
+online.PATH += ".0"
 online.LIMIT_S = 16 * H   # (the rule itself, checked at the limit it was written for)
 checks.append(("nothing logged: 16 h may be spent", near(online.available(T, []), 16 * H), True))
 checks.append(("in the last 16 h straight: nothing left", online.available(T, [[T - 16 * H, T]]), 0.0))

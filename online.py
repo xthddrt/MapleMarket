@@ -3,6 +3,7 @@ time more than 16 hours in any 24 hour period. so there has to be sufficient log
 hours. this does include when you log out while waiting for order counts as log out"): when the account was logged in,
 kept in logs/online.json, and how long it may stay in from now. A gap with the account last noted in (a runner
 restarted, a long trip) counts as in: the count errs towards less time in the game, never more.
+NO LIMIT since 2026-12-15 (LIMIT_S None): the hours are only counted; the shifts alone say who is in (central_server).
 
     python online.py      the account's hours in the game over the last 24 h, and how long it may stay in
 """
@@ -14,9 +15,10 @@ import time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(ROOT, "logs", "online.json")
 DAY_S = 24 * 3600
-LIMIT_S = 19 * 3600   # logged in at most this long in any 24 h (16 h until 2026-12-07; owner, with the 12 h shifts that
-#                       put an account in 18 h of some 24: "raise the cap to 19h i dont want to run into an issue when a
-#                       swap isn't working because of timing coordinations")
+LIMIT_S = None   # logged in at most this long in any 24 h; None: no limit (owner, 2026-12-15: "turn that off the 19 hour
+#                  limit ... it keeps doing what it does"; OWNER_DECISIONS 249). Was 19 h since 2026-12-07 (owner, with the
+#                  12 h shifts that put an account in 18 h of some 24: "raise the cap to 19h i dont want to run into an
+#                  issue when a swap isn't working because of timing coordinations"), 16 h before
 NEED_S = 10 * 60      # an order's login and trip: under this left, no order is served and a runner in the game logs out
 BACK_S = 60 * 60      # logged out at the limit holding something to sell: back in for the store with this much ahead
 
@@ -81,7 +83,7 @@ def used(now=None, sp=None):
 def available(now=None, sp=None):
     """Seconds the account may stay in the game from now on (a day at most) with no 24 h holding more than LIMIT_S:
     each second in adds one, and the second 24 h before it, if it was in, drops out."""
-    if os.environ.get("MM_NO_LOGIN_LIMIT"):   # (owner, 2026-11-25: a runner they explicitly ask for is forced open)
+    if LIMIT_S is None or os.environ.get("MM_NO_LOGIN_LIMIT"):   # (no limit; or, owner, 2026-11-25: a runner they explicitly ask for is forced open)
         return float(DAY_S)
     now = now or time.time()
     sp = spans(now) if sp is None else sp
@@ -111,6 +113,8 @@ def back_at(need=NEED_S, now=None):
 
 def why(now=None):
     now = now or time.time()
+    if LIMIT_S is None:
+        return f"no login limit: {used(now) / 3600:.1f} h in the game over the last 24 h"
     return (f"the login limit ({LIMIT_S // 3600} h in any 24 h): {used(now) / 3600:.1f} h in the game over the last 24 h, "
             f"{available(now) / 60:.0f} min left")
 

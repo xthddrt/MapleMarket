@@ -2830,3 +2830,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The first day only: the change from 16 h to 8 h puts Brahma and Counterfeits near 20 h in some 24, so the 19 h login
        limit (online.LIMIT_S) logs each out for about the last hour of a stretch; from the second day 16 h in any 24.
      - The server alone: the PC's timer asks it which displays run; no runner needs the code.
+
+249. **No login limit (2026-12-15 ~18:25 CST, HOME-2).** Owner, told the 19 hours would log two accounts out for an hour on
+     the 8 h shifts' first day: "turn that off the 19 hour limit. we should just have a swap requirement of sorts. but i
+     don't know if that can be a requirement the same way the 19hour thing is where you just shut it down. instead i'm just
+     saying it keeps doing what it does".
+     - online.LIMIT_S None (19 h since 2026-12-07, 16 h before): no account is logged out, kept out or refused an order for
+       its hours. They are still counted (logs/online.json, the Buyers tab).
+     - The shifts are the one thing that takes an account out (248): 16 h in any 24 as long as the swaps come off; no new
+       rule for a swap that doesn't.
+     - In a runner from its next start: Illusionists 8 PM, Brahma midnight, Counterfeits 4 AM, all before the limit would
+       have taken one out. 248's "first day only" falls away.
