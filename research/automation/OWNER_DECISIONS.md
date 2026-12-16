@@ -3013,7 +3013,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        again once, from 13:21 UTC on (level_store.LATE); the points before it stay as drawn.
      - A sale at a price we'd have paid ourselves still counts (tested on 227,193 sales of 554 items, the sales median alone:
        the next sale missed by 9.55% as now, 11.84% never counting them, 9.51% only once a second follows). Not changed.
-263. 2026-12-16 ~14:50, HOME-2's chat: "yes we need to make sure our sales only gets included once. so logic should be when it
+263. **Each sale of our stores counts once (2026-12-16 ~20:50 UTC, HOME-2).** Owner: "yes we need to make sure our sales only gets included once. so logic should be when it
      sold it gets sent to sales data. but it is checked if it was already scraped. if scraped then ignore. if not then
      included." (Asked: the sales counted twice in the live fair taken out, or left to clear on their own.)
      - Each sale of our stores counts once, by the copy that was in first (own_sales.counted, asked by
