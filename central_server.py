@@ -3072,10 +3072,12 @@ def put_vpn_plans(body):
         if re.fullmatch(r"mm\d{1,2}", ns) and re.fullmatch(r"[0-9a-f]{8}|-|\?", plan):
             tunnels.append({"ns": ns, "plan": plan, "connected": bool(t.get("connected")),
                             "machine": str(t["machine"])[:64] if t.get("machine") else None})
+    # (its displays on the PC's own line, no VPN: home_line.py; owner, 2026-12-16: "make sure pc tab reflects it")
+    own = [str(m)[:64] for m in (body.get("own_line") or [])[:20] if isinstance(m, str) and m]
     with _VPN_PLANS_LOCK:
         d = _vpn_plans_read()
         d["hosts"][host] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "machine": str(body.get("machine") or "")[:64],
-                            "tunnels": tunnels}
+                            "tunnels": tunnels, "own_line": own}
         _vpn_plans_write(d)
     return {"ok": True, "tunnels": len(tunnels)}
 
@@ -3120,14 +3122,16 @@ def vpn_group(pc):
 def vpn_plans_view():
     """{"lines": the default limit, "plans": [{plan, name, limit, lines (signed-in tunnels), connected, at_plan, tunnels:
     [{pc, host, ns, connected, at, group}]}] fullest first, "signed_out": [...], "hosts": [{host, pc, at, tunnels}],
+    "own_line": [{pc, host, at}] (displays on their PC's own line, no VPN),
     "budget": [{key, label, share, connected}], "minis": [{mini, signins, connected}], "todo": [...], "now"}: every PC's
     last report against the accounts' limits and the owner's split (VPN_PLAN_DEFAULTS, VPN_BUDGET). at_plan: the
     connections the plan would hold with every Mini's sign-ins connected (two live displays each) and the rest as now."""
     d = _vpn_plans_read()
-    plans, signed_out, hosts, minis = {}, [], [], {}
+    plans, signed_out, hosts, minis, own_line = {}, [], [], {}, []
     for host, h in d["hosts"].items():
         hosts.append({"host": host, "pc": PC_NAMES.get(h.get("machine"), h.get("machine")), "at": h.get("at"),
                       "tunnels": len(h.get("tunnels") or [])})
+        own_line += [{"pc": PC_NAMES.get(m, m), "host": host, "at": h.get("at")} for m in h.get("own_line") or []]
         for t in h.get("tunnels") or []:
             pc = PC_NAMES.get(t.get("machine"), t.get("machine")) or "no display"
             row = {"pc": pc, "host": host, "ns": t["ns"], "connected": t["connected"], "at": h.get("at"), "group": vpn_group(pc)}
@@ -3182,6 +3186,7 @@ def vpn_plans_view():
     return {"lines": VPN_PLAN_LINES, "plans": sorted(plans.values(), key=lambda p: (-p["lines"], p["plan"])),
             "signed_out": sorted(signed_out, key=lambda r: (str(r["pc"]), r["ns"])), "hosts": sorted(hosts, key=lambda h: str(h["pc"])),
             "budget": budget, "minis": minis, "todo": todo, "mini_live": MINI_LIVE,
+            "own_line": sorted(own_line, key=lambda r: str(r["pc"])),
             "now": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
 

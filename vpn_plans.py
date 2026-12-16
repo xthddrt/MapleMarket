@@ -69,6 +69,23 @@ def machines(home=None):
     return out
 
 
+def own_line(home=None):
+    """Machine names of this PC's displays on its own line, no VPN (home_line.py: a buyer/seller, or a scraper the owner
+    allowed; owner, 2026-12-16: "make sure pc tab reflects it")."""
+    import home_line
+    out = []
+    for path in sorted(glob.glob(os.path.join(home or os.path.expanduser("~"), "MapleMarket-*", "config.local.json"))):
+        if not re.fullmatch(r"MapleMarket-\d{1,2}", os.path.basename(os.path.dirname(path))):
+            continue
+        try:
+            c = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if c.get("machine") and home_line.uses_home_line(c):
+            out.append(c["machine"])
+    return out
+
+
 def read_tunnels():
     """This PC's tunnels from `sudo -n linux/vpn_netns.sh plans`: this checkout's copy, else the PC's own (~/MapleMarket),
     whichever this PC's sudo allows (as linux/sandbox.sh)."""
@@ -97,7 +114,7 @@ def report():
         raise SystemExit("vpn_plans.py: no config.local.json here or in ~/MapleMarket-<N> with machine, server and token")
     names = machines()
     tunnels = [dict(t, machine=names.get(t["ns"])) for t in read_tunnels()]
-    body = {"host": socket.gethostname(), "machine": cfg["machine"], "tunnels": tunnels}
+    body = {"host": socket.gethostname(), "machine": cfg["machine"], "tunnels": tunnels, "own_line": own_line()}
     print(sync_client.post(cfg, "/api/vpn/plans", body, timeout=15))
 
 

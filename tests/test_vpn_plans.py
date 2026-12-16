@@ -44,6 +44,14 @@ for n, m in (("7", "linux-home-2-F"), ("12", "linux-home-2-J"), ("sales-backup-2
     json.dump({"machine": m}, open(os.path.join(home, f"MapleMarket-{n}", "config.local.json"), "w"))
 checks.append(("machines: tunnel mm<N> is display :N's checkout's machine", vpn_plans.machines(home),
                {"mm7": "linux-home-2-F", "mm12": "linux-home-2-J"}))
+# (owner, 2026-12-16: "make sure pc tab reflects it"): the displays on this PC's own line, by home_line.py
+json.dump({"machine": "linux-home-2-J", "vpn_netns": False, "scraper_home_line": "owner, 2026-12-16: words"},
+          open(os.path.join(home, "MapleMarket-12", "config.local.json"), "w"))
+os.makedirs(os.path.join(home, "MapleMarket-9"))
+json.dump({"machine": "linux-home-2-I", "vpn_netns": False},   # (a scraper without the owner's words: its VPN)
+          open(os.path.join(home, "MapleMarket-9", "config.local.json"), "w"))
+checks.append(("own_line: a scraper the owner allowed; not one with vpn_netns false alone, not a VPN display",
+               vpn_plans.own_line(home), ["linux-home-2-J"]))
 
 # the server: two PCs' reports, the fullest plan first, signed-out tunnels apart, a PC's next report replaces its last
 cs.PC_NAMES.update({"t-a7": "pc-A :7", "t-a8": "pc-A :8", "t-b5": "pc-B :5"})
@@ -68,6 +76,13 @@ try:
 except ValueError:
     bad_host = True
 checks.append(("a report without a proper host name is refused", bad_host, True))
+cs.PC_NAMES.update({"t-w6": "pc-W :6"})
+cs.put_vpn_plans({"host": "pc-w", "machine": "t-w6", "tunnels": [{"ns": "mm6", "plan": "aaaaaaaa", "connected": False,
+                                                                  "machine": "t-w6"}], "own_line": ["t-w6", 5, ""]})
+checks.append(("view: a PC's displays on its own line, by PCs-tab name; junk left out",
+               [(o["pc"], o["host"]) for o in cs.vpn_plans_view()["own_line"]], [("pc-W :6", "pc-w")]))
+cs.put_vpn_plans({"host": "pc-w", "machine": "t-w6", "tunnels": []})
+checks.append(("... its next report without them: none", cs.vpn_plans_view()["own_line"], []))
 
 # over HTTP: a PC's report with the token; the owner's name for a plan and the view with the site's password, not without
 cs.TOKEN = "tok"

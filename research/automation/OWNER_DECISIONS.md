@@ -2953,6 +2953,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      - WORK: :5 and :6 (work-1.2.1, work-1.1.1) set; their tunnels mm5 and mm6 taken down with their sign-ins kept
        (1f0ba701), so they can go back by removing the two keys. Each account signs in once on this PC's address (the
        new-exit sign-in, Google).
+     - The PCs tab (owner: "make sure pc tab reflects it"): vpn_plans.py report sends the PC's displays on its own line
+       (own_line, by home_line.py), the server keeps them with its tunnels, and the Mysterium card says "No VPN, on their
+       PC's own line: ...". :6 first: 07:54 CST on this PC's own network, icbc signed in on it by itself (Google).
 
 257. **No VPN, no sandbox: the next round of sign-in tries after 1 min, not 2 (2026-12-16 ~13:50 UTC, HOME-2).** Owner,
      with :12 waiting while Mysterium answered 429: "shorten sign-in tries to 1min". login.WAIT_NO_VPN_S 120 -> 60. The

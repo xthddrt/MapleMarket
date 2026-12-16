@@ -198,6 +198,7 @@ function renderVpn() {
   el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel · each account allows so many at once ·
     a PC reports its tunnels when a display starts and when its shift timer stops or starts one</span></div>` +
     `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` +
+    ((vpn.own_line || []).length ? `<div style="margin-top:4px">No VPN, on their PC's own line: ${vpn.own_line.map(o => `<b>${esc(o.pc)}</b>`).join(" · ")}</div>` : "") +
     (minis ? `<div class="muted" style="margin-top:4px">Sign-ins a Mini (it needs ${vpn.mini_live}, one for each live display, best one on each account; hover for which): ${minis}</div>` : "") +
     ((vpn.todo || []).length ? `<ul class="todo" style="margin:6px 0 0 1.2em">${vpn.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="muted" style="margin-top:6px">Nothing to fix.</div>`) +
     (vpn.plans.length ? `<div class="plans">${vpn.plans.map(plan).join("")}</div>` : `<div class="muted" style="margin-top:6px">No PC has reported its tunnels yet.</div>`) +
