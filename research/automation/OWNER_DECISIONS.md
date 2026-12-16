@@ -2911,3 +2911,21 @@ this file behind the live code); each cites the commit that carries the owner's 
        at most a minute after a buy trip, never with an order waiting or our store's window up.
      - What goes is unchanged: store.npc_bound, only what was bought on an NPC order (decision 177), not the hold list,
        not what the store's plan lists. A trip once started isn't cut short by an order (the order waits for it).
+
+255. **Every sale of our own stores is a sale of the market, seen by a scraper or not (2026-12-16 ~13:30 UTC, HOME-1).**
+     Owner: "i think fundementally our own sales should be included in the sales data points. so can you make it so its
+     included even if a scraper didn't see it. and backtrack and find all our sales and push it into the sales database
+     and refit and republish the website and deploy".
+     - Replaces 251's "our sales on the terms of everyone's: what had sold by the shop's one read": scrapers saw 451 of
+       ~3,200 sales of our stores (Brahma 248, Counterfeits 117, Illusionists 86).
+     - own_sales.py: each sale of a trader's ledger (logs/store_sales.jsonl, the game server's own list; the buyer report's
+       14 days every 2 minutes, central_server.keep_realized) is put in central.db as a read of our store that saw the
+       slot sold (source "own", no machine, local_id the sale's key, as buyers.realized_rows' n): sales.record_for_scan
+       works it out as any shop's sale (exact time, units and price each; equipment with the copy's stats as last read
+       in a shop), a rebuild of every sale too. sales.py unchanged.
+     - A scraper's read of our store from that account's first ledger sale on is no sale (central_server.our_units): the
+       ledger has it. Before it (and AMWF / Thrifty / Thrift, no ledger) as before.
+     - Backfill: HOME-1's Brahma ledger (11-25 to 12-06), HOME-2's Counterfeits (from 12-01 22:17 CST), Illusionists (from
+       12-04) and Brahma (from 12-07); the scraper reads of our stores since worked out again (own_sales.py --again).
+     - The fair refit from the first sale (refresh.py --whole, the owner's word): a run from the first sale now reads the
+       sales in time order (research/lean/sales_fair.BY_TIME); runs that go on read by id, as before.

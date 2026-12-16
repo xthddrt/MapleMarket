@@ -34,7 +34,7 @@ def make_db(path):
     INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (4000000, 'Ore', 'Etc', 0, '100'),
         (1002000, 'Cap', 'Equip', 0, '1');
     CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT, machine TEXT, channel INTEGER, room INTEGER, seller TEXT,
-        seller_id INTEGER, shop_id INTEGER, session_id INTEGER);
+        seller_id INTEGER, shop_id INTEGER, session_id INTEGER, source TEXT);
     CREATE TABLE listings (id INTEGER PRIMARY KEY, scan_id INTEGER, position INTEGER, item_id INTEGER, price INTEGER,
         quantity INTEGER, listed_quantity INTEGER, sold INTEGER, serial TEXT, stats TEXT, expires_at TEXT, bundle_size INTEGER);
     CREATE TABLE sales (id INTEGER PRIMARY KEY, scan_id INTEGER, listing_id INTEGER, item_id INTEGER, unit_price REAL,
@@ -77,6 +77,15 @@ SF.run(db, st1, os.path.join(TMP, "oa"), log=lambda m: None)
 for upto in (5, 11, 22, None):   # (four runs, each only the sales since the last)
     SF.run(db, st2, os.path.join(TMP, "ob"), log=lambda m: None, upto=upto)
 checks.append(("runs on the new sales only end where one run over all ends", table(os.path.join(TMP, "ob")),
+               table(os.path.join(TMP, "oa"))))
+# a run from the first sale reads them in time order (OWNER_DECISIONS 255: our ledger's sales put in late, new ids at
+# their own old times): the same sales put in last-first make the same table
+dbt = make_db(os.path.join(TMP, "t.db"))
+for i, p in reversed(list(enumerate(prices))):
+    sale(dbt, i, 1002000, 50000 + 1000 * (i % 4), seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
+    sale(dbt, i, 4000000, p, seller=f"x{i}")
+SF.run(dbt, SF.open_state(os.path.join(TMP, "t")), os.path.join(TMP, "ot"), log=lambda m: None)
+checks.append(("a run from the first sale: in time order, whatever their ids", table(os.path.join(TMP, "ot")),
                table(os.path.join(TMP, "oa"))))
 checks.append(("...Ore's fair: the weighted median of its sales", table(os.path.join(TMP, "oa"))["4000000"][:2], (101, 15)))
 eqt = json.load(open(os.path.join(TMP, "oa", "equip_deviation_web", "equip_feed.json")))

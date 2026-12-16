@@ -61,6 +61,8 @@ import review_server   # noqa: E402  (reads MARKET_ROOT / MARKET_DB)
 review_server.PAGE = os.path.join(review_server.CODE, "review", "market.html")
 review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers list: a click's detail ~0.1 s, not ~0.85)
 import sales           # noqa: E402
+import own_sales       # noqa: E402  (our stores' sales, every one, in the market's)
+import trade_items     # noqa: E402  (OUR_SELLERS)
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
 import buy_level       # noqa: E402  (our buy level, the Fair and Variants tabs' line; feed_cl's step 2)
@@ -685,7 +687,12 @@ def our_units(ev):
     """sales.OURS: how many of a sale's units were our own buy (owner, 2026-12-10: our buys are never a sale, "in all
     things that touch sales"): our orders done "bought N at P" from that seller of that item at that price, bought
     before the read that saw the slot sold and at most OURS_DAYS before it, an equipment copy's only when its serial
-    is the sale's (both known). 0: none."""
+    is the sale's (both known). 0: none. A read of our own store by a scraper from its ledger's first sale on: all of it
+    (owner, 2026-12-16: the ledger's sales are in, every one: own_sales; OWNER_DECISIONS 255)."""
+    if (ev.get("source") != own_sales.SOURCE and (ev.get("seller") or "").lower() in OUR_LOWER and ev.get("seen_at")
+            and (first := own_sales.first_sale(DB, ev["seller"])) is not None
+            and DB.execute("SELECT julianday(?) >= ?", (ev["seen_at"], first)).fetchone()[0]):
+        return ev.get("quantity") or 0
     if ev.get("item_id") is None or ev.get("unit_price") is None or not ev.get("seller") or not ev.get("seen_at"):
         return 0
     if _OURS_DB[0] is None:
@@ -706,6 +713,7 @@ def our_units(ev):
 
 
 OURS_DAYS = 14   # (a shop stays up for days: a read that late can still show the slot we bought from sold)
+OUR_LOWER = {s.lower() for s in trade_items.OUR_SELLERS}
 sales.OURS = our_units
 
 
@@ -5717,6 +5725,13 @@ def keep_realized(body):
         if rows:
             with ops_lock:
                 buyers.keep_realized(ops(), rows)
+        with write_lock:   # (our store's sales into the market's: own_sales; new ones only, the next round works them out)
+            try:
+                own_sales.add(DB, account, body.get("sales") or [])
+                DB.commit()
+            except Exception:
+                DB.rollback()
+                raise
         if equip:
             _REALIZED_RUN.add(account)
     except Exception as e:   # noqa: BLE001

@@ -21,7 +21,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 SECRETS = os.path.expanduser(os.path.join("~", ".maple-market-secrets.json"))
-FILES = ["central_server.py", "channel_age.py", "review_server.py", "sales.py", "schema.py", "fair_item.py",
+FILES = ["central_server.py", "own_sales.py", "channel_age.py", "review_server.py", "sales.py", "schema.py", "fair_item.py",
          "trade_items.py",   # (central_server.item_group: the kinds a buyer/seller account holds back, 2026-12-01)
          "buyers.py", "equip_feed.py", "fair_formula.py", "equip_excluded.json", "review/buyers.html",   # (the Buyers tab)
          "pricing.py",   # (THE PRICES: the buy rule and the list price, asked by central_server._judge_order; 2026-12-14)

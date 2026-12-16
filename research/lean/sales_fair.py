@@ -119,7 +119,10 @@ SELECT x.id, x.item_id, x.unit_price, x.bundle_size, x.quantity, x.quantity_assu
        julianday(x.sold_after), x.kind, x.channel, x.room, c.seller, c.seller_id, c.shop_id, l.position, l.serial, l.stats,
        l.expires_at
 FROM sales x JOIN scans c ON c.id = x.scan_id LEFT JOIN listings l ON l.id = x.listing_id
-WHERE x.id > ? AND x.id <= ? ORDER BY x.id"""
+WHERE x.id > ? AND x.id <= ? ORDER BY {}"""
+# (a run from the first sale reads them in time order: a sale put in late, ours from the ledger since 2026-12-16
+#  (own_sales), has a new id and its own old time; a run that goes on reads by id, what came in since)
+BY_ID, BY_TIME = "x.id", "julianday(x.seen_at), x.id"
 
 
 def jd_ms(jd):
@@ -375,7 +378,8 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     fair_out = os.path.join(out, "fair_web")
     if not whole and meta(st, "last_sale") is not None and meta(st, "model") != MODEL:
         raise SystemExit("sales fair: the state is an earlier model's: run once with --whole (the owner's word); nothing changed")
-    if whole or meta(st, "last_sale") is None:
+    first = whole or meta(st, "last_sale") is None
+    if first:
         st.executescript("DELETE FROM meta; DELETE FROM grp; DELETE FROM quote; DELETE FROM shop;")
         if os.path.isdir(fair_out) and not os.path.exists(os.path.join(fair_out, MODEL)):
             # (the Fair tab files made by the model before: kept beside, not deleted)
@@ -447,8 +451,8 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             os.replace(tmp, os.path.join(fair_out, "item", f"{k}.json"))
         lines.clear()
     for (sid, item, price, bundle, qty, assumed, seen, after, kind, ch, rm, seller, seller_id, shop_id, pos, serial, stats,
-         exp) in db.execute(NEW_SALES, (last, 1 << 62 if upto is None else upto)):
-        newest = sid
+         exp) in db.execute(NEW_SALES.format(BY_TIME if first else BY_ID), (last, 1 << 62 if upto is None else upto)):
+        newest = max(newest, sid)
         if item is None or price is None or qty is None or seen is None or (exp is not None and item in perm):
             continue
         pe = float(price) if item // 10000 in RECHARGE else price / (bundle or 1)
@@ -695,7 +699,9 @@ def _orders(db, since):
 
 
 def _newest_scan(db, upto=1 << 62):
-    r = db.execute("SELECT julianday(scanned_at) FROM scans WHERE id <= ? ORDER BY id DESC LIMIT 1", (upto,)).fetchone()
+    # (not a read of our own ledger's: own_sales puts in sales of before, at new ids)
+    r = db.execute("SELECT julianday(scanned_at) FROM scans WHERE id <= ? AND source IS NOT 'own' ORDER BY id DESC LIMIT 1",
+                   (upto,)).fetchone()
     return jd_ms(r[0]) if r else None
 
 
