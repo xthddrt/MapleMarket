@@ -70,13 +70,13 @@
   <div class="card sum" id="sum"></div>
   <div class="card sum" id="edge"></div>   <!-- (the market edge, no breakdown by kind: owner, 2026-12-10: "market share
        area you can just remove the toggle for the breakdown of market share by cateogry") -->
-  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what the low line skipped: Low 60m, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
+  <details class="sec" data-sec="trades"><summary>Trades <span class="hint">everything the buy rule would take: our buy orders and how each went, and what sold before a scraper saw it (what our own rules said no to: Refused, at the bottom); click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="tradesHead"></tr></thead><tbody id="trades"></tbody></table></div></details>
   <details class="sec" data-sec="flips"><summary>Realized profit <span id="flipsSum"></span> <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th title="how far under its full price it sold, and in brackets how many timed cuts that took; — : sold before the timed cuts began (Dec 15)">Cut</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Holdings <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
-  <details class="sec" data-sec="low"><summary>Low 60m <span class="hint">what the other offers of the last 60 min refused, our own stores' too since Dec 15 (the low line: over 87.5% of the lowest; or not a buy once our list price is cut under a lower one): our orders and the no-orders it would have; click a column to sort, a row for its item's 7 days</span></summary>
+  <details class="sec" data-sec="low"><summary>Refused <span class="hint">what our own rules said no to, in no total above: over 87.5% of the lowest other offer of the last 60 min, not a buy once our list price is cut under a lower one, or refused by the buy rule (too few sales, over our bid, under the minimum profit); hover an outcome for why, click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="lowHead"></tr></thead><tbody id="lowRows"></tbody></table></div></details>
   <p class="muted" id="note"></p>
 </main>
@@ -172,7 +172,14 @@ function role(a) {
   const sw = data.swap, since = sw && sw.at && two && !data.turns;
   return `<b>${esc(r)}</b>` + (since ? ` <span class="muted">· last swap ${when(sw.at)}: ${esc(sw.why || "no reason recorded")}</span>` : "");
 }
-const tag = v => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(t)}</span>`; };
+const tag = (v, label) => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(label || t)}</span>`; };
+// (which part of the buy rule refused a row, by its why: owner, 2026-12-16, "the refused by the buy rule, is that min 5
+//  identical sales rule?"; a no-order from before that day sold before we read it has no why of the server's kept)
+function outcome(r) {
+  if (r.verdict !== "refused") return (VERDICT[r.verdict] || [r.verdict])[0];
+  const few = /fewer than (\d+)( identical)? sales/.exec(r.why);
+  return few ? `under ${few[1]}${few[2] || ""} sales` : /over the bid/.test(r.why) ? "over our bid" : /a unit brings/.test(r.why) ? "under min profit" : VERDICT.refused[0];
+}
 
 function windows() {
   $("win").innerHTML = WINDOWS.map(([h, t]) => `<button class="${h === hours ? "on" : ""}" data-h="${h}">${t}</button>`).join("");
@@ -198,7 +205,7 @@ function render() {
         : `<b${a.slots && a.store_listed >= a.slots ? ' style="color:var(--warn)"' : ""}>${a.store_listed}/${a.slots ?? "?"}</b> listed <span class="muted">(at its report)</span>`}</span>
       <span>Its report</span><span class="muted">${a.report_at ? `${ago(a.report_at)} ago` : "none yet"}</span></div></div>`;
   }).join("") : `<span class="muted">No buyer account has beaten in 7 days.</span>`;
-  const o = data.orders, bought = o.filter(x => x.verdict === "bought" || x.verdict === "bought_part");
+  const o = data.orders.filter(x => !REFUSED(x)), bought = o.filter(x => x.verdict === "bought" || x.verdict === "bought_part");
   const missedN = Object.values(data.missed).reduce((s, m) => s + m[0], 0), missedP = Object.values(data.missed).reduce((s, m) => s + m[1], 0);
   $("sum").innerHTML = `<span><b>${o.length}</b> orders</span><span><b style="color:var(--ok)">${bought.length}</b> bought, expected profit <b>${fmt(bought.reduce((s, x) => s + (x.expected_profit || 0), 0))}</b></span>
     <span><b style="color:var(--bad)">${missedN}</b> missed, <b>${fmt(missedP)}</b> lost</span>
@@ -206,16 +213,16 @@ function render() {
   // (the market edge from the trades table's own rows: every listing the buy rule would take, ours the ones we bought;
   //  a bait relist isn't one. Owner, 2026-12-05: "the market edge should be based on everything that we would buy")
   //  Not one the low line refuses, order or no-order: not a trade we'd make (owner, 2026-12-09: "anything that is
-  //  considered market edge should be things we would trade")
+  //  considered market edge should be things we would trade"), nor one the buy rule refused: the Refused table's
   const all = {ours: [0, 0], all: [0, 0]};
-  tradeRows().filter(r => r.verdict !== "relisted" && r.verdict !== "refused" && !LOW_SKIP(r)).forEach(r => {
+  tradeRows().filter(r => r.verdict !== "relisted" && !REFUSED(r)).forEach(r => {
     const mine = r.verdict === "bought" || r.verdict === "bought_part";
     [all].forEach(x => { x.all[0] += r.units || 0; x.all[1] += r.profit || 0; if (mine) { x.ours[0] += r.units || 0; x.ours[1] += r.profit || 0; } });
   });
   const share = r => r.all[1] > 0 ? (100 * r.ours[1] / r.all[1]).toFixed(1) + "%" : "—";
   $("edge").innerHTML = `<span><b>${share(all)}</b> our share</span>
     <span><b style="color:var(--ok)">${fmt(all.ours[1])}</b> ours</span><span><b>${fmt(all.all[1])}</b> all market</span>
-    <span class="muted" title="profit of every listing the buy rule would take and the low line lets through: the trades table's rows, less those over the low line">market edge, last ${W}</span>`;
+    <span class="muted" title="profit of every listing our rules would take: the trades table's rows, none of the Refused table's">market edge, last ${W}</span>`;
   trades(W);
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
@@ -234,7 +241,7 @@ function render() {
   flipsTable(W);
   $("note").innerHTML = `Outcomes come from each buyer PC's packet recording; hover one for details, click a row for its item's 7 days.
     Market edge and "no order": every listing the scrapers saw that the buy rule would take, sold or not, at our list price after the fee,
-    less those over the low line and those the buy rule refuses (orders it refused, and no-orders it would have);
+    none of the Refused table's (orders our rules refused, and no-orders they would have);
     a "no order" comes in with the buy orders, the moment the scraper reads the shop (sold before we read it, or skipped there, with why).
     <br>The buy rule (pricing.py, owner 2026-12-14 and 12-15): the fair is the lower of the sales median and the quote
     median ÷ its premium; the list price a buy is judged on is that fair, or the credible low
@@ -244,7 +251,7 @@ function render() {
     10,000 for NX, 80,000 for equipment and star sets, 20,000 for the rest at our list price after the fee; never over 87.5% of
     the lowest other offer of the last 60 minutes (the low line); a lot for an NPC 10,000 for the whole lot
     (<span class="v">npc</span>). The server asks the rule again on every order: one the sending PC (older code) took for a
-    buy can be "refused by the buy rule". Our store lists at the blend for its first 30 minutes, then cuts its price once a
+    buy can be refused (the Refused table says by what). Our store lists at the blend for its first 30 minutes, then cuts its price once a
     relist every 30 minutes.
     The server sends the next trip to the room whose open orders bring the most together, to the
     account whose last trip is oldest of those that can take it (every account at once for a room whose orders bring 250,000 or more together);
@@ -275,8 +282,8 @@ function lowsTitle(l) {
     + (l.list ? ` · judged on a list price of ${fmt(l.list)} (cut under another seller's offer of the last 60 min)${l.cut ? ": not a buy there, refused" : ""}` : "")
     + (!l.list && l.cut ? " · refused by the buy rule (the server's; no cut in it)" : "");
 }
-// (refused by the server: the 60-min low line, or the buy rule at the price our store would list at: out of Trades and the edge)
-const LOW_SKIP = r => r.verdict === "over_line" || r.verdict === "list_cut";
+// (refused by the server: the 60-min low line, or the buy rule: the Refused table, out of Trades, the order count and the edge)
+const REFUSED = r => ["over_line", "list_cut", "refused"].includes(r.verdict);
 function tradeRows() {
   const o = data.orders.map(x => ({id: `o${x.id}`, url: `order=${x.id}`, t: x.created_at, name: x.item_name, kind: x.kind || "other",
     each: x.price / Math.max(x.bundle_size || 1, 1), fair: x.fair, units: x.units, profit: x.expected_profit, order: x.id, verdict: x.verdict, purpose: x.purpose,
@@ -291,20 +298,22 @@ function tradeRows() {
     low: x.lows && x.lows["60"] ? x.lows["60"][0] : null, lows: x.lows,
     account: "", ch: x.channel, room: x.room, read: x.last_read_s,
     why: `${x.seller || "?"}'s shop: ${x.sold_at && x.sold_at === x.first_seen ? `sold before a scraper saw it listed (seen sold ${when(x.sold_at)})`
-      : `${x.why ? `${x.why}; ` : ""}first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`}));
+      : `${x.why ? `${x.why}; ` : ""}first seen ${when(x.first_seen)}, ${x.sold_at ? `sold ${when(x.sold_at)}` : "no sale seen"}`}`
+      + (x.lows && x.lows.why ? ` · ${x.lows.why}` : "")}));
   return o.concat(m);
 }
 // (the low line's skips in their own table at the bottom, Low 60m (Low 30m till 2026-12-10), out of Trades: owner, 2026-12-09: "split out the under
 //  low 30 filter to a completely new tab and get it outside of the trades tab. just call it low 30m and have it at the
-//  very bottom"); both sorted alike, one row open at a time
+//  very bottom"; Refused since 2026-12-16, the buy rule's refusals in it too: "just rename that tab as refused tab. so it
+//  has all the refused orders there"); both sorted alike, one row open at a time
 function trades(W) {
   const all = tradeRows();
-  tradeTable(all.filter(r => !LOW_SKIP(r)), "tradesHead", "trades", W, `No trades in the last ${W}.`);
-  tradeTable(all.filter(LOW_SKIP), "lowHead", "lowRows", W, `Nothing over the low line in the last ${W}.`);
+  tradeTable(all.filter(r => !REFUSED(r)), "tradesHead", "trades", W, `No trades in the last ${W}.`);
+  tradeTable(all.filter(REFUSED), "lowHead", "lowRows", W, `Nothing refused in the last ${W}.`);
 }
 function tradeTable(rows, head, body, W, empty) {
   const [k, dir] = sortBy;
-  const val = r => k === "t" ? Date.parse(r.t) || 0 : k === "kind" ? KINDS[r.kind] || r.kind : k === "outcome" ? (VERDICT[r.verdict] || [r.verdict])[0]
+  const val = r => k === "t" ? Date.parse(r.t) || 0 : k === "kind" ? KINDS[r.kind] || r.kind : k === "outcome" ? outcome(r)
     : k === "where" ? (r.ch ?? 99) * 100 + (r.room ?? 0) : k === "order" ? r.order ?? -1 : r[k];
   rows.sort((a, b) => { const x = val(a), y = val(b);
     return dir * (x == null ? (y == null ? 0 : -1) : y == null ? 1 : typeof x === "string" ? x.localeCompare(y) : x - y); });
@@ -315,7 +324,7 @@ function tradeTable(rows, head, body, W, empty) {
   //  click the item on the trades row and see the sales history for it")
   $(body).innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>
-    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict)}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
+    <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict, outcome(r))}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
     || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">${empty}</td></tr>`;
   $(body).querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; openRow = openRow === r.id ? null : r.id; trades(W); flipsTable(W); });

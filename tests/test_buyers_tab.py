@@ -583,6 +583,18 @@ checks.append(("view and edge_view with skips: the not-bought order and the no-o
                 [r["seller"] for r in buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]],
                 len(buyers.view(fk, 12, lambda i: None, lambda i: "equipment")["orders"])),
                ([3, 1], ["A"], 3)))
+# (one our rules refused when it came up stays: the tab's Refused table; owner, 2026-12-16: "so it has all the refused orders there")
+fk.execute("UPDATE buy_orders SET result = 'skipped: not a buy at our list price: a unit brings 44,030' WHERE id = 2")
+fe.execute("UPDATE offers SET lows = ? WHERE seller = 'B'", (json.dumps({"cut": True, "over": False, "on": True}),))
+got_o = buyers.view(fk, 12, lambda i: None, lambda i: "equipment", skips=rs)
+got_e = buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]
+checks.append(("... but one the server refused at the time stays on the tab, order and no-order alike, and is no missed buy",
+               ([(o["id"], o["verdict"]) for o in got_o["orders"]], "refused" in got_o["missed"],
+                sorted(r["seller"] for r in got_e)),
+               ([(3, "bought"), (2, "refused"), (1, "sold_before")], False, ["A", "B"])))
+fe.execute("UPDATE offers SET lows = ? WHERE seller = 'B'", (json.dumps({"cut": False, "over": True, "on": False}),))
+checks.append(("... over the low line while it was off: not refused, left out as before",
+               [r["seller"] for r in buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]], ["A"]))
 
 bad = 0
 for name, got, want in checks:

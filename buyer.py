@@ -610,7 +610,7 @@ def spot_buy(cands, first_slot, room, seller, hwnd, anchor):
     for k, o in by_id.items():
         got = tried.get(k, [])
         if k in over:
-            orders.send(o)   # (the server refuses it: "skipped: over the line", the Buyers tab's Low 60m)
+            orders.send(o)   # (the server refuses it: "skipped: over the line", the Buyers tab's Refused)
             out.append((o, "over the low line: not bought (sent as an order, for the server to refuse)"))
         elif "bought" in got:
             out.append((o, "bought"))

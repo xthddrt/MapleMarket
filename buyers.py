@@ -53,6 +53,7 @@ EDGE_SCHEMA = """
 TS = "%Y-%m-%dT%H:%M:%SZ"
 LIVE_S = 120          # an account beating this recently is up
 ON_ORDER_S = 600      # a claimed order this recent is the trip it's on
+REFUSED = ("over_line", "list_cut", "refused")   # the server's own no to an order: the tab's Refused table, no trade of ours
 MISSED = ("sold_before", "sold_inside", "relisted", "gone", "no_shop", "full", "not_bought_inside", "no_packets")
 
 
@@ -785,7 +786,8 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             o["verdict"] = no_trip(o["result"])                       #  code: not a missed buy; TURNED_DOWN)
         o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
         o["kind"] = group_of(o["item_id"])
-        if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") and o.get("purpose") != "npc" \
+        # (one the server refused is kept, in the Refused table: owner, 2026-12-16, "so it has all the refused orders there")
+        if skips and o["verdict"] not in ("bought", "bought_part", "waiting", "on_trip") + REFUSED and o.get("purpose") != "npc" \
                 and o["price"] and skips(dict(o, each=o["price"] / max(o["bundle_size"] or 1, 1))):
             continue   # (an NPC lot goes by its own NPC rule, not this one)
         made = utc(o["created_at"])
@@ -965,13 +967,15 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
         if key in ordered or never_bought(iid, why, untradable):   # (the not-traded list: owner, 2026-12-06)
             continue
         serial = key.rsplit("|", 1)[1] if kind == "equipment" else None   # (offer_key's: an equipment copy's serial)
-        if skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial, "seller": seller}):
-            continue   # (one the buy rule as it stands wouldn't take: rule_skips)
-        u = units or 1
         try:
             lows = json.loads(lows) if lows else None
         except ValueError:
             lows = None
+        refused = isinstance(lows, dict) and ((lows.get("over") and lows.get("on")) or lows.get("cut"))
+        if not refused and skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial,
+                                            "seller": seller}):
+            continue   # (one the buy rule as it stands wouldn't take: rule_skips; one refused then: the Refused table's)
+        u = units or 1
         if isinstance(lows, dict) and lows.get("list"):   # (the price our store would have listed it at: central_server._rule)
             fair = lows["list"]
         unordered.append({"key": key, "first_seen": first, "sold_at": sold_at, "item_id": iid, "name": name, "kind": kind,

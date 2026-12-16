@@ -1305,7 +1305,9 @@ def _judge_no_order(o):
     lows = LOWS.lows(key, now, row["seller_id"], row["seller"])
     lows.update(at=now, scans_30=LOWS.scans_30(now), each=each, over=low_offers.over_line(each, lows),
                 on=os.path.exists(LOW_LINE_ON))
-    _rule(dict(row, units=o.get("units"), serial=o.get("serial")), key, each, lows, now)   # (lows "list" / "cut")
+    why, _ = _rule(dict(row, units=o.get("units"), serial=o.get("serial")), key, each, lows, now)   # (lows "list" / "cut")
+    if why:   # (which rule said no, in an order's result's words: the tab's Refused table; owner, 2026-12-16)
+        lows["why"] = why
     return lows
 
 

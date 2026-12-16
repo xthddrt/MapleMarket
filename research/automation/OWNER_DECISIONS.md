@@ -2991,3 +2991,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Checked on 4 live rooms of both layouts: all 66 shops inside their ring, 64 of them by points stored at an earlier
        read. The picture takes 3 ms, the ring under 1 ms; one picture of ~300 KB a miss, as before (about 5 a day, kept a
        week). No server change.
+
+261. **The Buyers tab's Low 60m is now "Refused": everything our own rules said no to (2026-12-16 ~19:30 UTC, HOME-2).** Owner: "can we have
+     these group of refused in the low 60min tab. and just rename that tab as refused tab. so it has all the refused orders
+     there instead of making our market share and total market share numbers incorrect with those data points".
+     - "refused by the buy rule" rows moved out of Trades into it, beside "over low line" and "not a buy at list price".
+       They are in no number above: the market edge left them out already (73.6% of the last 24 h; 71.7% had they counted),
+       the order count at the top does now (263 -> 260).
+     - The outcome names the rule ("under 5 sales", "over our bid", "under min profit"); the server keeps the why of a
+       no-order it would have refused (lows "why"). Owner: "is that min 5 identical sales rule?": it was the 5 sales of
+       the item (all 13 no-orders of 24 h, new Christmas NX); the identical one is equipment's, 3.
+     - A refused row stays there even when today's minimums would hide it from Trades (buyers.rule_skips).

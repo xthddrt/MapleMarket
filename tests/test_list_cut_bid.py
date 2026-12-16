@@ -167,6 +167,15 @@ checks.append(("... an identical copy offered 10% under it: the list 5% under, t
 nl = cs._judge_no_order({"item_id": SCROLL, "price": mid, "bundle_size": 1, "low_key": None, "seller_id": 19, "seller": "Kit",
                          "units": 1})
 checks.append(("_judge_no_order: the same list price and verdict kept on a no-order", (nl["list"], nl["cut"]), (96_000.0, True)))
+few = dict(cs._feed_load()["rows"][SCROLL], n_sales=4)
+real, cs._feed_load = cs._feed_load, lambda: {"rows": {SCROLL: few}, "fair": {}, "snapshot_ms": None}
+nl = cs._judge_no_order({"item_id": SCROLL, "price": 1_000, "bundle_size": 1, "low_key": None, "seller_id": 19, "seller": "Kit",
+                         "units": 1})
+cs._feed_load = real
+checks.append(("... with which rule said no, for the tab's Refused table; none on one let through",
+               ("fewer than 5 sales of the item known (4)" in nl.get("why", ""),
+                "why" in cs._judge_no_order({"item_id": SCROLL, "price": 1_000, "bundle_size": 1, "low_key": None,
+                                             "seller_id": 19, "seller": "Kit", "units": 1})), (True, False)))
 
 bad = 0
 for name, got, want in checks:
