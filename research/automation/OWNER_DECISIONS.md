@@ -2969,3 +2969,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      and is fast enough is kept, new or not (KNOWN_TRIES, up to 3 connects more, removed; it was owner, 2026-12-14: "try
      to use one of the ones we had before"). A new exit can mean a Google sign-in. Exits that are dead, slow or marked
      unreliable are passed over as before.
+
+259. **The VPN split is 15/15 on sallyliu and 10/10 on richardzhangg in every shift (2026-12-16 ~14:05 UTC, HOME-2).** Owner, with WORK
+     off the VPN (256): "i want you to set it up so that the 16/15 becomes a 15/15 and 10/10 ... so we don't have over
+     subscription vpn issues", "see for all shifts that it is set up where it is 15/15 and 10/10".
+     - sallyliu (0326ac65): 12 on the Minis (one each, two on mini-2 and mini-4) + 3 on HOME-1. richardzhangg (1f0ba701): 8 on the
+       Minis (one each but mini-2 and mini-4) + 2 on HOME-2. WORK none: its mm5 and mm6 stay down.
+     - What was wrong: HOME-2's set 2 pair (:7, :13) was both on sallyliu, its set 1 pair (:10, :12) one on each: 17 and 16.
+       Now HOME-2 has two richardzhangg sign-ins passed at each turn (shift_follow.sh groups 7+10 13+12), its three sallyliu
+       ones parked unused in mm5, mm6 and mm8: never connect them, sallyliu has no room.
+     - A Mini's three displays stay one group, so its two sign-ins go on at each turn and its count never changes. No sign-in is
+       added or moved to the other account without counting every shift first.
