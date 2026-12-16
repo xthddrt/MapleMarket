@@ -705,7 +705,15 @@ def _launcher_error(ws, img):
     _shot(img, "launcher_error")
     if vpn_dead():
         raise ExitDead("the launcher's error page (Something went terribly wrong), the VPN exit reaching nothing")
-    raise Stuck("the launcher's error page (Something went terribly wrong)")
+    # (any time it shows: everything restarted, not the launcher again; owner, 2026-12-16: "if you see that just fully
+    #  restart the wayland ad dit in code")
+    raise LauncherPageError("the launcher's error page (Something went terribly wrong)")
+
+
+def _launcher_error_window():
+    """The launcher's error window's title ("Error 404", "Error ..."), None when there's none."""
+    return next((w["title"] for w in gio.list_windows(False) if w["title"].startswith("Error ")
+                 and any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES)), None) if LINUX else None
 
 
 def _launcher_running():
@@ -796,11 +804,9 @@ def open_launcher(log):
     while time.time() < end:
         if _launcher_windows():
             return
-        if LINUX:
-            err = next((w["title"] for w in gio.list_windows(False) if w["title"].startswith("Error ")
-                        and any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES)), None)
-            if err:
-                raise LauncherPageError(f"the launcher's page didn't load ({err!r})")
+        err = _launcher_error_window()
+        if err:
+            raise LauncherPageError(f"the launcher's page didn't load ({err!r})")
         time.sleep(POLL_S)
     raise Stuck(f"the launcher's window didn't show in {LAUNCHER_WAIT_S} s")
 
@@ -871,6 +877,9 @@ def sign_in_with_google(account, log):
         if _launcher_shows_play() or gio.find_window(GAME_TITLE):   # (Google may sign in without asking)
             log("  account fix: signed in (Google didn't ask for the account)")
             return
+        err = _launcher_error_window()   # (the launcher's error while Google's page was waited for: :9 2026-12-16 06:53)
+        if err:
+            raise LauncherPageError(f"the launcher's error page ({err!r}) while Google's page was waited for")
         time.sleep(1)
     if not _chrome_signin():
         raise Stuck("Google's sign-in page didn't open in the browser")
