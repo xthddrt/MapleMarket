@@ -2953,3 +2953,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      - WORK: :5 and :6 (work-1.2.1, work-1.1.1) set; their tunnels mm5 and mm6 taken down with their sign-ins kept
        (1f0ba701), so they can go back by removing the two keys. Each account signs in once on this PC's address (the
        new-exit sign-in, Google).
+
+257. **No VPN, no sandbox: the next round of sign-in tries after 1 min, not 2 (2026-12-16 ~13:50 UTC, HOME-2).** Owner,
+     with :12 waiting while Mysterium answered 429: "shorten sign-in tries to 1min". login.WAIT_NO_VPN_S 120 -> 60. The
+     other waits stay: 30 s between the 5 tries of a round, 5 min after a round that failed for another reason, 30 min
+     in the game's maintenance.
