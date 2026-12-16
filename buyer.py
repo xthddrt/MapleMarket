@@ -1222,7 +1222,7 @@ def ring_shop(frame, spot):
         return frame
     at = (int(spot[0]) + SHOP_RING[0], int(spot[1]) + SHOP_RING[1])
     frame = frame.copy()
-    for colour, width in (((255, 255, 255), 11), ((0, 0, 255), 6)):   # (edged in white: seen on any background, small too)
+    for colour, width in (((255, 255, 255), 6), ((0, 0, 255), 3)):   # (edged in white: seen on any background, small too)
         cv2.circle(frame, at, SHOP_RING[2], colour, width, cv2.LINE_AA)
     return frame
 
