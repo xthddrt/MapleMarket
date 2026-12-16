@@ -88,8 +88,23 @@ try:
     checks.append(("the launcher's error page, the exit dead: ExitDead at once", (kind, took < 5), ("ExitDead", True)))
     state.update(page=ERROR, dead_after=None)
     msg, kind, took = play()
-    checks.append(("the launcher's error page, the exit alive: Stuck at once, not ExitDead", (kind, took < 5, msg),
-                   ("Stuck", True, "the launcher's error page (Something went terribly wrong)")))
+    # (alive: everything restarted too, not the launcher again; owner, 2026-12-16: "if you see that just fully restart
+    #  the wayland")
+    checks.append(("the launcher's error page, the exit alive: LauncherPageError at once (a full restart)",
+                   (kind, took < 5, msg),
+                   ("LauncherPageError", True, "the launcher's error page (Something went terribly wrong)")))
+    # its "Error 404" window while Google's page is waited for (:9 2026-12-16 06:53): a full restart there too
+    saved_list = ar.gio.list_windows
+    owner = ar.LAUNCHER_PROCESSES[0]
+    ar.gio.list_windows = lambda *a: [{"title": "Error 404", "owner": owner}, {"title": "x", "owner": "chrome"}]
+    checks.append(("the launcher's error window found", ar._launcher_error_window() if ar.LINUX else "Error 404", "Error 404"))
+    ar.gio.list_windows = lambda *a: [{"title": "Error 404", "owner": "chrome"}]
+    checks.append(("... only the launcher's own", ar._launcher_error_window(), None))
+    ar.gio.list_windows = saved_list
+    src = open(ar.__file__, encoding="utf-8").read()
+    checks.append(("... looked for while Google's page is waited for",
+                   "while Google's page was waited for" in src.split('raise Stuck("Google\'s sign-in page didn\'t open')[0][-800:],
+                   True))
 
     # _launch: ExitDead isn't another launcher try (they can't work), it goes up to run at once
     opened = []
