@@ -2927,5 +2927,10 @@ this file behind the live code); each cites the commit that carries the owner's 
        ledger has it. Before it (and AMWF / Thrifty / Thrift, no ledger) as before.
      - Backfill: HOME-1's Brahma ledger (11-25 to 12-06), HOME-2's Counterfeits (from 12-01 22:17 CST), Illusionists (from
        12-04) and Brahma (from 12-07); the scraper reads of our stores since worked out again (own_sales.py --again).
-     - The fair refit from the first sale (refresh.py --whole, the owner's word): a run from the first sale now reads the
-       sales in time order (research/lean/sales_fair.BY_TIME); runs that go on read by id, as before.
+     - No refit (owner, after: "fair refit just leave it. as long as in future our sales are part of sales data im ok and
+       its fitted to that then"): the 15-minute run read the 3,197 sales put in like any late sale (in its time order,
+       its N faded by its age); the fairs and lines drawn before stay. A run from the first sale, if ever, reads the sales
+       in time order (research/lean/sales_fair.BY_TIME); runs that go on read by id, as before.
+     - Deployed 2026-12-16 13:24 UTC (808b09f, both copies); backfill 3,197 sales (2,049 + 1,353 + 1,072 units, 884M
+       mesos), 1,157 scraper reads of our stores worked out again. The ~450 sales those reads had were read by the
+       13:33 run before they left the table: counted twice in the fair state until newer sales push them out.
