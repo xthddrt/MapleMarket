@@ -13,7 +13,7 @@ can build off that"; later that day: "lets remove the 10min, lets just keep 30mi
     low_history.ticks(path, since_s=0)         [(t s, keys with an offer, rows written)]: every snapshot taken
 
 p30 / p60: the lowest other offer's price each among the shop reads of the last 30 and 60 minutes;
-n30 / n60: how many offers of other sellers were read in them (an offer read by two passes in the window counts
+n30 / n60: how many offers were read in them, our own stores' too since 2026-12-15 (an offer read by two passes in the window counts
 twice: offers read, not distinct offers); no offer: (None, 0).
 
 What is kept: a row only when a key's numbers changed since its last row, one closing row (no price, 0 offers) when its

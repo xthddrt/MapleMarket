@@ -53,23 +53,23 @@ def scan(mins, seller_id, seller, *items):
 first = scan(20, 11, "Alice", (SCROLL, 1000, 1, None, 0), (EQ, 2_000_000, 1, A, 0), (EQ, 50_000, 1, B, 0))
 up = [first,
       scan(5, 12, "Bob", (SCROLL, 2400, 2, None, 0), (SCROLL, 100, 1, None, 1), (STAR, 15_000_000, 800, None, 0)),
-      scan(3, 99, trade_items.OUR_SELLERS[0], (SCROLL, 10, 1, None, 0)),     # our own store
+      scan(3, 99, trade_items.OUR_SELLERS[0], (SCROLL, 5000, 1, None, 0)),   # our own store: as anyone's
       scan(90, 13, "Old", (SCROLL, 1, 1, None, 0)),                          # sent late: older than the hour
       scan(-30, 14, "Ahead", (SCROLL, 2, 1, None, 0))]                       # a PC's clock half an hour ahead
 cs.ingest({"machine": "pc", "table": "scans", "rows": up})
 cs.ingest({"machine": "pc", "table": "scans", "rows": [first]})              # the same scan sent again
 got = cs.post_lows({"keys": [str(SCROLL), KA, str(EQ), str(STAR), str(NOBODY)]})
-want = {str(SCROLL): {"30": [1000.0, 2], "60": [1000.0, 2]},
+want = {str(SCROLL): {"30": [1000.0, 3], "60": [1000.0, 3]},
         KA: {"30": [2_000_000.0, 1], "60": [2_000_000.0, 1]},
         str(EQ): {"30": None, "60": None},
         str(STAR): {"30": [15_000_000.0, 1], "60": [15_000_000.0, 1]},
         str(NOBODY): {"30": None, "60": None}}
-checks.append(("POST /api/lows: uploaded scans' unsold offers of other sellers, each once; not ours, late or ahead",
+checks.append(("POST /api/lows: uploaded scans' unsold offers, each once, our own store's too (OWNER_DECISIONS 251); not late or ahead",
                got["lows"], want))
 checks.append(("... with the shop reads behind the 30 minutes and the server's time",
-               (got["scans_30"], abs(got["at"] - time.time() * 1000) < 5000), (2, True)))
+               (got["scans_30"], abs(got["at"] - time.time() * 1000) < 5000), (3, True)))
 checks.append(("... a seller left out on request", cs.post_lows({"keys": [str(SCROLL)], "exclude": 11})["lows"][str(SCROLL)]["30"],
-               [1200.0, 1]))
+               [1200.0, 2]))
 
 live = cs.LOWS
 cs.LOWS = low_offers.Store()
@@ -97,7 +97,7 @@ oid, = cs.post_orders({"orders": [order(1, 900)]})["ids"]
 st, result, lows = row(oid)
 checks.append(("the line off: an order over it is still open", (st, result), ("open", None)))
 checks.append(("... with the two numbers, its price each, the coverage and the verdict it would have had", lows,
-               {"30": [1000.0, 2], "60": [1000.0, 2], "each": 900.0, "scans_30": 2, "over": True, "on": False, "at": lows["at"]}))
+               {"30": [1000.0, 3], "60": [1000.0, 3], "each": 900.0, "scans_30": 3, "over": True, "on": False, "at": lows["at"]}))
 
 open(cs.LOW_LINE_ON, "w").close()
 oid, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
@@ -115,9 +115,9 @@ checks.append(("exactly 12.5% under: ordered", row(ok)[0], "open"))
 own, = cs.post_orders({"orders": [order(4, 1000, "Alice", 11)]})["ids"]
 st, _, lows = row(own)
 checks.append(("the order's own seller is no other offer: 1,000 against the next seller's 1,200 (0.83: under the line)",
-               (st, lows["30"], lows["60"], lows["over"]), ("open", [1200.0, 1], [1200.0, 1], False)))
+               (st, lows["30"], lows["60"], lows["over"]), ("open", [1200.0, 2], [1200.0, 2], False)))
 checks.append(("an offer we ordered is ours now: the stores' lowest other offer moves on",
-               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
+               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 2]))
 npc, = cs.post_orders({"orders": [order(5, 1150, "Finn", 24, purpose="npc")]})["ids"]
 st, _, lows = row(npc)
 checks.append(("a buy for an NPC is not judged, only numbered", (st, lows["over"]), ("open", False)))
@@ -142,9 +142,9 @@ cs.post_orders({"orders": [dict(order(10, 1150, "Kay", 30), no_order="sold befor
 nl = {s_: json.loads(l_) for s_, l_ in sqlite3.connect(cs.EDGE_DB_PATH).execute("SELECT seller, lows FROM offers")}
 checks.append(("... its numbers kept: 500 under the line, 1,150 over it (the line on)",
                {s_: (l_["30"], l_["each"], l_["over"], l_["on"]) for s_, l_ in nl.items()},
-               {"Jill": ([1200.0, 1], 500.0, False, True), "Kay": ([1200.0, 1], 1150.0, True, True)}))
+               {"Jill": ([1200.0, 2], 500.0, False, True), "Kay": ([1200.0, 2], 1150.0, True, True)}))
 checks.append(("... and the lowest other offer doesn't move: we didn't buy it",
-               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
+               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 2]))
 cs.post_orders({"orders": [dict(order(10, 1150, "Kay", 30), no_order="sold before we read it", sold=True, low_key=["x"])]})
 checks.append(("... a later sending keeps the first numbers; a key that is no text is no reason to lose it",
                json.loads(sqlite3.connect(cs.EDGE_DB_PATH).execute("SELECT lows FROM offers WHERE seller = 'Kay'").fetchone()[0])["at"],
@@ -185,14 +185,14 @@ checks.append(("an order the buy rule refuses at our list price, no cut in it: k
                ("done", "skipped: not a buy at our list price: a unit brings 60 at our list price 1,299, under the 20,000 a "
                         "unit of Scroll needs; 1,200 each, our list price 1,300", True, "refused")))
 checks.append(("... and its offer stays another seller's lowest: we didn't buy it",
-               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 1]))
+               cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["30"], [1200.0, 2]))
 
 # a restart: the scans and the offers our orders took come back; without the equipment list nothing is judged
 before = cs.post_lows({"keys": [str(SCROLL), KA]})["lows"]
 cs.LOWS = low_offers.Store()
 cs.lows_start()
 checks.append(("a restart keeps what our orders of the hour took out of the others' lowest (Alice's 1,000 stays ours)",
-               (cs.post_lows({"keys": [str(SCROLL), KA]})["lows"], before[str(SCROLL)]["30"]), (before, [1200.0, 1])))
+               (cs.post_lows({"keys": [str(SCROLL), KA]})["lows"], before[str(SCROLL)]["30"]), (before, [1200.0, 2])))
 # ... and takes nothing for an order the line or the rule refused (lows_start: Bob's 1,200 above stands), whichever of
 # the rule's two wordings closed it (a server on the code before 2026-12-14 wrote "over the bid at our cut list price")
 with cs.ops_lock:
@@ -203,7 +203,7 @@ cs.LOWS = low_offers.Store()
 cs.lows_start()
 checks.append(("... an order the rule refused took nothing, by its older wording too: Bob's 1,200 is still the lowest",
                (before[str(SCROLL)]["60"], cs.post_lows({"keys": [str(SCROLL)]})["lows"][str(SCROLL)]["60"]),
-               ([1200.0, 1], [1200.0, 1])))
+               ([1200.0, 2], [1200.0, 2])))
 real, held = cs._equip_ids, set(cs.LOW_EQUIP)
 
 

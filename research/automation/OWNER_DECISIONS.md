@@ -2853,3 +2853,23 @@ this file behind the live code); each cites the commit that carries the owner's 
        (15.4M) are refused by this, 419 (33.7M) bought. 6 of the 47 had sold (+0.12M), 41 not.
      - The server works it out (research/lean/feed.step1), so every PC has it from the server's first refresh after the
        deploy, no runner restart. The green line's past stays as drawn.
+
+251. **Our own stores' sales and quotes count as any shop's, everywhere (2026-12-15 ~20:30 CST, HOME-2).** Owner: "i want to
+     do that all our sales and quotes are logged without dicrimination as one of the market. in fact you should assess if
+     there are anyotherwhere it is like that to see if we should not do that"; then "i don't want to measure it just
+     implement it and make sure its correctly implemented. as the logic is consistent."
+     - Now counted, left out before: our listings in the fair's quotes, so its quote median and N (sales_fair.new_quotes);
+       the hour's offers and shop reads (low_offers: the buy line, the credible low and the cheapest of every item); an
+       equipment copy's credible low and unsold copies (sales_fair.asks_of); the green line (buy_level, level_store); the
+       backtests' tape (tools/market_tape.py); the volumes of the hand-run not-traded list (tools/equip_exclude.py: not
+       run again for this).
+     - Our sales already counted, on the terms of everyone's: what had sold by the shop's one read. Still so.
+     - Not the market's data, as before: we never buy from our own store (buyer.own_store), so it isn't in the lists of
+       offers to buy (the Deviation and Equipment tabs); the labels "ours" of the Variants and Buyers tabs; what we BUY is
+       no sale (2026-12-10) and an equipment offer we ordered no quote (228).
+     - Ours and a stranger's shop give the same numbers: the twin worlds of tests/test_sales_fair.py, test_low_offers.py and
+       test_buy_level.py.
+     - From the deploy on: our openings read before it are not gone back for, and no line or fair of the past is redrawn.
+     - Known and told the owner: an item few others offer follows our own timed cuts down (227: a relist every 30 minutes or
+       so is a new opening, so a new quote). Simulated for 1,000,000 with 10 other quotes a day, no sale, every opening read:
+       after 12 hours our price at 2% of the starting fair, 62% before this; with 50 other quotes a day no difference.

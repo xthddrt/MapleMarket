@@ -132,7 +132,7 @@ S.add_scan(NOW - 50 * 60_000, 1, "Old", [{"item_id": 2070005, "price": 15_100_00
 S.add_scan(NOW - 20 * 60_000, 2, "Rival", [{"item_id": 2070005, "price": 15_555_555, "bundle_size": 1, "sold": 0},
                                            {"item_id": 4000019, "price": 100, "bundle_size": 3, "sold": 0},
                                            {"item_id": 1002000, "price": 1_200_000, "bundle_size": 1, "sold": 0, "stats": hat}], equip={1002000})
-S.add_scan(NOW - 5 * 60_000, 3, "Brahma", [{"item_id": 2070005, "price": 1, "bundle_size": 1, "sold": 0}])   # (ours: never an offer)
+S.add_scan(NOW - 5 * 60_000, 3, "Brahma", [{"item_id": 2070005, "price": 1, "bundle_size": 1, "sold": 0}])   # (ours: an offer as anyone's, OWNER_DECISIONS 251)
 hat_key = low_offers.key_of(1002000, hat, True)
 got = {}
 
@@ -160,11 +160,11 @@ checks.append(("written in the server's thread, read from another: the store's s
                (3, sorted([str(2070005), str(4000019), hat_key]))))
 checks.append(("the numbers read back at that time are the store's own answer then (item, stack, equipment copy)",
                (same("2070005", NOW), same("4000019", NOW), same(hat_key, NOW)), (True, True, True)))
-checks.append(("our own store's offer (1 meso) is in no number", LH.at(P2, "2070005", NOW / 1000 + 1)[1:], (15_555_555, 1, 15_100_000, 2)))
+checks.append(("our own store's offer (1 meso) counts as anyone's", LH.at(P2, "2070005", NOW / 1000 + 1)[1:], (1, 2, 1, 3)))
 checks.append(("10 minutes on: the 50-minute-old offer has left the hour, the 20-minute-old ones (now 30 minutes old to the "
                "second) the 30 minutes, as the store itself answers then",
                (got["later"], LH.at(P2, "2070005", NOW / 1000 + 601)[1:], same("2070005", NOW + 600_000), same(hat_key, NOW + 600_000),
-                same("4000019", NOW + 600_000)), (3, (None, 0, 15_555_555, 1), True, True, True)))
+                same("4000019", NOW + 600_000)), (3, (1, 1, 1, 2), True, True, True)))
 
 # ---- a snapshot of another shape refused whole
 try:

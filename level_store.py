@@ -266,8 +266,8 @@ def sales_of(packed, ck, perm, after=0):
 
 
 def offers_of(packed, iid, ck, perm, after=0):
-    """([quotes and reads], the copies offered as another one [(t, serial)]): a quote is the first read of a shop's opening."""
-    ours = {x.lower() for x in trade_items.OUR_SELLERS}
+    """([quotes and reads], the copies offered as another one [(t, serial)]): a quote is the first read of a shop's opening, ours
+    as anyone's (OWNER_DECISIONS 251)."""
     out, other = [], []
     for item, e in packed:
         reads = {}
@@ -280,8 +280,8 @@ def offers_of(packed, iid, ck, perm, after=0):
                     other.append((t, sk))
                 continue
             pe = low_offers.price_each(item, price, bundle)
-            _, _, sid, seller, first = e["sc"][sc]
-            if first and not f & 1 and pe is not None and (seller or "").lower() not in ours:
+            _, _, _, _, first = e["sc"][sc]
+            if first and not f & 1 and pe is not None:
                 out.append((t, 1, "quote", rid, math.log10(pe), sk, pe))
             if item == iid:   # (the hour's offers go by the id; the two medians by the item)
                 reads.setdefault(sc, []).append({"item_id": iid, "price": price, "bundle_size": bundle, "sold": f & 1, "stats": e["st"][c][1] if ck is not None else None,
@@ -293,7 +293,7 @@ def offers_of(packed, iid, ck, perm, after=0):
 def history(db, s, perm, iid, ck):
     """One equipment copy's whole past for the Variants tab (owner, 2026-12-15: "when i try to click full history or 30
     days the window doesn't actually widen"): ([(t, price each, seller, serial key)] its sales, [(t, price each)] the
-    other sellers' quotes), from the packed rows and the newest of the database; None: no such item."""
+    quotes), from the packed rows and the newest of the database; None: no such item."""
     got = same_ids(db, iid)
     if got is None:
         return None

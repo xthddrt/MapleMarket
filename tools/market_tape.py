@@ -17,7 +17,7 @@ Avoid the server's refresh runs at about :20 and :50.
 In research code:
     import market_tape as T          (sys.path: <repo>/tools)
     s = T.sales()                    # extract.py's sales: item, group, t (julian day), lp (log10 price each), m, ...
-    q = T.quotes()                   # extract.py's quotes: unsold listings of each shop session's first read, ours out
+    q = T.quotes()                   # extract.py's quotes: unsold listings of each shop session's first read, ours as anyone's
     L = T.load("listings")           # any table: {column: array (memory-mapped)}
     T.values("scans", "seller")      # a coded column's values; T.texts("listings", "stats", rows) a blob column's
     T.meta()                         # sqlite3 connection to meta.db (game_items, nx_trade_reads)
@@ -351,11 +351,9 @@ def sales(folder=DEST):
 
 def quotes(folder=DEST):
     """Every quote as extract.py takes it: the unsold listings (price over 0) of the FIRST read of each shop session (a
-    read with no session its own), our own stores' left out: {item, equip, group, t (julian day of the read), lp, id,
+    read with no session its own), our own stores' as anyone's (OWNER_DECISIONS 251): {item, equip, group, t (julian day of the read), lp, id,
     scan_id}."""
-    sys.path.insert(0, ROOT)
-    import trade_items
-    sc = load("scans", ("id", "t", "session_id", "seller"), folder)
+    sc = load("scans", ("id", "t", "session_id"), folder)
     sid, sess = np.asarray(sc["id"], np.int64), num(sc["session_id"])
     null = np.isnan(sess)
     o = np.lexsort((sid, sess))
@@ -365,10 +363,6 @@ def quotes(folder=DEST):
     head[1:] = s_sorted[1:] != s_sorted[:-1]
     first[o[head]] = True
     first |= null
-    ours = {x.lower() for x in trade_items.OUR_SELLERS}
-    names = values("scans", "seller", folder)
-    bad = np.array([n is not None and n.lower() in ours for n in names] + [False], bool)   # (code -1: the last)
-    first &= ~bad[np.asarray(sc["seller"], np.int64)]
     L = load("listings", ("id", "scan_id", "item_id", "price", "bundle_size", "sold"), folder)
     pos = np.searchsorted(sid, np.asarray(L["scan_id"], np.int64))
     pos = np.minimum(pos, len(sid) - 1)
@@ -422,8 +416,8 @@ def self_check():
         ("times in unix seconds, the zone read", (sc["t"][0], sc["t"][3]), (1796083200.0, 1796115600.0)),
         ("codes: the seller's values, -1 for NULL", (values("scans", "seller", f), sc["seller"].tolist()),
          (["Zed", "Thrifty"], [0, 0, 1, -1])),
-        ("quotes: a session's first read only, not sold, not ours, a price", q["id"].tolist(), [1, 5]),
-        ("an equipment quote's group", (q["equip"].tolist(), int(q["group"][1])), ([False, True], want_g)),
+        ("quotes: a session's first read only, not sold, a price; our own store's as anyone's", q["id"].tolist(), [1, 4, 5]),
+        ("an equipment quote's group", (q["equip"].tolist(), int(q["group"][2])), ([False, False, True], want_g)),
         ("sales: price each over the bundle, mesos else the price each", (s["id"].tolist(), 10 ** s["lp"][0], s["m"][0]),
          ([1], 100000.0, 100000.0)),
     ]

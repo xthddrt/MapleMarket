@@ -416,7 +416,8 @@ found, the scorer and every working script: `research/equip_scrolled/standalone/
 **Known limits:** full scraping coverage started 2026-10-10 ~03:30 MT, so a 12 h + 12 h walk-forward (the Scalp
 tab's pass list and out-of-sample store numbers) becomes measurable only once there is coverage more than 24 h back;
 choices so far rest on 6 h -> 6 h steps. Stackable fills are somewhat optimistic (the fill model over-predicts
-multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair price.
+multi-unit listings ~1.4x). Our own stores' sales and listings count in the fair price as any
+shop's (OWNER_DECISIONS 251); what we buy is no sale.
 
 ---
 

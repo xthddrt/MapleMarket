@@ -117,6 +117,18 @@ checks.append(("another seller's offer: the buy line under it for the hour", (go
 checks.append(("... and gone after it", level(h, 18.5)[2], "cap"))
 checks.append(("an offer today's rules buy is ours at once: no line under the rest", (level(h, 9.8)[2], level(h, 9.8)[1] > 500_000), ("cap", True)))
 checks.append(("points in time order, from the first sale on", ([p[0] for p in h] == sorted(p[0] for p in h), 0 <= h[0][0] - at(40) <= buy_level.STEP), (True, True)))
+# the same past with the two cheapest offers in a shop of ours: the same line (OWNER_DECISIONS 251: our offers as anyone's),
+# but that we never buy from it: the one bargain stays another's here
+twin = sqlite3.connect(os.path.join(TMP, "twin.db"))
+db.backup(twin)
+twin.execute("UPDATE scans SET seller = ? WHERE seller IN ('Low', 'Dear')", (trade_items.OUR_SELLERS[0],))
+twin.commit()
+S2 = level_store.open_store(os.path.join(TMP, "a2.db"))
+level_store.time.h = 0
+level_store.update(twin, S2, None, None, {}, 0.0, lambda m: None, False)
+keys = [k for k, in S.execute("SELECT key FROM at ORDER BY key")]
+checks.append(("an offer in our own store moves the line as another's does, every item and copy",
+               [(k, level_store.points(S2, k) == level_store.points(S, k)) for k in keys], [(k, True) for k in keys]))
 rule = buy_level.rule_of("Scroll")
 checks.append(("the rule's numbers for the page's words", (rule["cap"], rule["min_profit"], rule["line"]), (K["cap"], K["min_profit"], pricing.BUY_LINE)))
 checks.append(("too cheap to bring the minimum profit: no line, its sales counted", (level_store.points(S, str(CHEAP)),

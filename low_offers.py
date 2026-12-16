@@ -11,16 +11,18 @@ remove the 10min, lets just keep 30min and 60min").
 The rules and their numbers are pricing.py's (one window for all three, pricing.OFFERS_MIN, since 2026-12-14); this
 file holds the offers.
 
-An offer: an unsold listing (sold 0, a price) of another seller's shop, EVERY read of it (a later read is fresh proof
-it still stands; so the count beside a price is offers read: one listing read by two passes counts twice), counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it
-is read, 99% within ~67 s). Price each and key exactly as the fair's quotes (research/lean/sales_fair.new_quotes): a
-star or bullet set its listing's price, anything else price / bundle, none over fair_formula.PRICE_MAX; a non-equipment
-item's key str(item id), a regular equipment copy's f"{item id}|{equip_feed.copy_key(stats)}" (identical copies only:
-same item, stats and slots left; no slots left read: no key). An expiring copy of an item seen listed without an expiry
-is another product: left out.
-Left out too: our own stores (trade_items.OUR_SELLERS), and an offer one of our buy orders has taken (take: it is ours
-now, not "another offer"): that seller's offers of that key at that price each read up to the order (TAKE_SLACK_MS for
-the PC's and the server's clocks and the order's few seconds); one read later stands again (bought in part, or missed).
+An offer: an unsold listing (sold 0, a price) of a shop, our own stores' too since 2026-12-15 (owner: "all our sales and
+quotes are logged without discrimination as one of the market"; OWNER_DECISIONS 251), EVERY read of it (a later read is
+fresh proof it still stands; so the count beside a price is offers read: one listing read by two passes counts twice),
+counted from the moment its scan reaches the server (central_server.ingest: a median ~25 s after it is read, 99% within
+~67 s). Price each and key exactly as the fair's quotes (research/lean/sales_fair.new_quotes): a star or bullet set its
+listing's price, anything else price / bundle, none over fair_formula.PRICE_MAX; a non-equipment item's key str(item
+id), a regular equipment copy's f"{item id}|{equip_feed.copy_key(stats)}" (identical copies only: same item, stats and
+slots left; no slots left read: no key). An expiring copy of an item seen listed without an expiry is another product:
+left out.
+Left out too: an offer one of our buy orders has taken (take: it is no seller's offer any more): that seller's offers of
+that key at that price each read up to the order (TAKE_SLACK_MS for the PC's and the server's clocks and the order's few
+seconds); one read later stands again (bought in part, or missed).
 An expiring copy is left out once the item was seen without an expiry (the last hour at a server start, then every
 scan): shortcut: right after a restart one may count until then, which only makes both rules more careful; read the
 fair's own list (sales_fair's meta "perm") if that ever shows.
@@ -101,13 +103,12 @@ class Store:
         self.sold = {}      # (key, price each) -> [(read ms, seller)]: a seller's listing at that price read sold (credible)
         self.scans = deque()   # the read time of every scan held
         self.perm = set()   # items seen listed without an expiry
-        self.ours = {s.lower() for s in trade_items.OUR_SELLERS}
         self._since_sweep = 0
 
     def add_scan(self, t, seller_id, seller, listings, equip=()):
         """One read of a shop at t: its unsold listings become offers. listings: dicts with item_id, price, bundle_size,
         sold, stats, expires_at, listed_quantity (a scan's rows as the PCs upload them, or the database's); equip: the
-        ids of regular equipment. A shop of ours: nothing. Returns how many offers were added."""
+        ids of regular equipment. Returns how many offers were added."""
         who = _who(seller_id, seller)
         n = 0
         with self.lock:
@@ -119,8 +120,6 @@ class Store:
                 exp = li.get("expires_at") is not None
                 if li.get("listed_quantity") is not None and not exp:
                     self.perm.add(item)
-                if who[1] in self.ours:
-                    continue
                 pe = price_each(item, li.get("price"), li.get("bundle_size"))
                 key = key_of(item, li.get("stats"), item in equip) if pe is not None else None
                 if key is None:
@@ -133,8 +132,7 @@ class Store:
                     q = self.by[key] = deque()
                 q.append((t, who, pe, exp))
                 n += 1
-            if who[1] not in self.ours:
-                self.scans.append(t)
+            self.scans.append(t)
             self._since_sweep += 1
             if self._since_sweep >= SWEEP_EVERY:
                 self._sweep(max(self.scans) if self.scans else t)

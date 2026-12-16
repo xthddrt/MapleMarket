@@ -41,6 +41,7 @@ NEAR = 0.003       # a level this close to the line's last point is that point s
 LIVE_H = 6                            # (research/lean/sales_fair.LIVE_H: a copy read this recently is listed now)
 COUPON = 2430045   # (research/lean/feed.PALETTE_COUPON: its fair / 5 is the least an NX piece's fair is)
 SLACK = low_offers.TAKE_SLACK_MS
+OURS = {s.lower() for s in trade_items.OUR_SELLERS}   # (their offers count as anyone's, OWNER_DECISIONS 251; never bought)
 
 
 # ---------- now ----------
@@ -218,7 +219,7 @@ class Item:
 
     def _buys(self, t, seller_id, seller, rows):
         s = self.g.S()
-        if (seller or "").lower() in self.lows.ours or s is None:
+        if (seller or "").lower() in OURS or s is None:   # (we never buy from our own store: buyer.own_store)
             return
         # (a kind whose fair is the lower of its two medians never pays more than the cap on the sales median: no quote
         #  median worked out for a dearer offer, nearly all of them)
@@ -276,7 +277,7 @@ class Copy(Item):
             p = round(p)
             if at >= live:
                 a.append([p, who, sk])
-            if at >= window and who not in trade_items.OUR_SELLERS and p < c.get(who, math.inf):
+            if at >= window and p < c.get(who, math.inf):
                 c[who] = p
         return a, c
 

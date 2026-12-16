@@ -8,9 +8,10 @@ is fair_formula.py's (owner: "lets keep this one formula. lets implement this ac
          median (weighted medians of the side's last 60 sales / 300 quotes, half every N / 8 points, 2-10 for sales and
          3-50 for quotes), Ns and Nq the side's points, each halving every day (every kind the blend, the settings
          since 2026-12-14: fair_formula.py); a quote: an unsold listing of the first read
-         of a shop (one opening: the game's seller and shop ids), our own stores' left out, and one over 3x the group's
-         sales median as of its time (fair_formula.ASK_CAP, since 2026-12-15; none before its first sale), and an
-         equipment offer one of our buy orders was sent for (own_quotes, since 2026-12-15)
+         of a shop (one opening: the game's seller and shop ids), our own stores' as anyone's since 2026-12-15
+         (OWNER_DECISIONS 251); left out: one over 3x the group's sales median as of its time (fair_formula.ASK_CAP,
+         since 2026-12-15; none before its first sale), and an equipment offer one of our buy orders was sent for
+         (own_quotes, since 2026-12-15)
   sigma = half the 16th-84th percentile gap of its last 50 misses (a sale against the fair just before it), 0.1 under 10
 Each group keeps its recent sales (the last 24 h, at least 60), its misses and, in the state's quote table, its last
 300 quotes; each run reads the sales and the scans added since the last one (by id), in time order, and works out again
@@ -292,20 +293,19 @@ class Quotes:
 
 def new_quotes(db, st, gi, perm, last_scan, max_scan, one=None):
     """(key, t ms, listing id, log price) of every quote of the scans in (last_scan, max_scan], in scan order: the unsold
-    listings of the first read of each shop, our own stores' left out. A shop: one opening, the game's seller id and shop
-    id (the state's shop table: those read before; a scan without them: a shop of its own). Not scans.session_id: every
-    scan is its own session since sales.py's cc1056a (2026-12-05), and before it the two named the same first reads
+    listings of the first read of each shop, ours as anyone's (OWNER_DECISIONS 251). A shop: one opening, the game's
+    seller id and shop id (the state's shop table: those read before; a scan without them: a shop of its own). Not
+    scans.session_id: every scan is its own session since sales.py's cc1056a (2026-12-05), and before it the two named the same first reads
     (54,511 of 54,520 on 12-04)."""
     # shortcut: the shop table keeps every shop ever read (~50,000 a day, ~1.5 MB); drop those older than a month if it
     # ever weighs on the state.
-    ours = {s.lower() for s in trade_items.OUR_SELLERS}
     db.execute("CREATE TEMP TABLE IF NOT EXISTS fs (id INTEGER PRIMARY KEY, t INTEGER)")
     db.execute("DELETE FROM temp.fs")
     first = []
-    for sid, seller_id, shop_id, jd, seller in db.execute(NEW_SCANS, (last_scan, max_scan)):
+    for sid, seller_id, shop_id, jd, _ in db.execute(NEW_SCANS, (last_scan, max_scan)):
         new = (seller_id is None or shop_id is None or
                st.execute("INSERT OR IGNORE INTO shop VALUES (?)", (f"{seller_id}|{shop_id}",)).rowcount == 1)
-        if new and jd is not None and (seller or "").lower() not in ours:
+        if new and jd is not None:
             first.append((sid, jd_ms(jd)))
     db.executemany("INSERT INTO temp.fs VALUES (?, ?)", first)
     del first
@@ -701,20 +701,19 @@ def _newest_scan(db, upto=1 << 62):
 
 def asks_of(st):
     """{group key: (a, w, c)} for equip_feed.price, a and w [[price, seller, serial]] cheapest first, as of the newest scan
-    the ask table has: w the group's copies read in the last STOOD_D days (not seen sold; our own stores' left out: no
-    offer to us), each seller's cheapest, 3 sellers (the buyer leaves out the offering seller's and the offered copy's, so
+    the ask table has: w the group's copies read in the last STOOD_D days (not seen sold; our own stores' as anyone's:
+    OWNER_DECISIONS 251), each seller's cheapest, 3 sellers (the buyer leaves out the offering seller's and the offered copy's, so
     3 cover it); a its copies read in the last LIVE_H hours (our own too: a real offer buyers pick from); c the prices of
-    the copies read in the last 24 hours (pricing.KINDS, equipment's "offers"), each other seller's cheapest (the credible low's).
+    the copies read in the last 24 hours (pricing.KINDS, equipment's "offers"), each seller's cheapest (the credible low's).
     shortcut: a copy counts as listed now if read in the last LIVE_H hours, not if in its shop's latest reading
     (equip.py's); a copy taken down shows as a sale and leaves anyway."""
     now, out = meta(st, "ask_now", 0), {}
     for item, serial, seller, ck, t, price in st.execute(
             "SELECT item, serial, seller, ck, t, price FROM ask WHERE t >= ? ORDER BY price", (now - EF.STOOD_D * DAY,)):
         a, w, c = out.setdefault(f"{item}|{ck}", ([], {}, {}))
-        if seller not in trade_items.OUR_SELLERS:
-            w.setdefault(seller, [round(price), seller, serial])
-            if t >= now - P.KINDS["Equipment"]["offers"] * 60_000:
-                c.setdefault(seller, round(price))
+        w.setdefault(seller, [round(price), seller, serial])
+        if t >= now - P.KINDS["Equipment"]["offers"] * 60_000:
+            c.setdefault(seller, round(price))
         if t >= now - LIVE_H * 3_600_000:
             a.append([round(price), seller, serial])
     return {k: (a, list(w.values())[:3], list(c.values())) for k, (a, w, c) in out.items()}
@@ -793,7 +792,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
                      f"{seller}|{ch}|{rm}", {}, round(p["chance"], 4)])
     for jd, m, ch, rm, seller, item, price, serial, stats, exp in db.execute(
             TAB_LISTINGS, ((since / DAY) + 2440587.5, json.dumps(eq_ids))):
-        if seller in trade_items.OUR_SELLERS:
+        if seller in trade_items.OUR_SELLERS:   # (this tab's rows are offers to buy: never our own store's)
             continue
         if exp is not None and item in perm:
             timed += 1

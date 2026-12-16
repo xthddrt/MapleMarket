@@ -17,8 +17,9 @@ market activity: trade_items_2026-10-11.csv.
 import json
 import os
 
-# Our own stores' sellers (the characters): their listings are our stock, never market asks, deals or buy orders
-# (buyer.own_store; the Deviation and Equipment tabs, the equipment table). "Thrift": Thrifty's name cut short. Counterfeits,
+# Our own stores' sellers (the characters). Their sales and listings count in the market's data as anyone's since
+# 2026-12-15 (OWNER_DECISIONS 251); they are never something for us to buy: no buy orders (buyer.own_store), no rows in
+# the Deviation and Equipment tabs. "Thrift": Thrifty's name cut short. Counterfeits,
 # the buyer/seller account on linux-home-2-D, 2026-12-01 (HOME-1's review: a scraper would have sent a buy order for its
 # store). Illusionists, the buyer/seller account on mini-6 :6 (mini-6.1-buyer), 2026-12-04: its store "Cheap" lists what
 # Counterfeits traded it. Not money_swap.ACCOUNTS: those turn the October swap logic on.

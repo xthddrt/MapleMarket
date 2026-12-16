@@ -1,6 +1,6 @@
 """The server's fair (research/lean/sales_fair.py; the one formula, fair_formula.py, since 2026-12-07): runs that each read
 only the new sales and scans end where one run over all of them ends; a shop read again replaces its slot's sale; the
-quotes (a shop session's first scan, our own stores' left out) pull the fair by the formula; an earlier model's state is
+quotes (a shop session's first scan, our own stores' as anyone's) pull the fair by the formula; an earlier model's state is
 never read on; an equipment group in the buyer's table has
 its sales and its copies' listings (the cheapest unsold copy until it is seen sold, for the store's price-down, never
 the bid since 2026-12-09, nor the price to sell at since 2026-12-14: OWNER_DECISIONS 219), and equip_feed.price prices
@@ -163,8 +163,8 @@ checks.append(("an equipment item's fair: its normal copy's, scrolled copies' sa
                table(os.path.join(TMP, "oe"))["1002000"][:2], (1000, 13)))
 
 # the buyer's table: a group's listings. The cheapest copy unsold is kept for the store's price-down: it caps neither the
-# bid nor (since 2026-12-14, OWNER_DECISIONS 219: under 10 sales it did) the price to sell at; our own store's copy is a
-# live ask, never an unsold copy to price down to; a copy seen sold leaves
+# bid nor (since 2026-12-14, OWNER_DECISIONS 219: under 10 sales it did) the price to sell at; our own store's copy
+# counts as anyone's (OWNER_DECISIONS 251); a copy seen sold leaves
 db4 = make_db(os.path.join(TMP, "f.db"))
 OURS = sorted(SF.trade_items.OUR_SELLERS)[0]
 for i in range(5):
@@ -178,42 +178,42 @@ SF.run(db4, st4, o4, log=lambda m: None)
 g = group()
 now = SF.meta(st4, "ask_now")
 p = EF.price(g, "x", None, now_ms=now)
-checks.append(("...its sales N and its quote side for the formula: the two other sellers' first-scan asks",
-               (round(g["ns"]), g["q"], round(g["nq"])), (5, 200_000, 2)))
-checks.append(("a group's unsold copies: each seller's cheapest, ours left out; its live asks: ours too",
-               ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", "dear"], ["cheap", OURS, "dear"])))
+checks.append(("...its sales N and its quote side for the formula: the three sellers' first-scan asks, ours one",
+               (round(g["ns"]), g["q"], round(g["nq"])), (5, 300_000, 3)))
+checks.append(("a group's unsold copies: each seller's cheapest, ours too; its live asks the same",
+               ([w[1] for w in g["w"]], [a[1] for a in g["a"]]), (["cheap", OURS, "dear"], ["cheap", OURS, "dear"])))
 checks.append(("...the cheapest unsold copy is kept, and doesn't cap the bid: pricing.bid on the list fair and the chance, "
-               "no S-curve (here what leaves 80,000 at our store's 182,999, under 0.80 x 183,486 x chance)",
+               "no S-curve (here what leaves 80,000 at our store's 274,999, under 0.80 x 275,229 x chance)",
                (p["stood"], abs(p["bid"] - P.bid("Equipment", p["sell"], p["chance"])) < 1e-6, round(p["bid"]),
-                p["bid"] < 0.80 * p["sell"] * p["chance"]), (200_000, True, round(0.97 * 182_999 - 80_000), True)))
-checks.append(("...the price to sell at is the list fair, here the fair Q / 1.09 (183,486), the lower of the two medians "
+                p["bid"] < 0.80 * p["sell"] * p["chance"]), (200_000, True, round(0.97 * 274_999 - 80_000), True)))
+checks.append(("...the price to sell at is the list fair, here the fair Q / 1.09 (275,229), the lower of the two medians "
                "(owner, 2026-12-10 and 12-14); the blend beside it (THE fair) over it; the cheapest other ask is over it",
-               (round(p["sell"]), round(p["fair"]), p["blend"] > p["fair"], p["c1"]), (183_486, 183_486, True, 200_000)))
+               (round(p["sell"]), round(p["fair"]), p["blend"] > p["fair"], p["c1"]), (275_229, 275_229, True, 200_000)))
 SF.tabs(db4, st4, o4, log=lambda m: None)
 q = json.load(open(os.path.join(o4, "equip_deviation_web", "quotes.json")))
 row = next(dict(zip(q["cols"], r)) for r in q["rows"] if r[q["cols"].index("seller")] == "dear")
 checks.append(("...the Equipment tab's row of another copy shows both", (row["c1"], row["w"]), (200_000, 200_000)))
 sale(db4, 20, 1002000, 200_000, seller="cheap", stats=STATS, serial=f"{0xa1:016x}")
 SF.run(db4, st4, o4, log=lambda m: None)
-checks.append(("...seen sold, it leaves: the next unsold copy is the one kept", [w[:2] for w in group()["w"]], [[450_000, "dear"]]))
+checks.append(("...seen sold, it leaves: the next unsold copy is the one kept", [w[:2] for w in group()["w"]], [[300_000, OURS], [450_000, "dear"]]))
 for i in range(30, 36):   # (10+ sales: the fair alone to sell at, as under 10 since 2026-12-14)
     sale(db4, i, 1002000, 500_000, seller=f"z{i}", stats=STATS, serial=f"{i:016x}")
 SF.run(db4, st4, o4, log=lambda m: None)
 p = EF.price(group(), "x", None, now_ms=now)
 checks.append(("...10 sales: our list fair, whatever is asked", p["sell"] == p["fair"] and p["c1"] == 300_000, True))
 
-# the credible low of a copy (owner, 2026-12-10: the fair the lower of the formula's and it): the other sellers' copies
+# the credible low of a copy (owner, 2026-12-10: the fair the lower of the formula's and it): the other copies
 # of the last 24 h over the bargain line (0.75 x the formula's fair x chance: pricing.bargain), the cheapest with another
-# within 15% over it; ours left out, a bargain left out
+# within 15% over it; a bargain left out, ours in (the twin worlds at the end)
 dbc = make_db(os.path.join(TMP, "cl.db"))
 for i in range(5):
     sale(dbc, i, 1002000, 500_000, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
-for i, (price, seller) in enumerate(((20_000, "bargain"), (440_000, "b1"), (435_000, OURS), (520_000, "b3"))):
+for i, (price, seller) in enumerate(((20_000, "bargain"), (440_000, "b1"), (520_000, "b3"))):
     listing(dbc, 10 + i, 1002000, price, seller, STATS, f"{0xc0 + i:016x}")
 stc, oc6 = SF.open_state(os.path.join(TMP, "cl")), os.path.join(TMP, "ocl")
 grp6 = lambda: json.load(open(os.path.join(oc6, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]   # noqa: E731
 SF.run(dbc, stc, oc6, log=lambda m: None)
-checks.append(("a copy's credible low: none while no two other copies over the bargain line are within 15% (ours not one)",
+checks.append(("a copy's credible low: none while no two other copies over the bargain line are within 15%",
                grp6().get("cl"), None))
 listing(dbc, 20, 1002000, 470_000, "b2", STATS, f"{0xd0:016x}")
 SF.run(dbc, stc, oc6, log=lambda m: None)
@@ -280,7 +280,7 @@ checks.append(("an order made after the run that read its offer: its quote out a
                ((8_888, 7_000), 2, 90_000, 1.0, None)))
 checks.append(("...a run with nothing new takes nothing out twice", SF.run(dbb, stb, ob, log=lambda m: None)["own"], 0))
 
-# the quote side: the unsold listings of a shop's first read (a later read of the same shop and our own store's
+# the quote side: the unsold listings of a shop's first read, our own store's too (a later read of the same shop
 # left out); the fair the blend of the sales median and Q / premium (owner, 2026-12-14: every kind), s_w its weight
 db5 = make_db(os.path.join(TMP, "g.db"))
 for i in range(4):
@@ -290,15 +290,15 @@ for i, (price, seller, shop) in enumerate(((150, "q1", 1), (150, "q2", 2), (999,
 st5, o5 = SF.open_state(os.path.join(TMP, "g")), os.path.join(TMP, "og")
 r5 = SF.run(db5, st5, o5, log=lambda m: None)
 row = next(r for r in json.load(open(os.path.join(o5, "fair_web", "items.json")))["items"] if r["key"] == "4000000")
-w5 = 4 / (4 + F.Q_SAY * 3)
+w5 = 4 / (4 + F.Q_SAY * 4)
 want = 100 ** w5 * (150 / F.PREMIUM["stackable"]) ** (1 - w5)
-checks.append(("quotes: a shop's first read only, ours left out", (r5["quotes"], row["q_med"], round(row["q_n"]), round(row["s_n"])),
-               (3, 150, 3, 4)))
+checks.append(("quotes: a shop's first read only, ours one of them (OWNER_DECISIONS 251)", (r5["quotes"], row["q_med"], round(row["q_n"]), round(row["s_n"])),
+               (4, 150, 4, 4)))
 checks.append(("...the fair: the blend of S and Q / premium", (abs(row["fair"] / want - 1) < 1e-3, abs(row["s_w"] - w5) < 2e-3),
                (True, True)))
-checks.append(("...the chance's N (pricing.chance, every kind: OWNER_DECISIONS 224, 226): 4 sales + 3 quotes / 20, as of the "
+checks.append(("...the chance's N (pricing.chance, every kind: OWNER_DECISIONS 224, 226): 4 sales + 4 quotes / 20, as of the "
                "newest sale and quote (never under the table's N as of now)",
-               (abs(row["chance_n"] - 4.15) < 5e-3, row["chance_n"] >= row["s_n"] + F.Q_SAY * row["q_n"] - 1e-4),
+               (abs(row["chance_n"] - 4.20) < 5e-3, row["chance_n"] >= row["s_n"] + F.Q_SAY * row["q_n"] - 1e-4),
                (True, True)))
 # the ask cap (owner, 2026-12-15): a quote over 3x the group's sales median as of its time is left out of Q and Nq; one
 # before the group's first sale is kept
@@ -396,6 +396,30 @@ checks.append(("...the buyer's sales median: a real sale for it, a throwaway for
 stw = SF.open_state(os.path.join(TMP, "wg"))
 checks.append(("...and the refresh's own (the ask cap's)", [round(10 ** json.loads(stw.execute("SELECT g FROM grp WHERE key = ?", (f"1082000|{k}",)).fetchone()[0])["S"])
                                                           for k in (k5, k4)], [1_000_000, 2_000]))
+
+# twin worlds: one market, one of its shops named ours in the first and a stranger in the second: the same fair, quotes, N,
+# chance, credible low and buyer's table (owner, 2026-12-15: "all our sales and quotes are logged without discrimination as
+# one of the market"; OWNER_DECISIONS 251)
+twin = []
+for who in (OURS, "zed"):
+    d = make_db(os.path.join(TMP, f"twin_{who}.db"))
+    for i in range(6):
+        sale(d, i, 4000000, 100 + i, seller=who if i % 2 else f"x{i}")
+        sale(d, i, 1002000, 500_000 + 1000 * i, seller=who if i % 2 else f"y{i}", stats=STATS, serial=f"{i:016x}")
+    for i, (price, seller, shop) in enumerate(((150, who, 1), (140, who, 2), (130, who, 3), (160, "q1", 4), (120, who, 1))):
+        listing(d, 10 + i, 4000000, price, seller, None, None, shop=shop)
+    for i, (price, seller) in enumerate(((470_000, "b1"), (440_000, who), (700_000, "b2"))):
+        listing(d, 20 + i, 1002000, price, seller, STATS, f"{0xe0 + i:016x}")
+    o = os.path.join(TMP, f"otwin_{who}")
+    ran = SF.run(d, SF.open_state(os.path.join(TMP, f"stwin_{who}")), o, log=lambda m: None)
+    items = {r["key"]: {k: r.get(k) for k in ("fair", "s_med", "s_n", "q_med", "q_n", "chance_n", "sales")}
+             for r in json.load(open(os.path.join(o, "fair_web", "items.json")))["items"]}
+    e = json.load(open(os.path.join(o, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]
+    twin.append((ran["quotes"], items, json.loads(json.dumps(e).replace(f'"{who}"', '"them"')),
+                 {k: v for k, v in EF.price(e, "x", None, now_ms=e["s"][-1][3]).items()}))
+checks.append(("our shop and a stranger's: every number the same", twin[0], twin[1]))
+checks.append(("... 4 first reads of the item and 3 copies quoted, our 440,000 the credible low with the 470,000",
+               (twin[0][0], twin[0][3]["cl"]), (7, 440_000)))
 
 bad = 0
 for name, got, want in checks:

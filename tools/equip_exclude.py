@@ -1,7 +1,7 @@
 """Equipment too little traded to buy (owner, 2026-12-02: "for the filter lets build this at 2M and just one time remove
 all the currently filtered equipments out of the tradable list. but not a recurring updated one. i'll manually update it
 when i want"): every regular (not NX) equipment item whose market sales over the last DAYS days, all its variants
-together, came to under CUTOFF mesos (our own stores' sales left out: trade_items.OUR_SELLERS), written to
+together, came to under CUTOFF mesos (our own stores' sales as anyone's since 2026-12-15: OWNER_DECISIONS 251), written to
 equip_excluded.json. equip_feed.decide never buys those (a buy to sell to an NPC still can: buyer.npc_offer). Run by
 hand only, when the owner wants the list made again; commit the file it writes.
 
@@ -84,12 +84,11 @@ def equipment(db):
 
 
 def volumes(rows, items, since, until):
-    """{item_id: [mesos, sales]} of the market's sales of `items` seen in [since, until) (epoch s), our stores' left out."""
-    ours = {s.lower() for s in trade_items.OUR_SELLERS}
+    """{item_id: [mesos, sales]} of the market's sales of `items` seen in [since, until) (epoch s), our stores' too."""
     out = {i: [0, 0] for i in items}
     for r in rows:
         iid = r["item_id"]
-        if iid not in out or not r["seen_at"] or (r["seller"] or "").lower() in ours:
+        if iid not in out or not r["seen_at"]:
             continue
         t = datetime.fromisoformat(r["seen_at"].replace("Z", "+00:00")).timestamp()
         if since <= t < until:

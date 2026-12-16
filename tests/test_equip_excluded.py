@@ -40,20 +40,21 @@ checks.append(("...no list file: nothing excluded", (EF.excluded(), EF.decide(ta
                ({}, True)))
 EF.EXCLUDED_FILE, EF._excluded[:] = saved[0], saved[1]
 
-# the tool: mesos per item over the window, our stores' sales left out, an item with none excluded too
+# the tool: mesos per item over the window, our stores' sales as anyone's (OWNER_DECISIONS 251), an item with none excluded too
 NOW = 1_800_000_000
 iso = lambda s: __import__("datetime").datetime.fromtimestamp(s).astimezone().isoformat()
 rows = [{"item_id": 1, "mesos": 1_500_000, "seller": "x", "seen_at": iso(NOW - 3600)},
         {"item_id": 1, "mesos": 600_000, "seller": "y", "seen_at": iso(NOW - 13 * 86400)},      # 2.1M: kept
         {"item_id": 2, "mesos": 1_900_000, "seller": "x", "seen_at": iso(NOW - 3600)},
-        {"item_id": 2, "mesos": 5_000_000, "seller": "Brahma", "seen_at": iso(NOW - 3600)},    # ours: not counted
+        {"item_id": 2, "mesos": 5_000_000, "seller": "Brahma", "seen_at": iso(NOW - 3600)},    # ours: counted, 6.9M
         {"item_id": 3, "mesos": 9_000_000, "seller": "x", "seen_at": iso(NOW - 15 * 86400)},   # before the window
         {"item_id": 4, "mesos": 2_000_000, "seller": "x", "seen_at": iso(NOW - 60)},           # exactly the cutoff
+        {"item_id": 5, "mesos": 1_900_000, "seller": "Brahma", "seen_at": iso(NOW - 3600)},
         {"item_id": 99, "mesos": 9, "seller": "x", "seen_at": iso(NOW)}]                       # not equipment
-out = EX.build(iter(rows), {1: "a", 2: "b", 3: "c", 4: "d", 5: "e"}, 2_000_000, 14, NOW)
-checks.append(("build: 2.1M kept; 1.9M (our 5M left out), one sale before the window, none at all: excluded; "
+out = EX.build(iter(rows), {1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f"}, 2_000_000, 14, NOW)
+checks.append(("build: 2.1M and 1.9M with our 5M kept; 1.9M, one sale before the window, none at all: excluded; "
                "exactly the cutoff kept",
-               (sorted(out["excluded"]), out["excluded"]["2"], out["kept"]), (["2", "3", "5"], ["b", 1_900_000, 1], 2)))
+               (sorted(out["excluded"]), out["excluded"]["5"], out["kept"]), (["3", "5", "6"], ["e", 1_900_000, 1], 3)))
 # the reader: an /api/sales file read row by row across its 4 MB chunks, whitespace as the server writes it
 tmp = os.path.join(tempfile.mkdtemp(), "sales.json")
 cols = ["id", "item_id", "mesos", "seller", "seen_at", "stats"]

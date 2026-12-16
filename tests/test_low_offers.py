@@ -46,8 +46,24 @@ checks.append(("the snapshot for the history: every key with an offer in the hou
 # our own stores, an offer we took, expiring copies, star sets, the one capped item
 s = L.Store()
 ours = trade_items.OUR_SELLERS[0]
-s.add_scan(T - 5 * MIN, 9, ours.upper(), [li(5, 10)])
-checks.append(("our own store is no offer and no shop read", (s.lows("5", T)["60"], s.scans_30(T)), (None, 0)))
+def same_for(*names):
+    """The store's whole answer with that name on one shop's offers (and on one sold), for each name."""
+    out = []
+    for who in names:
+        o = L.Store()
+        o.add_scan(T - 5 * MIN, 9, who, [li(5, 1000), li(6, 70), li(7, 400, sold=1)])
+        o.add_scan(T - 6 * MIN, 9, who, [li(7, 400)])
+        o.add_scan(T - 4 * MIN, 1, "A", [li(5, 1100), li(7, 500), li(7, 520)])
+        o.add_scan(T - 3 * MIN, 2, "B", [li(7, 510)])
+        out.append((o.lows("5", T), o.lows("6", T), o.credible("5", T, 100), o.cheapest("5", T, 100), o.credible("7", T, 100),
+                    o.lows("5", T, seller_id=9), o.scans_30(T), o.snapshot(T)))
+    return out
+
+
+mine, theirs = same_for(ours.upper(), "Zed")
+checks.append(("our own store's offers count exactly as another shop's: the lowest, the credible low, the cheapest, one sold, the "
+               "history (owner, 2026-12-15: \"without discrimination as one of the market\"; OWNER_DECISIONS 251)", mine, theirs))
+checks.append(("... the lowest of the hour ours, one of the credible low's pair", (mine[0]["60"], mine[2]), ([1000.0, 2], 1000.0)))
 s.add_scan(T - 9 * MIN, 1, "A", [li(5, 500), li(5, 800)])
 s.add_scan(T - 8 * MIN, 2, "B", [li(5, 500)])
 s.take(T - 8 * MIN, 1, "A", "5", 500.0)
