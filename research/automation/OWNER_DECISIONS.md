@@ -3013,6 +3013,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        again once, from 13:21 UTC on (level_store.LATE); the points before it stay as drawn.
      - A sale at a price we'd have paid ourselves still counts (tested on 227,193 sales of 554 items, the sales median alone:
        the next sale missed by 9.55% as now, 11.84% never counting them, 9.51% only once a second follows). Not changed.
+
 263. **Each sale of our stores counts once (2026-12-16 ~20:50 UTC, HOME-2).** Owner: "yes we need to make sure our sales only gets included once. so logic should be when it
      sold it gets sent to sales data. but it is checked if it was already scraped. if scraped then ignore. if not then
      included." (Asked: the sales counted twice in the live fair taken out, or left to clear on their own.)
@@ -3028,3 +3029,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      - One time, at the first refresh on this code (sales_fair.once, the state's meta "once"): the scraper's copies of our
        sales out of the kept fair, the buyer's equipment groups and the Fair tab's sales, where our ledger's copy is in
        too. The fair line so far stays as drawn.
+
+264. **The store's cut back to 10% a half hour (2026-12-16 ~21:00 UTC, HOME-1).** Owner: "i want to reduce the discount per
+     30min for listing from 15% as the parameter to 10%".
+     - pricing.CUT_MOST 15% -> 10%, CUT_FAIR stays 400,000 (253): each 30-min cut 10% x 400k / (blend + 400k): 8% at
+       100,000, 4.4% at 500,000, 2.9% at 1,000,000, 0.7% at 5,000,000. NX still never under its palette floor.
+     - Only our stores use it (store.py, on the PC): they take it at their runner restart. Nothing on the server reads it.
