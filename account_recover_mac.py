@@ -466,6 +466,10 @@ def _close_once(hwnd, log):
     end, clicked = time.time() + CLOSE_WAIT_S, 0
     while time.time() < end and _game_open(hwnd):
         try:
+            # (the pointer off the box first: resting on its OK, as the logout's last OK left it, the button is drawn
+            #  lit and isn't read, so nothing was clicked; HOME-2 :11, 2026-12-15 20:00, the box up ~60 s)
+            left, top, _, _ = sr.client_rect(hwnd)
+            sr.move_mouse(left + 683, top + 150)
             f = sr.grab(hwnd)
             ws = _words(f)
             if any("quit" in w.lower() or "exit" in w.lower() for w, _, _ in ws):
@@ -499,6 +503,11 @@ def close_game(log):
             _shot(sr.grab(hwnd), f"game_didnt_close_{attempt}")
         except Exception:   # noqa: BLE001
             pass
+    # (Linux: its box left unanswered, e.g. the trader runner's turn-off after its logout stuck at "Are you ready to
+    #  exit?" on HOME-2, 2026-12-15: its processes ended, as the shift swap quits the whole game; owner, 2026-12-14:
+    #  "you can just exit out and quit the entire wayland and application")
+    if end_leftover_game(log, "didn't close by its box"):
+        return
     raise Stuck(f"the game didn't close ({CLOSE_TRIES} tries, {CLOSE_WAIT_S} s each)")
 
 
@@ -514,19 +523,21 @@ def _game_running():
             if GAME_PROCESS_PATH in line.lower() and _own_prefix(line.split(None, 1)[0])]
 
 
-def end_leftover_game(log):
+def end_leftover_game(log, why="still runs without its window"):
     """The game's main window gone but its process still running (2026-11-17 12:36: after a login-server cut it closed
     its window and left only "You have been disconnected from the login server" with OK; the launcher's PLAY then only
-    spun, as the game was still running, and every restart failed): ended, so PLAY starts a new one."""
+    spun, as the game was still running, and every restart failed): ended, so PLAY starts a new one. True once ended
+    (False: none was running, or it still runs)."""
     left = _game_running()
     if not left:
-        return
-    log(f"  account fix: the game still runs without its window ({len(left)} processes): ended")
+        return False
+    log(f"  account fix: the game {why} ({len(left)} processes): ended")
     gio.linux.note_closing()
     subprocess.run(["kill", "-9"] + left, capture_output=True)
     end = time.time() + 10
     while time.time() < end and _game_running():
         time.sleep(POLL_S)
+    return not _game_running()
 
 
 _VPNS = {}
