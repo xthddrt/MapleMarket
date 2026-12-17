@@ -163,8 +163,9 @@ def _units(item_id, units):
 
 def storage_of(ops, account, group_of=None):
     """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from, held:
-    {short name: units} (the hold list's, is_held), held_units: {item_id: units}}, or None: never told. tabs: an NX look is "deco", as in the inventory (_tab; owner, 2026-12-15: "split out storage by
-    category as well")."""
+    {short name: units} (the hold list's, is_held), held_units: {item_id: units}}, or None: never told. tabs: the Storage
+    Keeper's own, as the PC sent it (owner, 2026-12-15: "split out storage by category as well"); never Deco: he takes
+    nothing of that tab (owner, 2026-12-17: "storage can't store deco items")."""
     try:
         r = ops.execute("SELECT at, slots, src, items FROM storage_state WHERE account = ?", (account,)).fetchone()
     except Exception:   # noqa: BLE001  (an ops.db from before storage)
@@ -176,7 +177,7 @@ def storage_of(ops, account, group_of=None):
     tabs, units, held_units = {}, {}, {}
     held = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)   # (the hold list's by short name; owner, 2026-12-17)
     for it in items:
-        tab = (it.get("item_id") is not None and _tab(int(it["item_id"]), group_of)) or it.get("tab") or "?"
+        tab = it.get("tab") or (it.get("item_id") is not None and _tab(int(it["item_id"]), group_of)) or "?"
         tabs[tab] = tabs.get(tab, 0) + 1
         if it.get("item_id") is not None:
             iid, n = int(it["item_id"]), _units(it["item_id"], it.get("units"))
@@ -194,6 +195,22 @@ def is_held(it):
     its stats), or held by its id (trade_items.HOLD_IDS)."""
     import trade_items
     return it.get("item_id") is not None and (bool(it.get("held")) or int(it["item_id"]) in trade_items.HOLD_IDS)
+
+
+def held_counts(hold, stor):
+    """{short name: units} of the hold list's an account has, wherever they are (owner, 2026-12-17: "storage can't store
+    deco items ... automatically have it in held updated correctly. so it still shows how many we have"): the holdings'
+    held rows (its tabs and storage), or what it last said is stored when that's more (a Work Gloves copy stored since the
+    last stock record). Every short name shown, 0 too."""
+    import trade_items
+    out = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)
+    out.update((stor or {}).get("held") or {})
+    for r in (hold or {}).get("items") or []:
+        if r.get("held"):
+            k = trade_items.HOLD_SHORT.get(r["item_id"]) or r.get("name") or str(r["item_id"])
+            out[k] = max(out.get(k, 0), r["units"])
+    return out
+
 
 def report(db, body):
     """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
@@ -893,7 +910,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
                              online_h=round(_clip(rep.get("online"), lo, now) / 3600, 2),
                              online_24h=round(_clip(rep.get("online"), now - 86400, now) / 3600, 2),
                              active_h=round(_clip(rep.get("active"), lo, now) / 3600, 2),
-                             holdings=hold, storage=stor, taken=len(mine), store_listed=store_listed(rep, rep_at),
+                             holdings=hold, storage=stor, held_items=held_counts(hold, stor), taken=len(mine), store_listed=store_listed(rep, rep_at),
                              bought=sum(o["verdict"] in ("bought", "bought_part") for o in mine),
                              missed=sum(o["verdict"] in MISSED for o in mine),
                              realized=sum(x["profit"] for x in f), flips=len(f)))

@@ -172,6 +172,16 @@ _db.execute("INSERT INTO storage_state VALUES ('a', 'm', 'x', 50, 'packets', ?)"
 _st = buyers.storage_of(_db, "a")
 checks.append(("storage_of: the hold list's by short name (a copy as its PC marked it, the ring by its id), every one shown",
                (_st["held"], _st["held_units"]), ({"WG": 1, "IN": 1, "CS": 0}, {1082000: 1, 1112223: 1})))
+# ... and the summary's Held count: wherever they are, the Deco tab's too, which no storage takes (owner, 2026-12-17: "so it
+# still shows how many we have"): 4 rings in the bag and none stored (Brahma that morning); a copy stored since the last
+# stock record by what storage said; the stored ones never counted twice; no record or no storage yet: what's known
+_bag = {"items": [{"item_id": 1112223, "held": True, "units": 4}, {"item_id": 1082000, "units": 3}]}
+_no = {"WG": 0, "IN": 0, "CS": 0}
+checks.append(("held_counts: the bag's and the stored, each once", [
+    buyers.held_counts(_bag, {"held": dict(_no)}), buyers.held_counts(_bag, {"held": dict(_no, WG=1)}),
+    buyers.held_counts(_h, {"held": dict(_no, WG=1)}), buyers.held_counts(None, {"held": dict(_no, WG=1)}),
+    buyers.held_counts(None, None)],
+    [dict(_no, IN=4), dict(_no, IN=4, WG=1), dict(_no, WG=1, IN=1), dict(_no, WG=1), _no]))
 
 # Paid each and Listed, each unit's own (owner, 2026-12-09: "listing time and price paid should reflect the number of units
 # and per unit what it was", "listing time shouldn't just be total listing time for all of those while you have one"):

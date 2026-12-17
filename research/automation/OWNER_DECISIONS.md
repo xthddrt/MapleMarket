@@ -3090,3 +3090,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        a held equipment copy's paid isn't told from its item's other copies' (shown —).
      - Illusionists' stored Work Gloves came from a storage report of the code before 268, which didn't mark held copies,
        and a report was only sent after a trip: each runner now sends one at its first storage tick, trip or not.
+
+270. **Deco items can't be stored; Held counts them where they are (2026-12-17 ~12:55 UTC, HOME-2).** Owner: "i want to make
+     sure the held items are stored", then "ok so storage can't store deco items. thats good to know. in that case you can
+     just remove deco part of under storage in character summary. and automatically have it in held updated correctly. so
+     it still shows how many we have."
+     - Looked at on Counterfeits (06:47 CST, its held IN ring in the Deco tab): the Storage Keeper's window has Equip, Use,
+       Set-up and Etc tabs only, the ring under none of them. So 268's "always stored" is for WG; IN and CS stay in
+       the bag's Deco tab (never listed or sold all the same, store.on_hold).
+     - Buyers tab, each account's summary: the Storage line without Deco; the Held line counts the hold list's wherever
+       they are (buyers.held_counts: bag and storage, each once; it was storage only: Brahma's 4 IN showed 0). The Held
+       section's hint says where each is. Live at the server's deploy; nothing changes on the PCs.
