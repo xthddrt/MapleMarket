@@ -459,6 +459,10 @@ RUSH_DROP_GAP_S = (0.025, 0.06)   # Down held, then Shift: never in the same mom
 # wait for the game (a window, a box, a map, a page).
 TOP = False
 TOP_PACE = 0.7
+GLIDE_SPREAD = (0.85, 1.15)       # a glide's time, times this
+TOP_GLIDE_SPREAD = (0.85, 1.265)  # ... on a buy trip: as fast as before at its fastest, 10% slower at its slowest (owner,
+#                                   2026-12-17: "10% more variability with existing speed to a slightly slower one ... i like
+#                                   the speed as is", "no small correction and no overshooting"; OWNER_DECISIONS 285)
 
 
 def press_pace():
@@ -525,7 +529,8 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
         duration = rush_glide_s(dist) * HUMAN_GLIDE * HUMAN_PACE[0]
     elif duration is None and rush():
         duration = rush_glide_s(dist)
-    duration = (duration or rush_glide_s(dist) * SCRAPER_GLIDE) * random.uniform(0.85, 1.15) * BUYER_PACE[0]
+    duration = (duration or rush_glide_s(dist) * SCRAPER_GLIDE) * BUYER_PACE[0] \
+        * random.uniform(*(TOP_GLIDE_SPREAD if TOP and rush() else GLIDE_SPREAD))
     # Bend the path by pushing control points off the straight line: one to one side; a person's (human) two, each to
     # either side (an arc or an S), and the speed's peak early or late (skew), the same time taken (owner, 2026-11-27)
     side = lambda f, b: (sx + dx * f - dy / dist * b, sy + dy * f + dx / dist * b)   # noqa: E731

@@ -3211,3 +3211,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    typed (fewer left: that many) and again once it's entered (fewer: the refusal closed unread, the second try buys the rest);
    the buy's record has what was asked for (buyer.Stock, packet_shop.left_in_shop). Never more than the order's units. One
    such refusal in 228 buys of more than one unit so far. On a trader from its next start.
+285. **The traders' inputs: a little more variability at the speed they have (2026-12-17 ~21:45 UTC, HOME-2-NA).** Owner, after a
+   review of every input of a buyer/seller: "effectively i just want 10% more variability with existing speed to a slightly
+   slower one. don't overcorrect. i like the speed as is."
+   - A price's and count's digits while listing: 0.10-0.25 s from one press to the next, typically 0.115 (was 0.103, 0.056 at
+     its soonest, the same key twice too), each held 0.04 s or more (store.DIGIT_GAP_S).
+   - A buy trip's glides: as fast as before at the fastest, 10% slower at the slowest, ~6% slower on average
+     (shop_reader.TOP_GLIDE_SPREAD). "no small correction and no overshooting".
+   - A buy's boxes: the wait before the Enter ~0.015 s longer on average, its spread 1.6x (buyer.RUSH_SETTLE_S).
+   - Kept, asked about: the cursor waits on the order's sign before the room shows ("i want it there"); storage's, the NPC's
+     and the walk's pauses; the 30-minute relist; the shifts' turns on the hour. Not to be proposed again.
+   - Two inputs at once: none found. One thread sends every input; no two of 11,228 recorded actions within 150 ms. Keys held
+     together are a walk's or a jump's (arrow + Up, arrow or Down + Shift).

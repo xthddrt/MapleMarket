@@ -1644,8 +1644,10 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
 
 
 RUSH_TRIES = 3          # a buy order's buy tried up to this often while the offer is still there and not confirmed bought
-RUSH_SETTLE_S = (0.04, 0.058)   # a box fully drawn, then at least and typically this long before its first key, now and
-#   then longer (shop_reader.quick_wait; owner, 2026-12-14: "Yes, all three"; OWNER_DECISIONS 218): the buy request
+RUSH_SETTLE_S = (0.04, 0.07)   # a box fully drawn, then at least and typically this long before its first key, now and
+#   then longer (0.058 until 2026-12-17: ~0.015 s more and a wider spread; owner: "10% more variability with existing speed
+#   to a slightly slower one"; OWNER_DECISIONS 285)
+#   (shop_reader.quick_wait; owner, 2026-12-14: "Yes, all three"; OWNER_DECISIONS 218): the buy request
 #   leaves ~0.17 s after the box shows, as on 2026-12-04 (92 boxes, 0.145 s the soonest, no Enter lost). Was
 #   shop_reader.RUSH_LOOK_S from 2026-12-05: ~0.30 s. Never at once: 0.04 s was lost (order 227)
 RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)

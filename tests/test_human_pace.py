@@ -71,6 +71,21 @@ checks.append(("typing 5 digits: a person's 1.5x the scraper's", (0.35 <= typed 
                (True, True)))
 sr.HUMAN = True
 sr.HUMAN_PACE[0] = store.LIST_PACE   # (store.add_listing, while it fills the store)
+# a price's digits (owner, 2026-12-17: ".1 to .25 with keys held atleast .04s ... don't overcorrect. i like the speed as is")
+t, downs, held, keep = [0.0], [], [], (sr.key_down, sr.key_up, store.time.sleep)
+store.time.sleep = lambda s: t.__setitem__(0, t[0] + s) if s >= 0 else checks.append(("a wait under 0", s, 0))
+sr.key_down, sr.key_up = lambda k: downs.append(t[0]), lambda k: held.append(t[0] - downs[-1])
+gaps = []
+for _ in range(1500):
+    downs.clear()
+    store.type_text("199999")
+    gaps += [b - a for a, b in zip(downs, downs[1:])]
+sr.key_down, sr.key_up, store.time.sleep = keep
+gaps.sort()
+checks.append(("a price while listing: 0.10-0.25 s from a digit to the next, the same one again too, each held 0.04 s or more",
+               (gaps[0] >= 0.0999, gaps[-1] <= 0.2501, min(held) >= 0.0399, max(held) < 0.0999), (True, True, True, True)))
+checks.append(("... typically a little slower than its 0.103 s before, some near 0.2",
+               (0.108 <= gaps[len(gaps) // 2] <= 0.120, gaps[int(len(gaps) * 0.99)] >= 0.18), (True, True)))
 listing = sorted(click_waits() for _ in range(40))
 sr.HUMAN_PACE[0] = 1.0
 usual = sorted(click_waits() for _ in range(40))

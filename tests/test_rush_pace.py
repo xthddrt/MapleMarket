@@ -128,9 +128,17 @@ checks.append(("any order, even one of no known profit: top speed, every input x
                (buyer.top_speed([{"expected_profit": 5_000}, {"expected_profit": None}]), sr.TOP, sr.BUYER_PACE[0]),
                (True, True, 0.7)))
 base = sr.rush_glide_s(580)
-got = [glide_s(580) for _ in range(40)]
-checks.append(("top speed: a glide of 580 px in 0.7 of the trip's (0.32 s, not 0.46)",
+got = sorted(glide_s(580) for _ in range(400))
+checks.append(("top speed: a glide of 580 px in 0.7 of the trip's (0.32 s, not 0.46), its slowest 10% slower than before "
+               "2026-12-17 (285)", all(0.7 * 0.85 * base - 0.02 <= x <= 0.7 * 1.265 * base + 0.02 for x in got), True))
+checks.append(("... typically 1-11% slower than 0.7 of it, the fastest as fast as before, more spread",
+               (1.01 <= got[200] / (0.7 * base) <= 1.11, got[0] <= 0.7 * 0.88 * base, got[-1] >= 0.7 * 1.2 * base),
+               (True, True, True)))
+sr.TOP = False   # (storage goes at RUSH too, not a buy trip: as before)
+got = [glide_s(580) for _ in range(200)]
+checks.append(("RUSH without a buy trip (storage): the glide's spread as before",
                all(0.7 * 0.85 * base - 0.02 <= x <= 0.7 * 1.15 * base + 0.02 for x in got), True))
+sr.TOP = True
 pos[0] = [100, 100]
 events.clear()
 t = clock[0]

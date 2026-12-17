@@ -1551,18 +1551,39 @@ OK_PACE = LIST_PACE / 2     # ... the look and hover at the box's OK before its 
                             # to click": the glide there is LIST_PACE again)
 
 
+DIGIT_GAP_S = (0.10, 0.115, 0.25)   # a price's or count's digits, press to press: at least, typically, at most (owner,
+#   2026-12-17: ".1 to .25 with keys held atleast .04s", then "existing speed to a slightly slower one. don't overcorrect":
+#   0.103 s typically before, but 0.056 at its soonest, the same key twice too; OWNER_DECISIONS 285)
+
+
+def digit_gap():
+    """One digit's press to the next one's: mostly near DIGIT_GAP_S's middle, now and then longer, never outside it."""
+    least, typical, most = DIGIT_GAP_S
+    while True:
+        gap = least + (typical - least) * random.lognormvariate(0, 0.9)
+        if gap <= most:
+            return gap
+
+
 def type_text(text, pace=1.0):
     """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.02-0.06 s after it, both times pace. No two
     gaps alike (owner, 2026-11-25: "i want the input time to be humanized"; the gap was 0.03 s after every key, and
     Shift went down and up in the same instant as its letter). At a person's pace (shop_reader.human): 1.5x as slow
-    (2x until the owner's "a little faster", 2026-11-25), a key ~0.06-0.12 s and ~0.09-0.21 s from one to the next."""
+    (2x until the owner's "a little faster", 2026-11-25), a key ~0.06-0.12 s and ~0.09-0.21 s from one to the next.
+    Digits: digit_gap from one press to the next while listing, as much longer as any key at a slower pace."""
     pace *= 1.5 * sr.HUMAN_PACE[0] if sr.human() else 1
 
     def tap(key):
         sr.key_down(key)
-        time.sleep(random.uniform(0.04, 0.08) * pace)
+        held = max(0.04, random.uniform(0.04, 0.08) * pace)
+        time.sleep(held)
         sr.key_up(key)
+        return held
     for ch in text:
+        if ch.isdigit():
+            gap = digit_gap() * max(1.0, pace / (1.5 * LIST_PACE))
+            time.sleep(gap - tap(ch))
+            continue
         if ch == " ":
             tap("space")
         elif ch.isupper():
