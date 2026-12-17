@@ -7,7 +7,8 @@ nothing was bought: "top level most urgent category of issues ... flagged ... AS
 
 Kinds in use: feed_failed (refresh_scalp.py: a feed run failed), feed_stale (buyer.py: the feed is too old to buy
 with, on any PC), double_count (the feed dropped a sale counted twice and carried on: sales.py needs a fix),
-events_end_early (the fair events end before the snapshot's last scan: the feed carried on).
+events_end_early (the fair events end before the snapshot's last scan: the feed carried on),
+patch_check (a game update needs new packet numbers and the PC's Claude session couldn't be told: patch_check.py).
 """
 import collections
 import json

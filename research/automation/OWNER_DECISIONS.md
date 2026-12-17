@@ -3152,3 +3152,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    app now starts once the network answers (linux/net_wait.sh, both services); linux/claude_session.sh also starts it again
    when it is cut off for 90 s while idle. The steps for any PC: linux/AFTER_REBOOT.md; the check: linux/after_reboot.sh.
    Nothing changes on another PC until its own Claude does the steps on the owner's word (automatic login above all).
+276. **A game update tells the PC's Claude by itself (2026-12-17 ~15:00 UTC, HOME-2-NA).** Owner, after the three-week check named
+   game patches as the likeliest thing to still need them, and what the check would do was explained: "yes build it. and after
+   this patch comes back you might have to redo all packet logic again just a heads up". patch_check.py, every 5 minutes on
+   linux-home-2 (mm-patch-check.timer): a game version packet_numbers.py doesn't know, here or on GitHub, is told once to
+   HOME-2-NA, 15 minutes after the first display's alert (90 after the new game file when no display got in). The session
+   then follows PATCH_UPDATE.md, pushes and tells the owner; no display is restarted for it without their OK.

@@ -22,6 +22,11 @@ faster packet path comes back, and before trusting anything client-server report
 - MapleMarket's own proxy keeps **no** messages while the build is unknown, so everything below works on
   client-server's recording (`~/client-server/captures/sandbox-<display>-<time>.jsonl`), which records every byte.
 
+- **The PC's Claude hears of it by itself** (owner, 2026-12-17: "yes build it"): `patch_check.py` looks every 5 minutes for a
+  game version that `packet_numbers.py` doesn't know, here or on GitHub, and 15 minutes after the first alert types one
+  message into the session without the desktop app (`NAME-NA`, linux/claude_session.sh). On linux-home-2; one PC is enough,
+  the others take the numbers from GitHub. `patch_check.py --install` / `--uninstall` / `--status`.
+
 ## 1. Two recordings
 
 - **BEFORE:** the last client-server recording of the old build that has game messages. A short launcher-only one has
@@ -135,6 +140,11 @@ slots). If names stop reading exactly after an update (a font or UI change), rel
 Run its guide ([docs/guides/PATCH-UPDATE.md](https://github.com/xthddrt/client-server/blob/main/docs/guides/PATCH-UPDATE.md)):
 the renumbering from step 2, `analysis/decode-check.py` on BEFORE and AFTER, the new build's profile
 (`analysis/derive-profile.py`), the TLS checks and the key readers.
+
+**2026-12-09 was never done there** (found 2026-12-17): client-server has no `traffic/renumbering/2026-12-09.json`, so its names
+are the 11-24 build's for every message that moved. Each file maps one update back to the one before: write that one first,
+from `tools/packet_numbers_2026-12-09.md`, then the new one. `remap_packets.py` itself doesn't need it (it compares the
+recordings' own numbers; only its `name` column comes from there).
 
 ## 9. Commit, push, and the other PCs
 

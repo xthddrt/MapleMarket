@@ -7,7 +7,7 @@ four displays 2 minutes later, nobody at the PC).
 
 What comes back, in this order: the PC (after a power cut), the desktop, this shift's displays with their runners and
 keepers, the buyers' report timers, Claude without the app. What doesn't: a game patch still needs a Claude session
-(PATCH_UPDATE.md).
+(PATCH_UPDATE.md); `patch_check.py` tells it (linux-home-2).
 
 Each step can be done alone and run again. **Owner** steps need the PC's password or its screen; the others are the PC's
 Claude's, on the owner's word.
