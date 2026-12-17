@@ -13,8 +13,8 @@ When the game world goes down for maintenance, the game's own window is replaced
 
 Its picture: templates/maintenance_popup_mac.png. What to do (owner, 2026-10-15): close it ("close", never "website",
 which opens a browser page) and keep trying to get back in every half hour until the game is up again, without
-waiting for the owner (login.ensure_in_game's rounds: the launcher restart on each round's first try, 30 minutes
-between rounds). Every sighting: logged, its picture saved (captures/<day>/maintenance/), an alert ("maintenance").
+waiting for the owner (login.ensure_in_game's rounds: the launcher restart on each round's first try; the next round at
+:10 or :40 of the hour, next_try). Every sighting: logged, its picture saved (captures/<day>/maintenance/), an alert ("maintenance").
 
 The Mac and Linux only for now (find() returns None on Windows); the Windows PCs may see the same box in a window of
 their own.
@@ -28,7 +28,10 @@ import cv2
 WORDS = ("downformaintenance", "cannotaccessthegame")   # (as OCR reads it: the spaces dropped)
 MAX_W, MAX_H = 600, 400   # the popup is far smaller than the game's 1366 x 768 window
 LAST_SEEN = [0.0]   # when maintenance was last seen (its popup, or the launcher saying so): login.ensure_in_game waits
-#                     30 min between rounds only after it, 5 min otherwise (owner, 2026-11-28)
+#                     for TRY_AT only after it, 5 min otherwise (owner, 2026-11-28)
+TRY_AT = (10, 40)   # the minutes of every hour it tries to get back in at while the maintenance lasts (owner, 2026-12-17: "it
+#                     should try to log in again at the :10 and :40 time rather than just a random 30min interval from
+#                     last try"; it was 30 min after each round)
 
 
 def seen():
@@ -38,6 +41,15 @@ def seen():
 
 def seen_since(t):
     return LAST_SEEN[0] >= t
+
+
+def next_try(now=None):
+    """When to try to get back in next: the first TRY_AT minute after now (epoch seconds)."""
+    now = time.time() if now is None else now
+    minute = (int(now // 60) + 1) * 60
+    while time.localtime(minute).tm_min not in TRY_AT:
+        minute += 60
+    return float(minute)
 
 
 def _letters(text):
@@ -82,7 +94,7 @@ def close(log=print):
     folder = os.path.join(sr.CAPTURE_DIR, time.strftime("%Y-%m-%d"), "maintenance")
     os.makedirs(folder, exist_ok=True)
     cv2.imwrite(os.path.join(folder, time.strftime("%H%M%S") + ".png"), img)
-    msg = "the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again every 30 min while it lasts"
+    msg = "the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again at :10 and :40 while it lasts"
     log(f"=== {msg}")
     try:
         import alerts

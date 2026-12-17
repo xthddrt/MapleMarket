@@ -101,8 +101,8 @@ checks.append(("... no new exit for it (the exit wasn't seen dead)", "down 6 new
 starts, _, _ = run(rooms=1)
 checks.append(("rooms read all along: no restart in 1 h", starts, []))
 # waits on purpose: none restarted in 1 h
-for name, line in (("the game's maintenance", "=== login: not in the game after 5 login tries in a row (the game is down "
-                                               "for maintenance): waiting 30 min, then trying again"),
+for name, line in (("the game's maintenance", "=== login: not in the game (the game is down for maintenance): trying again at "
+                                               "07:40, then at every :10 and :40 while it lasts"),
                    ("the owner's turn", "  account fix: Google asks for its own check: no full restart left for it; "
                                         "waiting for the owner"),
                    ("a buy-order trip", "=== buy order trip, channel 12: Room 3"),

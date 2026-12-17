@@ -3111,3 +3111,16 @@ this file behind the live code); each cites the commit that carries the owner's 
        central_server.pc_maintenance) shows "under maintenance" in amber, and its information line says so and when it
        was seen; gone at its next "back in the game" or room read. A buyer/seller keeps its hours on the line. Not shown for
        a PC whose shift is over. From the PCs' own logs: nothing changes on the PCs, live at the server's deploy.
+
+272. **In a maintenance, a sign-in at every :10 and :40 (2026-12-17 ~13:15 UTC, HOME-2).** Owner: "i think when it sees
+     maintenance, again it should have pc page show it. but also it should try to log in again at the :10 and :40 time
+     rather than just a random 30min interval from last try. so it logs attempt again at 7:40 next, then 8:10 next."
+     - maintenance.TRY_AT, next_try; login.ensure_in_game: a round that saw the maintenance is followed by the next one at
+       the next :10 or :40 of the clock (was 30 min after its last try). With no game window left its other 4 tries are
+       skipped: only a round's first try starts the client. Other waits as before (5 min, 1 min without a VPN).
+     - The PCs tab's line names the time: "tries to sign in again at 7:40 AM" (pc_maintenance reads the login's line; a
+       runner on the old code: 30 min after its own).
+     - Found at this maintenance: a buyer/seller whose game closed never signed in again by itself. Counterfeits read the
+       missing window every 40 s, Brahma took its store for standing. Its loop now looks for the closed window each pass:
+       out of the game and no orders at once, its last sales logged, the login's rounds, then its store set up anew.
+     - On a PC at its runner's next start (a display started at a shift's turn pulls main first).

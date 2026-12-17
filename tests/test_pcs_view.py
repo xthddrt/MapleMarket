@@ -249,16 +249,28 @@ checks.append(("a wait older than the window (since_id past it): no wait", cs.pc
 # undermaintenance for the information line"): from the runner's own lines, gone once it's back in the game
 slog("m1", "Room 3: 07:01:02", POPUP, "  login: not in the game (try 1 of 5); trying again in 30 s")
 slog("m2", "Started 2026-12-17 08:00:20 (by the shift)",
-     "  account fix: stuck: the game is under maintenance (the launcher says so): trying again in half an hour")
+     "  account fix: the game is under maintenance (the launcher says so): trying again at :10 or :40")
 slog("m3", POPUP, "=== login: not in the game after 5 login tries in a row (the game is down for maintenance): waiting 30 min, "
      "then trying again", "  login: back in the game (12:10:14)")
 slog("m4", POPUP, "Started 2026-12-17 08:00:20 (by the keeper: runner not running)")
+slog("m6", POPUP, "=== login: not in the game (the game is down for maintenance): trying again at 21:10, then at every :10 and "
+     ":40 while it lasts", "ALERT login_waiting: X: not in the game (the game is down for maintenance): trying again at 21:10, "
+     "then at every :10 and :40 while it lasts")
+slog("m7", "=== login: not in the game after 5 login tries in a row (the game is down for maintenance): waiting 30 min, then "
+     "trying again")
 slog("m5", "  [14/23] skipped, read before: 'last chance before maintenance' (channel 18, seller 1, shop 2; read 03:41:35)",
      "=== login: not in the game after 5 login tries in a row (no maintenance seen): waiting 5 min, then trying again")
 checks.append(("maintenance: its popup and the launcher's words seen; back in the game: gone; a new run of the runner: still; "
                "a shop's title or a login that just failed: none",
                [cs.pc_maintenance(sdb, m, 0) is not None for m in ("m1", "m2", "m3", "m4", "m5")],
                [True, True, False, True, False]))
+checks.append(("... its next try: the :10 its line names (the PC's own hour), trying now, or 30 min on by an older runner's",
+               [cs.pc_maintenance(sdb, m, 0)[1] for m in ("m6", "m1", "m7")],
+               ["2026-11-30T03:10:00Z", None, "2026-11-30T03:30:00Z"]))
+checks.append(("... a line sent just after its minute passed, and over the hour", [cs._maint_next(a, f"trying again at {b}")
+               for a, b in (("2026-12-17T13:39:58Z", "07:40"), ("2026-12-17T13:40:05Z", "08:10"), ("2026-12-17T13:41:00Z", "8:10"),
+                            ("2026-12-17T13:10:03Z", "07:40"))],
+               ["2026-12-17T13:40:00Z", "2026-12-17T14:10:00Z", "2026-12-17T14:10:00Z", "2026-12-17T13:40:00Z"]))
 
 bad = 0
 for name, got, want in checks:

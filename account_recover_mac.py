@@ -1131,7 +1131,7 @@ def play(log):
     # After PLAY (as account_recover.play, desk1 ab84277; owner, 2026-10-15, after the maintenance: PLAY first
     # downloaded the patch, the launcher showing its %, then PLAY came back and a second PLAY started the game): the
     # launcher read every UPDATE_LOOK_S while we wait: its What's New popup closed (on the Mac it shows after PLAY);
-    # "under maintenance" -> Maintenance at once (the login's next round in half an hour); a download or install in
+    # "under maintenance" -> Maintenance at once (the login's next round at :10 or :40); a download or install in
     # progress -> waited for, up to UPDATE_MAX_S and for as long as its % moves; PLAY (or UPDATE, _update_button) back
     # after an update (or PLAY_AGAIN_S without one) -> clicked again.
     # Never a restart while the download moves (mini-10 :6, 2026-12-10 00:16: the 12-09 patch at 28% and moving, and
@@ -1145,7 +1145,7 @@ def play(log):
     vpn_looked, moved_at = time.time(), None
     while time.time() < end:
         if maintenance.close(log):
-            raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again in half an hour")
+            raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again at :10 or :40")
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:
             log("  account fix: the game is starting")
@@ -1181,7 +1181,7 @@ def play(log):
             if "undermaintenance" in _letters(text):
                 _shot(img, "maintenance")
                 maintenance.seen()
-                raise Maintenance("the game is under maintenance (the launcher says so): trying again in half an hour")
+                raise Maintenance("the game is under maintenance (the launcher says so): trying again at :10 or :40")
             dl = _launcher_next(ws, 10**4, 10**4) if ws else None   # (the Download window after a PLAY that was PLAY NOW)
             if dl and dl[0] == "the Download window's Download":
                 _shot(img, "download_window")

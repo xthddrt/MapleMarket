@@ -396,7 +396,7 @@ def play(launcher, log):
             if "under maintenance" in text:
                 _shot(img, "maintenance")
                 import maintenance
-                maintenance.seen()   # (the login's rounds: 30 min apart while it lasts, login.ensure_in_game)
+                maintenance.seen()   # (the login's rounds: at :10 and :40 while it lasts, login.ensure_in_game)
                 raise Stuck("the game is under maintenance (the launcher's PLAY is greyed)")
             pct = next((w for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
             if pct is not None or "downloaded" in text or "installed" in text:

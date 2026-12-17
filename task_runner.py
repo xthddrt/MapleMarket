@@ -605,6 +605,31 @@ try:
                     if not kick_failed:
                         print(f"report kick failed: {type(_e).__name__}: {_e}", flush=True)
                     kick_failed = True
+                if not room_mover.LOGGED_OUT[0] and login.window_gone(hwnd):
+                    # (the game closed under us: a maintenance, whose popup takes its window's place, or a crash. The
+                    #  game server's last messages still say "in the Free Market", so nothing below ever signed in again:
+                    #  at the 2026-12-17 07:01 maintenance Counterfeits hit "the game window is gone" every 40 s, and
+                    #  Brahma's store was taken for standing. Out of it now, no orders routed here meanwhile, and the
+                    #  login's rounds until it's back: GameRestarted below. Logged out on purpose: an order's own login)
+                    print("=== the game window is gone (closed, or the game's maintenance popup): signing in again"
+                          + (", our store gone with it" if own_store else ""), flush=True)
+                    had_store, own_store, next_store = own_store, False, 0.0
+                    if not money_swap.dual():
+                        online.note(False)
+                    if traders.account():
+                        traders.STATUS.update(store_open=False, in_game=False, available=False)
+                        traders.beat_now()
+                    if had_store:
+                        store_policy.record_packet_sales(print)   # (its last sales, from the recording)
+                    try:
+                        login.ensure_in_game(None, print)
+                    finally:
+                        if not money_swap.dual():
+                            online.note(True)
+                    hwnd = login._game_window() or hwnd   # (still there after all: back in on it)
+                    sr.GAME_HWND = hwnd
+                    last_trader = 0.0
+                    continue
                 # (Nexon's overlay of a game that was in before this runner started: the login, which closes it, is never
                 #  asked then; at most once a minute, only in the game. Brahma 2026-12-10: 9.7 h with it, ~0.5 GB, until
                 #  20:21; owner: "can you see if we are removing the unneccesary overlay when starting a new wayland
@@ -942,7 +967,8 @@ try:
             except login.GameRestarted:
                 hwnd = login._game_window()
                 sr.GAME_HWND = hwnd
-                own_store = False   # (a game started again has no store)
+                own_store, next_store = False, 0.0   # (a game started again has no store)
+                last_trader = 0.0   # (told at once: in the game again)
                 room_mover.LOGGED_OUT[0] = False   # (... and is in the game)
             except (money_swap.SwapTime, money_swap.ShopTime) as e:   # (no swaps here: noted, waiting on)
                 print(f"=== {type(e).__name__} ignored in orders-only mode", flush=True)

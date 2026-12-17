@@ -89,7 +89,9 @@ const STATE = {scraping: "scraping", off: "not scraping", store: "in its store",
                fm: "waiting in the FM", signin: "needs your sign-in", setup: "setting up its store",
                store_idle: "in its store", fm_idle: "waiting in the FM", down: "off", maint: "under maintenance"};
 // (owner, 2026-12-17: "on the pc website it will tell you that it is undermaintenance for the information line")
-const maintText = p => `<b>The game is under maintenance</b> (seen ${ago(p.maint_at)} ago): it tries to get in again about every 30 min`;
+// (it tries again at :10 and :40: "so it logs attempt again at 7:40 next, then 8:10 next")
+const maintText = p => `<b>The game is under maintenance</b> (seen ${ago(p.maint_at)} ago): ` +
+  (p.maint_next && Date.parse(p.maint_next) > Date.parse(data.now) + Date.now() - fetchedAt ? `tries to sign in again at <b>${clock(p.maint_next)}</b>` : "trying to sign in now");
 // the row's information line: a sign-in or the maintenance, and a buyer/seller's hours
 const infoText = p => p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}`
   : [p.status === "maint" ? maintText(p) : "", hoursText(p)].filter(Boolean).join(" · ");

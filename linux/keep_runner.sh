@@ -20,7 +20,7 @@
 # (Was logs/keep6.sh, not in git. Code review, 2026-11-22: its restart left the runner, the game and Chrome in the
 #  keeper's own systemd scope, where one out-of-memory kill stops every process (OOMPolicy=stop), the keeper too: each
 #  restart gets a scope of its own now. It started the runner again 4 times after disk-full stops on 2026-11-20. Its
-#  30-minute limit was the runner's own longest wait, login.WAIT_AFTER_TRIES_S: 40 now.)
+#  30-minute limit was the runner's own longest wait, the login's in a maintenance: 40 now.)
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
 D=${MM_DISPLAY:-:5}; N=${D#:}
 # (MM_RUNNER_ARGS: the runner's mode; the buyer's display: "--orders-only", whose log is quiet while no order comes, so

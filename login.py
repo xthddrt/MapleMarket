@@ -310,8 +310,9 @@ def _blocked(hwnd, frame, text, log=print):
 
 
 TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15: "after 5
-WAIT_AFTER_TRIES_S = 30 * 60   # tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
-# ... but 30 min only when the round saw maintenance (its popup, or the launcher saying so: maintenance.seen); any other
+#                          tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
+# ... for a round that saw maintenance (its popup, or the launcher saying so: maintenance.seen) the wait is until the next
+# :10 or :40 (maintenance.next_try; owner, 2026-12-17), at once when there's no game window left to try on. Any other
 # round of failed tries (Google's check left for the owner, a launcher that didn't come up) waits 5 min (owner,
 # 2026-11-28: "the 30min wait is only if it is maintenance. you should be trying it every 5 minutes otherwise"; :5 sat
 # out 30 min twice that day after the owner had already verified)
@@ -339,13 +340,13 @@ def ensure_in_game(hwnd, log=print):
     if it doesn't log in to wait 0.5 hour then try again. This should allow us to get back in when maintenance is over
     asap"): a try is _login_try (the login screens for up to LOAD_TIMEOUT_S; the first try of each round may also
     restart the client, account_recover, at most once per its 30-minute guard); after TRIES_BEFORE_WAIT failed tries
-    in a row, alerted and WAIT_AFTER_TRIES_S if the round saw maintenance (WAIT_NO_MAINTENANCE_S if not), then the
-    next round. True once in the game (GameRestarted when the client
-    was started again on the way)."""
+    in a row, alerted and WAIT_NO_MAINTENANCE_S, then the next round. Maintenance seen and no game window left: no more
+    tries in that round (only its first one starts the client); the next round at :10 or :40 (maintenance.next_try).
+    True once in the game (GameRestarted when the client was started again on the way)."""
     import maintenance   # (the game's "down for maintenance" popup: closed, then on as below; 2026-10-15)
-    fails, round_start = 0, time.time()
+    fails, tries, round_start = 0, 0, time.time()   # (tries: in this round)
     while True:
-        first = fails % TRIES_BEFORE_WAIT == 0
+        first = tries == 0
         if first:
             round_start = time.time()
         try:
@@ -371,17 +372,24 @@ def ensure_in_game(hwnd, log=print):
         except Exception as e:   # noqa: BLE001  (the window gone, a read failing: another try)
             log(f"  login: try failed ({type(e).__name__}: {e})")
             hwnd = None
-        fails += 1
-        if fails % TRIES_BEFORE_WAIT:
-            log(f"  login: not in the game (try {fails % TRIES_BEFORE_WAIT} of {TRIES_BEFORE_WAIT}); trying again in "
+        fails, tries = fails + 1, tries + 1
+        down = maintenance.seen_since(round_start)
+        if tries < TRIES_BEFORE_WAIT and not (down and _game_window() is None):
+            log(f"  login: not in the game (try {tries} of {TRIES_BEFORE_WAIT}); trying again in "
                 f"{BETWEEN_TRIES_S} s")
             time.sleep(BETWEEN_TRIES_S)
             continue
-        down = maintenance.seen_since(round_start)
-        wait_s = WAIT_AFTER_TRIES_S if down else WAIT_NO_VPN_S if _no_vpn_since(round_start) else WAIT_NO_MAINTENANCE_S
-        msg = (f"not in the game after {TRIES_BEFORE_WAIT} login tries in a row "
-               f"({'the game is down for maintenance' if down else 'no maintenance seen'}): waiting {wait_s // 60} min, "
-               "then trying again")
+        tries = 0
+        if down:
+            at = maintenance.next_try()
+            wait_s = max(1.0, at - time.time())
+            # (the PCs tab reads the time from this line: central_server.pc_maintenance)
+            msg = (f"not in the game (the game is down for maintenance): trying again at "
+                   f"{time.strftime('%H:%M', time.localtime(at))}, then at every :10 and :40 while it lasts")
+        else:
+            wait_s = WAIT_NO_VPN_S if _no_vpn_since(round_start) else WAIT_NO_MAINTENANCE_S
+            msg = (f"not in the game after {TRIES_BEFORE_WAIT} login tries in a row (no maintenance seen): waiting "
+                   f"{wait_s // 60} min, then trying again")
         log(f"=== login: {msg}")
         try:
             import money_swap
@@ -468,6 +476,11 @@ def _game_window():
         return sr.find_game_window()
     except Exception:   # noqa: BLE001
         return None
+
+
+def window_gone(hwnd):
+    """True when the game's window we hold is gone (closed, or a maintenance popup in its place: another window)."""
+    return sr._window_gone(hwnd)
 
 
 def _hms():

@@ -1,5 +1,5 @@
 """The login never gives up (owner, 2026-10-15, the 9 AM maintenance): after TRIES_BEFORE_WAIT failed tries in a row,
-WAIT_AFTER_TRIES_S if the round saw maintenance, WAIT_NO_MAINTENANCE_S if not (owner, 2026-11-28), then again; the client restart only on the first try of each round. Offline: the tries, the window
+until the next :10 or :40 if the round saw maintenance (owner, 2026-12-17), WAIT_NO_MAINTENANCE_S if not (owner, 2026-11-28), then again; the client restart only on the first try of each round. Offline: the tries, the window
 and the sleeps stubbed."""
 import os
 import sys
@@ -35,7 +35,16 @@ check("no maintenance seen: 30 s between tries, 5 min after the 5th (not 30), th
 check("the client restart allowed on the 1st try of each round only (tries 1 and 6)",
       list(tries), [True, False, False, False, False, True, False, False])
 
-# the game's maintenance popup in the first round only: 30 min after it; the next round saw none: 5 min
+# the next try in a maintenance (owner, 2026-12-17: "at the :10 and :40 time ... 7:40 next, then 8:10 next")
+at_ = lambda h, m, s=0: login.time.mktime((2026, 12, 17, h, m, s, 0, 0, -1))  # noqa: E731
+check("maintenance: the next :10 or :40 after now", [maintenance.next_try(at_(*t)) for t in (
+    (7, 12), (7, 39, 59), (7, 40), (7, 40, 1), (7, 55), (8, 10), (23, 45))],
+      [at_(7, 40), at_(7, 40), at_(8, 10), at_(8, 10), at_(8, 10), at_(8, 40), at_(24, 10)])
+real_next, MARK = maintenance.next_try, 1111.0
+maintenance.next_try = lambda now=None: login.time.time() + MARK   # (its wait told from the others)
+marks = lambda: sum(abs(s - MARK) < 5 for s in sleeps)  # noqa: E731
+
+# the game's maintenance popup in the first round only: the next :10 or :40 after it; the next round saw none: 5 min
 sleeps.clear()
 tries.clear()
 popups = iter([True] + [False] * 20)
@@ -43,8 +52,8 @@ maintenance.close = lambda log=print: (maintenance.seen() or True) if next(popup
 outcomes = iter([False] * 10 + [True])
 login._login_try = lambda hwnd, log=print, may_restart=True: tries.append(may_restart) or next(outcomes)
 login.ensure_in_game(1, log=lambda *a: None)
-check("maintenance seen in round 1: 30 min after it; round 2 saw none: 5 min",
-      [s for s in sleeps if s > 30], [1800, 300])
+check("maintenance seen in round 1, a game window still up: its 5 tries, then :10 or :40; round 2 saw none: 5 min",
+      ([round(s, -1) for s in sleeps if s > 30], len(tries)), ([1110, 300], 11))
 maintenance.close = lambda log=print: False
 
 sleeps.clear()
@@ -78,8 +87,8 @@ check("...then logged in on the new window", list(calls), [7])
 
 check("...the game started through the launcher on that first try (the window missing)", len(restarts), 1)
 
-# No game at all and the launcher can't start it (a maintenance): a restart on the 1st try of each round, 30 min
-# between rounds, a window search that raises never ends it; in once the game is back
+# No game at all and the launcher can't start it (a maintenance): one try with its restart each round, :10 or :40 the next,
+# a window search that raises never ends it; in once the game is back
 sleeps.clear()
 restarts.clear()
 calls.clear()
@@ -98,8 +107,8 @@ login._login_try = lambda hwnd, log=print, may_restart=True: calls.append(hwnd) 
 login.restart_client = lambda why, log=print, pause_s=0: maintenance.seen() or restarts.append(why) and None   # (the
 # launcher says "under maintenance": account_recover_mac.play notes it)
 check("maintenance: in the game once a window is back", login.ensure_in_game(None, log=lambda *a: None), True)
-check("maintenance: the launcher tried on the 1st try of rounds 1 and 2 (back before round 3 needs it)", len(restarts), 2)
-check("maintenance: 30 min after each round of 5", sleeps.count(1800), 2)
+check("maintenance, no game window: one try a round, each with its launcher restart, no 30 s tries between",
+      (len(restarts) >= 2, marks() == len(restarts), len(sleeps) == marks()), (True, True, True))
 
 # No game, and the launcher starts it: logged in on the new window, then GameRestarted (the runner's next turn)
 restarts.clear()
@@ -114,6 +123,40 @@ except login.GameRestarted:
 check("...logged in on the new window, no second restart", calls[-1], ("new", 11, False))
 
 login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_client = saved
+
+# a buyer/seller whose game closed under it (the 2026-12-17 07:01 maintenance: Counterfeits read the missing window every
+# 40 s, Brahma's store was taken for standing, neither signed in again): the loop's own lines, taken out of task_runner.py
+import ast  # noqa: E402
+import types  # noqa: E402
+source = open(os.path.join(sr.ROOT, "task_runner.py"), encoding="utf-8").read()
+found = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.If) and "login.window_gone(hwnd)" in
+         (ast.get_source_segment(source, n.test) or "")]
+check("the buyer/seller loop looks for a closed game window", len(found), 1)
+
+
+def pass_of_loop(gone_, logged_out=False, again=None):
+    """One pass of that check with a standing store: what was done, in order, and the state after it."""
+    did = []
+    T = types.SimpleNamespace(STATUS={"store_open": True, "in_game": True, "available": True}, account=lambda: "A",
+                              beat_now=lambda: did.append(("beat", dict(T.STATUS))))
+    ns = {"hwnd": 5, "own_store": True, "next_store": 99.0, "last_trader": 9.0, "print": lambda *a, **k: None, "traders": T,
+          "room_mover": types.SimpleNamespace(LOGGED_OUT=[logged_out]), "sr": types.SimpleNamespace(GAME_HWND=5),
+          "login": types.SimpleNamespace(window_gone=lambda h: gone_, _game_window=lambda: again,
+                                         ensure_in_game=lambda h, log: did.append(("login", h))),
+          "money_swap": types.SimpleNamespace(dual=lambda: False),
+          "online": types.SimpleNamespace(note=lambda on: did.append(("in" if on else "out",))),
+          "store_policy": types.SimpleNamespace(record_packet_sales=lambda log: did.append(("sales",)))}
+    loop = ast.Module([ast.For(target=ast.Name("_", ast.Store()), iter=ast.parse("range(1)", mode="eval").body,
+                               body=[found[0]], orelse=[])], [])
+    exec(compile(ast.fix_missing_locations(loop), "loop", "exec"), ns)
+    return did, (ns["own_store"], ns["next_store"], ns["hwnd"], ns["sr"].GAME_HWND, ns["last_trader"])
+
+
+OUT = {"store_open": False, "in_game": False, "available": False}
+check("... gone: out of the game and no orders at once, its last sales logged, then signed in again, its store set up anew",
+      pass_of_loop(True, again=8), ([("out",), ("beat", OUT), ("sales",), ("login", None), ("in",)], (False, 0.0, 8, 8, 0.0)))
+check("... there: nothing done", pass_of_loop(False), ([], (True, 99.0, 5, 5, 9.0)))
+check("... gone while logged out on purpose: nothing done", pass_of_loop(True, logged_out=True)[0], [])
 bad = 0
 for name, got, want in checks:
     ok = got == want

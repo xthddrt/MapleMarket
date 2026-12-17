@@ -3619,14 +3619,28 @@ def pc_signin_wait(db, machine, since_id):
 # saying it's in the game. A new run of the runner doesn't end it (a shift's turn in a maintenance: its launcher says so
 # again a minute later). No shop's title says these words: "pre-maintenance wares" isn't one.
 MAINT_SEEN = ("=== the game is down for maintenance%", "ALERT maintenance: %", "%the game is down for maintenance (its popup%",
-              "%(the game is down for maintenance): waiting%", "%the game is under maintenance (the launcher%")
+              "%(the game is down for maintenance): trying again at%", "%(the game is down for maintenance): waiting%",
+              "%the game is under maintenance (the launcher%")
 MAINT_DONE = ("Room %", "%login: back in the game%", "%login: in the game after%")
-PCS_MAINT_S = 75 * 60   # a maintenance line older than this isn't shown: the runner writes one each round, ~35 min apart
+PCS_MAINT_S = 75 * 60   # a maintenance line older than this isn't shown: the runner writes one each round, ~30 min apart
+
+
+def _maint_next(at, line):
+    """When the PC tries to get in again, from its login's own line (login.ensure_in_game), or None: trying now. "trying
+    again at 07:40": that minute next after the line (its clock's hour is the PC's, so only the minute is taken); a runner
+    from before 2026-12-17: 30 min after it."""
+    t = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    m = re.search(r"trying again at \d{1,2}:(\d\d)", line)
+    if m:
+        n = (t - timedelta(minutes=1)).replace(minute=int(m.group(1)), second=0, microsecond=0)
+        return (n if n >= t - timedelta(minutes=1) else n + timedelta(hours=1)).strftime(_TS)
+    return (t + timedelta(minutes=30)).strftime(_TS) if "waiting 30 min" in line else None
 
 
 def pc_maintenance(db, machine, since_id):
-    """When this PC last saw the game under maintenance (pc_log from since_id on), not in the game since; or None."""
-    row = db.execute("SELECT id, at FROM pc_log WHERE machine = ? AND id >= ? AND ("
+    """(when this PC last saw the game under maintenance, when it tries again or None: trying now) from pc_log's lines
+    since_id on, not in the game since; or None."""
+    row = db.execute("SELECT id, at, line FROM pc_log WHERE machine = ? AND id >= ? AND ("
                      + " OR ".join("line LIKE ?" for _ in MAINT_SEEN) + ") ORDER BY id DESC LIMIT 1",
                      (machine, since_id, *MAINT_SEEN)).fetchone()
     if row is None:
@@ -3634,7 +3648,7 @@ def pc_maintenance(db, machine, since_id):
     done = db.execute("SELECT 1 FROM pc_log WHERE machine = ? AND id > ? AND ("
                       + " OR ".join("line LIKE ?" for _ in MAINT_DONE) + ") LIMIT 1",
                       (machine, row[0], *MAINT_DONE)).fetchone()
-    return None if done else row[1]
+    return None if done else (row[1], _maint_next(_utc(row[1]), row[2]))
 
 
 def _resting(p, now):
@@ -3891,7 +3905,7 @@ def _pcs_make():
             w = pc_signin_wait(db, machine, waits_from)
             p["signin_at"], p["signin_line"] = w if w else (None, None)
             m = None if _resting(p, now) else pc_maintenance(db, machine, waits_from)   # (a resting one isn't trying)
-            p["maint_at"] = m if m and _secs(_utc(m), now.strftime(_TS)) < PCS_MAINT_S else None
+            p["maint_at"], p["maint_next"] = m if m and _secs(_utc(m[0]), now.strftime(_TS)) < PCS_MAINT_S else (None, None)
         spans = pc_dot_spans(odb)
     finally:
         db.close()
