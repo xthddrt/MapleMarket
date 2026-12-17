@@ -318,10 +318,12 @@ function drawChart(d) {
     const pp = payAt(d, t), row = (name, v) => `<span class="h">${name}:</span> <b>${v}</b><br>`;
     tip.innerHTML = (best ? best.html + "<br>" : "") + row("Fair", fp ? each(fp[1]) : "–") + row("Bid", !pp ? "–" : pp[1] > 0 ? each(pp[1]) : "no buy")
       + `<span class="h">Cursor: ${fmt(Math.round(priceAt(py)))}<br>${when(t)}</span>`;
-    tip.style.display = "block";
+    // (measured at the left, its full width: left where it last was, near the right edge, it shrank to a column of words,
+    //  and below the cursor it hung out of the Buyers tab's embedded chart, scrollbars and all; owner, 2026-12-17)
+    tip.style.display = "block"; tip.style.left = "0px";
     const tx = (e.clientX - rc.left), ty = (e.clientY - rc.top), tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(rc.width - tw, tx + 12)) + "px";
-    tip.style.top = (ty - th - 12 >= 0 ? ty - th - 12 : ty + 16) + "px";
+    tip.style.top = Math.max(0, Math.min(rc.height - th, ty - th - 12 >= 0 ? ty - th - 12 : ty + 16)) + "px";
   };
   sv.addEventListener("pointermove", move);
   sv.addEventListener("pointerdown", move);
