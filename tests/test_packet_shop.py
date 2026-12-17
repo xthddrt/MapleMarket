@@ -251,12 +251,12 @@ check("the shop opened", len(feed.opened_since(t0, 0)), 1)
 check("not before the click", feed.opened_since(t0 + 12 * MS, 0), [])
 # (what's left as a buy types its number, buyer.Stock: order 6018, 2026-12-17, one sold between the opening and the typing)
 _fresh, feed.fresh, _listing = feed.fresh, lambda: True, ps.listing
-ps.listing = lambda s, k: {"position": k, "bundle_size": s["bundle_size"], "quantity": s["bundles"] * s["bundle_size"],
+ps.listing = lambda s, k: {"position": k, "bundle_size": s["per"], "quantity": s["bundles"] * s["per"],
                            "sold": s["bundles"] <= 0, "serial": s.get("serial")}   # (no item data offline)
 try:
     k, first = next((k, s) for k, s in enumerate(ps.parse_items(LIST)) if s["kind"] != 1)
-    mine = {"seller": "NotAmy", "item_id": first["item_id"], "price": first["price"], "bundle_size": first["bundle_size"], "slot": k + 1}
-    check("left in the open shop: by its list", ps.left_in_shop(mine), first["bundles"] * first["bundle_size"])
+    mine = {"seller": "NotAmy", "item_id": first["item_id"], "price": first["price"], "bundle_size": first["per"], "slot": k + 1}
+    check("left in the open shop: by its list", ps.left_in_shop(mine), first["bundles"] * first["per"])
     check("... the offer not in it: none; another seller's order: not known",
           (ps.left_in_shop(dict(mine, price=first["price"] + 1)), ps.left_in_shop(dict(mine, seller="else"))), (0, None))
     feed.fresh = lambda: False
