@@ -109,8 +109,8 @@ class ExitDead(LauncherPageError):
 
 
 class Maintenance(OwnersTurn):
-    """The game started but showed its "down for maintenance" popup (maintenance.py): this restart stops (closed), the
-    login's next round tries again in half an hour (owner, 2026-10-15: "try every half hour until you get in")."""
+    """The launcher says the game is under maintenance (maintenance.py): this restart stops, the login's next round tries
+    again at :10 or :40 (owner, 2026-10-15: "try every half hour until you get in"; 2026-12-17: at those minutes)."""
 
 
 def _cfg():
@@ -1145,7 +1145,9 @@ def play(log):
     vpn_looked, moved_at = time.time(), None
     while time.time() < end:
         if maintenance.close(log):
-            raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again at :10 or :40")
+            # (a maintenance, a banned IP or a bad connection, it doesn't say which: the launcher opened again at once,
+            #  _launch, and in a maintenance it says so: :10, 2026-12-17, the popup at 07:04:15, its words at 07:04:49)
+            raise Stuck("the game's popup 'You cannot access the game' came up after PLAY")
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:
             log("  account fix: the game is starting")

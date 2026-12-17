@@ -124,6 +124,26 @@ try:
     checks.append(("_launch: ExitDead raised on the first try, the launcher opened once", (kind, len(opened)),
                    ("ExitDead", 1)))
 
+    # the game's popup after PLAY (maintenance, a banned IP or a bad connection): the launcher quit and opened again; its
+    # "under maintenance" then ends it at once (owner, 2026-12-17: "retry launcher")
+    MAINT = [("The game is currently under maintenance. Please try again later.", 300, 200)]
+    opened.clear()
+    popups = iter([True])
+    maintenance.close = lambda log: next(popups, False)
+    ar.open_launcher = lambda log: (opened.append(1), state.update(page=READY if len(opened) == 1 else READY + MAINT))
+    state.update(dead_after=None)
+    clock.t, was = 1000.0, maintenance.LAST_SEEN[0]
+    maintenance.LAST_SEEN[0] = 0.0
+    try:
+        ar._launch("someone", lambda m: None)
+        kind = None
+    except ar.Stuck as e:
+        kind = type(e).__name__
+    checks.append(("the popup after PLAY: the launcher opened again, its words a maintenance, noted",
+                   (kind, len(opened), maintenance.LAST_SEEN[0] > 0), ("Maintenance", 2, True)))
+    maintenance.LAST_SEEN[0] = was
+    maintenance.close = lambda log: False
+
     # run's choice: a new exit for ExitDead, or a launcher page that didn't load with the exit dead now; the drop noted
     drops = []
     vpn_quality.note_drop = lambda n, why, ip=None: drops.append((n, why))

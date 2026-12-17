@@ -3124,3 +3124,16 @@ this file behind the live code); each cites the commit that carries the owner's 
        missing window every 40 s, Brahma took its store for standing. Its loop now looks for the closed window each pass:
        out of the game and no orders at once, its last sales logged, the login's rounds, then its store set up anew.
      - On a PC at its runner's next start (a display started at a shift's turn pulls main first).
+
+273. **The game's white popup opens the launcher again; only the launcher's word is a maintenance (2026-12-17 ~13:30 UTC,
+     HOME-2).** Owner: "there are two different prompts ... one is in launcher with explicit maintenance other is a white
+     popup with 3 possibilities with 1. being maintenance. is that all correctly accounted for", then "what does white
+     popup do then. retry launcher? then how come it didnt do that and is staying at white popup. fix it".
+     - Its three reasons: a maintenance, a banned IP, an unstable connection. It was taken for a maintenance by itself.
+       Now: closed, and the launcher opened at once, on any try of a round (login.ensure_in_game); when it comes after
+       PLAY, the launcher is quit and opened again (account_recover_mac._launch, up to 3 times, then all restarted). The
+       launcher's "The game is currently under maintenance" is the maintenance: the next try at :10 or :40. Without
+       it: the usual 5 min between rounds.
+     - It stayed up on Brahma (07:01 to 07:20 CST) because a buyer/seller's loop never looked for the closed game: 272's
+       fix, on :8 since 07:15 and :11 since 07:20.
+     - The PCs tab says "under maintenance" from the launcher's word on, not the popup's.

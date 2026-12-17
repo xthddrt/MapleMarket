@@ -311,7 +311,7 @@ def _blocked(hwnd, frame, text, log=print):
 
 TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15: "after 5
 #                          tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
-# ... for a round that saw maintenance (its popup, or the launcher saying so: maintenance.seen) the wait is until the next
+# ... for a round that saw maintenance (the launcher saying so, maintenance.seen) the wait is until the next
 # :10 or :40 (maintenance.next_try; owner, 2026-12-17), at once when there's no game window left to try on. Any other
 # round of failed tries (Google's check left for the owner, a launcher that didn't come up) waits 5 min (owner,
 # 2026-11-28: "the 30min wait is only if it is maintenance. you should be trying it every 5 minutes otherwise"; :5 sat
@@ -343,22 +343,23 @@ def ensure_in_game(hwnd, log=print):
     in a row, alerted and WAIT_NO_MAINTENANCE_S, then the next round. Maintenance seen and no game window left: no more
     tries in that round (only its first one starts the client); the next round at :10 or :40 (maintenance.next_try).
     True once in the game (GameRestarted when the client was started again on the way)."""
-    import maintenance   # (the game's "down for maintenance" popup: closed, then on as below; 2026-10-15)
+    import maintenance   # (the game's "cannot access the game" popup: closed, then on as below; 2026-10-15)
     fails, tries, round_start = 0, 0, time.time()   # (tries: in this round)
     while True:
         first = tries == 0
         if first:
             round_start = time.time()
         try:
-            if maintenance.close(log):
+            popup = maintenance.close(log)   # (the launcher next, on any try: it says whether it's a maintenance)
+            if popup:
                 hwnd = None
-            if hwnd is None or sr.grab(hwnd) is None:
+            elif hwnd is None or sr.grab(hwnd) is None:
                 hwnd = _game_window()
-            if hwnd is None and first:
+            if hwnd is None and (first or popup):
                 # (no game at all: closed, or a restart in a maintenance couldn't start it again; the Mac, 2026-10-15:
                 # nothing started it then, every try failed on the missing window): started through the launcher, once
-                # a round (account_recover's own 30-minute guard)
-                new = restart_client("the game isn't open", log)
+                # a round (account_recover's own 30-minute guard), and after its popup (owner, 2026-12-17)
+                new = restart_client("the game showed its popup" if popup else "the game isn't open", log)
                 if new is not None:
                     return _login_try(new, log, may_restart=False) and _restarted(log)
             if hwnd is not None and _login_try(hwnd, log, may_restart=first):

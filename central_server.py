@@ -3614,12 +3614,12 @@ def pc_signin_wait(db, machine, since_id):
 
 
 # A PC waiting out the game's maintenance (owner, 2026-12-17: "on the pc website it will tell you that it is
-# undermaintenance for the information line"): its log's last maintenance line (the game's popup, maintenance.close; the
-# launcher's own words, account_recover_mac.play; the login's 30 min wait, login.ensure_in_game) with nothing after it
+# undermaintenance for the information line"): its log's last maintenance line (the launcher's own words,
+# account_recover_mac.play; the login's wait after them, login.ensure_in_game; not the game's popup, which a banned IP or a
+# bad connection shows too: the launcher is asked within a minute of it) with nothing after it
 # saying it's in the game. A new run of the runner doesn't end it (a shift's turn in a maintenance: its launcher says so
 # again a minute later). No shop's title says these words: "pre-maintenance wares" isn't one.
-MAINT_SEEN = ("=== the game is down for maintenance%", "ALERT maintenance: %", "%the game is down for maintenance (its popup%",
-              "%(the game is down for maintenance): trying again at%", "%(the game is down for maintenance): waiting%",
+MAINT_SEEN = ("%(the game is down for maintenance): trying again at%", "%(the game is down for maintenance): waiting%",
               "%the game is under maintenance (the launcher%")
 MAINT_DONE = ("Room %", "%login: back in the game%", "%login: in the game after%")
 PCS_MAINT_S = 75 * 60   # a maintenance line older than this isn't shown: the runner writes one each round, ~30 min apart

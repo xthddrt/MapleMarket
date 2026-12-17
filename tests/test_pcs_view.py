@@ -176,12 +176,13 @@ checks.append(("dot spans: touching slots joined", cs.pc_dot_spans(type("D", (),
     "fetchall": lambda self: [("m", 10), ("m", 11), ("m", 13)]})()})()), {"m": [[3000, 3600], [3900, 4200]]}))
 
 # under the game's maintenance (pc_maintenance, below): in the view
+GREYED = "  account fix: the game is under maintenance (the launcher says so): trying again at :10 or :40"
 POPUP = ("=== the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again "
          "every 30 min while it lasts")
 on, rest = ("linux-home-2-G", "linux-home-2-F") if cs.scraper_shift()[0] == 1 else ("linux-home-2-F", "linux-home-2-G")
 for machine, mins in (("mnt", 20), ("mnt-old", 90), (on, 20), (rest, 20)):
-    cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, ?)", (machine, ts_(mins), POPUP))
-cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES ('buy-a', ?, ?)", (ts_(0), POPUP))
+    cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, ?)", (machine, ts_(mins), GREYED))
+cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES ('buy-a', ?, ?)", (ts_(0), GREYED))
 cs.DB.commit()
 cs._PCS[:] = [0.0, None]
 v = {p["machine"]: p for p in cs._pcs_make()["pcs"]}
@@ -247,12 +248,13 @@ checks.append(("a wait older than the window (since_id past it): no wait", cs.pc
 
 # the game's maintenance (central_server.pc_maintenance; owner, 2026-12-17: "on the pc website it will tell you that it is
 # undermaintenance for the information line"): from the runner's own lines, gone once it's back in the game
-slog("m1", "Room 3: 07:01:02", POPUP, "  login: not in the game (try 1 of 5); trying again in 30 s")
+slog("m1", "Room 3: 07:01:02", POPUP, GREYED)
+slog("m8", "Room 3: 07:01:02", POPUP, "  login: not in the game (try 1 of 5); trying again in 30 s")
 slog("m2", "Started 2026-12-17 08:00:20 (by the shift)",
      "  account fix: the game is under maintenance (the launcher says so): trying again at :10 or :40")
 slog("m3", POPUP, "=== login: not in the game after 5 login tries in a row (the game is down for maintenance): waiting 30 min, "
      "then trying again", "  login: back in the game (12:10:14)")
-slog("m4", POPUP, "Started 2026-12-17 08:00:20 (by the keeper: runner not running)")
+slog("m4", POPUP, GREYED, "Started 2026-12-17 08:00:20 (by the keeper: runner not running)")
 slog("m6", POPUP, "=== login: not in the game (the game is down for maintenance): trying again at 21:10, then at every :10 and "
      ":40 while it lasts", "ALERT login_waiting: X: not in the game (the game is down for maintenance): trying again at 21:10, "
      "then at every :10 and :40 while it lasts")
@@ -260,10 +262,10 @@ slog("m7", "=== login: not in the game after 5 login tries in a row (the game is
      "trying again")
 slog("m5", "  [14/23] skipped, read before: 'last chance before maintenance' (channel 18, seller 1, shop 2; read 03:41:35)",
      "=== login: not in the game after 5 login tries in a row (no maintenance seen): waiting 5 min, then trying again")
-checks.append(("maintenance: its popup and the launcher's words seen; back in the game: gone; a new run of the runner: still; "
-               "a shop's title or a login that just failed: none",
-               [cs.pc_maintenance(sdb, m, 0) is not None for m in ("m1", "m2", "m3", "m4", "m5")],
-               [True, True, False, True, False]))
+checks.append(("maintenance: the launcher's words seen; back in the game: gone; a new run of the runner: still; "
+               "a shop's title, a login that just failed, or the game's popup alone (a banned IP or a bad connection too): none",
+               [cs.pc_maintenance(sdb, m, 0) is not None for m in ("m1", "m2", "m3", "m4", "m5", "m8")],
+               [True, True, False, True, False, False]))
 checks.append(("... its next try: the :10 its line names (the PC's own hour), trying now, or 30 min on by an older runner's",
                [cs.pc_maintenance(sdb, m, 0)[1] for m in ("m6", "m1", "m7")],
                ["2026-11-30T03:10:00Z", None, "2026-11-30T03:30:00Z"]))

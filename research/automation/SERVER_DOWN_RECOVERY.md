@@ -32,8 +32,10 @@ At the game's maintenance the game's window is replaced by a small window of the
 
 What the runner does (owner, 2026-10-15: "try every half hour until you get in", not waiting for the owner):
 `maintenance.py` recognizes it (OCR: "down for maintenance" / "cannot access the game"), saves its picture
-(`captures/<day>/maintenance/`), alerts ("maintenance") and clicks "close" (never "website"). The scraper's pause ends
-at once when the game window is gone (shop_reader); `login.ensure_in_game` closes the popup on every try, starts the
-game through the launcher on each round's first try (5 tries, then 30 minutes, for as long as it takes); a restart
-whose game shows the popup again stops for that round (account_recover_mac.Maintenance). The Mac's window finder
+(`captures/<day>/maintenance/`), alerts ("game_popup") and clicks "close" (never "website"). The scraper's pause ends
+at once when the game window is gone (shop_reader), a buyer/seller looks for the gone window each pass (task_runner);
+`login.ensure_in_game` closes the popup on every try and opens the launcher at once; a popup after PLAY has the launcher
+quit and opened again (account_recover_mac._launch, LAUNCH_TRIES). The popup alone isn't taken for a maintenance (its
+reasons 2 and 3); the launcher's "The game is currently under maintenance" is: the next try is then at :10 or :40, for
+as long as it takes (2026-12-17, OWNER_DECISIONS 272-273). Else 5 tries, then 5 minutes. The Mac's window finder
 never takes a window under 500 x 300 for the game. Windows: not handled by maintenance.py yet (find() is Mac-only).

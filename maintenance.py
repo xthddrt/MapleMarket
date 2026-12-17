@@ -1,4 +1,4 @@
-"""The game's maintenance popup (the Mac, 2026-10-15 09:00; owner: "there is a maplestory popup that shows it is in
+"""The game's "You cannot access the game" popup, which a maintenance shows first (the Mac, 2026-10-15 09:00; owner: "there is a maplestory popup that shows it is in
 maintainence. scan it and log it so you know for future reference").
 
 When the game world goes down for maintenance, the game's own window is replaced by a small window of the game app
@@ -12,9 +12,12 @@ When the game world goes down for maintenance, the game's own window is replaced
                     [ website ]   [ close ]
 
 Its picture: templates/maintenance_popup_mac.png. What to do (owner, 2026-10-15): close it ("close", never "website",
-which opens a browser page) and keep trying to get back in every half hour until the game is up again, without
-waiting for the owner (login.ensure_in_game's rounds: the launcher restart on each round's first try; the next round at
-:10 or :40 of the hour, next_try). Every sighting: logged, its picture saved (captures/<day>/maintenance/), an alert ("maintenance").
+which opens a browser page) and keep trying to get back in until the game is up again, without waiting for the owner.
+The popup alone doesn't say which of its three reasons it is: it's closed and the launcher opened again at once
+(login.ensure_in_game; after a PLAY, account_recover_mac._launch). Only the launcher's "The game is currently under
+maintenance" counts as one (seen): the login's next round is then at :10 or :40 of the hour (next_try). (Owner,
+2026-12-17: "what does white popup do then. retry launcher?".) Every sighting: logged, its picture saved
+(captures/<day>/maintenance/), an alert ("game_popup").
 
 The Mac and Linux only for now (find() returns None on Windows); the Windows PCs may see the same box in a window of
 their own.
@@ -27,7 +30,7 @@ import cv2
 
 WORDS = ("downformaintenance", "cannotaccessthegame")   # (as OCR reads it: the spaces dropped)
 MAX_W, MAX_H = 600, 400   # the popup is far smaller than the game's 1366 x 768 window
-LAST_SEEN = [0.0]   # when maintenance was last seen (its popup, or the launcher saying so): login.ensure_in_game waits
+LAST_SEEN = [0.0]   # when the launcher last said the game is under maintenance: login.ensure_in_game waits
 #                     for TRY_AT only after it, 5 min otherwise (owner, 2026-11-28)
 TRY_AT = (10, 40)   # the minutes of every hour it tries to get back in at while the maintenance lasts (owner, 2026-12-17: "it
 #                     should try to log in again at the :10 and :40 time rather than just a random 30min interval from
@@ -81,24 +84,24 @@ def find():
 
 
 def close(log=print):
-    """If the maintenance popup is up: logged, its picture saved, alerted, closed by its "close" button. True if it was
-    up (the game is down: the caller keeps trying every half hour)."""
+    """If the popup is up: logged, its picture saved, alerted, closed by its "close" button. True if it was up (no game
+    any more: the caller opens the launcher, which says whether it's a maintenance)."""
     hit = find()
     if hit is None:
         return False
     w, ws, img = hit
-    seen()
     import account_recover_mac as arm
     import game_io as gio
     import shop_reader as sr
     folder = os.path.join(sr.CAPTURE_DIR, time.strftime("%Y-%m-%d"), "maintenance")
     os.makedirs(folder, exist_ok=True)
     cv2.imwrite(os.path.join(folder, time.strftime("%H%M%S") + ".png"), img)
-    msg = "the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again at :10 and :40 while it lasts"
+    msg = ("the game's popup 'You cannot access the game' (maintenance, a banned IP or an unstable connection): closed; "
+           "the launcher next, to see which")
     log(f"=== {msg}")
     try:
         import alerts
-        alerts.record("maintenance", msg)
+        alerts.record("game_popup", msg)
     except Exception:   # noqa: BLE001
         pass
     btn = next(((x, y) for t, x, y in ws if _letters(t) == "close"), None)
@@ -111,10 +114,10 @@ def close(log=print):
             if gio.window_info(w["id"]) is None:
                 return True
             time.sleep(0.3)
-    log("  maintenance: its popup didn't close by its button: left as it is")
+    log("  the popup didn't close by its button: left as it is")
     return True
 
 
 if __name__ == "__main__":   # python maintenance.py: is the popup up now? (reads only, clicks nothing)
     hit = find()
-    print("no maintenance popup" if hit is None else f"maintenance popup up: {' / '.join(t for t, _, _ in hit[1])}")
+    print("no popup" if hit is None else f"the popup is up: {' / '.join(t for t, _, _ in hit[1])}")

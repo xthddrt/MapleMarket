@@ -19,6 +19,7 @@ import money_swap  # noqa: E402
 money_swap._alert = lambda *a, **k: None   # (a test: no alert to the server)
 saved = (login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_client)
 import maintenance  # noqa: E402
+real_close = maintenance.close
 maintenance.close = lambda log=print: False   # (never the real popup here: it may be up while the tests run)
 restarts = []
 login.restart_client = lambda why, log=print, pause_s=0: restarts.append(why) and None   # (never the real one here)
@@ -44,17 +45,55 @@ real_next, MARK = maintenance.next_try, 1111.0
 maintenance.next_try = lambda now=None: login.time.time() + MARK   # (its wait told from the others)
 marks = lambda: sum(abs(s - MARK) < 5 for s in sleeps)  # noqa: E731
 
-# the game's maintenance popup in the first round only: the next :10 or :40 after it; the next round saw none: 5 min
+# the launcher saying "under maintenance" in the first round only: the next :10 or :40 after it; the next round: 5 min
 sleeps.clear()
 tries.clear()
 popups = iter([True] + [False] * 20)
-maintenance.close = lambda log=print: (maintenance.seen() or True) if next(popups) else False
+maintenance.close = lambda log=print: bool(next(popups) and maintenance.seen())   # (said; a game window still up)
 outcomes = iter([False] * 10 + [True])
 login._login_try = lambda hwnd, log=print, may_restart=True: tries.append(may_restart) or next(outcomes)
 login.ensure_in_game(1, log=lambda *a: None)
 check("maintenance seen in round 1, a game window still up: its 5 tries, then :10 or :40; round 2 saw none: 5 min",
       ([round(s, -1) for s in sleeps if s > 30], len(tries)), ([1110, 300], 11))
 maintenance.close = lambda log=print: False
+
+# the game's white popup (maintenance, a banned IP or a bad connection: it doesn't say which): closed, the launcher opened
+# at once whichever try it is, and no maintenance unless the launcher says so (owner, 2026-12-17: "what does white popup do
+# then. retry launcher? then how come it didnt do that and is staying at white popup. fix it")
+sleeps.clear()
+restarts.clear()
+popups = iter([False, False, True] + [False] * 20)
+maintenance.close = lambda log=print: next(popups)
+wins = iter([5, 5])
+sr.find_game_window = lambda: next(wins, None)
+login._login_try = lambda hwnd, log=print, may_restart=True: False
+real_sleep, login.time.sleep = login.time.sleep, lambda s: sleeps.append(s) or (_ for _ in ()).throw(KeyboardInterrupt) \
+    if s > 30 else sleeps.append(s)
+try:
+    login.ensure_in_game(5, log=lambda *a: None)
+except KeyboardInterrupt:
+    pass
+check("the popup on a round's 3rd try: the launcher opened there; the launcher doesn't say maintenance: 5 min, not :10 or :40",
+      (list(restarts), list(sleeps)), (["the game showed its popup"], [30, 30, 30, 30, 300]))
+restarts.clear()
+login.time.sleep, sr.find_game_window = real_sleep, lambda: 1
+maintenance.close = lambda log=print: False
+import alerts  # noqa: E402
+import tempfile  # noqa: E402
+import types  # noqa: E402
+import game_io as gio  # noqa: E402
+import numpy as np  # noqa: E402
+said, was = [], maintenance.LAST_SEEN[0]
+keep = (maintenance.find, sr.CAPTURE_DIR, alerts.record, gio.window_info)
+maintenance.find = lambda: ({"id": 1, "x": 0, "y": 0}, [("Website", 60, 119), ("close", 220, 119)], np.zeros((140, 344, 3), "uint8"))
+sr.CAPTURE_DIR, alerts.record, gio.window_info = tempfile.mkdtemp(), lambda kind, msg: said.append(kind), lambda w: None
+import account_recover_mac  # noqa: E402
+keep2 = account_recover_mac._front, account_recover_mac._click
+account_recover_mac._front, account_recover_mac._click = lambda w: None, lambda x, y: said.append((x, y))
+check("the popup itself: closed by its close button, alerted, not noted as a maintenance",
+      (real_close(lambda m: None), said, maintenance.LAST_SEEN[0] == was), (True, ["game_popup", (220, 119)], True))
+maintenance.find, sr.CAPTURE_DIR, alerts.record, gio.window_info = keep
+account_recover_mac._front, account_recover_mac._click = keep2
 
 sleeps.clear()
 tries.clear()
@@ -127,7 +166,6 @@ login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_
 # a buyer/seller whose game closed under it (the 2026-12-17 07:01 maintenance: Counterfeits read the missing window every
 # 40 s, Brahma's store was taken for standing, neither signed in again): the loop's own lines, taken out of task_runner.py
 import ast  # noqa: E402
-import types  # noqa: E402
 source = open(os.path.join(sr.ROOT, "task_runner.py"), encoding="utf-8").read()
 found = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.If) and "login.window_gone(hwnd)" in
          (ast.get_source_segment(source, n.test) or "")]
