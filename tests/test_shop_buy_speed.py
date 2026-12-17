@@ -130,12 +130,27 @@ for _ in range(120):
     waits += [t for _, t in g.keys]
 checks.append(("one for sale: Enter, Enter, nothing typed", (out, keys), ("bought", ["enter", "enter"])))
 waits.sort()
-checks.append(("each box's Enter never sooner than 0.08 s after it shows, 0.1-0.17 s typically (was ~0.3)",
-               (waits[0] >= 0.08, 0.1 <= waits[len(waits) // 2] <= 0.17), (True, True)))
+checks.append(("each box's Enter never sooner than 0.1 s after it shows (286), 0.1-0.17 s typically (was ~0.3)",
+               (waits[0] >= 0.0999, 0.1 <= waits[len(waits) // 2] <= 0.17), (True, True)))
 settles = sorted(round(sr.quick_wait(*buyer.RUSH_SETTLE_S), 4) for _ in range(4000))
 checks.append(("... and they vary as a person's do: never under 0.04 s, 1 in 20 over 0.08, some over 0.1, no value bunched",
                (settles[0] >= 0.04, settles[-200] > 0.08, settles[-1] > 0.1, max(settles.count(x) for x in set(settles)) < 60),
                (True, True, True, True)))
+# (the settle over at once: the floor holds all the same)
+keep, sr.quick_wait = sr.quick_wait, lambda least, typical: 0.0
+soon = []
+for _ in range(60):
+    g = Game()
+    buy(g, 1)
+    soon += [t for _, t in g.keys]
+sr.quick_wait = keep
+checks.append(("... the floor is its own: 0.1 s with no settle at all, and not always the same moment",
+               (min(soon) >= 0.0999, len({round(x, 3) for x in soon}) > 10), (True, True)))
+if sys.platform.startswith("linux"):
+    from game_io import linux as glin  # noqa: E402
+    gaps = sorted(glin.wheel_gap() for _ in range(5000))
+    checks.append(("the wheel's notches in a burst: 0.05-0.115 s apart, ~0.07 typically, a little more spread than 0.05-0.09",
+                   (gaps[0] >= 0.05, gaps[-1] <= 0.115, 0.069 <= gaps[2500] <= 0.075, gaps[4750] > 0.09), (True,) * 4))
 checks.append(("the double-click on the row just checked: no look first", g.click_args.get("looked"), True))
 g = Game()
 out, keys, _f = buy(g, 2)

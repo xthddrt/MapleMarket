@@ -1650,6 +1650,8 @@ RUSH_SETTLE_S = (0.04, 0.07)   # a box fully drawn, then at least and typically 
 #   (shop_reader.quick_wait; owner, 2026-12-14: "Yes, all three"; OWNER_DECISIONS 218): the buy request
 #   leaves ~0.17 s after the box shows, as on 2026-12-04 (92 boxes, 0.145 s the soonest, no Enter lost). Was
 #   shop_reader.RUSH_LOOK_S from 2026-12-05: ~0.30 s. Never at once: 0.04 s was lost (order 227)
+BOX_LEAST_S = 0.1      # a buy's box seen, then its first key never sooner than this, whatever the settle took (owner, 2026-12-17:
+#                        "i want to make sure its max .1s after [it] shows. i dont want it too fast"; OWNER_DECISIONS 286)
 RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)
 QTY_FIELD = (-166, -52, 224, 15)   # the quantity box's field, inside its border, from the box's OK button (x, y, w, h)
 QTY_LOOK_S = 0.15      # the typed number not in the field yet: looked again for this long
@@ -1940,8 +1942,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     def settled(ok, crop):
         """The box drawn completely (two looks alike) and a moment more: an Enter while it's still opening is lost
         (2026-10-12 order 227: Enter 0.04 s after the quantity box showed did nothing, and that box redrawn was taken for
-        the next one). Returns its picture as it stands."""
-        end = time.time() + 0.5
+        the next one). Never under BOX_LEAST_S since the box was seen. Returns its picture as it stands."""
+        seen = time.time()
+        end = seen + 0.5
         while time.time() < end:
             time.sleep(0.04)
             f = sr.grab(hwnd)
@@ -1954,6 +1957,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                 break
             crop = now
         time.sleep(sr.quick_wait(*RUSH_SETTLE_S))
+        early = seen + BOX_LEAST_S - time.time()
+        if early > 0:
+            time.sleep(early + random.uniform(0, 0.03))   # (not all at the same moment)
         if calm[0]:
             calm[0] = _calm_pause(*(t * (QTY_PACE if quick[0] else CALM_SLOWER) for t in CALM_SETTLE_S))
             if not calm[0]:

@@ -3223,3 +3223,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      and the walk's pauses; the 30-minute relist; the shifts' turns on the hour. Not to be proposed again.
    - Two inputs at once: none found. One thread sends every input; no two of 11,228 recorded actions within 150 ms. Keys held
      together are a walk's or a jump's (arrow + Up, arrow or Down + Shift).
+286. **The wheel's notches a little more varied; a buy box's key never under 0.1 s (2026-12-17 ~22:30 UTC, HOME-2-NA).** Owner:
+   "scrolling lets do more variance between each notch just slightly. also buy box i want to make sure its max .1s after
+   shadow shows. i dont want it too fast".
+   - Between the notches of one turn: 0.05-0.115 s, ~0.072 typically (an even 0.05-0.09 before; game_io/linux.py wheel_gap). No
+     pause every few notches: the game ignored a notch 0.2-0.9 s after the last one.
+   - A buy's box: its first key 0.1 s after it was seen at the soonest (buyer.BOX_LEAST_S), taken as the fastest it may be; as
+     before 285 and since, ~0.16 s typically.

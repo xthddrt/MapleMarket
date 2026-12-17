@@ -672,8 +672,19 @@ _last_wheel = [0.0]     # notch 0.2-0.9 s after the last). shortcut: copied from
                         # it if page turns here never need a retry with less
 
 
-WHEEL_BURST_GAP_S = (0.05, 0.09)   # between the notches of one call: the game takes them all (2026-11-24, test order
-                                   # 80: 3 notches 0.23 s in all turned 3 pages; one a call was 1.2 s a page)
+WHEEL_BURST_GAP_S = (0.05, 0.072, 0.115)   # between the notches of one call, at least, typically, at most: the game takes
+#   them all (2026-11-24, test order 80: 3 notches 0.23 s in all turned 3 pages; one a call was 1.2 s a page). An even
+#   0.05-0.09 until 2026-12-17 (owner: "more variance between each notch just slightly"; OWNER_DECISIONS 286); the most kept
+#   well under the 0.2 s from which a notch was ignored
+
+
+def wheel_gap():
+    """One wait between two notches of a burst: mostly near WHEEL_BURST_GAP_S's middle, now and then longer."""
+    least, typical, most = WHEEL_BURST_GAP_S
+    while True:
+        gap = least + (typical - least) * random.lognormvariate(0, 0.6)
+        if gap <= most:
+            return gap
 
 
 def _wheel(button, notches=1):
@@ -682,7 +693,7 @@ def _wheel(button, notches=1):
         time.sleep(wait)
     for n in range(notches):
         if n:
-            time.sleep(random.uniform(*WHEEL_BURST_GAP_S))
+            time.sleep(wheel_gap())
         _fake(X.ButtonPress, button)
         _fake(X.ButtonRelease, button)
     _last_wheel[0] = time.monotonic()
