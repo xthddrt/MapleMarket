@@ -582,6 +582,7 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
     still takes one) against SLOT_LIMIT."""
     if not inv:
         return None
+    import trade_items
     taken = utc(inv["taken_at"])
     items, other = {}, {}
     for it in json.loads(inv["items"] or "[]"):
@@ -649,15 +650,10 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
                 tabs[where] = tabs.get(where, 0) + 1
         if r["units"] <= 0:
             continue
-        if r.get("held"):   # (its PC's fair for the units it sent one with, the item's for the rest)
-            n_sent, sent = r.pop("sent")
-            f = fair_of(r["item_id"])
-            worth = round(sent + (r["units"] - n_sent) * (f or 0)) if sent or f else None
-            r.update(fair=worth / r["units"] if worth else None, worth=worth, fair_of="held", paid=None, held_h=None,
-                     listed_h=None, listed_partial=False, lots=[])
-            out.append(r)
-            continue
-        lot = lots.get(r["item_id"])
+        hsent = r.pop("sent", None)   # (the hold list's: [units, worth] of those its PC sent a fair with)
+        # (their buys, what was paid: every buy of a held item; a held equipment copy's own isn't told from its item's
+        #  other copies' (shortcut: no paid for it; its buy order's copy key would tell, if the owner wants it))
+        lot = lots.get(r["item_id"]) if not hsent or r["item_id"] in trade_items.HOLD_IDS else None
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
         worth = round(fair * r["units"]) if fair else None
         r["fair_of"] = "item"
@@ -701,6 +697,11 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
         else:
             r.update(listed_h=round(avg(4) / 3600, 1), listed_partial=left > 0 or held < listed_since)
         r["lots"] = [[n, x[2], iso(x[0]), None if listed_since is None else round(x[4] / 3600, 1)] for n, x in kept]
+        if hsent:   # (their PC's fair for the units it sent one with, the item's for the rest; never listed)
+            f = fair_of(r["item_id"])
+            worth = round(hsent[1] + (r["units"] - hsent[0]) * (f or 0)) if hsent[1] or f else None
+            r.update(fair=worth / r["units"] if worth else None, worth=worth, fair_of="held", listed_h=None,
+                     listed_partial=False, short=trade_items.HOLD_SHORT.get(r["item_id"]))
         out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
     return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out if not r.get("held")),

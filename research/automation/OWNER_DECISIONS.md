@@ -3081,3 +3081,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Buyers tab: a Held row under Storage (trade_items.HOLD_SHORT: WG, IN, CS and their count in storage); Wealth reads
        mesos · stock · held, held at their fair, out of the stock ("Holdings" is "Stock" now). PCs at runner restart;
        the server at its deploy (IN and CS by their id at once, WG once its PC marks it).
+
+269. **A Held section on the Buyers tab; stored ones reported at each start (2026-12-17 ~08:59 UTC, HOME-1).** Owner:
+     "in buyers tab, holdings section should be renamed stock and there should be a new section of held and restart all
+     traders so this gets active when done. and also illusionist has WG 1 in storage. why isn't that recorded. and make
+     sure all old buys are".
+     - Held: each account's held rows (short name, where, units, paid each from their buys, fair, worth, hours held);
+       a held equipment copy's paid isn't told from its item's other copies' (shown —).
+     - Illusionists' stored Work Gloves came from a storage report of the code before 268, which didn't mark held copies,
+       and a report was only sent after a trip: each runner now sends one at its first storage tick, trip or not.

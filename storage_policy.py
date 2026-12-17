@@ -46,6 +46,7 @@ TABS = ("equip", "use", "setup", "etc")
 DOING = "doing storage"   # the heartbeat's note meanwhile (the Buyers tab's status line)
 RETRY_S = 600             # a trip that failed (no window, no walk; not a buy order's cut) isn't tried again for this long
 _RETRY_AT = [0.0]
+_REPORTED = [False]       # (this runner has sent what's stored once: tick)
 
 
 def tab_counts(inv):
@@ -490,6 +491,10 @@ def tick(hwnd, log=print, listing=False, stop=None):
     """Store or take out now if the rules say so (listing: our store is about to be set up). stop(): a buy order waits:
     the window closed and back at once. Returns (kind, steps done) or None (nothing to do)."""
     import storage
+    if not _REPORTED[0]:   # (once a runner start, trip or not: what's stored, the hold list's marked by record_items; owner,
+        #                    2026-12-17: "illusionist has WG 1 in storage. why isn't that recorded": only trips reported)
+        _REPORTED[0] = True
+        storage.report(log)
     if time.time() < _RETRY_AT[0]:
         return None
     kind, steps = plan(listing)

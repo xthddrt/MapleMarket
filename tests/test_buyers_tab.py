@@ -156,11 +156,12 @@ _inv = {"taken_at": iso(T0 - 2 * H), "items": json.dumps([
 _rep = {"buys": [{"at": iso(T0 + H), "item_id": 1112223, "name": "Ink Ring", "units": 1, "price_each": 50, "fair": 60}],
         "sales": []}
 _h = buyers.holdings(_inv, _rep, lambda i: 10, now)
-checks.append(("holdings: held rows apart, at their PC's fair or the item's; the holdings' worth without them",
-               (sorted((r["name"], bool(r.get("held")), r["units"], r["worth"]) for r in _h["items"]), _h["worth"],
-                _h["held_worth"]),
-               ([("Ink Ring", True, 1, 10), ("Scroll B", False, 1, 10), ("Work Gloves", False, 1, 10),
-                 ("Work Gloves", True, 1, 5000)], 20, 5010)))
+checks.append(("holdings: held rows apart, at their PC's fair or the item's, the ring's paid from its buy; the holdings' "
+               "worth without them",
+               (sorted((r["name"], bool(r.get("held")), r["units"], r["worth"], r["paid"], r.get("short"))
+                       for r in _h["items"]), _h["worth"], _h["held_worth"]),
+               ([("Ink Ring", True, 1, 10, 50, "IN"), ("Scroll B", False, 1, 10, None, None),
+                 ("Work Gloves", False, 1, 10, None, None), ("Work Gloves", True, 1, 5000, None, "WG")], 20, 5010)))
 import sqlite3
 _db = sqlite3.connect(":memory:")
 _db.execute("CREATE TABLE storage_state (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, slots INTEGER, src TEXT, "

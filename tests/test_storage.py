@@ -224,10 +224,17 @@ def _take(hwnd, tab, i, log=print):
 _stg._inventory, _stg.contents = lambda: _copy.deepcopy(_inv), lambda: {"slots": 50, "tabs": _copy.deepcopy(_sto), "from": "packets"}
 _stg.put_slot, _stg.take_at, _stg.refused = _put, _take, lambda: set()
 _stg.open_window = _stg.close_window = lambda *a, **k: None
-_stg.report = lambda *a, **k: None
+_reports = []
+_stg.report = lambda *a, **k: _reports.append(1)
 sp.fair_of, sp._RETRY_AT[0] = (lambda feed=None: gfair), 0.0
 _logs = []
 _got = sp.tick(None, _logs.append)
+_first_reports = len(_reports)   # (this runner's first tick: one report before the trip's own)
+_stg.refused = lambda: set(range(10 ** 7))   # (nothing more to do: a second tick reports nothing)
+sp.tick(None, _logs.append)
+checks.append(("the first tick reports what's stored once (the hold list's marked), trip or not; a later one doesn't",
+               (_first_reports, len(_reports)), (2, 2)))
+_stg.refused = lambda: set()
 for k, v in _saved_stg.items():
     setattr(_stg, k, v)
 sp.fair_of, sp._RETRY_AT[0] = _saved_fair, _saved_retry
