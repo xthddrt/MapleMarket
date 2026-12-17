@@ -10,6 +10,10 @@
 #     opened at 08:02:12, HOME-2-NA was stopped in the middle of a reply, and a session that is stopped is archived (owner:
 #     "home-2-na just archived itself out of no where. when i was working on it"). Two processes writing one conversation
 #     lose messages, so one conversation can't be in both.
+#   * Started only once the network answers, and started again when its Remote Control is gone for CUT_S while it isn't in
+#     the middle of a reply (linux-home-2's reboot, 2026-12-17: it started at 08:21:03, Remote Control gave up at 08:21:07.0
+#     and the Wi-Fi came at 08:21:07.2; Claude Code doesn't try again, so it ran with nobody able to reach it. Owner: "the
+#     home-2-NA session disappearing ... fix it").
 # Needs Claude Code in ~/.local/bin, signed in once (linux/MINI_PC_MEMORY.md 3.1 and 3.2).
 #   linux/claude_session.sh            the loop (the service)
 #   linux/claude_session.sh --status   its conversation, and whether it runs
@@ -24,6 +28,9 @@ CLAUDE=${MM_CLAUDE_BIN:-$HOME/.local/bin/claude}
 RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-session${MM_CLAUDE_RC_NAME:+-$RC_NAME}
 IDF=${MM_CLAUDE_ID_FILE:-$HOME/.config/claude-session/$RC_NAME.id}
 LOOK_S=3
+CUT_S=${MM_CLAUDE_CUT_S:-90}     # Remote Control gone this long: started again (twice as long after every start that didn't help,
+                                 # up to 32 times: a sign-in that ran out isn't helped by starting)
+NET=${MM_CLAUDE_NET:-https://api.anthropic.com/}
 say() { echo "$(date '+%F %T') $*"; }
 
 # "conversation model effort permission-mode" of the app's session of that name (the app's own list, read only), the newest
@@ -50,6 +57,20 @@ own_id() {   # its own conversation's id, made once
     cat "$IDF"
 }
 written() { compgen -G "$HOME/.claude/projects/*/$1.jsonl" >/dev/null; }   # (that conversation is on the disk)
+
+net_up() { curl -s -o /dev/null --max-time 8 "$NET"; }   # (any answer will do: the Wi-Fi, the name and the server are there)
+reachable() {   # our Claude's Remote Control is connected (its own session file names the claude.ai session while it is), or
+    #             it's busy: never stopped in the middle of a reply
+    local c; c=$(pgrep -P "$child" | head -1); [ -n "$c" ] || return 0   # (ending: the loop sees to that)
+    python3 - "$HOME/.claude/sessions/$c.json" <<'P'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    sys.exit(1)
+sys.exit(0 if d.get("bridgeSessionId") or d.get("status") == "busy" else 1)
+P
+}
 
 child=""
 start_ours() {
@@ -92,7 +113,7 @@ case "$1" in
 esac
 
 trap 'stop_ours; exit 0' TERM INT
-fails=0; next=0; started=0
+fails=0; next=0; started=0; cut=0; cuts=0; looked=0; waits=""
 while :; do
     if [ -n "$child" ] && ! kill -0 "$child" 2>/dev/null; then
         wait "$child"; rc=$?; child=""
@@ -100,7 +121,16 @@ while :; do
         fails=$(( fails + 1 )); wait_s=$(( fails > 5 ? 300 : fails * 10 ))   # (a start that keeps failing: not a busy loop)
         next=$(( $(date +%s) + wait_s )); say "it ended by itself (code $rc): again in $wait_s s"
     elif [ -z "$child" ] && [ "$(date +%s)" -ge "$next" ]; then
-        start_ours || next=$(( $(date +%s) + 60 ))
+        if net_up; then waits=""; cut=0; start_ours || next=$(( $(date +%s) + 60 ))
+        else [ -n "$waits" ] || say "no network yet: $RC_NAME starts when there is"; waits=1; fi
+    elif [ -n "$child" ] && [ $(( $(date +%s) - looked )) -ge $(( CUT_S / 6 )) ]; then
+        looked=$(date +%s)
+        if reachable; then cut=0; cuts=0
+        elif [ "$cut" = 0 ]; then cut=$looked
+        elif [ $(( looked - cut )) -ge $(( CUT_S << cuts )) ] && net_up; then
+            say "$RC_NAME's Remote Control has been gone for $(( looked - cut )) s: started again"
+            stop_ours; cut=0; next=0; [ $cuts -lt 5 ] && cuts=$(( cuts + 1 ))
+        fi
     fi
     sleep "$LOOK_S" & wait $!
 done
