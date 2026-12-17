@@ -157,8 +157,7 @@ def make(log=print):
             at = "?"
         return hold(log, f"a new-to-fm run started here at {at} and didn't reach the FM (never started twice by itself)")
     _stamp(started)
-    log(f"=== {PREFIX}no character on this account (Select a character did nothing for {NEW_ACCOUNT_AFTER_S} s, and this "
-        "display never had one): making it and walking it to the Free Market (new-to-fm/new_to_fm.py --from create)")
+    log(f"=== {PREFIX}no character here (this display never had one): making it and walking it to the Free Market (new-to-fm/new_to_fm.py --from create)")
     code = _run(log)
     if code == 0 or os.path.exists(_path("logs", "new_to_fm.done")):
         if not os.path.exists(_path("logs", "new_to_fm.done")):
