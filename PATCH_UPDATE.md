@@ -27,7 +27,7 @@ visit, our mesos after a buy.
 
 Stop and ask only for what only the owner can do (a sign-in, a password), or before a change of their own rules or numbers.
 
-### What else broke, the last two times
+### What else broke, the last times
 
 | Update | Broke | Fixed by | Look at it now |
 |---|---|---|---|
@@ -39,6 +39,8 @@ Stop and ask only for what only the owner can do (a sign-in, a password), or bef
 | 12-09 | 884 new items missing on a trader for 6 days | 34c56a0 (done for good: rebuilt by each runner) | `game_items` count the same on every display |
 | 12-09 | storage, NPC shop, our mesos: placed by their run only, checked hours later when first used | 12a202a, 89158d1 | the traders' first storage visit, NPC sale, buy and store put |
 | 11-24 | the set's start time: the old build ran past midnight | cd42367 | `from_ns` = the end of the last old-build session |
+| 12-17 | nothing was renumbered; but buying stood still after the game was back: the pricing feed's age is the newest SALE seen, and after 4.5 hours of maintenance every shop was new | nothing to fix: it ends with the first sale a scraper sees | `feed_stale` on the traders, the server's refresh journal "0 new sales" |
+| 12-17 | `linux/patch_restart.sh` waited for a trader's store that had gone with the maintenance | a sign-in after the store's opening counts as its close | - |
 
 Before trusting anything client-server reports about the new build, do its part too (step 8).
 
@@ -177,10 +179,10 @@ Run its guide ([docs/guides/PATCH-UPDATE.md](https://github.com/xthddrt/client-s
 the renumbering from step 2, `analysis/decode-check.py` on BEFORE and AFTER, the new build's profile
 (`analysis/derive-profile.py`), the TLS checks and the key readers.
 
-**2026-12-09 was never done there** (found 2026-12-17): client-server has no `traffic/renumbering/2026-12-09.json`, so its names
-are the 11-24 build's for every message that moved. Each file maps one update back to the one before: write that one first,
-from `tools/packet_numbers_2026-12-09.md`, then the new one. `remap_packets.py` itself doesn't need it (it compares the
-recordings' own numbers; only its `name` column comes from there).
+Each renumbering file maps one update back to the one before, so none may be missing (2026-12-09's was written on 2026-12-17, from
+`tools/packet_numbers_2026-12-09.md`). An update that moved no number gets none: a number a file doesn't list has no name.
+Still open there since 12-09: its parser stops early on `user_enter_field` (the MapleMarket one reads it) and that build's
+profile was never derived.
 
 ## 9. Commit, push, and the other PCs
 
@@ -196,3 +198,4 @@ recordings' own numbers; only its `name` column comes from there).
 | 2026-11-18 | `0x6AFD0604` | most server numbers -1..-5 | `tools/packet_numbers_2026-11-18.md`, `tests/test_opcodes_20261118.py (removed 2026-12-03: a superseded build; git history)`; the proxy then recorded nothing and the runner took a login with no map every 11 s, which is why the build check exists |
 | 2026-11-24 | `0x6B04BC71` | `S 0x44e..0x62c` -1 (shop header 0x578 -> 0x577, list 0x579 -> 0x578), the rest +0 | `tools/packet_numbers_2026-11-24.md`, `tests/test_opcodes_20261124.py` (removed 2026-12-10: a superseded build; git history); 13 shops checked by hand, then 49 by `check_packet_shops` |
 | 2026-12-09 (Maplemas) | `0x6B18B39C` | `S 0xa9..0x188` -1, `0x190..0x239` -2 (set field 0x1a5 -> 0x1a3, signs 0x229 -> 0x227), `0x576..0x5f4` -10 (header 0x577 -> 0x56d, list 0x578 -> 0x56e); `C 0x161..0x1a5` -5 (shop action 0x181 -> 0x17c, buy/put 0x182 -> 0x17d); more runs in the .md | `tools/packet_numbers_2026-12-09.md`, `tests/test_opcodes_20261209.py` (with the store puts); found on WORK and HOME-2 alike; `check_packet_shops` 69/69 slots (WORK) and 52/52 (HOME-2), Brahma's 16 store puts decoded as listed. game_items 7,581 -> 8,463 (116 tradeable items new, Blazing Eyes / Frozen Eye moved to 1027096 / 1027097, 29 renamed, 3 Daydreams tradeable now). After a maintenance the FM is empty: the order runner's store waits for a "roomy" room (ROOMY_ONLY). new-to-fm's island numbers (2026-12-10, mini-8 :7, `new-to-fm/place_numbers.py`): `S 0x3c4..0x46f` -8, Shanks's dialog 0x55b -> 0x551, `C` mob moves and pick-ups -9, AP -4; `tests/test_island_numbers.py` |
+| 2026-12-17 | `0x6B22F33C` | nothing: every message +0 (`S 0x0..0x5e8`, `C 0x70..0x419`) | the stamp added to 2026-12-09's set; `tools/packet_numbers_2026-12-17.md`; on :7 and :13's first 5 minutes 81 shops read whole and 403 of 403 slots as the screen read them; game back 11:41, on main 11:48, :7 reading by packets 11:50. game_items the same 8,463; signs, room views and permits as before |

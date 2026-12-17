@@ -20,7 +20,16 @@ def last(p, k):
     except (OSError, ValueError, KeyError, IndexError):
         return 0
     return int(v if isinstance(v, (int, float)) else datetime.datetime.fromisoformat(v).timestamp())
-print(last("logs/store_listed.jsonl", "opened_at"), last("logs/store_closed.jsonl", "closed_at"))
+def login():
+    """When the game last signed in: a store from before it is gone (:9 on 2026-12-17: opened 03:37, the maintenance at 07:01)."""
+    import glob, os
+    at = 0
+    for p in sorted(glob.glob("captures/packets/proxy-*.jsonl"), key=os.path.getmtime)[-1:]:
+        for l in open(p, "rb"):
+            if l.startswith(b'{"kind": "login_server"'):
+                at = json.loads(l)["time_ns"] // 10**9
+    return at
+print(last("logs/store_listed.jsonl", "opened_at"), max(last("logs/store_closed.jsonl", "closed_at"), login()))
 P
 }
 idle() {   # nothing under way: waiting for orders, for the maintenance, and the log quiet for 5 s
