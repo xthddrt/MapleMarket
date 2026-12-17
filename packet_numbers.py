@@ -32,10 +32,12 @@ LAYOUT_2026_11_15 = {"enter_account_at": 2, "enter_character_at": 6, "leave_char
 
 SETS = [
     {"name": "2026-12-09",   # tests/test_opcodes_20261209.py: remap_packets on 12-09 06:14 (:5) -> 12-09 13:08 (:6): S 0x1a5..0x239
-     "builds": (0x6B18B39C,),   # -2, S 0x576..0x62b -10, C 0x161..0x194 -5, C 0xd3..0xde and S 0x0..0x8b +0
+     "builds": (0x6B22F33C, 0x6B18B39C),   # -2, S 0x576..0x62b -10, C 0x161..0x194 -5, C 0xd3..0xde and S 0x0..0x8b +0
      # (HOME-2's remap on wider recordings, 12-08/09 :7 :8 :9 -> 12-09 :10 :9 :11, tools/packet_numbers_2026-12-09.md, gave
      #  every number here the same; with the traders' messages: S 0xa9..0x188 -1, 0x190..0x239 -2, 0x576..0x5f4 -10,
      #  C 0x161..0x1a5 -5)
+     # (0x6B22F33C: the 2026-12-17 update renumbered nothing: remap_packets on 12-16/17 :12 :11 :8 -> 12-17 11:41 :7 :8 :9 :13,
+     #  S 0x0..0x5e8 and C 0x70..0x419 all +0, tools/packet_numbers_2026-12-17.md; 81 shops, 403 slots as the screen read them)
      "from_ns": 1796843400 * 10**9,   # (2026-12-09 13:10 CST: the launcher updated :6's game at 13:09-13:10)
      "server": {"set_field": 0x1A3, "user_enter_field": 0x227,
                 "user_leave_field": 0x228,   # (8 shop owners leaving found by the character id, :10 13:15-13:21)

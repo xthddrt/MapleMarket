@@ -32,6 +32,8 @@ checks += [
                                                   pn.game_build(os.path.join(tmp, "none.exe"))), (None, None)),
     ("for_build: 2026-11-18's build, an unknown one", (pn.for_build(0x6AFD0604)["name"], pn.for_build(0x12345678)),
      ("2026-11-18", None)),
+    ("for_build: 2026-12-17's update (0x6b22f33c) moved no number: 2026-12-09's set", pn.for_build(0x6B22F33C),
+     pn.for_build(0x6B18B39C)),
     ("for_time: before and after 2026-11-18 00:00 CST", (pn.for_time(1794981599 * 10**9)["name"],
                                                           pn.for_time(1794981600 * 10**9)["name"]),
      ("2026-11-15", "2026-11-18")),
