@@ -57,6 +57,9 @@ MAX_AGE_MIN = 240         # no decisions on a feed older than this (its snapshot
                           #   4 h; 2026-10-12: 3 h, no haircut; was 45: an outage then stopped all buying after 45 min.
                           #   Measured on the 2026-10-12 snapshot: a 3 h old feed keeps ~92% of the rule's value, no
                           #   mesos-losing buy; 4 h not measured)
+                          #   The age is since the prices were last worked out (feed_age), not since the newest sale
+                          #   (owner, 2026-12-17: "i want it up asap": after 4.5 h of maintenance no shop had sold
+                          #   anything yet, and nothing was bought while the server worked the prices out every 15 min)
 FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)
@@ -258,6 +261,12 @@ def take_prices(rows, snapshot_ms):
     return len(rows)
 
 
+def feed_age(meta, now):
+    """How many minutes ago a feed's prices were worked out (its "generated_ms"; "snapshot_ms", its newest sale, for a
+    table without one): old when the server's refresh stopped. A market with no sales, a maintenance, is no old feed."""
+    return (now * 1000 - max(meta.get("generated_ms") or 0, meta["snapshot_ms"])) / 60000
+
+
 def feed():
     """{item_id: row} of a fresh enough feed, or None (no feed, or too old: then nothing is decided)."""
     now = time.time()
@@ -271,7 +280,7 @@ def feed():
     if m is None:
         note("no pricing feed: buy check skipped")
         return None
-    age = (now * 1000 - m["snapshot_ms"]) / 60000
+    age = feed_age(m, now)
     if age > MAX_AGE_MIN:
         note(f"the pricing feed is {age:.0f} min old (over {MAX_AGE_MIN}): buy check skipped")
         import alerts   # (owner, 2026-10-12: nothing is bought while the feed is stale: flagged at once)
@@ -357,7 +366,7 @@ def _equip_table():
         except Exception as e:   # keep the last one (its age decides)
             note(f"couldn't pull the equipment feed ({type(e).__name__}: {e})")
     t = _equip["table"]
-    if not t or (now * 1000 - t["meta"]["snapshot_ms"]) / 60000 > MAX_AGE_MIN:
+    if not t or feed_age(t["meta"], now) > MAX_AGE_MIN:
         return None
     return t
 
@@ -894,7 +903,7 @@ def near_miss(it, slot, each, bid, list_price, why):
     try:
         if not bid or each > NEAR_MISS * bid:
             return
-        age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000
+        age = feed_age(_feed["meta"], time.time())
         print(f"      buy check: not a buy: {it['item_name']} slot {slot}: {each:,.0f} each: {why} (bid {bid:,.0f}, our "
               f"list price {list_price:,.0f}, feed {age:.0f} min old)", flush=True)
     except Exception:   # noqa: BLE001  (a log line only: never in the way of reading the shop)

@@ -39,7 +39,7 @@ Stop and ask only for what only the owner can do (a sign-in, a password), or bef
 | 12-09 | 884 new items missing on a trader for 6 days | 34c56a0 (done for good: rebuilt by each runner) | `game_items` count the same on every display |
 | 12-09 | storage, NPC shop, our mesos: placed by their run only, checked hours later when first used | 12a202a, 89158d1 | the traders' first storage visit, NPC sale, buy and store put |
 | 11-24 | the set's start time: the old build ran past midnight | cd42367 | `from_ns` = the end of the last old-build session |
-| 12-17 | nothing was renumbered; but buying stood still after the game was back: the pricing feed's age is the newest SALE seen, and after 4.5 hours of maintenance every shop was new | nothing to fix: it ends with the first sale a scraper sees | `feed_stale` on the traders, the server's refresh journal "0 new sales" |
+| 12-17 | nothing was renumbered; but buying stood still after the game was back: the pricing feed's age is the newest SALE seen, and after 4.5 hours of maintenance every shop was new | buyer.py feed_age: since the prices were last worked out, not since the newest sale (decision 280) | `feed_stale` on the traders, the server's refresh journal "0 new sales" |
 | 12-17 | `linux/patch_restart.sh` waited for a trader's store that had gone with the maintenance | a sign-in after the store's opening counts as its close | - |
 
 Before trusting anything client-server reports about the new build, do its part too (step 8).
