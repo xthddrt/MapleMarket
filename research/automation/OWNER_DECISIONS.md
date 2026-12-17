@@ -3180,3 +3180,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    scraper saw (since ec7a98a, 2026-12-05). After 4.5 hours of maintenance every shop was new and none had been seen sold
    from, so the traders bought nothing although the server worked the prices out every 15 minutes. The age is now since the
    prices were last worked out (buyer.py feed_age; the 4 hours stay). An order still needs an offer a scraper just saw.
+281. **A VPN exit never used: 174.95.3.110, Quebec (2026-12-17 ~19:10 UTC, HOME-2-NA).** Owner: "VPN exit 174.95.3.110 the
+   quebec one, please put this in blocked ip addresses as in ones we will nto use". linux/vpn_netns.sh BLOCKED_EXITS, for good
+   and on every PC: a connect, a saved connection or an open tunnel that comes out on it goes on to another exit, and
+   linux/sandbox.sh starts no display there. The automatic list of unreliable exits stays off (the owner's word of
+   2026-12-07), and no other exit is left out. A display already on it moves at its next start on this code.

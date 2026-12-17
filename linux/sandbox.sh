@@ -312,17 +312,19 @@ if ! up; then
     # Only an exit the internet places in one of vpn_netns.sh's VPN_COUNTRIES (owner, 2026-12-02: "lets only use vpn from
     # Canada, nothing from USA going forward until i change it"). `check` goes by the country mystvpn says; this is the live
     # exit's own. Elsewhere: a new exit (down, up, connect: in an allowed country), once per start; still elsewhere: no start
-    if [ "$VPN" = 1 ] && ! sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}"; then
-        echo "$(date '+%F %T') :$N's VPN exit is in ${EXIT_REGION%%;*}, not an allowed country: a new exit" >> "$MM/logs/sandbox-$N.log"
+    # (the same for a live exit IP in its BLOCKED_EXITS; owner, 2026-12-17: "ones we will nto use")
+    live_ip() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("ip") or "")' "$STATE/exit-region.json" 2>/dev/null; }
+    if [ "$VPN" = 1 ] && ! sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}" "$(live_ip)"; then
+        echo "$(date '+%F %T') :$N's VPN exit (${EXIT_REGION%%;*}) is a blocked IP or not in an allowed country: a new exit" >> "$MM/logs/sandbox-$N.log"
         { sudo -n "$VPNS" down "$N" && sudo -n "$VPNS" up "$N" &&
             sudo -n "$VPNS" connect "$N"; } >> "$MM/logs/sandbox-$N.log" 2>&1
         exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
         tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
         [ $rc = 0 ] && read -r TZN EXIT_REGION <<< "$exitout"
-        if [ $rc != 0 ] || ! sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}"; then
-            echo "$(date '+%F %T') no sandbox for :$N: its VPN exit isn't in an allowed country" >> "$MM/logs/sandbox-$N.log"
+        if [ $rc != 0 ] || ! sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}" "$(live_ip)"; then
+            echo "$(date '+%F %T') no sandbox for :$N: its VPN exit is a blocked IP or isn't in an allowed country" >> "$MM/logs/sandbox-$N.log"
             touch "$MM/logs/sandbox-$N.novpn"   # (login.py: the next round of tries in WAIT_NO_VPN_S, as for no tunnel)
-            echo "sandbox.sh: no sandbox for :$N: its VPN exit isn't in one of linux/vpn_netns.sh's VPN_COUNTRIES (logs/sandbox-$N.log)" >&2
+            echo "sandbox.sh: no sandbox for :$N: its VPN exit isn't in one of linux/vpn_netns.sh's VPN_COUNTRIES, or is in its BLOCKED_EXITS (logs/sandbox-$N.log)" >&2
             exit 1
         fi
     fi

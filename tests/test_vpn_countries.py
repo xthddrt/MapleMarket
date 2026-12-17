@@ -84,12 +84,12 @@ check("connect with no country uses connect_places", "places=$(connect_places)" 
 check("connect refuses a country given by hand that isn't listed",
       re.search(r'allowed_cc "\$3" \|\| \{[^}]*exit 2; \}', connect) is not None)
 check("connect doesn't keep an up tunnel in another country",
-      re.search(r'allowed_cc "\$cc_now"; then echo "\$NS: connected, and it reaches out"; exit 0; fi', connect) is not None)
+      re.search(r'allowed_cc "\$cc_now"; then echo "\$NS: connected, and it reaches out"; exit 0\n', connect) is not None)
 chk = part(r"^check\).*?;;")
 check("check fails for a tunnel up in another country", "allowed_cc \"$cc_now\" ||" in chk and "exit 1" in chk, chk)
-check("allowed subcommand", re.search(r'^allowed\) allowed_cc "\$\{3:-\}" ;;', SCRIPT, re.M) is not None)
+check("allowed subcommand", re.search(r'^allowed\) if ! allowed_cc "\$\{3:-\}" \|\| blocked "\$\{4:-\}"; then exit 1; fi ;;', SCRIPT, re.M) is not None)
 check("sandbox.sh asks `allowed` for the live exit's country",
-      'sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}"' in SANDBOX)
+      'sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}" "$(live_ip)"' in SANDBOX)
 
 fails = sum(1 for _, ok in checks if not ok)
 print(f"FAILURES: {fails}")

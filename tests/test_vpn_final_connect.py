@@ -76,8 +76,8 @@ checks.append(("an exit in $taken (since 2026-11-30 only one that reached nothin
 # (owner, 2026-11-30: "i don't care if the scraper runners share ip address. you don't have to do avoid vpn"; 2026-12-07:
 #  "im ok with overlap mysterium vpn ip addresses. please do not have a rule against that in the future": no other
 #  tunnel's exit, no dropped one and none another display or PC had is left out; connect starts with nothing taken)
-checks.append(("connect leaves out no exit: another tunnel's, a dropped one, another display's are fine",
-               (bool(re.search(r'^\s*taken=""\s*$', SCRIPT, re.M)),
+checks.append(("connect leaves out no exit but the owner's BLOCKED_EXITS (2026-12-17): another tunnel's, a dropped one, another display's are fine",
+               (bool(re.search(r"""^\s*taken=\$\(tr ' ' '\\n' <<< "\$BLOCKED_EXITS"\)$""", SCRIPT, re.M)),
                 [w for w in ("others_ips", "AVOID", "is_used", "used_ips", "strict_new", "USED_", "used_skips",
                              "vpn_used_exits") if w in SCRIPT]), (True, [])))
 kept, conns, _ = run("7.7.7.7 8.8.8.9", dead="7.7.7.7")

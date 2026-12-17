@@ -14,7 +14,7 @@
 #                                               only in VPN_COUNTRIES (below: Canada only since 2026-12-02)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up in one of VPN_COUNTRIES (linux/sandbox.sh); notes its exit IP in the history
-#   sudo linux/vpn_netns.sh allowed N CC        exit 0 only when country CC is one of VPN_COUNTRIES (linux/sandbox.sh, on the live exit)
+#   sudo linux/vpn_netns.sh allowed N CC [IP]   exit 0 only when country CC is one of VPN_COUNTRIES and IP isn't in BLOCKED_EXITS (linux/sandbox.sh, on the live exit)
 #   sudo linux/vpn_netns.sh signed_in N         prints yes when that namespace's mystvpn is signed in, no when not (linux/new_display.sh: a test
 #                                               of /root needs sudo, and some PCs' sudo allows only this script)
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
@@ -148,6 +148,13 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
 VPN_COUNTRIES="CA"
 allowed_cc() { [ -n "${1:-}" ] && grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }
+# Exit IPs never used, space-separated (owner, 2026-12-17: "VPN exit 174.95.3.110 the quebec one, please put this in blocked
+# ip addresses as in ones we will nto use"). For good, on every PC; not vpn_quality's list of unreliable ones, which is off
+# (BAD_SKIP). A connect that comes out on one goes on to the next place, a saved connection or a tunnel already up on one
+# is connected again, and linux/sandbox.sh starts no sandbox whose live exit is one (`check`, `allowed`).
+BLOCKED_EXITS="174.95.3.110"
+blocked() { [ -n "${1:-}" ] && tr ' ' '\n' <<< "$BLOCKED_EXITS" | grep -qxF -- "$1"; }
+exit_ip() { myst status 2>/dev/null | awk '/^Connected:/{c=$2} c == "yes" && /^IP address:/{print $3; exit}'; }   # (empty: not known)
 allowed_places() {   # stdin: lines "CC city"; stdout: those in VPN_COUNTRIES
     local cc rest
     while read -r cc rest; do allowed_cc "$cc" && printf '%s %s\n' "$cc" "$rest"; done
@@ -368,8 +375,9 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          fi
          if [ -z "${3:-}" ] && tunnel_up && reaches; then
              cc_now=$(exit_cc)
-             if [ -z "$cc_now" ] || allowed_cc "$cc_now"; then echo "$NS: connected, and it reaches out"; exit 0; fi
-             echo "$NS: connected in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES): connecting again there" >&2
+             if blocked "$(exit_ip)"; then echo "$NS: connected on an exit IP in BLOCKED_EXITS: connecting again on another" >&2
+             elif [ -z "$cc_now" ] || allowed_cc "$cc_now"; then echo "$NS: connected, and it reaches out"; exit 0
+             else echo "$NS: connected in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES): connecting again there" >&2; fi
          fi
          if [ -n "${3:-}" ]; then
               allowed_cc "$3" || { echo "$NS: $3 isn't one of VPN_COUNTRIES ($VPN_COUNTRIES, linux/vpn_netns.sh): not connected" >&2; exit 2; }
@@ -388,8 +396,8 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # (no exit IP is left out any more, neither another tunnel's nor one dropped after Google asked: owner, 2026-11-30,
          #  "i don't care if the scraper runners share ip address. you don't have to do avoid vpn". The avoid list had
          #  left :5 with no exit at 01:45: US washington's one IP refused 3 times while Mysterium answered 429 to the rest.
-         #  Only an exit that reached nothing in this connect is passed over, below)
-         taken=""
+         #  Only an exit that reached nothing in this connect is passed over, below, and the owner's BLOCKED_EXITS)
+         taken=$(tr ' ' '\n' <<< "$BLOCKED_EXITS")
          bad_skips=0
          best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0; ranked=""
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
@@ -426,7 +434,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                  unavailable=$(printf '%s\n%s' "$unavailable" "$pcc $pcity"); attempts=$((attempts - 1)); continue
              fi
              if [ -z "$ip" ] || grep -qxF "$ip" <<< "$taken"; then
-                 echo "$NS: $pcc $pcity: exit IP '${ip:-none}' was passed over in this connect (dead or unreliable), or missing${out:+ (mystvpn: $(tail -n1 <<< "$out" | cut -c1-160))}" >&2; ip=""; continue
+                 echo "$NS: $pcc $pcity: exit IP '${ip:-none}' was passed over in this connect (blocked, dead or unreliable), or missing${out:+ (mystvpn: $(tail -n1 <<< "$out" | cut -c1-160))}" >&2; ip=""; continue
              fi
              mark_wg
              if ! reaches; then
@@ -463,8 +471,9 @@ status) myst status || true
 check) tunnel_up || exit 1
        cc_now=$(exit_cc)   # (not known: passes; linux/sandbox.sh's `allowed` on the live exit still holds the start)
        [ -z "$cc_now" ] || allowed_cc "$cc_now" || { echo "$NS: its exit is in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES)" >&2; exit 1; }
+       ! blocked "$(exit_ip)" || { echo "$NS: its exit IP is in BLOCKED_EXITS" >&2; exit 1; }
        note_ip ;;
-allowed) allowed_cc "${3:-}" ;;
+allowed) if ! allowed_cc "${3:-}" || blocked "${4:-}"; then exit 1; fi ;;
 signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
 down) # (keep: a shift's end. Mysterium still holds the connection, so the next start's resume gets the same exit IP back
