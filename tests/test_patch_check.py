@@ -142,4 +142,44 @@ check("nobody at the keyboard: not counted as a try", all(not s["tries"] for s i
 os.remove(sess)
 check("no session running: no error, nothing counted", pc.session() is None and
       all(not s["tries"] for s in pc.run(late + pc.READ_MIN * 60 + 60).values()))
+
+# the service's loop, on a clock of its own
+is_("idle")
+for d in (d7, d8):
+    if os.path.exists(os.path.join(d, "logs", "alerts.jsonl")):
+        os.remove(os.path.join(d, "logs", "alerts.jsonl"))
+if os.path.exists(pc.STATE):
+    os.remove(pc.STATE)
+now = [T0]
+
+
+def nap(s):
+    now[0] += s
+
+
+pc.wait(0, nap, lambda: now[0])
+check("after a login with nothing new: one look and gone", now[0] == T0)
+pc.wait(30, nap, lambda: now[0])
+check("a game file changed to a version we know: gone after the 30 minutes", 1800 <= now[0] - T0 < 1900, now[0] - T0)
+kb = os.open(pc.KEYS, os.O_RDWR | os.O_NONBLOCK)
+github.clear()
+got, start = [], now[0]
+
+
+def nap2(s):
+    nap(s)
+    if now[0] - start == 600:   # (the launcher finishes 10 minutes after the first change; the alert comes with it)
+        game(7, NEW)
+        alert(d7, now[0], NEW)
+    k = keyed()
+    if k:
+        got.append(now[0] - start)
+        open(talk, "a").write(k)
+
+
+T_old, pc.time.time = pc.time.time, lambda: now[0]
+pc.wait(30, nap2, lambda: now[0])
+pc.time.time = T_old
+check("a new version while it waits: told once, 15 minutes after the alert, then gone",
+      len(got) == 1 and 1500 <= got[0] <= 1620 and now[0] - start < 2000, (got, now[0] - start))
 print("FAILURES:", bad)

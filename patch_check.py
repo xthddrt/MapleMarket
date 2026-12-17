@@ -2,14 +2,17 @@
 
 A game update can renumber the game's messages (2026-11-18, 11-24, 12-09). The displays then read shops from the screen,
 slower, and raise the alert "packet_numbers"; until now nothing more came of it until the owner asked a session.
-Every 5 minutes (mm-patch-check.timer) this looks for a game version that packet_numbers.py doesn't know, here or on
-GitHub, in the displays' alerts and in their game files. One message then goes to the session without the desktop app
-(linux/claude_session.sh, NAME-NA): it follows PATCH_UPDATE.md, pushes, and tells the owner. One PC with this is enough:
-the others take the new numbers from GitHub.
+One message goes to the session without the desktop app (linux/claude_session.sh, NAME-NA): it follows PATCH_UPDATE.md,
+pushes, and tells the owner. One PC with this is enough: the others take the new numbers from GitHub.
 
-    patch_check.py               one look (the timer's)
+It runs only when the launcher has replaced a display's game file, as it does after a maintenance with an update (owner,
+2026-12-17, of its first form, a look every 5 minutes: "you should only do it after a maintenance"): mm-patch-check.path
+waits for that and starts mm-patch-check.service, which stays until the session has the message, or at once has nothing to
+do (a version packet_numbers.py knows, here or on GitHub). Once after a login too: a reboot may have ended it halfway.
+
+    patch_check.py --wait        what the service runs
     patch_check.py --status      what it sees and what it has sent; sends nothing
-    patch_check.py --install     the timer, kept over a reboot;  --uninstall: gone
+    patch_check.py --install     the two units, kept over a reboot (again after a new display);  --uninstall: gone
 
 The message is typed into the session's keyboard (its "keys" pipe), so only while the session is idle: with a question on
 its screen, typed text could answer it. It counts as sent once it is in the conversation's file, else it's typed again at
@@ -34,6 +37,8 @@ READ_MIN = 15      # after the first alert: the new numbers are worked out from 
 SILENT_MIN = 90    # a new game file and no alert: no display got into the game since, so the sign-in may need a look
 OLD_DAYS = 3       # alerts older than this: not looked at
 TRIES = 3
+LOOK_S = 60        # between two looks while something waits to be told
+SETTLE_MIN = 30    # looks go on this long after a game file changed: the launcher may still be writing it
 UNIT = "mm-patch-check"
 
 
@@ -161,9 +166,9 @@ def message(key, e, mark):
     since = (f"shops are read from the screen since {time.strftime('%m-%d %H:%M', time.localtime(e['alert']))}"
              if e["alert"] else f"and no display got into the game in {SILENT_MIN} minutes since: look at the sign-in first")
     return (f"[{mark}: sent by patch_check.py on this PC, not typed by the owner] {what} (on {where}); {since}. "
-            "The owner asked on 2026-12-17 that this session then redoes the packet numbers by itself: follow "
-            "PATCH_UPDATE.md, run the tests it names, push to main, and tell the owner here in plain words what changed. "
-            "Restart no display without the owner's OK: each takes the new code at its next start. First see that no other "
+            "The owner's standing word (2026-12-17, PATCH_UPDATE.md): do all of it without asking. Follow PATCH_UPDATE.md from "
+            "its top: the new numbers, their test, push to main, restart this PC's displays with linux/patch_restart.sh and "
+            "watch them read by packets, then what else broke; tell the owner when it is done. First see that no other "
             "session (HOME-1-NA, HOME-2) is on it already.")
 
 
@@ -216,6 +221,21 @@ def run(now=None):
     return state
 
 
+def waiting(now, state):
+    """Versions still to be told."""
+    return [k for k in look(now) if not state.get(k, {}).get("done")]
+
+
+def wait(settle_min, sleep=time.sleep, clock=time.time):
+    """Looks until nothing waits to be told, and for settle_min at least."""
+    start = clock()
+    while True:
+        state = run(clock())
+        if not waiting(clock(), state) and clock() - start >= settle_min * 60:
+            return
+        sleep(LOOK_S)
+
+
 def status():
     for n, folder in displays().items():
         b = packet_numbers.game_build(game_file(folder) or "/nonexistent")
@@ -233,29 +253,33 @@ def status():
 
 def install(on):
     d = os.path.join(HOME, ".config", "systemd", "user")
-    files = [os.path.join(d, UNIT + x) for x in (".service", ".timer")]
+    files = {x: os.path.join(d, UNIT + x) for x in (".service", ".path")}
 
     def ctl(*a):
         return subprocess.run(["systemctl", "--user", *a], capture_output=True, text=True)
+    for x in (".timer", ".path", ".service"):   # (.timer: its first form, 2026-12-17 08:57)
+        ctl("disable", "--now", UNIT + x)
+        if os.path.exists(os.path.join(d, UNIT + x)):
+            os.remove(os.path.join(d, UNIT + x))
     if not on:
-        ctl("disable", "--now", UNIT + ".timer")
-        for f in files:
-            if os.path.exists(f):
-                os.remove(f)
         ctl("daemon-reload")
         print("the patch check is gone")
         return 0
     os.makedirs(d, exist_ok=True)
-    with open(files[0], "w", encoding="utf-8") as f:
-        f.write("[Unit]\nDescription=MapleMarket: a game update tells this PC's Claude session (patch_check.py)\n\n"
-                f"[Service]\nType=oneshot\nWorkingDirectory={ROOT}\nExecStart={ROOT}/.venv/bin/python patch_check.py\n"
-                "MemoryMax=400M\nTimeoutStartSec=180\n")
-    with open(files[1], "w", encoding="utf-8") as f:
-        f.write("[Unit]\nDescription=MapleMarket: the patch check every 5 minutes\n\n"
-                "[Timer]\nOnCalendar=*:2/5\n\n[Install]\nWantedBy=timers.target\n")
+    games = [g for g in map(game_file, displays().values()) if g]
+    with open(files[".service"], "w", encoding="utf-8") as f:
+        f.write("[Unit]\nDescription=MapleMarket: a game update tells this PC's Claude session (patch_check.py)\n"
+                "StartLimitIntervalSec=0\n\n"
+                f"[Service]\nType=exec\nWorkingDirectory={ROOT}\nExecStart={ROOT}/.venv/bin/python -u patch_check.py --wait\n"
+                "MemoryMax=400M\n\n[Install]\nWantedBy=default.target\n")
+    with open(files[".path"], "w", encoding="utf-8") as f:
+        f.write("[Unit]\nDescription=MapleMarket: waits for the launcher to replace a display's game file\n\n[Path]\n"
+                + "".join(f"PathChanged={g}\n" for g in games) + "\n[Install]\nWantedBy=default.target\n")
     ctl("daemon-reload")
-    r = ctl("enable", "--now", UNIT + ".timer")
-    print("the patch check runs every 5 minutes, kept over a reboot" if r.returncode == 0 else r.stderr.strip())
+    ctl("enable", UNIT + ".service")
+    r = ctl("enable", "--now", UNIT + ".path")
+    print(f"the patch check waits for a change of {len(games)} game files, kept over a reboot" if r.returncode == 0
+          else r.stderr.strip())
     return r.returncode
 
 
@@ -264,7 +288,7 @@ if __name__ == "__main__":
         sys.exit(install(sys.argv[1] == "--install"))
     elif sys.argv[1:] == ["--status"]:
         status()
-    elif sys.argv[1:]:
-        sys.exit(__doc__)
+    elif sys.argv[1:] == ["--wait"]:
+        wait(SETTLE_MIN if os.environ.get("TRIGGER_UNIT") else 0)   # (systemd names the .path that started it)
     else:
-        run()
+        sys.exit(__doc__)

@@ -33,7 +33,7 @@ for t in $(systemctl --user list-unit-files 'mm-buyer-report-*.timer' --no-legen
     if on "$t" && [ "$(unit "${t%.timer}.service" Result)" = success ]; then ok "$t"; else no "$t (linux/buyer_report_timers.sh N)"; fi
 done
 
-[ -z "$(unit mm-patch-check.timer FragmentPath)" ] || { on mm-patch-check.timer && ok "the patch check runs" || no "the patch check is off (patch_check.py --install)"; }
+[ -z "$(unit mm-patch-check.path FragmentPath)" ] || { on mm-patch-check.path && ok "the patch check waits for a game update" || no "the patch check is off (patch_check.py --install)"; }
 
 if [ -n "$(unit claude-session.service FragmentPath)" ]; then
     n=$(unit claude-session.service Environment | grep -oE 'MM_CLAUDE_NAME=[^ "]*' | cut -d= -f2)

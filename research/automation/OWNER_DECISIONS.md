@@ -3158,3 +3158,14 @@ this file behind the live code); each cites the commit that carries the owner's 
    linux-home-2 (mm-patch-check.timer): a game version packet_numbers.py doesn't know, here or on GitHub, is told once to
    HOME-2-NA, 15 minutes after the first display's alert (90 after the new game file when no display got in). The session
    then follows PATCH_UPDATE.md, pushes and tells the owner; no display is restarted for it without their OK.
+277. **The patch check runs only after a maintenance that replaced the game's file (2026-12-17 ~15:10 UTC, HOME-2-NA).** Owner, of
+   276's look every 5 minutes: "thats stupid right. you should only do it after a maintenance". The timer is gone: systemd
+   waits for a change of a display's MapleStory.exe (mm-patch-check.path) and only then starts the check, which ends once the
+   session has the message, or after 30 minutes when the version is one we know. One look after a login (a reboot halfway).
+278. **After a game update the session does everything without asking, the restarts too (2026-12-17 ~15:20 UTC, HOME-2-NA).**
+   Owner: "you said you don't restart displays. why not. after every patch everything goes back to OCR logic ... you should
+   directly just fix everything and when it looks good, restart with the packet data. then monitor to see its working fine
+   then done. and push and merge and save all the work ... automatic to the point where I don't need to prompt you at all".
+   PATCH_UPDATE.md's top: the order, and what else broke after the last two updates. linux/patch_restart.sh N restarts a
+   display onto the new numbers and watches it read by them: a scraper at once, a trader when its store closes by itself
+   (45 min at most), as the new numbers need the game closed.

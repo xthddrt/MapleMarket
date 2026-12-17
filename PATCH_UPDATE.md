@@ -5,8 +5,35 @@ the two updates done so far: 2026-11-18 (build `0x6AFD0604`) and 2026-11-24 (bui
 part is [client-server docs/guides/PATCH-UPDATE.md](https://github.com/xthddrt/client-server/blob/main/docs/guides/PATCH-UPDATE.md);
 the steps below say when to run it.
 
-Nothing here is urgent: the scraper keeps working through an update by reading the screen. Do it the same day so the
-faster packet path comes back, and before trusting anything client-server reports about the new build.
+**All of it without asking** (owner, 2026-12-17: "after every patch everything goes back to OCR logic ... you should directly
+just fix everything and when it looks good, restart with the packet data. then monitor to see its working fine then done. and
+push and merge and save all the work as you do this patch update process ... it should be automatic to the point where I don't
+need to prompt you at all"). One session does the numbers (linux-home-2's `NAME-NA`, told by `patch_check.py`); the rest is in
+its hands until it is done:
+
+1. Steps 1-4: the new numbers, checked on real shops, their test; pushed to main as soon as step 3 holds for the scrapers'
+   messages (the traders' rarer ones can follow in a second push).
+2. Step 5: its own PC's displays restarted and watched (`linux/patch_restart.sh N`); every other PC's session told that main
+   has the numbers.
+3. "What else broke" below, looked at on the first rooms, fixed, pushed.
+4. Steps 6-9 and the row in "Done so far". Then the owner told, in plain words: what changed, what is seen working, what not.
+
+Stop and ask only for what only the owner can do (a sign-in, a password), or before a change of their own rules or numbers.
+
+### What else broke, the last two times
+
+| Update | Broke | Fixed by | Look at it now |
+|---|---|---|---|
+| 12-09 | every sign drawn 6 px further right of its coins: yellow booths opened twice, clicks on nothing at the left edge | 566ced4, the coin-relative numbers in room_crawler.py | the same shop opened twice, "nothing opened" clicks in the first crawl logs; measure the slot icons against the coins |
+| 12-09 | the traders' learned room views 6 px off: fast buys missed and read the whole room | every old entry of their `room_views.json` moved by hand once | a room learned after the update against its old entry on a scraper: all moved by one amount = move the traders' old ones |
+| 12-09 | a star or bullet set's row in our own store not matched | e22bc01 | the traders' first store: every row matched |
+| 12-09 | the launcher shows UPDATE in PLAY's place; restarts in the middle of its download | 5acd0c8, 7286534 (done for good) | the download moving in the log |
+| 12-09 | a new kind of booth (Holiday permit, red) not found on screen; seen only 3 days later | 149058a, a coin template of its own | permits in the sign messages that no template knows |
+| 12-09 | 884 new items missing on a trader for 6 days | 34c56a0 (done for good: rebuilt by each runner) | `game_items` count the same on every display |
+| 12-09 | storage, NPC shop, our mesos: placed by their run only, checked hours later when first used | 12a202a, 89158d1 | the traders' first storage visit, NPC sale, buy and store put |
+| 11-24 | the set's start time: the old build ran past midnight | cd42367 | `from_ns` = the end of the last old-build session |
+
+Before trusting anything client-server reports about the new build, do its part too (step 8).
 
 ## 0. How an update shows
 
@@ -22,9 +49,9 @@ faster packet path comes back, and before trusting anything client-server report
 - MapleMarket's own proxy keeps **no** messages while the build is unknown, so everything below works on
   client-server's recording (`~/client-server/captures/sandbox-<display>-<time>.jsonl`), which records every byte.
 
-- **The PC's Claude hears of it by itself** (owner, 2026-12-17: "yes build it"): `patch_check.py` looks every 5 minutes for a
-  game version that `packet_numbers.py` doesn't know, here or on GitHub, and 15 minutes after the first alert types one
-  message into the session without the desktop app (`NAME-NA`, linux/claude_session.sh). On linux-home-2; one PC is enough,
+- **The PC's Claude hears of it by itself** (owner, 2026-12-17: "yes build it"): `patch_check.py` starts when the launcher has
+  replaced a display's game file (after a maintenance with an update, not in between) and, for a version that
+  `packet_numbers.py` doesn't know, here or on GitHub, types one message 15 minutes after the first alert into the session without the desktop app (`NAME-NA`, linux/claude_session.sh). On linux-home-2; one PC is enough,
   the others take the numbers from GitHub. `patch_check.py --install` / `--uninstall` / `--status`.
 
 ## 1. Two recordings
@@ -104,12 +131,14 @@ a test pins its Feed (`feed.numbers = packet_numbers.for_build(0x6AFD0604)`), as
 
 ## 5. Restart, and see the packet path come back
 
-The proxy and the runner load `packet_numbers.py` once, at start:
+The proxy and the runner load `packet_numbers.py` once, at start. For each display that is on, once main has the numbers:
 
-    .venv/bin/python tools/stop_runner.py
-    DISPLAY=:5 linux/sandbox.sh --stop
-    setsid nohup linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat \
-        > logs/run_own_display.out 2>&1 < /dev/null & disown
+    linux/patch_restart.sh N          # scrapers at once, one after the other; a trader when its store closes by itself
+    linux/patch_restart.sh N --check  # only the look: build known, messages kept, shops read from packets
+
+It stops the runner; the keeper starts it again, and `linux/pull_main.sh` pulls main and starts the sandbox anew. Exit 0: the
+display reads by the new numbers. Displays that rest take them at their next start. By hand, on a PC without keepers: stop the
+runner (tools/stop_runner.py), `linux/sandbox.sh --stop`, start it as always.
 
 - The new proxy recording starts with `{"kind": "build", ..., "known": true, "numbers": "<date>"}`
   (`captures/packets/proxy-<time>.jsonl`).

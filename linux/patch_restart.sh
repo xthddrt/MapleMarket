@@ -1,0 +1,65 @@
+#!/bin/bash
+# After a game update's new packet numbers are on main: a display's runner restarted onto them, and then watched until it
+# reads by them (owner, 2026-12-17: "you should directly just fix everything and when it looks good, restart with the packet
+# data. then monitor to see its working fine then done"). PATCH_UPDATE.md, step 5.
+#   linux/patch_restart.sh N          restart :N at the first good moment, then look for 15 minutes; exit 0: it reads by them
+#   linux/patch_restart.sh N --check  only the look
+# The new numbers need a new sandbox (linux/pull_main.sh stops it when packet_numbers.py changed), so the game closes too.
+# A scraper: at once. A trader (--orders-only): not in a trip, and while its store stands the moment the store closes by
+# itself (a relist comes within ~30 min); after 45 min at the next idle moment. Its keeper starts it again and pulls main.
+n=$1; co=$HOME/MapleMarket-$n; cd "$co" 2>/dev/null || { sed -n 5,6p "$0" >&2; exit 2; }
+say() { echo "$(date +%T) :$n $*"; }
+log() { ls -t logs/crawl_*.log | head -1; }
+trader() { pgrep -f "^[^ ]*python[^ ]* task_runner\.py --orders-only" | while read -r p; do [ "$(readlink "/proc/$p/cwd")" = "$co" ] && echo "$p"; done | grep -q .; }
+store() {   # "opened closed", in seconds
+    python3 - <<'P'
+import json, datetime
+def last(p, k):
+    try:
+        v = json.loads(open(p, "rb").read().splitlines()[-1])[k]
+    except (OSError, ValueError, KeyError, IndexError):
+        return 0
+    return int(v if isinstance(v, (int, float)) else datetime.datetime.fromisoformat(v).timestamp())
+print(last("logs/store_listed.jsonl", "opened_at"), last("logs/store_closed.jsonl", "closed_at"))
+P
+}
+idle() {   # nothing under way: waiting for orders, for the maintenance, and the log quiet for 5 s
+    local L s; L=$(log); s=$(stat -c %s "$L")
+    grep -vE "HTTPError|poll answered|our mesos|top speed|our store sold|X protocol|Xlib" "$L" | tail -n 1 |
+        grep -qE "waiting for buy orders|buy orders taken again|is now the (buyer|seller)|patrol: off|our store stands|while it lasts" || return 1
+    sleep 5; [ "$(stat -c %s "$L")" = "$s" ]
+}
+look() {   # what the runner reads by: the newest recording's build, and the crawl log
+    local P known unknown sd in
+    P=$(ls -t captures/packets/proxy-*.jsonl 2>/dev/null | grep -v decoded | head -1)
+    known=$(grep -a '"kind": "build"' "$P" 2>/dev/null | grep -av '"build": null' | tail -1 | grep -oE '"(build|known|numbers)": [^,}]*' | tr -d '"' | tr '\n' ' ')
+    unknown=$(grep -ac '"kind": "numbers_unknown"' "$P" 2>/dev/null); sd=$(grep -c "(server data)" "$(log)")
+    in=$(grep -ac '"kind": "message"' "$P" 2>/dev/null)   # (kept only on a connection whose numbers are known)
+    echo "${known:-no game connection yet} | messages kept: ${in:-0} | don't fit: ${unknown:-0} | shops read from packets: $sd | maps confirmed: $(grep -c "the server's map confirms" "$(log)")"
+    [[ "$known" == *"known: true"* ]] && [ "${unknown:-0}" = 0 ] && [ "${in:-0}" -gt 0 ] && { trader || [ "$sd" -ge 10 ]; }
+}
+if [ "$2" != --check ]; then
+    pgrep -f "keep_runner\.sh" | while read -r p; do readlink "/proc/$p/cwd"; done | grep -qx "$co" || { say "has no keeper: not touched"; exit 1; }
+    old=$(log)
+    if trader; then
+        end=$(( $(date +%s) + 2700 )); read -r o c <<<"$(store)"
+        [ "$o" -gt "$c" ] && say "its store stands: waiting until it closes by itself"
+        while :; do
+            read -r o c <<<"$(store)"
+            if [ "$o" -le "$c" ] || [ "$(date +%s)" -gt "$end" ]; then
+                { [ $(( $(date +%s) - c )) -lt 20 ] || idle; } && break   # (just closed, or nothing under way)
+            fi
+            [ "$(date +%s)" -gt $(( end + 1800 )) ] && { say "never idle in 75 min: not restarted"; exit 1; }
+            sleep 2
+        done
+    fi
+    say "stopping its runner (code $(git rev-parse --short HEAD))"
+    DISPLAY=:$n timeout 120 .venv/bin/python tools/stop_runner.py 2>&1 | tail -n 1
+    end=$(( $(date +%s) + 420 )); until [ "$(log)" != "$old" ] || [ "$(date +%s)" -gt "$end" ]; do sleep 3; done
+    [ "$(log)" != "$old" ] || { say "no new run in 7 min"; tail -n 3 "logs/keep_runner_$n.log"; exit 1; }
+    say "started again on $(git rev-parse --short HEAD)"
+fi
+end=$(( $(date +%s) + 900 )); [ "$2" = --check ] && end=0
+until r=$(look); ok=$?; [ $ok = 0 ] || [ "$(date +%s)" -gt "$end" ]; do sleep 15; done
+[ $ok = 0 ] && say "ok: $r" || say "NOT by the new numbers yet: $r; last line: $(tail -n 1 "$(log)" | cut -c1-120)"
+exit $ok
