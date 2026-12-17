@@ -29,10 +29,10 @@ app_open() {
         pgrep -f "^$HOME/.config/Claude/claude-code/.*/claude " >/dev/null
 }
 
-# "conversation model effort permission-mode" of the app's session of that name (the app's own list, read only), the newest
-# one not archived
+# "conversation model effort permission-mode" of the app's session of that name, or of its name without the app should the app
+# take that one over (the app's own list, read only), the newest one not archived
 which_session() {
-    python3 - "$NAME" <<'P'
+    python3 - "$NAME" "$RC_NAME" <<'P'
 import glob, json, os, sys
 best = None
 for f in glob.glob(os.path.expanduser("~/.config/Claude/claude-code-sessions/*/*/local_*.json")):
@@ -40,7 +40,7 @@ for f in glob.glob(os.path.expanduser("~/.config/Claude/claude-code-sessions/*/*
         d = json.load(open(f, encoding="utf-8"))
     except (OSError, ValueError):
         continue
-    if d.get("title") == sys.argv[1] and not d.get("isArchived") and d.get("cliSessionId"):
+    if d.get("title") in sys.argv[1:] and not d.get("isArchived") and d.get("cliSessionId"):
         best = max(best or (0,), (d.get("lastActivityAt") or os.path.getmtime(f) * 1000, d["cliSessionId"],
                                   d.get("model") or "-", d.get("effort") or "-", d.get("permissionMode") or "-"))
 if best is None:
@@ -53,8 +53,9 @@ child=""
 start_ours() {
     local id model effort mode; read -r id model effort mode <<<"$(which_session)"
     [ -n "$id" ] || return 1
-    # (--no-chrome: its first start asks about Claude in Chrome otherwise, on a screen nobody sees)
-    local cmd=("$CLAUDE" --resume "$id" --remote-control "$RC_NAME" --no-chrome)
+    # (--name: the conversation's own saved name, the app's, wins over --remote-control's without it: on 2026-12-17 it came up
+    #  as HOME-2. --no-chrome: its first start asks about Claude in Chrome otherwise, on a screen nobody sees)
+    local cmd=("$CLAUDE" --resume "$id" --name "$RC_NAME" --remote-control "$RC_NAME" --no-chrome)
     [ "$model" != - ] && cmd+=(--model "$model"); [ "$effort" != - ] && cmd+=(--effort "$effort")
     [ "$mode" != - ] && cmd+=(--permission-mode "$mode")
     mkdir -p "$RUN" && chmod 700 "$RUN"; [ -p "$RUN/keys" ] || mkfifo -m 600 "$RUN/keys"
