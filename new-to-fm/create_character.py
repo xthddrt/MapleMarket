@@ -166,7 +166,7 @@ def main():
             sr.click(hwnd, *at(TAKEN_OK))
             time.sleep(sr.human_s(0.5, 1.0))
             sr.click(hwnd, *at(NAME_BOX))
-            for _ in range(len(tries[i - 1]) + 2):
+            for _ in range(14):   # (all of the old name: 12 letters at most)
                 sr.press_key("backspace")
         time.sleep(sr.human_s(0.3, 0.8))
         store.type_text(name)
@@ -181,8 +181,11 @@ def main():
             print(f"  the are-you-sure box: '{name}' is free", flush=True)
             a.name = name
             break
-        if got is None:
-            sys.exit(f"STOPPED: after OK with '{name}', neither the are-you-sure box nor the name-taken one; nothing more pressed")
+        if got is None:   # a box of other words (Nexon's wording changes): taken as the name-taken one, its OK pressed,
+            # the name cleared, the next one typed (owner, 2026-12-16: "you got stuck at naming area. in this situation just
+            # click ok, delete all the old name and type a new name in"; until then a stop for a look, Mini-2 :9 at 18:31)
+            print(f"  after OK with '{name}' neither the are-you-sure box nor a name-taken one known: taken as name-taken",
+                  flush=True)
         print(f"  '{name}' is taken: the next name", flush=True)
     else:
         sys.exit(f"STOPPED: {len(tries)} names taken; OK not pressed")
