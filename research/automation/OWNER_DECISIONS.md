@@ -3068,7 +3068,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      - HOME-1 cleaned by hand the same night, 4.8 -> ~35 GB free: old central.db, the tape, research data files, the
        scans, Claude scratch, deploy tarballs, journal and apt caches.
 
-268. **The hold list's items live in storage, counted and valued apart (2026-12-17 ~05:00 UTC, HOME-1).** Owner: "i want
+268. **The hold list's items live in storage, counted and valued apart (2026-12-17 ~08:50 UTC, HOME-1).** Owner: "i want
      you to add logic for held items. where: 1. you always put them in the storage box after purchase or if they are just
      in inventory. you never take them out of the storage box. In the buyers tab under storage box, you show what item
      (Short name and count you have) so WG, IN, CS for the 3 items and the count. in the wealth part of buyer tab you have
