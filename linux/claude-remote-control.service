@@ -8,16 +8,18 @@
 # was in its PATH: copy it again, `systemctl --user daemon-reload && systemctl --user restart claude-remote-control`
 # (the restart ends the running session; a new one starts). MM_CLAUDE_NAME, in
 # ~/.config/systemd/user/claude-remote-control.service.d/name.conf, is the name the other sessions use (Mini-1-NA).
+# It starts once the network answers (linux/net_wait.sh, since 2026-12-17: linux-home-2's session came up before the Wi-Fi
+# after a reboot and nobody could reach it). A unit installed before: copied again the same way. All of a PC's start after a
+# reboot: linux/AFTER_REBOOT.md.
 [Unit]
 Description=Claude Code Remote Control in ~/MapleMarket (this PC's Claude, without the desktop app)
-After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=%h/MapleMarket
 Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=MM_CLAUDE_NAME=%H
-ExecStart=/bin/sh -c 'exec "$HOME/.local/bin/claude" remote-control --spawn same-dir --name "$MM_CLAUDE_NAME"'
+ExecStart=/bin/sh -c '"$HOME/MapleMarket/linux/net_wait.sh"; exec "$HOME/.local/bin/claude" remote-control --spawn same-dir --name "$MM_CLAUDE_NAME"'
 Restart=always
 RestartSec=30
 

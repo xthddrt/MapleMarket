@@ -484,7 +484,8 @@ checked against their published checksums, the same bytes for anyone anywhere).
 
 ## 8. Troubleshooting
 
-- **After a reboot or a power cut** nothing starts by itself (the keepers are `systemd-run` scopes, gone with the session).
+- **After a reboot or a power cut** a PC set up by `linux/AFTER_REBOOT.md` comes back by itself; `linux/after_reboot.sh` says
+  how it went. On any other nothing starts by itself (the keepers are `systemd-run` scopes, gone with the session).
   Log in to the desktop (each display is a window of that session), then start each display's keeper (4.7). Its X server,
   sandbox and VPN tunnel come back by themselves (the sandbox brings `mmN` up and connects it, on its last exit when it
   can); a new exit means a Google sign-in ("A new VPN exit" below).

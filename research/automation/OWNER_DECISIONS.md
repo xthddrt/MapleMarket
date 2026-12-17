@@ -3145,3 +3145,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    report timers are unit files now (linux/buyer_report_timers.sh N ...), not systemd-run's. For linux-home-2 alone:
    automatic login (/etc/gdm3/custom.conf), without which no display can start: they are windows of the desktop. After a
    power cut the PC must also turn itself on: a BIOS setting, by hand (not readable from Linux on the HP).
+275. **The way back after a reboot, for every PC (2026-12-17 ~14:50 UTC, HOME-2).** Owner, after linux-home-2's test restart
+   (the desktop and the displays came back by themselves; HOME-2-NA ran, but nobody could reach it): "this restart had issues.
+   mainly with the home-2-NA session disappearing ... fix it", then "push the proper framework to github so other home and
+   mini and work pc can reused it". Cause: it started 4 s before the Wi-Fi, and Remote Control tries once. Claude without the
+   app now starts once the network answers (linux/net_wait.sh, both services); linux/claude_session.sh also starts it again
+   when it is cut off for 90 s while idle. The steps for any PC: linux/AFTER_REBOOT.md; the check: linux/after_reboot.sh.
+   Nothing changes on another PC until its own Claude does the steps on the owner's word (automatic login above all).

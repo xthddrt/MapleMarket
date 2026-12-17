@@ -30,7 +30,7 @@ IDF=${MM_CLAUDE_ID_FILE:-$HOME/.config/claude-session/$RC_NAME.id}
 LOOK_S=3
 CUT_S=${MM_CLAUDE_CUT_S:-90}     # Remote Control gone this long: started again (twice as long after every start that didn't help,
                                  # up to 32 times: a sign-in that ran out isn't helped by starting)
-NET=${MM_CLAUDE_NET:-https://api.anthropic.com/}
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 say() { echo "$(date '+%F %T') $*"; }
 
 # "conversation model effort permission-mode" of the app's session of that name (the app's own list, read only), the newest
@@ -58,7 +58,7 @@ own_id() {   # its own conversation's id, made once
 }
 written() { compgen -G "$HOME/.claude/projects/*/$1.jsonl" >/dev/null; }   # (that conversation is on the disk)
 
-net_up() { curl -s -o /dev/null --max-time 8 "$NET"; }   # (any answer will do: the Wi-Fi, the name and the server are there)
+net_up() { "$HERE/net_wait.sh" --once; }
 reachable() {   # our Claude's Remote Control is connected (its own session file names the claude.ai session while it is), or
     #             it's busy: never stopped in the middle of a reply
     local c; c=$(pgrep -P "$child" | head -1); [ -n "$c" ] || return 0   # (ending: the loop sees to that)

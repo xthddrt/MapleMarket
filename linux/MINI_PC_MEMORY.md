@@ -91,8 +91,9 @@ browser pane, the Terminal panel, inline charts and side-session tools.
 
 From then on:
 - **After a reboot** nothing runs, neither the game displays nor this service, until the owner switches the monitor to
-  this Mini and logs in at the desktop (no auto-login, no linger on the Minis). Auto-login (`/etc/gdm3/custom.conf`) or
-  `sudo loginctl enable-linger $USER` (this service only, not the displays) are the owner's choice.
+  this Mini and logs in at the desktop, unless it is set up to come back by itself: `linux/AFTER_REBOOT.md` (automatic
+  login, the displays, this service; the owner's choice for each PC). `sudo loginctl enable-linger $USER` alone brings back
+  this service only, not the displays.
 - **Other PCs' sessions** address it by its new name (`Mini-2-NA`) from 3.4 on.
 - **Updates:** `~/.local/bin/claude update` (the copy doesn't follow the app's updates).
 - **A new name:** edit `name.conf`, then `systemctl --user daemon-reload && systemctl --user restart
