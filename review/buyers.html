@@ -195,7 +195,7 @@ function windows() {
 function render() {
   if (!data) return;
   const H = data.hours ?? hours, W = WINDOWS.find(w => w[0] === H)?.[1] || `${H} h`;   // (the window the data is for)
-  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 5 min`;
+  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 1 min`;
   $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
     const h = a.holdings;
     // (green: takes buy orders; amber: up but not taking them, e.g. shop sell only mode; red: down)
@@ -336,26 +336,37 @@ function tradeTable(rows, head, body, W, empty) {
     const c = th.dataset.k; sortBy = [c, c === sortBy[0] ? -sortBy[1] : (c === "t" || c === "profit" ? -1 : 1)]; trades(W); });
   // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
   //  click the item on the trades row and see the sales history for it")
-  $(body).innerHTML = rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
+  fill($(body), rows.map((r, i) => `<tr class="click" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>
     <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict, outcome(r))}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
-    || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">${empty}</td></tr>`;
+    || `<tr><td class="l muted" colspan="${TRADE_COLS.length}">${empty}</td></tr>`);
   $(body).querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; openRow = openRow === r.id ? null : r.id; trades(W); flipsTable(W); });
   const open = rows.find(r => r.id === openRow);
   if (open) drawChart(open);
 }
 
-const charts = {};
+const charts = {}, CHART_MS = 5 * 60 * 1000;
+const drawn = (el, id) => el.dataset.id === id && Date.now() - el.dataset.at < CHART_MS;
+// A table's new rows around its open chart, which stays where it is: a frame taken out of the page, or moved in it, loads again
+function fill(body, html) {
+  const kept = body.querySelector("#chart-open"), t = document.createElement("tbody");
+  t.innerHTML = html;
+  const spot = t.querySelector("#chart-open");
+  if (!kept || !spot || !drawn(kept, openRow)) { body.innerHTML = html; return; }
+  const rows = [...t.children], at = rows.indexOf(spot.closest("tr")), row = kept.closest("tr");
+  [...body.childNodes].forEach(n => n !== row && n.remove());
+  row.before(...rows.slice(0, at)); row.after(...rows.slice(at + 1));
+}
 async function drawChart(r) {
   const el = $("chart-open"), id = r.id;
-  if (!el) return;
+  if (!el || drawn(el, id)) return;
   let c = charts[id];
   if (!c) {
     try { c = charts[id] = await (await fetch(`/api/buyers/chart?${r.url}`)).json(); }
     catch (e) { el.innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`; return; }
   }
-  if (!$("chart-open") || openRow !== id) return;
+  if (!$("chart-open") || openRow !== id || drawn(el, id)) return;
   if (c.error) { el.innerHTML = `<span class="err">${esc(c.error)}</span>`; return; }
   const sh = c.shots || {}, src = n => `/api/buyers/shot?machine=${encodeURIComponent(sh.machine)}&name=${encodeURIComponent(n)}`;
   const missed = r.order != null && !["bought", "bought_part", "waiting", "on_trip"].includes(r.verdict);
@@ -371,6 +382,7 @@ async function drawChart(r) {
   const [tab, key] = c.chart;
   el.innerHTML = `${copy}${c.note ? `<div class="muted">${esc(c.note)}</div>` : ""}<iframe class="embed" title="${esc(c.name || r.name)}: 7 days"
     src="/${tab}?embed=1#key=${encodeURIComponent(key)}"></iframe>${shots}`;
+  el.dataset.id = id; el.dataset.at = Date.now();
 }
 
 // (Realized profit's rows open the same chart as a trade's: the sold item's 7 days, an equipment copy's variant by its
@@ -380,10 +392,10 @@ const cutText = x => x.cuts == null || x.cut_pct == null ? "—" : `${x.cut_pct.
 
 function flipsTable(W) {
   const f = data.flips, fid = x => `f${x.sold_at}|${x.item_id}|${x.account}|${x.serial || ""}`;
-  $("flips").innerHTML = f.map((x, i) => `<tr class="click" data-i="${i}"><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
+  fill($("flips"), f.map((x, i) => `<tr class="click" data-i="${i}"><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td${x.cuts ? "" : ` class="muted"`}>${cutText(x)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>` +
     (openRow === fid(x) ? `<tr><td colspan="10" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("") +
-    (f.length ? `<tr><td class="l" colspan="8"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="10">No sales matched to our buys in the last ${W}.</td></tr>`);
+    (f.length ? `<tr><td class="l" colspan="8"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="10">No sales matched to our buys in the last ${W}.</td></tr>`));
   $("flips").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => {
     const x = f[+tr.dataset.i];
     openRow = openRow === fid(x) ? null : fid(x);
@@ -425,13 +437,14 @@ $("again").onclick = load;
 //  related to the buyer status, then maybe we can shorten the update from 5min to 2min"; a load costs the server ~0.6 s).
 //  Every 1 min since 2026-12-12, the buyer PCs' reports sent at once when a sale or buy is logged (owner: "can you look
 //  at realized trades ... have that update in a faster way", then "do both except the reload buyer tab every 1min")
-//  Every 5 min again since 2026-12-17: each refresh loads an open chart anew (owner: "while i have a chart open it
-//  occasionally refreshes ... slow it down", "make it every 5min")
-const REFRESH_MS = 5 * 60 * 1000;
+//  An open chart isn't part of it: it stays as it is while the tables change around it, and is drawn anew every 5 min
+//  (fill, CHART_MS; owner, 2026-12-17: "while i have a chart open it occasionally refreshes ... slow it down", "the tab
+//  itself should be fast. like realized sales, trades, no-orders")
+const REFRESH_MS = 60 * 1000;
 load();
 setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && Date.now() - fetchedAt > REFRESH_MS && load());
-setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 5 min`), 30000);
+setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 1 min`), 30000);
 </script>
 </body>
 </html>
