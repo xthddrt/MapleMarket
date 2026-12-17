@@ -168,8 +168,12 @@ try:
                        (got, list(made)), (True, [])))
         os.remove(os.path.join(r, "logs", "had_character"))
         na.NEW_ACCOUNT_AFTER_S = 3600.0
-        got = run(["character", "connecting", "character", "game"])
-        checks.append(("login: before the wait is up, nothing (and in the game: had_character written)",
+        got = run(["character", "game"])
+        checks.append(("login: a display that never had one: its character made at once, no Select a character first "
+                       "(owner, 2026-12-16), however long NEW_ACCOUNT_AFTER_S", (got, list(made)), ("restarted", [1])))
+        made.clear()
+        got = run(["connecting", "game"])
+        checks.append(("login: in the game without character select: nothing made, had_character written",
                        (got, list(made), has(r, "logs", "had_character")), (True, [], True)))
     finally:
         (sr.grab, sr.click, login.words, login.in_game, login._forget_place, login.time.sleep, login._at_login_server,

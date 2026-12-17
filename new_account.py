@@ -3,9 +3,10 @@ Market itself (new-to-fm/new_to_fm.py --from create), then goes on scraping (own
 code, can you automatically point it to new to fm logic if it doesn't see a character created? so i can just say run
 scraper and it gets it done end to end").
 
-When (login._login_try, at character select): Select a character has been clicked for NEW_ACCOUNT_AFTER_S with nothing
-happening (an account with a character goes in at the first click: "Connecting to server"), and this display has never
-had a character: none of its crawl logs read a room ("Done: "), it was never in the game since this file came
+When (login._login_try, at character select): at once, no Select a character clicked first (owner, 2026-12-16: "there is
+no character so why does it keep clicking select character. it should directly click new character create"; until then
+Select a character was clicked for NEW_ACCOUNT_AFTER_S with nothing happening first), when this display has never had a
+character: none of its crawl logs read a room ("Done: "), it was never in the game since this file came
 (logs/had_character, written at every login that gets in), and no new_to_fm reached the FM here (logs/new_to_fm.done).
 
 Once only: a run that started and didn't reach the FM (logs/new_to_fm.started, no .done) is never started again by

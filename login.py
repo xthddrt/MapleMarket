@@ -664,16 +664,13 @@ def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
             if char_at is None:
                 char_at = time.time()
                 deadline = max(deadline, char_at + new_account_after_s() + 15)
-            elif time.time() - char_at >= new_account_after_s():
-                # (Select a character unanswered: an account with no character yet. Its character made and walked to
-                #  the FM here, once, then the runner's next turn; owner, 2026-12-12: "automatically point it to new to
-                #  fm logic if it doesn't see a character created ... so i can just say run scraper and it gets it done
-                #  end to end")
-                import new_account
-                if new_account.wanted():
-                    new_account.make(log)
-                    raise GameRestarted("a new character was made and walked to the Free Market (new_account.py)")
-                char_at = time.time()   # (this display has had one: Select a character again, as before)
+            import new_account
+            if new_account.wanted():
+                # (this display never had a character: Create a character at once, no Select a character first; owner,
+                #  2026-12-16: "there is no character so why does it keep clicking select character. it should directly
+                #  click new character create"; until then 45 s of Select a character unanswered, Mini-2 :9)
+                new_account.make(log)
+                raise GameRestarted("a new character was made and walked to the Free Market (new_account.py)")
             w = find(ws, lambda t: t.startswith("select"), right_of=700)
             if may_click(now):
                 sr.click(hwnd, w[1], w[2] + 8)   # the sign's middle ("Select a / character")
