@@ -71,10 +71,19 @@ def open_recording(path):
 
 
 # The lines worth parsing: the proxy's own records, and the messages read here in any build's numbers.
-LINE_KEYS = (b'"login_server"', b'"build"', b'"numbers_unknown"') + tuple(sorted(
-    {f'"0x{n:x}"'.encode() for s in packet_numbers.SETS for side in ("server", "client") for n in s[side].values()}))
-_MSG_NAMES = {s["name"]: ({n: k for k, n in s["server"].items()}, {n: k for k, n in s["client"].items()})
-          for s in packet_numbers.SETS}   # (per set: number -> name, the server's and the client's)
+LINE_KEYS, _MSG_NAMES = (), {}   # (_MSG_NAMES: per set, number -> name, the server's and the client's)
+
+
+def _name_tables():
+    """LINE_KEYS and _MSG_NAMES from packet_numbers.SETS: at import, and when a running display took new numbers."""
+    global LINE_KEYS, _MSG_NAMES
+    LINE_KEYS = (b'"login_server"', b'"build"', b'"numbers_unknown"') + tuple(sorted(
+        {f'"0x{n:x}"'.encode() for s in packet_numbers.SETS for side in ("server", "client") for n in s[side].values()}))
+    _MSG_NAMES = {s["name"]: ({n: k for k, n in s["server"].items()}, {n: k for k, n in s["client"].items()})
+                  for s in packet_numbers.SETS}
+
+
+_name_tables()
 
 
 class Unknown(Exception):
@@ -901,6 +910,8 @@ class Feed:
             return False
         if self.unknown_at is not None:
             self.poll()   # (the readers poll only when fresh: a set field of known numbers may have come since)
+            if self is FEED and not self.numbers_ok():
+                packet_numbers.follow(lambda: not self.numbers_ok())   # (a buyer/seller between two orders too)
         return self.numbers_ok()
 
     def numbers_ok(self):
@@ -942,6 +953,8 @@ class Feed:
             self.login_at = max(r["time_ns"], self.login_at or 0)
             return
         if kind == "build":
+            packet_numbers.refresh()   # (the proxy may have taken new numbers while we run)
+            _name_tables()
             known = r.get("known") and r.get("numbers") in _MSG_NAMES
             self.numbers = next(s for s in packet_numbers.SETS if s["name"] == r["numbers"]) if known else None
             # (no build at all: the game's file wasn't there or was being written, the launcher's connection while it
@@ -1241,6 +1254,7 @@ def start(log=print):
                   "finds the new numbers, packet_numbers.py takes them"
             log(f"  {why}")
             alerts.record("packet_numbers", why)
+            packet_numbers.follow(lambda: not feed.numbers_ok())   # (GitHub's numbers, once it has them: no restart)
             FEED = feed   # (kept: its readers say "not known" until a set field of known numbers comes)
             return None
     except OSError as e:

@@ -16,6 +16,18 @@ rules so other sessions and claude will do that too".
 - Never run `tests/*_live.py` while that display's runner is up (one killed the live game on 2026-11-23), and never run
   tests from a runner's own checkout (`~/MapleMarket-<N>`).
 
+## After a game update: one session leads
+
+Owner, 2026-12-17: "im a little concerned when you have multiple claude sessions all working on the same thing or some mini
+sessions just not updating ocr to packet at all. it should be coordinately and then rolled out in a simple well planned way".
+
+- linux-home-2's HOME-2-NA leads every game update for all PCs, by the plan at the top of PATCH_UPDATE.md: scrapers first,
+  then buyers/sellers. Any other session: don't work out packet numbers, don't change the packet code, don't restart displays
+  for the update and don't tell other PCs to, unless the owner asks you in your own chat.
+- Displays reading shops from the screen after an update are expected. Once the lead has pushed the numbers, running
+  displays take them from GitHub by themselves, without a restart.
+- Something else broken by the update: one message to HOME-2-NA (which display, what, since when). Is it offline: tell the owner.
+
 ## Analysis: the data libraries are in .venv
 
 Owner, 2026-12-10: "i want the project to buy default have matplotlib python pandas, numpy and the key 2 3 statistics

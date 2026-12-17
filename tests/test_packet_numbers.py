@@ -62,6 +62,8 @@ def setfield(num, room, t):
 
 saved = (ps._setting, ps.alerts.record, ps.FEED)
 alerted, logged = [], []
+follow, followed = pn.follow, []
+pn.follow = lambda unknown, log=print: followed.append(unknown())   # (GitHub isn't asked here: tests/test_numbers_live.py)
 try:
     ps._setting = lambda key, default: tmp if key == "packet_capture_dir" else default
     ps.alerts.record = lambda kind, msg: alerted.append(kind)
@@ -72,6 +74,8 @@ try:
     checks += [
         ("an unknown build: start() reads the screen, says why, raises the alert",
          (got, "0x12345678" in " ".join(logged), list(alerted)), (None, True, ["packet_numbers"])),
+        ("... and looks for the new numbers on GitHub, from fresh() on its own too (a buyer/seller between orders)",
+         (followed[:1], (ps.FEED.fresh(), len(followed))), ([True], (False, 2))),
         ("... and the login with no map isn't taken for a cut connection", ps.back_at_login(), None),
         ("... nor are rooms or the login screens known", (ps.room_shops(), ps.at_login_server(), ps.map_now()),
          (None, None, None)),
@@ -100,6 +104,7 @@ try:
                    (got is not None, len(alerted) - before, ps.FEED.numbers_ok()), (True, 0, True)))
 finally:
     ps._setting, ps.alerts.record, ps.FEED = saved
+    pn.follow = follow
 
 # -- an old recording (no build records) is read with the numbers of its time
 old = ps.Feed("/nonexistent")

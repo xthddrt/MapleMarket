@@ -18,12 +18,29 @@ where the fields MapleMarket reads by offset are ("layout"); packet_shop's item 
 client's order and refuse a list that doesn't end exactly, or that has two slots of one item with one serial. Before
 adding a set, run tools/check_shop_layout.py on a recording of the new build: it checks every shop list, sign and leave
 in it with that set's layout and says what doesn't fit.
+
+A running display takes new numbers without a restart (owner, 2026-12-17, after that day's update, when every PC's displays
+were restarted by its own Claude session and the last one read by packets an hour after the numbers were on main: "it should
+be coordinately and then rolled out in a simple well planned way"). While its game's build isn't known, its runner looks at
+GitHub's packet_numbers.py once a minute (follow) and writes it to NEW; the proxy looks at the files every 20 s (refresh)
+and reads the open connection by the new set, so packets are back from the next room on: no new sign-in, no store closed. A
+build in SCRAPERS_ONLY isn't known to a buyer/seller yet. tools/patch_rollout.py tries numbers on one display first.
 """
+import fcntl
 import os
 import struct
+import subprocess
 import json
+import threading
+import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+NEW = os.path.join(ROOT, "logs", "packet_numbers_new.py")   # (newer than this checkout's own file: used in its place)
+CODE = 1           # what this code can read: a set with "code" above it needs the new code too, so a restart (an update that
+#                    moved fields inside a message, as 2026-11-18's did); until then the display reads from the screen
+FOLLOW_S = 60      # between two looks at GitHub while the game's build isn't known
+# Builds whose numbers only scrapers take so far (PATCH_UPDATE.md: the scrapers' messages are checked first, the traders' after)
+SCRAPERS_ONLY = ()
 
 # Where packet_shop reads a player's ids (checked on every recording 2026-11-15..18, tools/check_shop_layout.py): the
 # player entering (0x229 / 0x22d) has the ACCOUNT number at 2 and the character id at 6; the player leaving (0x22a /
@@ -128,9 +145,146 @@ SETS = [
 ]
 
 
+def trader():
+    """This checkout's display buys and sells (home_line.py's rule: money_account set, not scrape_only)."""
+    try:
+        with open(os.path.join(ROOT, "config.local.json"), encoding="utf-8") as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return bool(c.get("money_account")) and not c.get("scrape_only")
+
+
 def for_build(build):
-    """The set of a game build (its PE stamp), else None (a build not checked: its numbers aren't known)."""
-    return next((s for s in SETS if build in s["builds"]), None)
+    """The set of a game build (its PE stamp), else None (a build not checked: its numbers aren't known; or not yet for a
+    buyer/seller, SCRAPERS_ONLY; or a set that needs newer code)."""
+    s = next((s for s in SETS if build in s["builds"]), None)
+    if s is None or s.get("code", 1) > CODE or (build in SCRAPERS_ONLY and trader()):
+        return None
+    return s
+
+
+def read(text):
+    """(SETS, SCRAPERS_ONLY) of a packet_numbers.py's text; an exception when it isn't one."""
+    ns = {"__name__": "packet_numbers_read", "__file__": os.path.abspath(__file__)}
+    exec(compile(text, "packet_numbers.py", "exec"), ns)
+    for s in ns["SETS"]:
+        missing = [k for k in ("set_field", "shop_header", "shop_item_list", "opcode_table") if k not in s["server"]]
+        if missing or not {"name", "builds", "from_ns", "client", "client_table_base", "layout"} <= set(s):
+            raise ValueError(f"set {s.get('name')}: {missing or 'a field'} missing")
+    if not ns["SETS"]:
+        raise ValueError("no sets")
+    return ns["SETS"], tuple(ns.get("SCRAPERS_ONLY", ()))
+
+
+def _source():
+    """(path, its time) of the numbers to use: NEW when it was written after this checkout's own file last changed."""
+    own = os.path.abspath(__file__)
+    try:
+        at = os.stat(own).st_mtime_ns
+    except OSError:
+        at = 0
+    try:
+        new = os.stat(NEW).st_mtime_ns
+    except OSError:
+        return own, at
+    return (NEW, new) if new > at else (own, at)
+
+
+_used = (os.path.abspath(__file__), None)
+
+
+def refresh():
+    """The numbers read again when their file changed (a pull, or NEW). True when they are others than before. A file that
+    doesn't read leaves them as they are."""
+    global _used, SCRAPERS_ONLY
+    src = _source()
+    if src == _used:
+        return False
+    _used = src
+    try:
+        with open(src[0], encoding="utf-8") as f:
+            sets, only = read(f.read())
+    except Exception:   # (never ends the proxy or the runner: it goes on with what it has)
+        return False
+    if sets == SETS and only == SCRAPERS_ONLY:
+        return False
+    SETS[:], SCRAPERS_ONLY = sets, only
+    return True
+
+
+def put_new(text, path=None):
+    """Numbers for a running display, written in one go (its NEW, or another checkout's)."""
+    read(text)
+    path = path or NEW
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def from_github():
+    """The text of GitHub's packet_numbers.py, or None (not reached). linux/pull_main.sh's lock: one fetch at a time a PC."""
+    def git(*a):
+        return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    try:
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+        with open(os.path.join(common, "mm-pull.lock"), "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return None   # (another checkout is at it: the next look)
+            if git("fetch", "-q", "origin", "main").returncode:
+                return None
+            r = git("show", "FETCH_HEAD:packet_numbers.py")
+        return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+TRIAL = "# a trial: tools/patch_rollout.py try\n"   # (NEW's first line then: GitHub's numbers don't take its place)
+_following = None
+
+
+def on_trial():
+    try:
+        with open(NEW, encoding="utf-8") as f:
+            return f.readline() == TRIAL and _source()[0] == NEW
+    except OSError:
+        return False
+
+
+def newer(text):
+    """GitHub's text has numbers for the game's version on this PC, and they are others than ours."""
+    sets, only = read(text)
+    build = game_build()
+    return any(build in s["builds"] for s in sets) and (sets, only) != (SETS, SCRAPERS_ONLY)
+
+
+def follow(unknown, log=print):
+    """While unknown() holds (the game's build isn't known, or its messages don't fit its numbers): GitHub's numbers looked at
+    every FOLLOW_S in the background and, when they are others than ours, written to NEW for the proxy. One such watch a runner."""
+    global _following
+    if _following is not None and _following.is_alive():
+        return _following
+
+    def watch():
+        while unknown():
+            try:
+                text = None if on_trial() else from_github()
+                if text and newer(text):
+                    put_new(text)
+                    refresh()
+                    log("  packet numbers: this version's taken from GitHub, without a restart: "
+                        + ("packets are read again from the next room on" if for_build(game_build()) else
+                           "not yet for this display (scrapers first, or newer code needed)"))
+            except Exception as e:   # (a main that doesn't read: the next look)
+                log(f"  packet numbers: GitHub's don't read ({e!r})")
+            time.sleep(FOLLOW_S)
+    _following = threading.Thread(target=watch, daemon=True, name="packet numbers")
+    _following.start()
+    return _following
 
 
 def for_time(time_ns):
@@ -164,3 +318,7 @@ def game_build(path=None):
         return struct.unpack_from("<I", head, pe + 8)[0]
     except (OSError, struct.error):
         return None
+
+
+if __name__ == "packet_numbers":   # (not when read() runs a file's text)
+    refresh()

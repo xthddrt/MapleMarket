@@ -3,7 +3,8 @@
 A game update can renumber the game's messages (2026-11-18, 11-24, 12-09). The displays then read shops from the screen,
 slower, and raise the alert "packet_numbers"; until now nothing more came of it until the owner asked a session.
 One message goes to the session without the desktop app (linux/claude_session.sh, NAME-NA): it follows PATCH_UPDATE.md,
-pushes, and tells the owner. One PC with this is enough: the others take the new numbers from GitHub.
+pushes, and tells the owner. One PC with this is enough, the one that leads: the others' displays take the new numbers from
+GitHub while they run (packet_numbers.follow).
 
 It runs only when the launcher has replaced a display's game file, as it does after a maintenance with an update (owner,
 2026-12-17, of its first form, a look every 5 minutes: "you should only do it after a maintenance"): mm-patch-check.path
@@ -167,9 +168,9 @@ def message(key, e, mark):
              if e["alert"] else f"and no display got into the game in {SILENT_MIN} minutes since: look at the sign-in first")
     return (f"[{mark}: sent by patch_check.py on this PC, not typed by the owner] {what} (on {where}); {since}. "
             "The owner's standing word (2026-12-17, PATCH_UPDATE.md): do all of it without asking. Follow PATCH_UPDATE.md from "
-            "its top: the new numbers, their test, push to main, restart this PC's displays with linux/patch_restart.sh and "
-            "watch them read by packets, then what else broke; tell the owner when it is done. First see that no other "
-            "session (HOME-1-NA, HOME-2) is on it already.")
+            "its top, you lead it for every PC: the scrapers' numbers, tried on one scraper here (tools/patch_rollout.py try, check), "
+            "pushed; every PC's scrapers take them by themselves (fleet shows it); then the buyers/sellers the same way; then "
+            "what else broke; tell the owner when it is done. The other sessions leave it to you (CLAUDE.md).")
 
 
 def run(now=None):

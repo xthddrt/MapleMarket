@@ -3189,3 +3189,18 @@ this file behind the live code); each cites the commit that carries the owner's 
      discount 30min from 8% to 10%". pricing.CUT_MOST 8% -> 10% (undoes 266), CUT_FAIR stays 400,000: each 30-min cut 10% x
      400k / (blend + 400k): 8% at 100,000, 4.4% at 500,000, 2.9% at 1,000,000, 0.7% at 5,000,000. NX still never under its
      palette floor. Only our stores use it (store.py): PCs take it at their runner restart; nothing on the server reads it.
+283. **A game update has one lead, and running displays take the new numbers by themselves (2026-12-17 ~20:00 UTC, HOME-2-NA).**
+   Owner: "each pc just did its own thing. but it should be more you get scraper logic to packet protocol working and you get
+   trader logic to packet protocol working and it runs. im a little concerned when you have multiple claude sessions all working
+   on the same thing or some mini sessions just not updating ocr to packet at all. it should be coordinately and then rolled out
+   in a simple well planned way ... review the patch update logic and see what you can do to improve it".
+   - That day the numbers were on main at 11:48 CST and the last display read by packets at 12:49: each PC's session had to
+     restart its own displays; about half changed over only because the noon shift turn started them anew.
+   - Now: HOME-2-NA leads for all PCs (CLAUDE.md, PATCH_UPDATE.md's plan): scrapers first, tried on one display before they are
+     pushed, then every scraper, then buyers/sellers (packet_numbers.SCRAPERS_ONLY until theirs were seen working).
+   - A display whose game's version isn't known looks at GitHub once a minute and goes on by packets from its next room, its
+     game, sign-in and store left alone (packet_numbers.follow, refresh; packet_proxy.py renumbers the open connection). New
+     numbers alone no longer close a game at a runner's start either (linux/pull_main.sh).
+   - tools/patch_rollout.py: try, check, fleet. Tested on made-up traffic (tests/test_numbers_live.py) and on two recorded game
+     connections of that day (:7 and :11), every message as the displays' own proxy had read it; not yet on a live update.
+   - A fix in other code still needs a restart: at each display's next start, or at once on the owner's word.

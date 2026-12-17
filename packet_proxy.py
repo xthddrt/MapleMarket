@@ -50,6 +50,7 @@ OUT_DIR = os.path.join(ROOT, "captures", "packets")
 RECORD_ALL = os.path.join(OUT_DIR, "RECORD_ALL")
 MARK = 0x4D4D            # the proxy's own connections: not redirected back here (linux/packet_redirect.sh)
 SO_ORIGINAL_DST = 80
+LOOK_S = 20               # between two looks at packet_numbers' file, for an open connection (an update's new numbers)
 UNREAD_AFTER = 400       # a channel connection's first set field comes within ~160 messages (2026-11-17/18)
 RECV_MASK = 0xFFFE
 SEND_MASK = 0x00DF
@@ -196,6 +197,17 @@ class ClientSide:
     def __init__(self, server, base=0xC7):
         self.server, self.buf, self.pending, self.iv, self.table, self.dead = server, bytearray(), [], None, None, False
         self.base = base   # (client opcodes from here on go out renamed by the connection's table)
+        self.table_body = None
+
+    def take_table(self, body):
+        self.table_body, self.table = body, opcode_table(body, self.base) or self.table
+
+    def rebase(self, base):
+        """Other numbers from here on (Numbers midway): the table read again when its first opcode is another."""
+        if base != self.base:
+            self.base, self.table = base, None
+            if self.table_body is not None:
+                self.take_table(self.table_body)
 
     def feed(self, data):
         if self.dead or self.server.dead and self.server.handshake is None:
@@ -242,8 +254,10 @@ class Numbers:
     keeps(op) for the server's messages, client_keeps for the client's, and saw(op) the safety net: the reason, once,
     when UNREAD_AFTER messages brought no set field of these numbers."""
 
-    def __init__(self, nums):
-        self.nums, self.seen, self.told = nums, 0, False
+    def __init__(self, nums, midway=False):
+        # (midway: taken while the connection was open, in some room: its next set field comes with the next room, so a
+        #  long wait for one says nothing; wrong numbers bring none, and packet_shop goes on reading the screen)
+        self.nums, self.seen, self.told = nums, 0, midway
         s = nums["server"] if nums else {}
         self.keep = set(s.values()) - {s["opcode_table"]} if nums else set()
         self.table_msg, self.set_field = s.get("opcode_table", 0x32), s.get("set_field")   # (0x32 in every build so far:
@@ -291,7 +305,14 @@ class Recording:
 
 
 async def serve(port, until_gone, log):
-    rec, count, told_builds = Recording(), 0, set()
+    rec, count, told_builds, open_now = Recording(), 0, set(), {}
+
+    def new_numbers():
+        """packet_numbers' file changed: every open connection goes on with the new ones, without a new sign-in."""
+        if packet_numbers.refresh():
+            for renumber in list(open_now.values()):
+                renumber()
+
     log(f"packet_proxy: listening on 127.0.0.1:{port}, recording to {rec.path}")
     try:
         import cryptography  # noqa: F401
@@ -318,6 +339,7 @@ async def serve(port, until_gone, log):
             writer.close()
             return
         log(f"packet_proxy: connection {conn} to {host}:{dport}")
+        new_numbers()
         build = packet_numbers.game_build()
         nums = packet_numbers.for_build(build)
         rec.build(conn, build, nums)
@@ -335,7 +357,19 @@ async def serve(port, until_gone, log):
             log(f"packet_proxy: connection {conn}: {RECORD_ALL} is there: every message recorded")
         side, told = ServerSide(), False
         client = ClientSide(side, numbers.base)
-        client.dead = not client_side or (nums is None and not every)
+        client.dead = not client_side   # (read for an unknown build too, kept nowhere: its numbers may come midway)
+
+        def renumber():
+            nonlocal numbers
+            nums = packet_numbers.for_build(build)
+            if nums == numbers.nums:
+                return
+            numbers = Numbers(nums, midway=True)
+            client.rebase(numbers.base)
+            rec.build(conn, build, nums)
+            log(f"packet_proxy: connection {conn}: from here on with the numbers of {nums['name'] if nums else 'no build'} "
+                f"(build {build:#x})" if build else f"packet_proxy: connection {conn}: new numbers, no build")
+        open_now[conn] = renumber
 
         async def pipe(src, dst, server):
             nonlocal told
@@ -349,7 +383,7 @@ async def serve(port, until_gone, log):
                                 if op in numbers.keep or (every and op != numbers.table_msg):
                                     rec.write(conn, op, body)
                                 elif op == numbers.table_msg and not client.dead:
-                                    client.table = opcode_table(body, client.base) or client.table
+                                    client.take_table(body)
                                 why = numbers.saw(op)
                                 if why:
                                     why = f"{why} (build {build:#x})"
@@ -374,7 +408,10 @@ async def serve(port, until_gone, log):
             finally:
                 dst.close()
 
-        await asyncio.gather(pipe(reader, uw, False), pipe(ur, writer, True))
+        try:
+            await asyncio.gather(pipe(reader, uw, False), pipe(ur, writer, True))
+        finally:
+            open_now.pop(conn, None)
 
     server = await asyncio.start_server(handle, "127.0.0.1", port)
     async with server:
@@ -385,7 +422,11 @@ async def serve(port, until_gone, log):
                 except ProcessLookupError:
                     return
             rec.touch()
-            await asyncio.sleep(20)
+            try:
+                new_numbers()
+            except Exception as e:   # (never ends the proxy: the game's connections run through it)
+                log(f"packet_proxy: new numbers not taken ({e!r})")
+            await asyncio.sleep(LOOK_S)
 
 
 def _selfcheck():
