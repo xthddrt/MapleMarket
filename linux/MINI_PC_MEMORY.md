@@ -106,12 +106,15 @@ From then on:
 - `journalctl --user -u claude-remote-control` fills with Remote Control's screen (status lines, "space to show QR
   code"): harmless.
 
-**Or the app's own conversation, without the app** (linux-home-2, owner 2026-12-17: "close the app on this computer so
-that it is still fully communicatable from another one ... i can still use app to do stuff whenever i want"): instead of 3.3
-to 3.6, `linux/claude-session.service` (install lines at its top, the session's name in the app as MM_CLAUDE_NAME). The app
-quit, Claude Code carries on that same conversation under Remote Control as its name plus -NA (HOME-2-NA); the app opened, it hands it back within 3 s.
-Never both at once. Its first start answers nothing by itself: run it once in a terminal, or answer its screens through
-`$XDG_RUNTIME_DIR/claude-session/keys` (the theme, the security notes; `--no-chrome` skips the browser question).
+**Or with the app's conversation as its past** (linux-home-2, owner 2026-12-17: "set up a remote-control no app version of
+this session on this pc ... close the app on this computer so that it is still fully communicatable from another one"):
+instead of 3.3 to 3.6, `linux/claude-session.service` (install lines at its top, the session's name in the app as
+MM_CLAUDE_NAME). Claude Code runs under Remote Control as that name plus -NA (HOME-2-NA), the app open or closed. Its first
+start copies the app's conversation; from then on it's a conversation of its own, gone on with after every restart, and what
+is said in one isn't in the other. (On its first morning it was the app's own conversation, handed over as the app opened:
+that stopped it in the middle of a reply, and a stopped session is archived.) Its first start answers nothing by itself: run
+it once in a terminal, or answer its screens through `$XDG_RUNTIME_DIR/claude-session/keys` (the theme, the security notes;
+`--no-chrome` skips the browser question).
 
 ## 4. The desktop's own Chrome closed (agent)
 

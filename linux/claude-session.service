@@ -1,11 +1,11 @@
-# One Claude conversation, with the desktop app or without it: linux/claude_session.sh (what it does and why, at its top).
+# This PC's Claude without the desktop app, its past the app's conversation: linux/claude_session.sh (what and why, at its top).
 # Install (Claude Code in ~/.local/bin, signed in once: linux/MINI_PC_MEMORY.md 3.1, 3.2), NAME the session's name in the app:
 #   cp ~/MapleMarket/linux/claude-session.service ~/.config/systemd/user/
 #   mkdir -p ~/.config/systemd/user/claude-session.service.d
 #   printf '[Service]\nEnvironment=MM_CLAUDE_NAME=NAME\n' > ~/.config/systemd/user/claude-session.service.d/name.conf
 #   systemctl --user daemon-reload && systemctl --user enable --now claude-session.service
 [Unit]
-Description=This PC's Claude conversation without the desktop app, while the app is closed
+Description=This PC's Claude under Remote Control, the desktop app open or closed (linux/claude_session.sh)
 After=network-online.target
 
 [Service]
