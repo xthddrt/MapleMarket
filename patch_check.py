@@ -33,12 +33,12 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 STATE = os.path.join(ROOT, "logs", "patch_check.json")
 KEYS = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "claude-session", "keys")
-READ_MIN = 15      # after the first alert: the new numbers are worked out from ~10 shops opened meanwhile
-SILENT_MIN = 90    # a new game file and no alert: no display got into the game since, so the sign-in may need a look
+READ_MIN = 5       # after the first alert: some shops opened meanwhile (owner, 2026-12-17: "instead of 15min ... 5min")
+SILENT_MIN = 20    # a new game file and no alert: no display got into the game since, so the sign-in may need a look
 OLD_DAYS = 3       # alerts older than this: not looked at
 TRIES = 3
-LOOK_S = 60        # between two looks while something waits to be told
-SETTLE_MIN = 30    # looks go on this long after a game file changed: the launcher may still be writing it
+LOOK_S = 30        # between two looks while something waits to be told
+SETTLE_MIN = 15    # looks go on this long after a game file changed: the launcher may still be writing it
 UNIT = "mm-patch-check"
 
 

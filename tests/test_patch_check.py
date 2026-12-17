@@ -159,8 +159,8 @@ def nap(s):
 
 pc.wait(0, nap, lambda: now[0])
 check("after a login with nothing new: one look and gone", now[0] == T0)
-pc.wait(30, nap, lambda: now[0])
-check("a game file changed to a version we know: gone after the 30 minutes", 1800 <= now[0] - T0 < 1900, now[0] - T0)
+pc.wait(pc.SETTLE_MIN, nap, lambda: now[0])
+check("a game file changed to a version we know: gone after SETTLE_MIN", 0 <= now[0] - T0 - pc.SETTLE_MIN * 60 < 100, now[0] - T0)
 kb = os.open(pc.KEYS, os.O_RDWR | os.O_NONBLOCK)
 github.clear()
 got, start = [], now[0]
@@ -178,8 +178,8 @@ def nap2(s):
 
 
 T_old, pc.time.time = pc.time.time, lambda: now[0]
-pc.wait(30, nap2, lambda: now[0])
+pc.wait(pc.SETTLE_MIN, nap2, lambda: now[0])
 pc.time.time = T_old
-check("a new version while it waits: told once, 15 minutes after the alert, then gone",
-      len(got) == 1 and 1500 <= got[0] <= 1620 and now[0] - start < 2000, (got, now[0] - start))
+check("a new version while it waits: told once, READ_MIN after the alert, then gone",
+      len(got) == 1 and 0 <= got[0] - 600 - pc.READ_MIN * 60 <= 120 and now[0] - start < pc.SETTLE_MIN * 60 + 120, (got, now[0] - start))
 print("FAILURES:", bad)

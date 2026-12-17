@@ -18,6 +18,13 @@ its hands until it is done:
 3. "What else broke" below, looked at on the first rooms, fixed, pushed.
 4. Steps 6-9 and the row in "Done so far". Then the owner told, in plain words: what changed, what is seen working, what not.
 
+**Short rounds** (owner, 2026-12-17: "you don't need that long to know if somethings wrong. i want shorter faster iterations
+until the entire workflow is working fully for a new patch"): start on the shops there are after 5 minutes, not on a full
+recording. Change, push, restart one scraper, look for 5 minutes, fix, again; the other displays once that one is right. A
+trader waits 15 minutes for its store at most. The rounds go on until each of these was seen on the new build: a scraper's
+rooms and shops from packets, each shop opened once, a fast buy, a store set up with every row matched, a relist, a storage
+visit, our mesos after a buy.
+
 Stop and ask only for what only the owner can do (a sign-in, a password), or before a change of their own rules or numbers.
 
 ### What else broke, the last two times
@@ -51,7 +58,7 @@ Before trusting anything client-server reports about the new build, do its part 
 
 - **The PC's Claude hears of it by itself** (owner, 2026-12-17: "yes build it"): `patch_check.py` starts when the launcher has
   replaced a display's game file (after a maintenance with an update, not in between) and, for a version that
-  `packet_numbers.py` doesn't know, here or on GitHub, types one message 15 minutes after the first alert into the session without the desktop app (`NAME-NA`, linux/claude_session.sh). On linux-home-2; one PC is enough,
+  `packet_numbers.py` doesn't know, here or on GitHub, types one message 5 minutes after the first alert into the session without the desktop app (`NAME-NA`, linux/claude_session.sh). On linux-home-2; one PC is enough,
   the others take the numbers from GitHub. `patch_check.py --install` / `--uninstall` / `--status`.
 
 ## 1. Two recordings

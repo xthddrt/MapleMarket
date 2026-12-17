@@ -3169,3 +3169,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    PATCH_UPDATE.md's top: the order, and what else broke after the last two updates. linux/patch_restart.sh N restarts a
    display onto the new numbers and watches it read by them: a scraper at once, a trader when its store closes by itself
    (45 min at most), as the new numbers need the game closed.
+279. **Shorter rounds after a game update (2026-12-17 ~15:20 UTC, HOME-2-NA).** Owner: "you should shorten the time of
+   monitoring. so instead of 15min you should just wait 5min and traders you should give 15min instead of 45 min, etc. ... i
+   want shorter faster iterations until the entire workflow is working fully for a new patch". The session is told 5 minutes
+   after the first alert (was 15), 20 after a new game file when no display got in (was 90); a restarted display is looked at
+   for 5 minutes in the game (was 15); a trader's store gets 15 minutes to close by itself (was 45), then the next idle
+   moment. One scraper first, then the rest, round after round until the whole list in PATCH_UPDATE.md was seen working.

@@ -2,11 +2,11 @@
 # After a game update's new packet numbers are on main: a display's runner restarted onto them, and then watched until it
 # reads by them (owner, 2026-12-17: "you should directly just fix everything and when it looks good, restart with the packet
 # data. then monitor to see its working fine then done"). PATCH_UPDATE.md, step 5.
-#   linux/patch_restart.sh N          restart :N at the first good moment, then look for 15 minutes; exit 0: it reads by them
+#   linux/patch_restart.sh N          restart :N at the first good moment, then look for 5 minutes in the game; exit 0: it reads by them
 #   linux/patch_restart.sh N --check  only the look
 # The new numbers need a new sandbox (linux/pull_main.sh stops it when packet_numbers.py changed), so the game closes too.
 # A scraper: at once. A trader (--orders-only): not in a trip, and while its store stands the moment the store closes by
-# itself (a relist comes within ~30 min); after 45 min at the next idle moment. Its keeper starts it again and pulls main.
+# itself; after 15 min at the next idle moment (owner, 2026-12-17: "traders you should give 15min"). Its keeper starts it again and pulls main.
 n=$1; co=$HOME/MapleMarket-$n; cd "$co" 2>/dev/null || { sed -n 5,6p "$0" >&2; exit 2; }
 say() { echo "$(date +%T) :$n $*"; }
 log() { ls -t logs/crawl_*.log | head -1; }
@@ -42,24 +42,29 @@ if [ "$2" != --check ]; then
     pgrep -f "keep_runner\.sh" | while read -r p; do readlink "/proc/$p/cwd"; done | grep -qx "$co" || { say "has no keeper: not touched"; exit 1; }
     old=$(log)
     if trader; then
-        end=$(( $(date +%s) + 2700 )); read -r o c <<<"$(store)"
+        end=$(( $(date +%s) + 900 )); read -r o c <<<"$(store)"
         [ "$o" -gt "$c" ] && say "its store stands: waiting until it closes by itself"
         while :; do
             read -r o c <<<"$(store)"
             if [ "$o" -le "$c" ] || [ "$(date +%s)" -gt "$end" ]; then
                 { [ $(( $(date +%s) - c )) -lt 20 ] || idle; } && break   # (just closed, or nothing under way)
             fi
-            [ "$(date +%s)" -gt $(( end + 1800 )) ] && { say "never idle in 75 min: not restarted"; exit 1; }
+            [ "$(date +%s)" -gt $(( end + 600 )) ] && { say "never idle in 25 min: not restarted"; exit 1; }
             sleep 2
         done
     fi
     say "stopping its runner (code $(git rev-parse --short HEAD))"
     DISPLAY=:$n timeout 120 .venv/bin/python tools/stop_runner.py 2>&1 | tail -n 1
-    end=$(( $(date +%s) + 420 )); until [ "$(log)" != "$old" ] || [ "$(date +%s)" -gt "$end" ]; do sleep 3; done
-    [ "$(log)" != "$old" ] || { say "no new run in 7 min"; tail -n 3 "logs/keep_runner_$n.log"; exit 1; }
+    end=$(( $(date +%s) + 300 )); until [ "$(log)" != "$old" ] || [ "$(date +%s)" -gt "$end" ]; do sleep 3; done
+    [ "$(log)" != "$old" ] || { say "no new run in 5 min"; tail -n 3 "logs/keep_runner_$n.log"; exit 1; }
     say "started again on $(git rev-parse --short HEAD)"
 fi
-end=$(( $(date +%s) + 900 )); [ "$2" = --check ] && end=0
-until r=$(look); ok=$?; [ $ok = 0 ] || [ "$(date +%s)" -gt "$end" ]; do sleep 15; done
+# (5 minutes from its first connection to the game: the sign-in before it, about a minute, 3 at most, says nothing of the numbers)
+if [ "$2" = --check ]; then end=0
+else
+    end=$(( $(date +%s) + 180 )); until grep -qE "back in the game" "$(log)" || [ "$(date +%s)" -gt "$end" ]; do sleep 5; done
+    end=$(( $(date +%s) + 300 ))
+fi
+until r=$(look); ok=$?; [ $ok = 0 ] || [ "$(date +%s)" -gt "$end" ]; do sleep 5; done
 [ $ok = 0 ] && say "ok: $r" || say "NOT by the new numbers yet: $r; last line: $(tail -n 1 "$(log)" | cut -c1-120)"
 exit $ok
