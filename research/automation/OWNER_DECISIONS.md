@@ -3204,3 +3204,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    - tools/patch_rollout.py: try, check, fleet. Tested on made-up traffic (tests/test_numbers_live.py) and on two recorded game
      connections of that day (:7 and :11), every message as the displays' own proxy had read it; not yet on a live update.
    - A fix in other code still needs a restart: at each display's next start, or at once on the owner's word.
+284. **A buy asks for what is left as it types (2026-12-17 ~21:00 UTC, HOME-2-NA).** Owner, of order 6018 (14 Ancient Scrolls; one
+   sold while Brahma was in the shop, its 14 refused, the other 13 bought by Illusionists): "would brahma have retried it for
+   the remaining quantity ... I want to make sure we buy whatever there is". It would have, but 5.6 s after the refusal. The
+   server's newest list of the shop had said 13 left 0.7 s before the 14 was typed. Now that list is asked as the number is
+   typed (fewer left: that many) and again once it's entered (fewer: the refusal closed unread, the second try buys the rest);
+   the buy's record has what was asked for (buyer.Stock, packet_shop.left_in_shop). Never more than the order's units. One
+   such refusal in 228 buys of more than one unit so far. On a trader from its next start.

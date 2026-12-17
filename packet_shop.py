@@ -1472,6 +1472,21 @@ def order_slot(since, order, newest=False):
     return it["position"], it["quantity"]
 
 
+def left_in_shop(order):
+    """Items left of a buy order's offer in the shop open now, by the server's newest list of it; None: not known (no
+    fresh recording, another seller's shop). For the quantity about to be typed (buyer.Stock)."""
+    if FEED is None or not FEED.fresh():
+        return None
+    try:
+        FEED.poll()
+        if not FEED.opens or parse_header(FEED.opens[-1][1])["seller"] != order["seller"]:
+            return None
+    except (OSError, Unknown, *BAD_LINE):
+        return None
+    got = order_slot((FEED.opens[-1][0] - 1000) / 1e9, order, newest=True)   # (its lists come after its header)
+    return None if got is None else got[1] if got else 0
+
+
 def opened_seller(since):
     """The seller of the one shop opened since (time.time() before the click on its sign), by the server's list; None
     when not known (no fresh recording, not exactly one shop opened). Tells order_slot's False apart: another seller's

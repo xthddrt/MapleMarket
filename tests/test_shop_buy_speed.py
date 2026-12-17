@@ -101,7 +101,7 @@ class Game:
         return np.full((110, 248, 3), 60 if self.box else 0, np.uint8)
 
 
-def buy(game, bundles, **expect):
+def buy(game, bundles, stock=None, **expect):
     saved = [(m, n, getattr(m, n)) for m, n in ((sr, "grab"), (sr, "click"), (sr, "row_images"), (sr, "row_is_sold"),
              (sr, "find_anchor"), (sr, "read_quantity"), (rc, "popup_ok_button"), (buyer, "_rush_key"), (buyer, "_cancel"),
              (buyer, "_server_bought"), (buyer, "_alone"), (buyer, "_stopped"))]
@@ -114,7 +114,8 @@ def buy(game, bundles, **expect):
     buyer._alone, buyer._stopped = lambda: False, lambda: None
     frames = []
     try:
-        out = buyer._buy_row_rush(None, (0, 0), 2, bundles, 1000, 0, expect=dict(item_id=1, **expect), listed=True, frames=frames)
+        out = buyer._buy_row_rush(None, (0, 0), 2, bundles, 1000, 0, expect=dict(item_id=1, **expect), listed=True, frames=frames,
+                                  stock=stock)
     finally:
         for m, n, v in saved:
             setattr(m, n, v)
@@ -151,6 +152,71 @@ g = Game(wrong="12")
 out, keys, _f = buy(g, 2)
 checks.append(("another number both times: no Enter, the box cancelled",
                (out, "enter" in keys, g.cancelled), ("message: the quantity box reads 12, not 2: cancelled", False, 1)))
+
+# ---------- fewer left than the order asks for (order 6018, 2026-12-17: 14 wanted, one sold before the 14 was typed; owner:
+# "I want to make sure we buy whatever there is") ----------
+class Left(buyer.Stock):
+    """The server's list as it stands at each asking: as the number is typed, then once it's entered."""
+
+    def __init__(self, *answers):
+        super().__init__({})
+        self.answers = list(answers)
+
+    def left(self):
+        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+
+
+def short(bundles, *answers, **expect):
+    g, st = Game(), Left(*answers)
+    out, keys, _f = buy(g, bundles, stock=st, **expect)
+    return out, "".join(k if len(k) == 1 else "." for k in keys), st.asked, g.cancelled
+
+
+checks += [
+    ("14 wanted, 14 left: 14 typed", short(14, 14), ("bought", "14..", 14, 0)),
+    ("14 wanted, 13 left as it's typed: 13 bought", short(14, 13), ("bought", "13..", 13, 0)),
+    ("... 1 left: 1 bought", short(14, 1), ("bought", "1..", 1, 0)),
+    ("... none left: the box cancelled, nothing typed, not tried again", short(14, 0), ("sold before the click", "", None, 1)),
+    ("13 lots of 7, 80 left: 11 whole lots, 77 typed", short(13, 80, bundle_size=7), ("bought", "77..", 77, 0)),
+    ("lots of 7, 6 left: no whole one, sold", short(2, 6, bundle_size=7), ("sold before the click", "", None, 1)),
+    ("more left than wanted: what was wanted", short(14, 40), ("bought", "14..", 14, 0)),
+    ("the server's list not known: as before", short(14, None), ("bought", "14..", 14, 0)),
+    ("one sold after the 14 was typed: the refusal closed at once, unread", short(14, 14, 13),
+     ("message: only 13 left of the 14 asked for", "14.", 14, 1)),
+    ("... and that failure is worth the second try", rc.retry_worth("message: only 13 left of the 14 asked for"), True),
+]
+# the buy's record: what was asked for, not what the order wanted
+logged = []
+keep = {n: getattr(buyer, n) for n in ("buy_row_rush", "_log", "miss_shot", "settings", "_stopped", "feed", "stock_held",
+                                       "_new_trace", "held_recent", "mesos_from_server", "own_store", "_bought")}
+buyer._log, buyer.miss_shot, buyer.settings = lambda p, r: logged.append(r), lambda *a, **k: None, lambda: (True, False)
+buyer._stopped, buyer.feed, buyer.stock_held = lambda: None, lambda: {}, lambda i: 0
+buyer._new_trace, buyer.held_recent, buyer.mesos_from_server = lambda *a, **k: None, lambda i: 0, lambda: True
+buyer.own_store, buyer._bought = lambda s: False, []
+order = {"id": 6018, "item_id": 4001007, "item_name": "Ancient Scroll", "price": 19999, "bundle_size": 1, "units": 14, "slot": 3,
+         "seller": "someone", "fair": 79999.0, "expected_profit": 806400.0}
+
+
+def rush(asked):
+    def f(hwnd, anchor, row, bundles, price, left, stock=None, **k):
+        if stock is not None:
+            stock.asked = asked
+        return "bought"
+    return f
+
+
+try:
+    grab, sr.grab = sr.grab, lambda hwnd: None
+    for asked, listed in ((13, True), (14, True), (13, False)):
+        buyer.buy_row_rush = rush(asked)
+        buyer.buy_order_now(None, (0, 0), order, 2, 14, 1, listed=listed)
+finally:
+    sr.grab = grab
+    for n, v in keep.items():
+        setattr(buyer, n, v)
+checks.append(("13 of 14 bought: 13 in the record, its cost and profit; all 14, or no server list: as before",
+               [(r["units"], r["cost"], r["expected_profit"]) for r in logged],
+               [(13, 259987, 748800), (14, 279986, 806400), (14, 279986, 806400)]))
 
 # ---------- the double-click's own input ----------
 pos, events = [[100, 100]], []

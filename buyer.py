@@ -940,6 +940,23 @@ def clear_box(hwnd):
     return rc.popup_ok_button(sr.grab(hwnd)) is None
 
 
+class Stock:
+    """What's left of an order's offer while we're buying it, asked of the server's newest list of the shop as the quantity is
+    typed and once it's entered (order 6018, 2026-12-17: 14 Ancient Scrolls, one sold 0.7 s before Brahma typed 14; "You
+    may only enter a number equal to or lower than 13", read and closed in 5 s, the 13 gone to Illusionists meanwhile;
+    owner: "I want to make sure we buy whatever there is"). asked: the items typed last, for the buy's record."""
+
+    def __init__(self, order):
+        self.order, self.asked = order, None
+
+    def left(self):
+        import packet_shop
+        try:
+            return packet_shop.left_in_shop(self.order)
+        except Exception:   # noqa: BLE001 (never in a buy's way: the number the order came with)
+            return None
+
+
 def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=None):
     """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
     order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
@@ -999,15 +1016,20 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=
     expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle,
               "item_id": order["item_id"]}
     _TRACE[0] = trace
+    stock = Stock(order) if listed and units > 1 else None
     try:
         rec["outcome"] = buy_row_rush(hwnd, anchor, row, bundles, order["price"], available - units, expect=expect,
-                                      listed=listed)
+                                      listed=listed, stock=stock)
     except Exception as e:   # a box may be left open: closed
         _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
         _cancel(hwnd)
         rec["outcome"] = f"error: {type(e).__name__}: {e}"
     finally:
         _TRACE[0] = None
+    if stock is not None and stock.asked and stock.asked != units:   # (fewer were left than it came for: what was asked for)
+        rec.update(expected_profit=round(rec["expected_profit"] * stock.asked / units), available=stock.asked,
+                   units=stock.asked, cost=round(stock.asked * each))
+        units = stock.asked
     _end_trace(trace, rec["outcome"], hwnd)
     if rec["outcome"] != "bought":
         miss_shot(hwnd, order["id"], rec["outcome"], (trace.first if trace else None,))
@@ -1734,7 +1756,7 @@ def _box_crop(frame, ok):
     return frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70].astype(int)
 
 
-def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, checked=False, listed=False):
+def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, checked=False, listed=False, stock=None):
     """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
     sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*). A buy is
     confirmed by the game's own messages (_server_bought), else by our mesos on the screen (_confirm_bought)."""
@@ -1754,7 +1776,7 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         _tr(f"try {attempt + 1}: start", f0, row=row, bundles=bundles, price=price, checked=checked)
         saved_pace = sr.BUYER_PACE[0]
         try:
-            outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked, listed)
+            outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked, listed, stock)
         finally:
             sr.BUYER_PACE[0] = saved_pace   # (QTY_PACE only for a quantity box's entry)
         checked = checked or any(name == "before" for name, _ in frames)
@@ -1788,7 +1810,7 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
 
 
 def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None, checked=False,
-                  listed=False):
+                  listed=False, stock=None):
     """A buy order's buy, the fastest way (owner, 2026-10-12: "if it is quantity 1 ... double click and don't retype the
     quantity ... just press enter enter ... if it is multiple you can type it very fast and then enter enter"): the
     row checked (not sold, the offer read: row_matches), double-clicked; on the first box, the number of bundles typed
@@ -1803,7 +1825,10 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     lost): unreadable then is taken as unchanged (a store's rows don't move while it's open, a sold one stays greyed);
     a row read as something else is still refused.
 
-    listed: the server's list says this row is the offer (buy_order_now): its reading never refuses it."""
+    listed: the server's list says this row is the offer (buy_order_now): its reading never refuses it.
+
+    stock (Stock): fewer left by the server's newest list than asked for as the number is typed: that many; fewer once it's
+    entered: the box that came is the game's refusal, closed unread, for the second try to buy what's left."""
     import room_crawler as rc
     STEPS[:] = [("start", time.time())]
     if _stopped():
@@ -1971,7 +1996,20 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     if qty > 1:   # (its quantity box: from here to the end of the buy at QTY_PACE)
         quick[0], sr.BUYER_PACE[0] = True, min(QTY_PACE, sr.BUYER_PACE[0])   # (top speed's if faster)
     first = settled(ok, first)
-    if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12)
+    asks = qty > 1
+    if asks and stock is not None:
+        now, size = stock.left(), qty // int(bundles)
+        if now is not None and now < size:
+            _tr(f"sold before the number was typed: {now} left by the server's list", None)
+            _cancel(hwnd)
+            return "sold before the click"
+        if now is not None and now < qty:
+            _tr(f"{now} left by the server's list, not {qty}: that many asked for", None)
+            bundles = now // size
+            qty = bundles * size
+            left = now - qty
+        stock.asked = qty
+    if asks:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12)
         # It opens with a 1, highlighted, whatever is for sale: the number typed over it, no Backspace (was 4: ~0.5 s; owner,
         # 2026-12-14, 218), and read back before the Enter. Not the number: cleared and typed again, as it was.
         for again in (False, True):
@@ -2013,6 +2051,13 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         _tr("no confirmation after the first box", sr.grab(hwnd), waited_s=QTY_CONFIRM_WAIT_S)
         return "no confirmation after the first box"
     ok, f = nxt
+    if asks and stock is not None:
+        now = stock.left()
+        if now is not None and now < qty:   # ("You may only enter a number equal to or lower than 13.")
+            frames.append(("fewer_left", f))
+            _tr(f"{now} left by the server's list once {qty} was entered: the box closed unread", f)
+            _cancel(hwnd)
+            return f"message: only {now} left of the {qty} asked for"
     frames.append(("second_box", f))
     STEPS.append(("second box", time.time()))
     _tr("second box", f)
