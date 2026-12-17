@@ -3468,7 +3468,9 @@ def report_room_spots(channel, room, signs, wait=False, stores=None, setup=None,
         free = count_free(room, signs) if channel is not None else None
     except Exception:   # noqa: BLE001  (a count that fails never stops a crawl)
         free = None
-    if channel is None or (free is None and setup is None) or not sync_client.configured():
+    # (ids alone still go: rooms 12-20 with the packets off have no free count and no setup list, and without this the
+    #  skip rule never heard of their visits, so every PC walked them every pass; 2026-12-17 after the patch)
+    if channel is None or (free is None and setup is None and ids is None) or not sync_client.configured():
         return None
     try:
         door = room_space.door_spot(room, stores) if stores is not None else None

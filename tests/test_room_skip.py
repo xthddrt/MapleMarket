@@ -177,6 +177,10 @@ try:
     checks.append(("the server then knows it stands empty (room 15: no free count, still a known visit with 0 shops)",
                    cs.ops().execute("SELECT shops, ids_at = at FROM room_skip WHERE channel = 5 AND room = 15").fetchone(), (0, 1)))
     del sent[:]
+    store.report_room_spots(5, 16, [], wait=True, ids=room_crawler.skip_ids(None, []))
+    checks.append(("packets off, room 16 the screen showed empty (no free count, no setup list): still reported, "
+                   "with no shop numbers", [d["rooms"][0].get("ids") for _, d in sent], [[]]))
+    del sent[:]
     room_mover.claim_channel([1, 8])
     checks.append(('without "skip_rooms" in its config: a Wayland scraper (Linux) asks for the rule, another PC '
                    'doesn\'t', sent[0][1]["skip"], sys.platform.startswith("linux")))
