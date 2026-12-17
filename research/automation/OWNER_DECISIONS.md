@@ -3048,3 +3048,9 @@ this file behind the live code); each cites the commit that carries the owner's 
        read before fades (half every day), so a fair is wholly on the new rule after a few days.
      - Tested before (894,894 sales, 7.84M offers, 11-10 to 12-16, the mesos-weighted miss of the next sale): 9.80 -> 9.75%
        (the lower of the two 10.47 -> 10.45%), equipment 19.79 -> 19.54%; 3x the blended fair 9.78%, 2x it 9.83%.
+
+266. **The store's cut down to 8% a half hour (2026-12-17 ~01:20 UTC, HOME-1).** Owner: "ok lets reduce the cut from 10% to
+     8%", "the discount for listing 30min".
+     - pricing.CUT_MOST 10% -> 8%, CUT_FAIR stays 400,000 (253): each 30-min cut 8% x 400k / (blend + 400k): 6.4% at
+       100,000, 3.6% at 500,000, 2.3% at 1,000,000, 0.6% at 5,000,000. NX still never under its palette floor.
+     - Only our stores use it (store.py, on the PC): they take it at their runner restart. Nothing on the server reads it.
