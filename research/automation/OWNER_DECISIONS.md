@@ -3175,3 +3175,8 @@ this file behind the live code); each cites the commit that carries the owner's 
    after the first alert (was 15), 20 after a new game file when no display got in (was 90); a restarted display is looked at
    for 5 minutes in the game (was 15); a trader's store gets 15 minutes to close by itself (was 45), then the next idle
    moment. One scraper first, then the rest, round after round until the whole list in PATCH_UPDATE.md was seen working.
+280. **Buying goes on after a maintenance (2026-12-17 ~18:00 UTC, HOME-2-NA).** Owner: "why is buying paused. i want it up
+   asap". The price feed's age (nothing is bought past 4 hours, decision of 2026-10-13) was the time of the newest sale any
+   scraper saw (since ec7a98a, 2026-12-05). After 4.5 hours of maintenance every shop was new and none had been seen sold
+   from, so the traders bought nothing although the server worked the prices out every 15 minutes. The age is now since the
+   prices were last worked out (buyer.py feed_age; the 4 hours stay). An order still needs an offer a scraper just saw.
