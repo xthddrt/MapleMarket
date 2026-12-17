@@ -3,7 +3,8 @@
 # to close the app on this computer so that it is still fully communicatable from another one ... i can still use app to do
 # stuff whenever i want i just open it again and open that one session"). Run by linux/claude-session.service:
 #   * the app closed (File > Quit or Ctrl+Q; its window closed leaves it running): Claude Code goes on with the app's own
-#     conversation, under Remote Control (claude.ai/code, the phone app, the other PCs' sessions), without the app's memory;
+#     conversation, under Remote Control as NAME-NA (claude.ai/code, the phone app, the other PCs' sessions), without the
+#     app's memory;
 #   * the app open: stopped within 3 s, the conversation the app's again. Never both at once: two processes writing one
 #     conversation lose messages.
 # The Minis' linux/claude-remote-control.service starts a new conversation each time; this one carries the app's on.
@@ -11,8 +12,11 @@
 #   linux/claude_session.sh            the loop (the service)
 #   linux/claude_session.sh --which    the conversation it would carry on
 #   linux/claude_session.sh --status   who has it now
-# MM_CLAUDE_NAME: the session's name in the app, its name under Remote Control too.
+# MM_CLAUDE_NAME: the session's name in the app. MM_CLAUDE_RC_NAME: its name without the app, under Remote Control, where the
+# other sessions and the phone find it: the app's name plus -NA (no app) by default, as the Minis' and HOME-1's (owner,
+# 2026-12-17: "i don't see the home-2-NA session up anywhere").
 NAME=${MM_CLAUDE_NAME:?the name of the session in the app}
+RC_NAME=${MM_CLAUDE_RC_NAME:-$NAME-NA}
 DIR=${MM_CLAUDE_DIR:-$HOME/MapleMarket}
 CLAUDE=${MM_CLAUDE_BIN:-$HOME/.local/bin/claude}
 RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-session
@@ -50,7 +54,7 @@ start_ours() {
     local id model effort mode; read -r id model effort mode <<<"$(which_session)"
     [ -n "$id" ] || return 1
     # (--no-chrome: its first start asks about Claude in Chrome otherwise, on a screen nobody sees)
-    local cmd=("$CLAUDE" --resume "$id" --remote-control "$NAME" --no-chrome)
+    local cmd=("$CLAUDE" --resume "$id" --remote-control "$RC_NAME" --no-chrome)
     [ "$model" != - ] && cmd+=(--model "$model"); [ "$effort" != - ] && cmd+=(--effort "$effort")
     [ "$mode" != - ] && cmd+=(--permission-mode "$mode")
     mkdir -p "$RUN" && chmod 700 "$RUN"; [ -p "$RUN/keys" ] || mkfifo -m 600 "$RUN/keys"
@@ -62,7 +66,7 @@ start_ours() {
     TERM=xterm-256color "${aa[@]}" script -qefc "stty rows 50 cols 160; exec $(printf '%q ' "${cmd[@]}")" \
         "${MM_CLAUDE_SCREEN:-/dev/null}" <&3 >/dev/null 2>&1 &
     child=$!; started=$(date +%s)
-    say "the app is closed: Claude Code has \"$NAME\" (conversation ${id:0:8}, $model)"
+    say "the app is closed: Claude Code has \"$NAME\" as $RC_NAME (conversation ${id:0:8}, $model)"
 }
 stop_ours() {
     [ -n "$child" ] || return 0
@@ -74,7 +78,7 @@ stop_ours() {
 
 case "$1" in
     --which) which_session; exit ;;
-    --status) if app_open; then echo "the app has it"; elif pgrep -f "^$CLAUDE --resume .* --remote-control $NAME" >/dev/null
+    --status) if app_open; then echo "the app has it"; elif pgrep -f "^$CLAUDE --resume .* --remote-control $RC_NAME" >/dev/null
               then echo "Claude Code has it, without the app"; else echo "nobody has it"; fi; exit ;;
 esac
 

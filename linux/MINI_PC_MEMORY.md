@@ -109,7 +109,7 @@ From then on:
 **Or the app's own conversation, without the app** (linux-home-2, owner 2026-12-17: "close the app on this computer so
 that it is still fully communicatable from another one ... i can still use app to do stuff whenever i want"): instead of 3.3
 to 3.6, `linux/claude-session.service` (install lines at its top, the session's name in the app as MM_CLAUDE_NAME). The app
-quit, Claude Code carries on that same conversation under Remote Control; the app opened, it hands it back within 3 s.
+quit, Claude Code carries on that same conversation under Remote Control as its name plus -NA (HOME-2-NA); the app opened, it hands it back within 3 s.
 Never both at once. Its first start answers nothing by itself: run it once in a terminal, or answer its screens through
 `$XDG_RUNTIME_DIR/claude-session/keys` (the theme, the security notes; `--no-chrome` skips the browser question).
 
