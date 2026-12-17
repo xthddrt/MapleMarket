@@ -3054,3 +3054,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      - pricing.CUT_MOST 10% -> 8%, CUT_FAIR stays 400,000 (253): each 30-min cut 8% x 400k / (blend + 400k): 6.4% at
        100,000, 3.6% at 500,000, 2.3% at 1,000,000, 0.6% at 5,000,000. NX still never under its palette floor.
      - Only our stores use it (store.py, on the PC): they take it at their runner restart. Nothing on the server reads it.
+
+267. **Less kept on each PC's disk (2026-12-17 ~03:45 UTC, HOME-1).** Owner: "look at all storage we have and see of
+     everything what i can do to clean it up ... and see in terms of what we store what we can cut stored additional per
+     day in half. i don't want to run into another storage issue", "Yes, all of it", "and push and merge your growth fixes
+     so all other runner pc gets it as well".
+     - Why: on 12-16 at 19:52-20:02 CST a market tape pull on HOME-1 took the disk under 2 GB; the low-disk guard stopped
+       all six scrapers, and D, F and G stayed down for their shift until restarted by hand at 21:30.
+     - sync_client.PACKET_KEEP_DAYS 90 -> 30: captures/packets (~50 MB a day per display) stops at ~1.5 GB a display
+       instead of ~4.5 GB. Each PC prunes at its runner's next restart.
+     - client-server analysis/tls-keys-watch.sh (980507d): each tls-scan-*.pkl memory scan deleted after its keys are
+       found (~0.45 GB a day on HOME-1, never deleted until then). Live at each key watcher's next start.
+     - HOME-1 cleaned by hand the same night, 4.8 -> ~35 GB free: old central.db, the tape, research data files, the
+       scans, Claude scratch, deploy tarballs, journal and apt caches.

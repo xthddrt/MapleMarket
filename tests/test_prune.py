@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as t:
         "failed_room_old": make(f"captures/{day(5)}/failed/120000_room.png", age_days=5),
         "failed_8d": make(f"captures/{day(8)}/failed/120000_open_shop3_fm8.png", age_days=8),
         "changed_since_sent": make(f"captures/{day(4)}/ch5-fm1/120000_room.png", sent=True, age_days=4),
-        "packets_91d": make("captures/packets/proxy-91d.jsonl.gz", age_days=91),
+        "packets_31d": make("captures/packets/proxy-31d.jsonl.gz", age_days=31),
         "packets_old": make("captures/packets/proxy-old.jsonl", age_days=4),
         "packets_live": make("captures/packets/proxy-live.jsonl", age_days=0),
         "rec_8d": make("cs/captures/sandbox-5-old.jsonl", age_days=8),
@@ -85,11 +85,11 @@ with tempfile.TemporaryDirectory() as t:
     plenty = lambda: 100 * 2 ** 30
     n, freed, stopped = sc.prune(st, now=NOW, free=plenty)
     want_gone = {"room_old_sent", "raw_old_sent", "room_15d_unsent", "rows_31d", "pkt_rows_old", "pkt_title_old",
-                 "pkt_sellerbox_old", "failed_8d", "packets_91d", "rec_8d", "log_31d",
+                 "pkt_sellerbox_old", "failed_8d", "packets_31d", "rec_8d", "log_31d",
                  "packets_old", "rec_done",   # (these two: compressed, below)
                  "room_old_unsent", "changed_since_sent", "pkt_rows_unsent"}   # (nothing is uploaded since 2026-11-24: sent or not, the same)
     checks.append(("plenty of space: old uploaded room shots and packet-read shops' images, 15-day-old unsent ones, a "
-                   "31-day-old row image, 8-day-old failed shots, 91-day-old packets, 8-day-old recordings and a "
+                   "31-day-old row image, 8-day-old failed shots, 31-day-old packets, 8-day-old recordings and a "
                    "31-day-old log go; nothing else", {k for k in f if not exists(k)}, want_gone))
     checks.append(("its count", n, 14))
     gz = lambda k: os.path.join(t, f[k] + ".gz")

@@ -88,7 +88,8 @@ ROOM_KEEP_DAYS = 1     # uploaded screenshots (room shots; rows, title and selle
 SMALL_KEEP_DAYS = 30   # everything else in captures/<day>/ (a screen-read shop's images reverify.py reads again,
 #   tooltips, sign-in shots)
 FAILED_KEEP_DAYS = 7   # captures/<day>/failed/ (full-screen shots regress.py tests on; ~0.35 GB a day)
-PACKET_KEEP_DAYS = 90  # captures/packets/ (packet_proxy.py's recordings: the source of every shop read)
+PACKET_KEEP_DAYS = 30  # captures/packets/ (packet_proxy.py's recordings: the source of every shop read; 90 until 2026-12-16,
+#   owner: "cut stored additional per day in half": ~50 MB a day per display, ~13 GB a PC at 90 days)
 RECORDING_KEEP_DAYS = 7   # client-server's full sandbox recordings (linux/packet_redirect.sh; ~2 GB a day, ~6x smaller
 #   compressed); the scraper doesn't read them
 LOG_KEEP_DAYS = 30     # logs/crawl_*.log
