@@ -44,7 +44,7 @@ def line():
 checks.append(("three PCs, no channel taken yet: the first three candidates, one each",
                [ask(m, None)["channel"] for m in ("a", "b", "c")], [1, 2, 3]))
 # rule 4: scraped, a channel goes to the back of the line, at the time it was taken
-age("a", 300), age("b", 200), age("c", 100)
+age("a", 110), age("b", 100), age("c", 90)   # (each in its channel, the claims young: CLAIM_FIRST_S)
 checks.append(("a scraped 1 and asks: 4 (never taken, ahead of the taken ones)", ask("a", 1)["channel"], 4))
 checks.append(("b scraped 2: 5; c scraped 3: 6", (ask("b", 2)["channel"], ask("c", 3)["channel"]), (5, 6)))
 checks.append(("the line: 1, 2, 3 by when they were taken", line(), [1, 2, 3]))
@@ -62,6 +62,12 @@ age("b", cs.CLAIM_IDLE_S + 60)
 age("a", 100)
 checks.append(("b stopped in 2, 9 min ago, no crawl there: a (scraped 3) gets 2, never told scraped",
                ask("a", 3)["channel"], 2))
+# a runner stopped right after its claim, before its first crawl there: CLAIM_FIRST_S, not CLAIM_IDLE_S (owner, 2026-12-17:
+# "ok make it a 2min hold yes")
+age("a", cs.CLAIM_FIRST_S - 30)
+checks.append(("a claimed 2 90 s ago, no crawl yet: still a's", ask("c", None, [2])["channel"], None))
+age("a", cs.CLAIM_FIRST_S + 30)
+checks.append(("...150 s ago, still no crawl there: free again (not after 8 min)", ask("c", None, [2])["channel"], 2))
 # a PC handed the same channel twice in a row: the second pass's stamp is its second hand-out, not its first claim
 # (mini-8-6, 2026-12-05: its stamp stayed at its first claim, channel 16 always the oldest, handed back for 43 min)
 cs.ops().execute("DELETE FROM channel_claims"); cs.ops().execute("DELETE FROM channel_line"); cs.ops().commit()

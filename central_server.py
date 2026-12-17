@@ -2527,6 +2527,10 @@ def order_results(body):
 CLAIM_S = 30 * 60        # a PC's channel claim lasts this long at most, or until it claims its next channel
 CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has started a crawl in that channel since (owner,
                          # 2026-10-12: a runner stopped right after claiming kept channel 1, the stalest, for 30 min)
+CLAIM_FIRST_S = 2 * 60   # ... and one with no crawl of its PC in that channel since the claim holds only this long (owner,
+                         # 2026-12-17: "ok make it a 2min hold yes": runners stopped right after claiming, by the noon
+                         # shift turn and the fleet's restarts, kept channels 18 and 39 unscraped 5-8 min). Not shorter
+                         # for a PC that has crawled there: its crawls come up to ~1 min late (sync_client's interval_s)
 LEFT_MIN_S = 60          # a runner from before the queue doesn't say whether it scraped the channel it leaves: in it
                          # this long, it did (under: refused, never scraped)
 ACTIVE_S = 3 * 60        # /api/coverage's "active" channels, for runners from before the queue (their busy channels)
@@ -2547,8 +2551,8 @@ def live_claims(db):
                       "(julianday('now') - julianday(COALESCE(first_at, claimed_at))) * 86400.0 "
                       "FROM channel_claims WHERE julianday(claimed_at) >= julianday('now') - ? / 86400.0",
                       (CLAIM_S,)).fetchall()
-    old = [r for r in rows if r[3] > CLAIM_IDLE_S]
-    out = [r[:3] for r in rows if r[3] <= CLAIM_IDLE_S]
+    old = [r for r in rows if r[3] > CLAIM_FIRST_S]
+    out = [r[:3] for r in rows if r[3] <= CLAIM_FIRST_S]
     if old:
         central = _central_ro()
         try:
