@@ -3067,3 +3067,17 @@ this file behind the live code); each cites the commit that carries the owner's 
        found (~0.45 GB a day on HOME-1, never deleted until then). Live at each key watcher's next start.
      - HOME-1 cleaned by hand the same night, 4.8 -> ~35 GB free: old central.db, the tape, research data files, the
        scans, Claude scratch, deploy tarballs, journal and apt caches.
+
+268. **The hold list's items live in storage, counted and valued apart (2026-12-17 ~05:00 UTC, HOME-1).** Owner: "i want
+     you to add logic for held items. where: 1. you always put them in the storage box after purchase or if they are just
+     in inventory. you never take them out of the storage box. In the buyers tab under storage box, you show what item
+     (Short name and count you have) so WG, IN, CS for the 3 items and the count. in the wealth part of buyer tab you have
+     a split out $m for just those items fair that you don't for inventory. so its split out of inventory for held";
+     "lets rename holdings to inven", then "stock".
+     - storage_policy: every held one (store.on_hold: HOLD_IDS, the Work Gloves copy by its stats) stored first at each
+       storage trip, whatever its tab holds (only storage's free slots limit it); never taken out to fill a store, never
+       swapped out. A buyer stores while it waits with no order; a seller with its store up at its next relist.
+     - storage.record_items marks them (held, and their fair by storage_policy.fair_of: the copy's own stats).
+     - Buyers tab: a Held row under Storage (trade_items.HOLD_SHORT: WG, IN, CS and their count in storage); Wealth reads
+       mesos · stock · held, held at their fair, out of the stock ("Holdings" is "Stock" now). PCs at runner restart;
+       the server at its deploy (IN and CS by their id at once, WG once its PC marks it).

@@ -147,6 +147,31 @@ h0 = buyers.holdings(inv, dict(rep, listed=[], listed_since=None), lambda i: 10,
 checks.append(("...a report without the log (an older buyer_report): no listed hours",
                [(r["listed_h"], r["listed_partial"]) for r in h0["items"]], [(None, False), (None, False)]))
 
+# the hold list's (owner, 2026-12-17): a row of their own (the Work Gloves copy its PC marked, the ring by its id, bought
+# since), at the PC's fair or the item's, out of the holdings' worth; storage counts them by short name
+_inv = {"taken_at": iso(T0 - 2 * H), "items": json.dumps([
+    {"item_id": 8, "name": "Scroll B", "units": 1},
+    {"where": "storage", "item_id": 1082000, "name": "Work Gloves", "units": 1, "held": True, "fair": 5000},
+    {"where": "equip", "item_id": 1082000, "name": "Work Gloves", "units": 1}])}
+_rep = {"buys": [{"at": iso(T0 + H), "item_id": 1112223, "name": "Ink Ring", "units": 1, "price_each": 50, "fair": 60}],
+        "sales": []}
+_h = buyers.holdings(_inv, _rep, lambda i: 10, now)
+checks.append(("holdings: held rows apart, at their PC's fair or the item's; the holdings' worth without them",
+               (sorted((r["name"], bool(r.get("held")), r["units"], r["worth"]) for r in _h["items"]), _h["worth"],
+                _h["held_worth"]),
+               ([("Ink Ring", True, 1, 10), ("Scroll B", False, 1, 10), ("Work Gloves", False, 1, 10),
+                 ("Work Gloves", True, 1, 5000)], 20, 5010)))
+import sqlite3
+_db = sqlite3.connect(":memory:")
+_db.execute("CREATE TABLE storage_state (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, slots INTEGER, src TEXT, "
+            "items TEXT NOT NULL)")
+_db.execute("INSERT INTO storage_state VALUES ('a', 'm', 'x', 50, 'packets', ?)", (json.dumps([
+    {"tab": "equip", "item_id": 1082000, "units": 1, "held": True}, {"tab": "equip", "item_id": 1082000, "units": 1},
+    {"tab": "equip", "item_id": 1112223, "units": 1}]),))
+_st = buyers.storage_of(_db, "a")
+checks.append(("storage_of: the hold list's by short name (a copy as its PC marked it, the ring by its id), every one shown",
+               (_st["held"], _st["held_units"]), ({"WG": 1, "IN": 1, "CS": 0}, {1082000: 1, 1112223: 1})))
+
 # Paid each and Listed, each unit's own (owner, 2026-12-09: "listing time and price paid should reflect the number of units
 # and per unit what it was", "listing time shouldn't just be total listing time for all of those while you have one"):
 # X: one bought at -1 h for 100, in the store from the opening at 0 to +2 h; a second bought at +1 h for 300 while the

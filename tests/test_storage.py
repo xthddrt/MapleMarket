@@ -641,6 +641,25 @@ checks.append(("standing: ours: the rows less the piece sold and 3 of 5 scrolls 
                "stands); another's shop window: None; no window: None; ours, no rows file: '?'",
                _sd_out, [[1000100, 1000102, 2040001, 2070001], None, None, "?"]))
 
+# the hold list's (owner, 2026-12-17): always stored, whatever the tab holds; never taken out or swapped out
+_ring = 1112223
+_heq = {"equip": {k: [1000000 + k, 1] for k in range(1, 28)}}
+_heq["equip"][28] = [_ring, 1]
+checks.append(("held: the ring stored though Equip holds 2; none with storage full; Equip 28 with it: the ring first, then "
+               "the rest down to 15",
+               (ids(sp.to_store({"equip": {1: [1000100, 1], 2: [_ring, 1]}}, gfair)),
+                sp.to_store({"equip": {1: [_ring, 1]}}, gfair, free=0),
+                ids(sp.to_store(_heq, gfair))[0], len(sp.to_store(_heq, gfair))),
+               ([_ring], [], _ring, 13)))
+import trade_items as _ti
+_ti.HOLD_IDS[2040500] = "a held scroll (test)"
+try:
+    _hs = {"use": [{"item_id": 2040500, "units": 1}]}
+    _hout = (sp.to_swap({"use": {1: [2040999, 1]}}, _hs, gfair), ids(sp.to_take({}, _hs, gfair)))
+finally:
+    del _ti.HOLD_IDS[2040500]
+checks.append(("held: never swapped out for a dearer stackable, never taken out to fill a store", _hout, ([], [])))
+
 for what, got, want in checks:
     ok = got == want
     fails += not ok

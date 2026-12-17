@@ -192,20 +192,38 @@ def _rank(fair, item_id, record=None):
     return _store_first(item_id, fair(item_id, record), listable(item_id, record, fair))
 
 
+def _held(item_id, record=None):
+    """On the owner's hold list (store.on_hold): always stored, whatever the tab holds, and never taken out (owner,
+    2026-12-17: "you always put them in the storage box after purchase or if they are just in inventory. you never take
+    them out of the storage box")."""
+    import store
+    return store.on_hold(item_id, record)
+
+
 def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
-    """[(tab, slot, item_id, units, fair)] to put in, in order: every tab over OVER (or in `started`: being stored down
-    already) down to DOWN_TO, the stackables first, then equipment and star and bullet sets, each its highest unit fair
-    first (_store_first); free: the storage's free slots (None: not known); keep: the
+    """[(tab, slot, item_id, units, fair)] to put in, in order: every held one (_held) first, then every tab over OVER
+    (or in `started`: being stored down already) down to DOWN_TO, the stackables first, then equipment and star and
+    bullet sets, each its highest unit fair first (_store_first); free: the storage's free slots (None: not known); keep: the
     four tabs together keep this many (a seller about to list: LIST_MIN), the dearest stored first; keep_gear: the
     equipment and star and bullet sets kept (a seller about to list: GEAR_MIN), the dearest of them stored, a tab short
     of DOWN_TO then. keep_gear counts only what our store would list (listable): the rest is stored before any of it."""
+    held = [(tab, pos, v[0], v[1], fair(v[0], v[2] if len(v) > 2 else None)) for tab in TABS
+            for pos, v in ((inv or {}).get(tab) or {}).items()
+            if v[0] is not None and v[0] not in skip and _held(v[0], v[2] if len(v) > 2 else None)]
+    if free is not None:
+        held = held[:max(0, free)]
+        free -= len(held)
+    put = {(x[0], x[1]) for x in held}
     mine, out, rank = tab_counts(inv), [], {}
+    for tab, _, _, _, _ in held:   # (the rules below go by what's left in the tab)
+        mine[tab] -= 1
     gear_left = gear_count(inv, fair)
     for tab in TABS:
         n = mine[tab]
         if not (n > OVER or tab in started) or n <= DOWN_TO:
             continue
-        rows = [(pos, v, v[2] if len(v) > 2 else None) for pos, v in (inv.get(tab) or {}).items() if v[0] not in skip]
+        rows = [(pos, v, v[2] if len(v) > 2 else None) for pos, v in (inv.get(tab) or {}).items()
+                if v[0] not in skip and (tab, pos) not in put]
         for pos, v, rec in rows:
             rank[tab, pos] = _rank(fair, v[0], rec)
         rows.sort(key=lambda r: rank[tab, r[0]] + (r[0],))
@@ -224,7 +242,7 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     if len(out) > room:
         top = sorted(out, key=lambda x: rank[x[0], x[1]])[:room]
         out = [x for x in out if x in top]
-    return out
+    return held + out
 
 
 TAKE_ORDER = ("use", "other", "NX")   # after equipment and star sets, what's taken out to fill the store, in turn: the Use
@@ -271,7 +289,8 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
                 if v[0] is not None and not is_gear(v[0])}
     for tab in TABS:
         for i, it in enumerate(stored_tabs.get(tab) or []):
-            if it["item_id"] in held_ids and fair(it["item_id"], it.get("record")) is not None:
+            if it["item_id"] in held_ids and fair(it["item_id"], it.get("record")) is not None \
+                    and not _held(it["item_id"], it.get("record")):   # (the hold list's never come out; gear: listable)
                 out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "rest"))
                 picked.add((tab, i))
     need = GEAR_MIN - gear_count(inv, fair) - sum(1 for iid in listed if is_gear(iid))   # (our store listed them)
@@ -315,7 +334,7 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
         if ahead >= LIST_MIN:
             break
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
-                if (tab, i) not in picked and take_kind(it["item_id"]) == kind]
+                if (tab, i) not in picked and take_kind(it["item_id"]) == kind and not _held(it["item_id"], it.get("record"))]
         # (the summoning sacks ahead of the scrolls, as in store.list_order: owner, 2026-12-11, decision 197)
         import trade_items
         rows.sort(key=lambda x: (not trade_items.is_sack(x[2]["item_id"]),) + _cheapest(fair(x[2]["item_id"], x[2].get("record")))
@@ -343,10 +362,13 @@ def to_swap(inv, stored_tabs, fair, skip=()):
     scrolls as a priority"). index: in that tab's stored list as it stands."""
     out = []
     for tab in TABS:   # (equipment our store wouldn't list belongs there before any it would: _rank, decision 172)
+        # (the hold list's: never taken out, and stored by to_store, not swapped in)
         held = sorted(((_rank(fair, v[0], v[2] if len(v) > 2 else None), pos, v)
-                       for pos, v in (inv.get(tab) or {}).items() if v[0] not in skip), key=lambda x: x[0] + (x[1],))
+                       for pos, v in (inv.get(tab) or {}).items()
+                       if v[0] not in skip and not _held(v[0], v[2] if len(v) > 2 else None)), key=lambda x: x[0] + (x[1],))
         kept = sorted(((_rank(fair, it["item_id"], it.get("record")), i, it)
-                       for i, it in enumerate(stored_tabs.get(tab) or [])), key=lambda x: x[0] + (-x[1],), reverse=True)
+                       for i, it in enumerate(stored_tabs.get(tab) or []) if not _held(it["item_id"], it.get("record"))),
+                      key=lambda x: x[0] + (-x[1],), reverse=True)
         for (kh, pos, v), (ks, i, it) in zip(held, kept):
             if not kh < ks:
                 break

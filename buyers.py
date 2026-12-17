@@ -162,8 +162,8 @@ def _units(item_id, units):
 
 
 def storage_of(ops, account, group_of=None):
-    """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from}, or
-    None: never told. tabs: an NX look is "deco", as in the inventory (_tab; owner, 2026-12-15: "split out storage by
+    """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from, held:
+    {short name: units} (the hold list's, is_held), held_units: {item_id: units}}, or None: never told. tabs: an NX look is "deco", as in the inventory (_tab; owner, 2026-12-15: "split out storage by
     category as well")."""
     try:
         r = ops.execute("SELECT at, slots, src, items FROM storage_state WHERE account = ?", (account,)).fetchone()
@@ -171,14 +171,29 @@ def storage_of(ops, account, group_of=None):
         return None
     if not r:
         return None
+    import trade_items
     items = json.loads(r[3] or "[]")
-    tabs, units = {}, {}
+    tabs, units, held_units = {}, {}, {}
+    held = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)   # (the hold list's by short name; owner, 2026-12-17)
     for it in items:
         tab = (it.get("item_id") is not None and _tab(int(it["item_id"]), group_of)) or it.get("tab") or "?"
         tabs[tab] = tabs.get(tab, 0) + 1
         if it.get("item_id") is not None:
-            units[int(it["item_id"])] = units.get(int(it["item_id"]), 0) + _units(it["item_id"], it.get("units"))
-    return {"at": r[0], "slots": r[1], "from": r[2], "used": len(items), "tabs": tabs, "units": units}
+            iid, n = int(it["item_id"]), _units(it["item_id"], it.get("units"))
+            units[iid] = units.get(iid, 0) + n
+            if is_held(it):
+                k = trade_items.HOLD_SHORT.get(iid) or it.get("name") or str(iid)
+                held[k] = held.get(k, 0) + n
+                held_units[iid] = held_units.get(iid, 0) + n
+    return {"at": r[0], "slots": r[1], "from": r[2], "used": len(items), "tabs": tabs, "units": units, "held": held,
+            "held_units": held_units}
+
+
+def is_held(it):
+    """A stock or storage row on the owner's hold list: marked so by its PC (storage.record_items: an equipment copy by
+    its stats), or held by its id (trade_items.HOLD_IDS)."""
+    import trade_items
+    return it.get("item_id") is not None and (bool(it.get("held")) or int(it["item_id"]) in trade_items.HOLD_IDS)
 
 def report(db, body):
     """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
@@ -574,11 +589,18 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
         if it.get("item_id") is None:
             other[where] = other.get(where, 0) + 1
             continue
-        r = items.setdefault(it["item_id"], {"item_id": it["item_id"], "name": it.get("name"), "units": 0,
-                                             "where": where, "stacks": []})
+        # (the hold list's: a row of their own, never sold, valued at their PC's fair when it sent one; owner, 2026-12-17:
+        #  "a split out $m for just those items fair ... split out of inventory for held")
+        held = is_held(it)
+        r = items.setdefault(("held", it["item_id"]) if held else it["item_id"],
+                             {"item_id": it["item_id"], "name": it.get("name"), "units": 0, "where": where, "stacks": [],
+                              **({"held": True, "sent": [0, 0]} if held else {})})
         n = _units(it["item_id"], it.get("units"))
         r["stacks"].append([where, n])
         r["units"] += n
+        if held and it.get("fair"):
+            r["sent"][0] += n
+            r["sent"][1] += n * float(it["fair"])
         if r["where"] in ("store", "storage") and where not in ("store", "storage"):
             r["where"] = where   # (the tab it goes back to)
     for s in (rep or {}).get("sales") or []:
@@ -600,8 +622,10 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
     for b in (rep or {}).get("buys") or []:
         if (utc(b["at"]) or 0) > taken:
             iid, n = b["item_id"], int(b.get("units") or 1)
-            r = items.setdefault(iid, {"item_id": iid, "name": b.get("name"), "units": 0,
-                                       "where": _tab(iid, group_of) or "?", "stacks": []})
+            held = is_held(b)   # (a held copy by its stats: with the next stock record, from storage)
+            r = items.setdefault(("held", iid) if held else iid,
+                                 {"item_id": iid, "name": b.get("name"), "units": 0, "where": _tab(iid, group_of) or "?",
+                                  "stacks": [], **({"held": True, "sent": [0, 0]} if held else {})})
             r["units"] += n
             whole = [st for st in r["stacks"] if st[0] == r["where"] and st[1] > 0]
             if r["where"] in STACKS and iid // 10000 not in (207, 233) and whole:
@@ -624,6 +648,14 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
             elif where != "storage":   # (storage's slots aren't the tabs': storage_of has them)
                 tabs[where] = tabs.get(where, 0) + 1
         if r["units"] <= 0:
+            continue
+        if r.get("held"):   # (its PC's fair for the units it sent one with, the item's for the rest)
+            n_sent, sent = r.pop("sent")
+            f = fair_of(r["item_id"])
+            worth = round(sent + (r["units"] - n_sent) * (f or 0)) if sent or f else None
+            r.update(fair=worth / r["units"] if worth else None, worth=worth, fair_of="held", paid=None, held_h=None,
+                     listed_h=None, listed_partial=False, lots=[])
+            out.append(r)
             continue
         lot = lots.get(r["item_id"])
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
@@ -671,7 +703,8 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
         r["lots"] = [[n, x[2], iso(x[0]), None if listed_since is None else round(x[4] / 3600, 1)] for n, x in kept]
         out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
-    return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out),
+    return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out if not r.get("held")),
+            "held_worth": sum(r["worth"] or 0 for r in out if r.get("held")),
             "units": sum(r["units"] for r in out), "slots": sum(tabs.values()), "tabs": tabs, "limits": SLOT_LIMIT,
             "store_slots": store, "listed_since": iso(listed_since) if listed_since else None}
 
@@ -843,7 +876,8 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         stor = storage_of(ops, t["account"], group_of)
         if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
             for r in hold["items"]:
-                r["stored"] = min(r["units"], stor["units"].get(r["item_id"], 0))
+                h = (stor.get("held_units") or {}).get(r["item_id"], 0)   # (a held row's own; the rest the item's other row's)
+                r["stored"] = min(r["units"], h if r.get("held") else stor["units"].get(r["item_id"], 0) - h)
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
         #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
         since = rep.get("listed_since")

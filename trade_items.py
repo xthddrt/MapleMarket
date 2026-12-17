@@ -72,6 +72,9 @@ HOLD_IDS = {
 # Equipment held by the copy, not the item (equip_feed.copy_key: stats and slots left): Work Gloves WATK 10, WDEF 6, CR 2,
 # 0 slots (owner, 2026-12-16); every other Work Gloves is sold as usual.
 HOLD_COPIES = {1082000: {'[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'}}
+# Their short names on the Buyers tab (owner, 2026-12-17: "WG, IN, CS for the 3 items and the count"). Held ones always go
+# into storage and never come out (storage_policy).
+HOLD_SHORT = {1082000: "WG", 1112223: "IN", 1702048: "CS"}
 
 
 def held_key(item_id, key=None):
