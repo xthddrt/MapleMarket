@@ -3230,3 +3230,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      pause every few notches: the game ignored a notch 0.2-0.9 s after the last one.
    - A buy's box: its first key 0.1 s after it was seen at the soonest (buyer.BOX_LEAST_S), taken as the fastest it may be; as
      before 285 and since, ~0.16 s typically.
+287. **The price chart's hover box cleaned up, the Buyers tab every 5 minutes (2026-12-17 ~22:00 UTC, HOME-2-NA).** Owner: "It
+   should be Fair: Fair number (in the white bold) Bid: Bid number (in the white bold) Cursor: Cursor Number In the gray not
+   bold ... Date and Time ... gray", "at very top if there is Sale: just have Sale: Price * quantity, Seen Date and time, all
+   gray no sold on first sight language or other descriptors"; "while i have a chart open it occasionally refreshes ... slow it
+   down", "make it every 5min".
+   - review/chart.js, so the Fair and Variants tabs' charts too; a quote's line has the sale's form. Gone from the box: the
+     sale's kind, its sold-after, "quantity assumed", the copy's note, "off the scale", what sets the bid (the line over the
+     chart still says it for now).
+   - The Buyers tab loads every 5 min (1 min since 12-12: each load drew the open chart anew), the chart's own bid too.

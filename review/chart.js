@@ -69,8 +69,9 @@ function tradesTable(d, fairName, runFair) {
 // ---------- our buy level: the most we'd pay, now and back in time (owner, 2026-12-15) ----------
 // /api/buy-level: points [t, pay, why, on, chance], each holding until the next; pay 0: we wouldn't buy. The whole line as
 // the 15-minute refresh left it (level_store.py: saved, nothing worked out when asked) and this moment's level, asked for
-// beside the item's own data (askPay) and drawn with it; this moment's again every minute while the page is open.
-const PAY_EVERY = 60e3, PAYS = {};   // PAYS: key -> its answer, "asked" when
+// beside the item's own data (askPay) and drawn with it; this moment's again every 5 minutes while the page is open (every
+// minute till 2026-12-17, its redraw showed; owner: "slow it down", "make it every 5min").
+const PAY_EVERY = 5 * 60e3, PAYS = {};   // PAYS: key -> its answer, "asked" when
 let payTimer = null;
 function payWhy(p, rule) {   // what sets the level, in words
   const [, pay, why, on, chance] = p, r = rule || {};
@@ -89,14 +90,14 @@ const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay no
 const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay (no line: no buy)</span>`;
 const askPay = key => {
   const had = PAYS[key];
-  if (had && Date.now() - had.asked < 5 * PAY_EVERY) return Promise.resolve(had);
+  if (had && Date.now() - had.asked < PAY_EVERY) return Promise.resolve(had);
   return getJSON(`/api/buy-level?key=${encodeURIComponent(key)}`).then(got => (PAYS[key] = Object.assign(got, {asked: Date.now(), live: [got.now]})),
                                                                        e => ({error: e.message}));
 };
 const payFirst = pay => Promise.race([pay, new Promise(f => setTimeout(f, 250))]);   // (both are in by then: one drawing, not two)
 function takePay(d, got) {   // the answer into the chart's data; false: none
   if (!got || got.error) return false;
-  d.pay = got.pts.filter(p => p[0] < got.live[0][0]).concat(got.live);   // (since it was asked: each minute's live level)
+  d.pay = got.pts.filter(p => p[0] < got.live[0][0]).concat(got.live);   // (since it was asked: each live level)
   d.payNow = got.live[got.live.length - 1]; d.payRule = got.rule; d.payLabel = got.label; d.payNote = got.note;
   return true;
 }
@@ -119,7 +120,7 @@ async function loadPay(d, key, pay, redraw) {
         g.live.push(now);
         if (S.item === d) { takePay(d, g); payTile(d); redraw(); }
       }
-    } catch (e) { /* (the next minute's) */ }
+    } catch (e) { /* (the next one's) */ }
     if (S.item === d) payTimer = setTimeout(tick, PAY_EVERY);
   };
   payTimer = setTimeout(tick, PAY_EVERY);
@@ -200,7 +201,6 @@ function drawChart(d) {
   const Yr = v => log ? M.t + ph - (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * ph : M.t + ph - (v - lo) / (hi - lo) * ph;
   const Y = v => Math.max(M.t, Math.min(M.t + ph, Yr(Math.max(v, log ? lo / 10 : -Infinity))));   // clamped to the plot
   const side = v => v > hi ? 1 : v < lo ? -1 : 0;
-  const offNote = v => side(v) ? `<br><span class="flag">off the scale (${side(v) > 0 ? "above" : "below: “All points” shows it"})</span>` : "";
   const pin = (x, v, fill) => { const up = side(v) > 0, y = up ? M.t + 1 : M.t + ph - 1;   // a small triangle at the edge
     return `<path d="M${f1(x - 3.5)} ${f1(up ? y + 6 : y - 6)} L${f1(x)} ${f1(y)} L${f1(x + 3.5)} ${f1(up ? y + 6 : y - 6)} Z" fill="${fill}" opacity=".75"/>`; };
   const f1 = n => n.toFixed(1);
@@ -248,12 +248,12 @@ function drawChart(d) {
   svg += `<line id="hl" stroke-width="2" visibility="hidden"/>`;
   // quotes
   svg += q.map(p => { const v = av(p[1], p.cf), x = X(p[0]), y = Y(v);
-    marks.push({x, y, r: 2, html: `<b>Quote</b> ${each(p[1])} each × ${fmt(p[2])}${copyNote(p.cf, p.cd, p[1], p[0])}<br><span class="h">seen ${when(p[0])}</span>${offNote(v)}`});
+    marks.push({x, y, r: 2, html: `<span class="h">Quote: ${each(p[1])} × ${fmt(p[2])}, seen ${when(p[0])}</span>`});
     return side(v) ? pin(x, v, "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.4" fill="var(--quote)" opacity=".7"/>`; }).join("");
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
   svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f" || k === "pf";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
-      html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}${edgeText(fv, pe, n, mu, mg, t >= w0)}${copyNote(p.cf, p.cd, pe, t)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(v)}`});
+      html: `<span class="h">Sale: ${each(pe)} × ${fmt(n)}, seen ${when(t)}</span>${edgeText(fv, pe, n, mu, mg, t >= w0)}`});
     if (side(v)) return pin(x, v, "var(--sale)");
     return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="0.9"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
@@ -313,10 +313,11 @@ function drawChart(d) {
     const t = x0 + (px - M.l) / pw * (x1 - x0), fp = fairAt(t);
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     crossy.setAttribute("y1", py); crossy.setAttribute("y2", py); crossy.setAttribute("visibility", "visible");
-    tip.innerHTML = (best ? best.html + "<br>" : "") + `<b>${fmt(Math.round(priceAt(py)))}</b> <span class="h">at the cursor</span><br>`
-      + `<span class="h">${when(t)} · fair ${fp ? each(fp[1]) : "–"}</span>`;   // (no ±1σ: owner, 2026-12-15)
-    const pp = payAt(d, t);
-    if (pp) tip.innerHTML += `<br><span class="h">we'd pay ${pp[1] > 0 ? `up to <b style="color:var(--ink)">${each(pp[1])}</b>` : "nothing"}: ${payWhy(pp, d.payRule)}</span>`;
+    // (owner, 2026-12-17: "Fair: Fair number (in the white bold) Bid: Bid number (in the white bold) Cursor: Cursor Number In the
+    //  gray not bold", the date and time gray too; a sale above it, "no sold on first sight language or other descriptors")
+    const pp = payAt(d, t), row = (name, v) => `<span class="h">${name}:</span> <b>${v}</b><br>`;
+    tip.innerHTML = (best ? best.html + "<br>" : "") + row("Fair", fp ? each(fp[1]) : "–") + row("Bid", !pp ? "–" : pp[1] > 0 ? each(pp[1]) : "no buy")
+      + `<span class="h">Cursor: ${fmt(Math.round(priceAt(py)))}<br>${when(t)}</span>`;
     tip.style.display = "block";
     const tx = (e.clientX - rc.left), ty = (e.clientY - rc.top), tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.max(0, Math.min(rc.width - tw, tx + 12)) + "px";
