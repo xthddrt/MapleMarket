@@ -53,15 +53,16 @@ CL_BAND = 0.15        # the credible low: the cheapest other offer with another 
 LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # step 3: 2.5% under an offer below the list fair, never more than 5%
 #                                             (owner, 2026-12-09 and 12-10; OWNER_DECISIONS 118, 135)
 # The store's price (OWNER_DECISIONS 227): a cut of CUT_MOST x CUT_FAIR / (blend + CUT_FAIR) every CUT_EVERY_MIN minutes in
-# our store: 6.4% at 100,000, 3.6% at 500,000, 2.3% at 1,000,000, 0.6% at 5,000,000. A cheap item holds a slot another sale
+# our store: 8% at 100,000, 4.4% at 500,000, 2.9% at 1,000,000, 0.7% at 5,000,000. A cheap item holds a slot another sale
 # could have, a dear one is worth the wait. CUT_FAIR is the owner's (2026-12-15: "ok lets do 250k for the listing cut
 # parameter", 1,000,000 looked at first; 2026-12-16: "400k is the parameter for both for now", OWNER_DECISIONS 253), and so
 # is CUT_MOST (same day: "Go to 10%", 6% before; then
 # "lets increase it to 15%", "lets increase the cut from 15 to 20%", "lets reduce it from 20% to 10%"; 2026-12-16: "lets increase the cut % from
 # 10 to 15%", then "reduce the discount per 30min for listing from 15% as the parameter to 10%"; 2026-12-17: "lets reduce the
-# cut from 10% to 8%"; OWNER_DECISIONS 234, 240, 242, 246, 253, 264, 266)
+# cut from 10% to 8%", then "lets increase the cut discount 30min from 8% to 10%"; OWNER_DECISIONS 234, 240, 242, 246, 253,
+# 264, 266, 282)
 CUT_EVERY_MIN = 30
-CUT_MOST, CUT_FAIR = 0.08, 400_000
+CUT_MOST, CUT_FAIR = 0.10, 400_000
 BUY_LINE = 0.875      # the buy line: 12.5% under the lowest other offer (owner, 2026-12-10; OWNER_DECISIONS 176)
 NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
 NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
@@ -470,11 +471,11 @@ def self_check():
     assert cut("Etc", 1_000_000, 960_000)[0] == 960_000 and cut("Equipment", 1_000_000, 1)[0] == 950_000
     assert cut("Stars", 1_000_000, None)[0] == 1_000_000 and cut("NX", 85_524, 65_000)[0] == 85_524 and cut("Use", 0, 5)[1] == "no fair"
     assert low_of({"30": [5, 1], "60": [4, 2]}) == 4 and low_of({"30": [5, 1], "60": None}) is None and low_of(None) is None
-    # the store's price: the blend, then 8% x 400k / (blend + 400k) off a cut, with no end but an NX piece's floor
+    # the store's price: the blend, then 10% x 400k / (blend + 400k) off a cut, with no end but an NX piece's floor
     assert store_fair({"fair": 100_000, "blend": 120_000}) == 120_000 and store_fair({"fair": 100_000}) == 100_000 and store_fair({}) is None
-    assert abs(list_cut(100_000) - 0.064) < 1e-12 and abs(list_cut(400_000) - 0.04) < 1e-12 and abs(list_cut(1_000_000) - 0.0228571) < 1e-6
-    assert list_price(400_000, 0) == 400_000 and abs(list_price(400_000, 1) - 384_000) < 1e-6 and abs(list_price(400_000, 2) - 368_640) < 1e-6
-    assert abs(list_price(100_000, 50) - 3663) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
+    assert abs(list_cut(100_000) - 0.08) < 1e-12 and abs(list_cut(400_000) - 0.05) < 1e-12 and abs(list_cut(1_000_000) - 0.0285714) < 1e-6
+    assert list_price(400_000, 0) == 400_000 and abs(list_price(400_000, 1) - 380_000) < 1e-6 and abs(list_price(400_000, 2) - 361_000) < 1e-6
+    assert abs(list_price(100_000, 50) - 1547) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
     assert list_price(None, 3) is None and list_price(0, 3) == 0
     assert [cuts_due(x) for x in ([0], [0, 0.49], [0, 0.5], [0, 0.4, 0.8, 1.2, 1.3], [0, 7.0], [0, 0.6, 1.1, 1.5, 1.7])] == [0, 0, 1, 2, 1, 3]
     assert [cuts_due(x) for x in ([0, 1.2], [0, 1.2, 1.6], [0, 1.2, 1.7], [9.0])] == [1, 1, 2, 1]   # (the timer from 0 at each cut)

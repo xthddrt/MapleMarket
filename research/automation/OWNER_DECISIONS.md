@@ -3185,3 +3185,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    and on every PC: a connect, a saved connection or an open tunnel that comes out on it goes on to another exit, and
    linux/sandbox.sh starts no display there. The automatic list of unreliable exits stays off (the owner's word of
    2026-12-07), and no other exit is left out. A display already on it moves at its next start on this code.
+282. **The store's cut back up to 10% a half hour (2026-12-17 ~19:30 UTC, HOME-1-NA).** Owner: "lets increase the cut
+     discount 30min from 8% to 10%". pricing.CUT_MOST 8% -> 10% (undoes 266), CUT_FAIR stays 400,000: each 30-min cut 10% x
+     400k / (blend + 400k): 8% at 100,000, 4.4% at 500,000, 2.9% at 1,000,000, 0.7% at 5,000,000. NX still never under its
+     palette floor. Only our stores use it (store.py): PCs take it at their runner restart; nothing on the server reads it.
