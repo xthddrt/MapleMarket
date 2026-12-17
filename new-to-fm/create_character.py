@@ -31,7 +31,9 @@ SIGN = (960, 288, 1062, 345)                  # "Create a character" at characte
 LABEL = (958, 390, 1008, 424)                 # "ABILITY POINTS" on the creation screen
 SURE = (600, 330, 760, 455)                   # the "are you sure" box
 TAKEN, TAKEN_OK = (579, 360, 749, 395), (685, 440)   # "You cannot use this name. Please try another." and its OK
-# (data/ref/create/taken.png: :12's screen, 2026-11-28 19:10, MossyCompass taken)
+# (data/ref/create/taken.png: :12's screen, 2026-11-28 19:10, MossyCompass taken; taken_in_use.png: Mini-2 :9's, 2026-12-16
+# 18:31, EmberThistle taken, the box's other wording "That name is already in use. Please try another!", 0.44 against the
+# first one: either one is the name-taken box)
 WORDS = ("Moss Fern Willow Maple Pebble Brook Lantern Kettle Teacup Otter Finch Wren Acorn Thistle Clover Bramble "
          "Hazel Juniper Cobble Puddle Biscuit Muffin Pickle Button Thimble Quill Comet Ember Cinder Harbor").split()
 REF_AT = {"select": "13:40:01.5", "creating": "13:40:04.0", "final": "13:40:16.5", "sure": "13:40:24.5",
@@ -74,7 +76,8 @@ def main():
     sr.HUMAN = True
     hwnd = sr.find_game_window()
     r = refs()
-    r["taken"] = cv2.imread(os.path.join(KIT, "data", "ref", "create", "taken.png"), cv2.IMREAD_GRAYSCALE)
+    taken = [cv2.imread(os.path.join(KIT, "data", "ref", "create", f), cv2.IMREAD_GRAYSCALE)
+             for f in ("taken.png", "taken_in_use.png")]
 
     def look():
         left, top, _, _ = sr.client_rect(hwnd)
@@ -172,7 +175,7 @@ def main():
         end, got = time.time() + 6, None
         while got is None and time.time() < end:
             g, o = look()
-            got = "sure" if same(g, o, r["sure"], SURE) >= SAME else "taken" if same(g, o, r["taken"], TAKEN) >= SAME else None
+            got = "sure" if same(g, o, r["sure"], SURE) >= SAME else "taken" if max(same(g, o, t, TAKEN) for t in taken) >= SAME else None
             time.sleep(0.2)
         if got == "sure":
             print(f"  the are-you-sure box: '{name}' is free", flush=True)
