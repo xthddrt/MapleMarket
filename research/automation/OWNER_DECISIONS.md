@@ -3137,3 +3137,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      - It stayed up on Brahma (07:01 to 07:20 CST) because a buyer/seller's loop never looked for the closed game: 272's
        fix, on :8 since 07:15 and :11 since 07:20.
      - The PCs tab says "under maintenance" from the launcher's word on, not the popup's.
+274. **Everything starts again by itself after a reboot (2026-12-17 ~14:15 UTC, HOME-2).** Owner, asked after the check
+   whether linux-home-2 can run three weeks alone (three sudden resets, 12-11 to 12-14, and each time nothing ran until
+   someone logged in and removed the shift files by hand): "ok lets set it up auto restart everything after a reboot".
+   For every PC, by the code: linux/shift_follow.sh starts again a display that was started this shift but before this
+   login, waits for the desktop, and its timer looks 90 s and 5 min after a login too (--install writes that). Buyer/seller
+   report timers are unit files now (linux/buyer_report_timers.sh N ...), not systemd-run's. For linux-home-2 alone:
+   automatic login (/etc/gdm3/custom.conf), without which no display can start: they are windows of the desktop. After a
+   power cut the PC must also turn itself on: a BIOS setting, by hand (not readable from Linux on the HP).

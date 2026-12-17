@@ -28,7 +28,11 @@
 # was given 10 minutes to close its store, log out and click the game shut, and nothing started meanwhile, so with this
 # PC's look every 15 minutes each handover waited a quarter hour: 04:00, 12:00 and 20:00 on 12-14). Nothing is started
 # while a display that should be down didn't stop (memory for one more game, and its sign-in may be needed). A display is
-# started once a shift: one that is down again (stopped by hand, crashed past its keeper) stays down.
+# started once a shift: one that is down again (stopped by hand, crashed past its keeper) stays down; but a reboot or a new
+# login ended every display, so one started before it is started again (owner, 2026-12-17: "lets set it up auto restart
+# everything after a reboot"; until then its shift_follow.startedN had to be removed by hand after each of HOME-2's three
+# crashes, 12-11 to 12-14). The timer looks 90 s and 5 min after the login too. A PC comes back by itself only with
+# automatic login on (/etc/gdm3/custom.conf): the displays are windows of the desktop.
 # Runner arguments: a scraper's MM_RUNNER_ARGS (default as linux/keep_runner.sh's), a buyer/seller's MM_BUYER_ARGS
 # (default --orders-only); --install keeps the ones set then.
 # Setting a PC up (its Claude, on the owner's word): git pull in ~/MapleMarket; the old 12 h turn timer off, if on
@@ -91,6 +95,14 @@ uploader_in() { pgrep -f "^[^ ]*python[^ ]* $1/sync_client\.py" >/dev/null; }
 sandbox_up() { local p; p=$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$1/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
 scopes() { systemctl --user list-units --type=scope,service --no-legend --plain 2>/dev/null | awk -v p="$1" 'index($1, p) == 1 {print $1}'; }   # (services too: a keeper started with systemd-run --user without --scope)
 up_in() { runner_in "$2" || sandbox_up "$1" || [ -n "$(keeper_in "$2")" ]; }   # anything of display $1 (checkout $2) up
+login_at() {   # when this login's user manager began (epoch): no display outlives it. The PC's own start when it doesn't say
+    local t; t=$(systemctl show "user@$(id -u).service" -p ActiveEnterTimestamp --value --timestamp=unix 2>/dev/null); t=${t#@}
+    [[ "$t" =~ ^[0-9]+$ ]] || t=$(awk '/^btime / {print $2}' /proc/stat); echo "${t:-0}"
+}
+desktop_up() {   # the desktop the displays are windows of (linux/own_display.sh), waited for: a look right after a login
+    local s=${WAYLAND_DISPLAY:-wayland-0}; [[ "$s" = /* ]] || s=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$s
+    for _ in $(seq 60); do [ -S "$s" ] && return 0; sleep 2; done; return 1
+}
 home_line() { [ "$(python3 "$1/home_line.py" "$1/config.local.json" 2>/dev/null)" = home ]; }   # checkout $1 a buyer/seller on
     # this PC's own line (home_line.py, as linux/sandbox.sh decides): no tunnel, so no sign-in to check or tunnel to take down
     # (HOME-2's three trader displays have none: mm9 and mm11 never signed in; owner, 2026-12-13, 16 h trader shifts)
@@ -133,6 +145,8 @@ Description=MapleMarket: a look at the server's shifts every 2 minutes
 
 [Timer]
 OnCalendar=*:0/2
+OnStartupSec=90
+OnStartupSec=5min
 Persistent=false
 
 [Install]
@@ -261,9 +275,10 @@ while read -r n machine kind run since _ <&3; do
     [ "$run" = 1 ] && [ ! -e "$co/shift_hold.txt" ] || continue
     up_in "$n" "$co" && continue
     # (started once a shift: one down again since, stopped by hand, crashed past its keeper or blocked, stays down)
-    f="$MAIN/logs/shift_follow.started$n"
-    [ "$(cat "$f" 2>/dev/null)" = "$since" ] &&
+    f="$MAIN/logs/shift_follow.started$n"   # (written before this login: a reboot ended it, so it's started again)
+    [ "$(cat "$f" 2>/dev/null)" = "$since" ] && [ "$(stat -c %Y "$f")" -ge "$(login_at)" ] &&
         { note "down$n" ":$n was started for this shift and is down again: left as it is (start it by hand, or rm $f)"; continue; }
+    [ -n "$DRY" ] || desktop_up || { note desktop "the desktop isn't up: no display started (they are its windows)"; rc=1; break; }
     if home_line "$co"; then s=yes
     else s=$(vpn signed_in "$n" 2>/dev/null) || { note "vpn$n" ":$n should run, but sudo -n linux/vpn_netns.sh signed_in didn't answer: not started"; rc=1; continue; }; fi
     if [ "$s" != yes ]; then   # (its group's sign-in: in the tunnel of one that is down and should be)
@@ -281,7 +296,7 @@ while read -r n machine kind run since _ <&3; do
                 { say "the sign-in didn't move from mm$from to mm$n (exit $trc): :$n not started"; rc=1; continue; }
         fi
     fi
-    rm -f "$MAIN/logs/shift_follow.vpn$n.note" "$MAIN/logs/shift_follow.down$n.note"
+    rm -f "$MAIN/logs/shift_follow.vpn$n.note" "$MAIN/logs/shift_follow.down$n.note" "$MAIN/logs/shift_follow.desktop.note"
     [ -n "$DRY" ] || echo "$since" > "$f"
     changed=1
     start_display "$n" "$co" "$kind" || rc=1
