@@ -175,6 +175,21 @@ checks.append(("... dots older than 3 days dropped", o.execute("SELECT count(*) 
 checks.append(("dot spans: touching slots joined", cs.pc_dot_spans(type("D", (), {"execute": lambda self, q: type("R", (), {
     "fetchall": lambda self: [("m", 10), ("m", 11), ("m", 13)]})()})()), {"m": [[3000, 3600], [3900, 4200]]}))
 
+# under the game's maintenance (pc_maintenance, below): in the view
+POPUP = ("=== the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again "
+         "every 30 min while it lasts")
+on, rest = ("linux-home-2-G", "linux-home-2-F") if cs.scraper_shift()[0] == 1 else ("linux-home-2-F", "linux-home-2-G")
+for machine, mins in (("mnt", 20), ("mnt-old", 90), (on, 20), (rest, 20)):
+    cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, ?)", (machine, ts_(mins), POPUP))
+cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES ('buy-a', ?, ?)", (ts_(0), POPUP))
+cs.DB.commit()
+cs._PCS[:] = [0.0, None]
+v = {p["machine"]: p for p in cs._pcs_make()["pcs"]}
+checks.append(("the view: under maintenance, a buyer/seller too, with when it was seen; not one whose shift is over, nor a "
+               "line older than the rounds",
+               ([v[m]["status"] for m in ("mnt", on, "buy-a", "mnt-old", rest)], v["mnt"]["maint_at"], v[rest]["maint_at"]),
+               (["maint", "maint", "maint", "off", "off"], ts_(20), None)))
+
 # the first build after a start: one, whoever asks meanwhile waits for it (2026-12-05: 28 at once after a deploy)
 import threading  # noqa: E402
 import time  # noqa: E402
@@ -229,6 +244,21 @@ checks.append(("Google's address page left to the owner: waits", cs.pc_signin_wa
 checks.append(("only rooms: no wait", cs.pc_signin_wait(sdb, "d", 0), None))
 checks.append(("a wait, then a new run of the runner: no wait", cs.pc_signin_wait(sdb, "e", 0), None))
 checks.append(("a wait older than the window (since_id past it): no wait", cs.pc_signin_wait(sdb, "a", 10 ** 6), None))
+
+# the game's maintenance (central_server.pc_maintenance; owner, 2026-12-17: "on the pc website it will tell you that it is
+# undermaintenance for the information line"): from the runner's own lines, gone once it's back in the game
+slog("m1", "Room 3: 07:01:02", POPUP, "  login: not in the game (try 1 of 5); trying again in 30 s")
+slog("m2", "Started 2026-12-17 08:00:20 (by the shift)",
+     "  account fix: stuck: the game is under maintenance (the launcher says so): trying again in half an hour")
+slog("m3", POPUP, "=== login: not in the game after 5 login tries in a row (the game is down for maintenance): waiting 30 min, "
+     "then trying again", "  login: back in the game (12:10:14)")
+slog("m4", POPUP, "Started 2026-12-17 08:00:20 (by the keeper: runner not running)")
+slog("m5", "  [14/23] skipped, read before: 'last chance before maintenance' (channel 18, seller 1, shop 2; read 03:41:35)",
+     "=== login: not in the game after 5 login tries in a row (no maintenance seen): waiting 5 min, then trying again")
+checks.append(("maintenance: its popup and the launcher's words seen; back in the game: gone; a new run of the runner: still; "
+               "a shop's title or a login that just failed: none",
+               [cs.pc_maintenance(sdb, m, 0) is not None for m in ("m1", "m2", "m3", "m4", "m5")],
+               [True, True, False, True, False]))
 
 bad = 0
 for name, got, want in checks:

@@ -3101,3 +3101,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Buyers tab, each account's summary: the Storage line without Deco; the Held line counts the hold list's wherever
        they are (buyers.held_counts: bag and storage, each once; it was storage only: Brahma's 4 IN showed 0). The Held
        section's hint says where each is. Live at the server's deploy; nothing changes on the PCs.
+
+271. **The PCs tab says when the game is under maintenance (2026-12-17 ~13:05 UTC, HOME-2).** Owner, at the 7 AM CST
+     maintenance: "the shift and keeper and running is exactly the same with the correct swaps ... except you just try
+     every 30min right to get in. and on the pc website it will tell you that it is undermaintenance for the ifnormation
+     line?"
+     - Shifts, keepers and the login's 30 min rounds: unchanged (login.ensure_in_game, maintenance.py).
+     - New: a PC whose log last saw the maintenance (the game's popup, the launcher's words, the login's 30 min wait;
+       central_server.pc_maintenance) shows "under maintenance" in amber, and its information line says so and when it
+       was seen; gone at its next "back in the game" or room read. A buyer/seller keeps its hours on the line. Not shown for
+       a PC whose shift is over. From the PCs' own logs: nothing changes on the PCs, live at the server's deploy.

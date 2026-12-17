@@ -3613,6 +3613,38 @@ def pc_signin_wait(db, machine, since_id):
     return None if done else (row[1], _mask(row[2]))
 
 
+# A PC waiting out the game's maintenance (owner, 2026-12-17: "on the pc website it will tell you that it is
+# undermaintenance for the information line"): its log's last maintenance line (the game's popup, maintenance.close; the
+# launcher's own words, account_recover_mac.play; the login's 30 min wait, login.ensure_in_game) with nothing after it
+# saying it's in the game. A new run of the runner doesn't end it (a shift's turn in a maintenance: its launcher says so
+# again a minute later). No shop's title says these words: "pre-maintenance wares" isn't one.
+MAINT_SEEN = ("=== the game is down for maintenance%", "ALERT maintenance: %", "%the game is down for maintenance (its popup%",
+              "%(the game is down for maintenance): waiting%", "%the game is under maintenance (the launcher%")
+MAINT_DONE = ("Room %", "%login: back in the game%", "%login: in the game after%")
+PCS_MAINT_S = 75 * 60   # a maintenance line older than this isn't shown: the runner writes one each round, ~35 min apart
+
+
+def pc_maintenance(db, machine, since_id):
+    """When this PC last saw the game under maintenance (pc_log from since_id on), not in the game since; or None."""
+    row = db.execute("SELECT id, at FROM pc_log WHERE machine = ? AND id >= ? AND ("
+                     + " OR ".join("line LIKE ?" for _ in MAINT_SEEN) + ") ORDER BY id DESC LIMIT 1",
+                     (machine, since_id, *MAINT_SEEN)).fetchone()
+    if row is None:
+        return None
+    done = db.execute("SELECT 1 FROM pc_log WHERE machine = ? AND id > ? AND ("
+                      + " OR ".join("line LIKE ?" for _ in MAINT_DONE) + ") LIMIT 1",
+                      (machine, row[0], *MAINT_DONE)).fetchone()
+    return None if done else row[1]
+
+
+def _resting(p, now):
+    """True for a PC whose shift is over by the clock (a buyer/seller's, a Mini's 16 h one, its scraper set's)."""
+    mine = p.get("shift") if p.get("trader") else p.get("rotation")
+    if mine:
+        return not mine["on"]
+    return not p.get("trader") and p.get("set") in (1, 2) and p["set"] != scraper_shift(now)[0]
+
+
 PCS_SCRAPING_S = 300   # a room read this recently: scraping (owner, 2026-12-06: "i care if its scraping if its not scraping
 #                        then its not alive to me")
 PCS_IDLE_S = 300   # a live buyer/seller in its store or the FM with no move this long: idle, its own colour (owner,
@@ -3858,6 +3890,8 @@ def _pcs_make():
         for machine, p in pcs.items():
             w = pc_signin_wait(db, machine, waits_from)
             p["signin_at"], p["signin_line"] = w if w else (None, None)
+            m = None if _resting(p, now) else pc_maintenance(db, machine, waits_from)   # (a resting one isn't trying)
+            p["maint_at"] = m if m and _secs(_utc(m), now.strftime(_TS)) < PCS_MAINT_S else None
         spans = pc_dot_spans(odb)
     finally:
         db.close()
@@ -3865,10 +3899,10 @@ def _pcs_make():
     for p in pcs.values():
         p["uptime"] = spans.get(p["machine"], [])
         p["follows"] = time.time() - SHIFT_ASKED.get(p["machine"], 0) < SHIFT_ASKED_S
-        p["status"] = ("signin" if p["signin_at"] else p["state"] if p.get("trader")
+        p["status"] = ("signin" if p["signin_at"] else "maint" if p["maint_at"] else p["state"] if p.get("trader")
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
     order = {"signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
-             "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
+             "maint": 2, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
     turn = trade_turn(now)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
