@@ -1,8 +1,8 @@
 """Our accounts never set up their stores in the same channel and room at once (owner, 2026-12-10: "when there is
 multiple accounts who are sellers especially all race for a buy order they all end up going to the same spot to try to
 open shop all together. you need to make it aware and not overlap"): the server's spot claims (central_server.
-claim_spot, POST /api/traders/spot) and the runner's side (store.claim_room, release_room, and the three places a store
-search picks a room: try_here, try_last_spot, open_somewhere's loop). A server on 127.0.0.1, a temp folder, no game.
+claim_spot, POST /api/traders/spot) and the runner's side (store.claim_room, release_room, and the two places a store
+search picks a room: try_here, open_somewhere's loop; the last spot is gone since 2026-12-18, OWNER_DECISIONS 299). A server on 127.0.0.1, a temp folder, no game.
 Prints each check and ends with "FAILURES: n".
 
     python tests/test_store_spot_claims.py
@@ -103,7 +103,7 @@ cs.claim_spot({"account": B, "channel": 13, "room": 15})   # (Brahma, first afte
 saved_rm = (rm.where_am_i, rm.back_to_entrance, rm.enter_room, rm.change_channel_persistently, rm.back_to_room_entrance,
             rm.leave_room)
 saved_store = {k: getattr(store, k) for k in ("measure_here", "LAST_SPOT", "crawl_db", "learn_rule", "spot_tries",
-                                              "cached_space_chances", "roomy_places", "try_here", "try_last_spot",
+                                              "cached_space_chances", "roomy_places", "try_here", "STORE_LOCATION",
                                               "entrance_position", "next_place", "open_at_free_spot",
                                               "set_store_location", "travel_s", "SEARCH_ROOMS")}
 saved_chan = dict(chan.STATE)
@@ -116,19 +116,7 @@ try:
     checks.append(("try_here: the room we all stand in after a race, claimed by Brahma: Illusionists doesn't try it",
                    store.try_here(None, 13, log), ("skip", 15)))
 
-    last = os.path.join(TMP, "store_last_spot.json")
-    json.dump({"channel": 13, "room": 15, "at": time.time(), "sign_y": 400, "dot": [90.0, 50.0], "door": True},
-              open(last, "w"))
-    store.LAST_SPOT = last
-    checks.append(("try_last_spot: our last spot's room claimed by Brahma: not gone back to",
-                   store.try_last_spot(None, 13, log), ("skip", 13, None)))
-    # the owner's rooms kept out (store_skip_rooms; owner, 2026-12-18: "stop choosing that room. go to another channel")
-    cs._SPOT_CLAIMS.clear()
-    sync_client.load_config = lambda *a, **k: dict(CFG, store_skip_rooms=[[13, 15]])
-    checks.append(("try_last_spot: our last spot's room kept out by store_skip_rooms: not gone back to",
-                   (store.try_last_spot(None, 13, log), "kept out (store_skip_rooms)" in logs[-1]),
-                   (("skip", 13, None), True)))
-    sync_client.load_config = lambda *a, **k: CFG
+    store.STORE_LOCATION = os.path.join(TMP, "store_location.json")   # (no last store known: nothing kept out by it)
 
     # open_somewhere: Brahma claimed channel 30 room 4 (the door spot all three would pick); Illusionists goes on to
     # the next place, channel 16 room 5
@@ -141,7 +129,6 @@ try:
     store.cached_space_chances = lambda: (None, None)
     store.roomy_places = lambda *a, **k: [(30, 4), (16, 5)]
     store.try_here = lambda hwnd, ch, log=print: ("skip", None)
-    store.try_last_spot = lambda hwnd, ch, log=print: ("skip", ch, None)
     store.entrance_position = lambda hwnd: (600.0, 3.0)
     store.travel_s = lambda a, b: 1.0
     store.next_place = lambda at, ch, left, *a, **k: sorted(left)[0]
@@ -179,6 +166,16 @@ try:
     went.clear()
     up = store.open_somewhere(None, log)
     checks.append(("... none listed: channel 30 room 4 tried first again", (up, list(went)), (True, [("channel", 30), ("room", 4)])))
+    # our last store stood in channel 30 room 4: the new one goes up in another room (owner, 2026-12-18: "every time a
+    # shop closes you go to another room to set up new shop"; OWNER_DECISIONS 299)
+    json.dump({"channel": 30, "room": 4, "how": "found a spot"}, open(store.STORE_LOCATION, "w"))
+    went.clear()
+    chan.STATE["channel"] = 13
+    up = store.open_somewhere(None, log)
+    checks.append(("our last store in channel 30 room 4: that room skipped, the store goes up in channel 16 room 5",
+                   (up, list(went), any("ch 30 room 4, kept out" in m for m in logs)),
+                   (True, [("channel", 16), ("room", 5)], True)))
+    os.remove(store.STORE_LOCATION)
     store.open_at_free_spot = lambda hwnd, room, db, log=print, door_only=False: "nothing"
     rm.back_to_room_entrance = lambda hwnd, room, log=print, **k: True
     rm.leave_room = lambda hwnd, log=print, **k: True

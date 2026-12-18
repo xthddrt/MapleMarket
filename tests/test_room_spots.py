@@ -74,18 +74,8 @@ try:
                    [(3, 8), (7, 12)]))
     store.roomy_places()
     checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4), (3, 8), (7, 12)}))
-    import json as _json, tempfile as _tf
-    saved_last = store.LAST_SPOT
-    store.LAST_SPOT = _tf.mktemp(suffix=".json")
-    _json.dump({"channel": 38, "room": 6, "sign_y": 490, "dot": [40, 50], "at": time.time(), "door": False},
-               open(store.LAST_SPOT, "w"))
-    said = []
-    checks.append(("a last spot away from the door: skipped while door rooms are known",
-                   (store.try_last_spot(None, 38, log=said.append), any("wasn't by the door" in m for m in said)),
-                   (("skip", 38, None), True)))
     store.server_rooms = lambda: [row(4, 5, 3, 5)]
     checks.append(("... and no door rooms: none remembered", (store.roomy_places(), set(store.DOOR_PICKS)), ([], set())))
-    store.LAST_SPOT = saved_last
 finally:
     store.server_rooms = saved
     store.NO_SPOT.clear()

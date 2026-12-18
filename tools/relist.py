@@ -1,13 +1,14 @@
 """Ask buyer/seller runners for a relist of their store (owner, 2026-12-11: "lets do a reslist fully which is like
 consider everything in inventory and storage. choose what it needs the relist. do we have that built i can call for",
-then "check same spot first before looking for new fresh spot").
+then "check same spot first before looking for new fresh spot"; since 2026-12-18 every new store goes up in another
+room than the one before: OWNER_DECISIONS 299).
 
-    .venv/bin/python tools/relist.py 11             the quick relist: closed and opened again on the same spot with what
-                                                    the inventory holds (store_reprice.txt; no storage, no spot search)
+    .venv/bin/python tools/relist.py 11             the quick relist: closed, and a new store set up at once in another
+                                                    room (store_reprice.txt)
     .venv/bin/python tools/relist.py 11 --full      the full relist: closed, then as after a buy trip: the storage step
-                                                    (what to take out for the store, what to store), a new plan of the
-                                                    listings from all that's held, the same spot tried first, else the
-                                                    usual search (store_relist_full.txt)
+                                                    tried again at once (what to take out for the store, what to store),
+                                                    a new plan of the listings from all that's held, a new store in
+                                                    another room (store_relist_full.txt)
     .venv/bin/python tools/relist.py 8 11 --full    several displays at once
 
 A display number is its checkout (linux/display_walls.py checkout N, else ~/MapleMarket-N); a path is taken as the

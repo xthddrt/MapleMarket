@@ -1401,20 +1401,6 @@ def store_empty_since(since):
     return f.visitors[0] / 1e9 if f.visitors[1] == 0 else None
 
 
-def store_crowded_since(since):
-    """Since when (time.time()) our own store, set up at `since`, has been full (3 visitors, every spot taken) with nobody
-    coming, going or buying (a sale resends its list): None when it isn't full, or not known. Owner, 2026-12-18: "if 3
-    people are in the store and they stay in the store and don't buy anything for 5min or longer ... you close the store
-    and go somewhere else"."""
-    f = FEED
-    if f is None or not f.fresh():
-        return None
-    f.poll()
-    if f.visitors is None or f.visitors[1] is None or f.visitors[1] < 3 or f.visitors[0] < since * 1e9:
-        return None
-    return max(f.visitors[0], (f.item_list or (0,))[0]) / 1e9
-
-
 def store_list(since):
     """Our own store's listings as the game server last listed them at or after `since` (it sends the whole list again
     after each item put in): [(item_id, units, price each)], or None (no such message recorded, or it doesn't read:

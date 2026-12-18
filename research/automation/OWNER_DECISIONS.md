@@ -3309,7 +3309,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      the server's order check and refresh (the feed's chance, the buy level line) at its deploy; each trader's own check
      and store cuts at its runner's start onto this code (pulls main at each shift start). Review pages' text 500,000.
 
-294. **A crowded store closed and set up in another room (2026-12-18, HOME-1-NA).** Owner: "i want to add logic for store
+294. **A crowded store closed and set up in another room (2026-12-18, HOME-1-NA). REPLACED by 299 the same day.** Owner: "i want to add logic for store
      listing. if 3 people are in the store and they stay in the store and don't buy anything for 5min or longer (which
      functionally stops any other buyer from visiting the store), you close the store and go somewhere else to open a
      store." Our store full (3 visitors by the game server's member messages) for 5 min (store_policy.CROWDED_S) with no
@@ -3347,3 +3347,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      {1112223: 0.90, 1082000: 0.97} (the ring unchanged; the Work Gloves copy WATK 10, WDEF 6, CR 2, 0 slots, the only
      Work Gloves held), HOLD_BID 0.95 the scepter. Replaces 296's 0.95 for the gloves. Where: the server's order check at
      its deploy; each trader's own check at its runner's start onto this code. tests/test_hold_list_buy.py.
+299. **Every new store in another room than the one before (2026-12-18, HOME-2-NA).** Owner, asked how 294's crowd rule
+     works: "No let's edit this logic first. What I want actually is to remove it and just have every time a shop closes
+     you go to another room to set up new shop. That should be clean simple logic". The channel and room our last store
+     stood in (store.last_room: logs/store_location.json, written at each opening) is kept out of every store search
+     (open_somewhere, with config store_skip_rooms), whatever closed the store: a timed or hand relist, a buy trip, sold
+     out, storage, a restart. Gone with it: 294's crowd rule (store_policy.crowded, packet_shop.store_crowded_since,
+     store.CROWD_OUT), the relists' same spot (the quick relist's reopen on the spot, 2026-11-29; the full relist's spot
+     tried first, keep_last_spot / try_last_spot, 2026-12-11) and the last spot gone back to by other runners. The quick
+     relist (store_reprice.txt) now closes the store and the runner's set-up branch opens the new one, as the full one
+     does. Left as it was: a store window found up but never opened (a fill cut short) is still closed and opened again
+     on its spot (store.reopen_here), since it never stood open. Where: each trader's runner at its start onto this code.
+     Tests: tests/test_relist.py, tests/test_store_spot_claims.py.

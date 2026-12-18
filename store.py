@@ -3261,7 +3261,7 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None, door_only=False):
         log("  can't see our dot on the room's minimap")
         return "error"
     targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free]
-    is_door = lambda x, fy: (fy == floors(room)[0]   # noqa: E731  (look_for_space's door spot: try_last_spot)
+    is_door = lambda x, fy: (fy == floors(room)[0]   # noqa: E731  (look_for_space's door spot)
                              and abs(x - tag[0] - SIGN_FROM_TAG[0]) <= room_space.DOOR_NEAR)
     # (a spot at a floor's very end: from just inside the end, which the walk can't overshoot: room 11's middle-floor
     # spot right of the down portal fell off at 102.6; one well past the end isn't on that floor)
@@ -3463,11 +3463,22 @@ def skip_places():
     / "that room has a crowd" (channel 38 room 4: a crowd round our store; the scrapers' door spot put it first every
     time). Remove the pair from the list to allow the room again."""
     import sync_client
-    crowds = {k for k, at in CROWD_OUT.items() if time.time() - at < CROWD_OUT_S}
     try:
-        return crowds | {(int(c), int(r)) for c, r in (sync_client.load_config().get("store_skip_rooms") or ())}
+        return {(int(c), int(r)) for c, r in (sync_client.load_config().get("store_skip_rooms") or ())}
     except (Exception, SystemExit):   # noqa: BLE001  (no config or an incomplete one, or not pairs: nothing kept out)
-        return crowds
+        return set()
+
+
+def last_room():
+    """The channel and room our last store stood in (STORE_LOCATION), kept out of the next store search: every store goes
+    up in another room than the one before, whatever closed it (a relist, a buy trip, sold out, storage, a restart).
+    Owner, 2026-12-18: "every time a shop closes you go to another room to set up new shop. That should be clean simple
+    logic" (OWNER_DECISIONS 299; replaces 294's crowd rule and the relists' same spot). None: not known."""
+    try:
+        where = json.load(open(STORE_LOCATION, encoding="utf-8"))
+        return int(where["channel"]), int(where["room"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def only_rooms():
@@ -3479,22 +3490,6 @@ def only_rooms():
         return {int(x) for x in r} if r else None
     except (Exception, SystemExit):   # noqa: BLE001
         return None
-
-
-CROWD_OUT = {}         # {(channel, room): when} our store closed there for a crowd (store_policy.crowded): kept out...
-CROWD_OUT_S = 30 * 60  # ... of the store searches this long (owner, 2026-12-18: "go somewhere else to open a store")
-
-
-def crowd_out(log=print):
-    """Our store's channel and room (STORE_LOCATION) kept out of the next searches for CROWD_OUT_S: True if known."""
-    try:
-        where = json.load(open(STORE_LOCATION, encoding="utf-8"))
-        CROWD_OUT[(int(where["channel"]), int(where["room"]))] = time.time()
-    except (OSError, ValueError, KeyError, TypeError):
-        log("  our store's room isn't known: the usual search")
-        return False
-    log(f"  ch {where['channel']} room {where['room']} kept out of the store search for {CROWD_OUT_S // 60} min (a crowd)")
-    return True
 
 
 def crawl_dbs():
@@ -3864,9 +3859,6 @@ def entrance_position(hwnd):
 
 
 LAST_SPOT = os.path.join(sr.ROOT, "logs", "store_last_spot.json")
-LAST_SPOT_MAX_S = 10 * 60   # a spot older than this isn't gone back to first (owner, 2026-10-13: 10 min; was 12 h)
-
-
 def save_last_spot(room, fy, dot, door=None):
     """Where our store opened (owner, 2026-10-12: reopening, the spot just left is the best bet): channel, room, the
     floor's sign height, our dot on the room's minimap, and whether it was a door spot (None: not known)."""
@@ -3878,109 +3870,10 @@ def save_last_spot(room, fy, dot, door=None):
         pass
 
 
-FIRST_MAX_S = 30 * 60   # a full relist's spot (keep_last_spot) is tried first at an opening this soon after its close
-
-
-def keep_last_spot(log=print):
-    """A full relist (task_runner, store_relist_full.txt; owner, 2026-12-11: "in the full relist can you see if you can
-    make it check same spot first before looking for new fresh spot"): the spot of the store just closed, LAST_SPOT,
-    marked to be tried first at the next opening (try_last_spot: once, whatever its age or the door rooms, within
-    FIRST_MAX_S of now). Only when LAST_SPOT is where our store stood (STORE_LOCATION's channel and room): True if marked."""
-    try:
-        last = json.load(open(LAST_SPOT, encoding="utf-8"))
-        where = json.load(open(STORE_LOCATION, encoding="utf-8"))
-    except (OSError, ValueError):
-        log("  our store's spot isn't known: the usual search after the storage step")
-        return False
-    if (last.get("channel"), last.get("room")) != (where.get("channel"), where.get("room")):
-        log(f"  our store's spot isn't known (the last spot saved, ch {last.get('channel')} room {last.get('room')}, isn't "
-            f"where it stood, ch {where.get('channel')} room {where.get('room')}): the usual search after the storage step")
-        return False
-    last.update(at=time.time(), first=True)
-    with open(LAST_SPOT, "w", encoding="utf-8") as f:
-        json.dump(last, f)
-    return True
-
-
-def spot_kept():
-    """True when the last spot is marked to be tried first (keep_last_spot) and the mark still holds (FIRST_MAX_S)."""
-    try:
-        last = json.load(open(LAST_SPOT, encoding="utf-8"))
-        return bool(last.get("first")) and time.time() - last["at"] <= FIRST_MAX_S
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
-
-
-def try_last_spot(hwnd, ch, log=print):
-    """Go back to the last spot our store opened at (LAST_SPOT, under LAST_SPOT_MAX_S old) and open there:
-    ("named" | "refused" | "skip", channel now, room or None). A full relist's spot (keep_last_spot's mark) is tried
-    whatever its age or the door rooms, once: the mark is dropped here."""
-    import room_mover as rm
-    try:
-        last = json.load(open(LAST_SPOT, encoding="utf-8"))
-    except (OSError, ValueError):
-        return "skip", ch, None
-    marked = last.pop("first", False)
-    if marked:   # (once: a later opening goes by the usual rules)
-        with open(LAST_SPOT, "w", encoding="utf-8") as f:
-            json.dump(last, f)
-    first = marked and time.time() - last["at"] <= FIRST_MAX_S
-    if not first and time.time() - last["at"] > LAST_SPOT_MAX_S:
-        return "skip", ch, None
-    if last.get("door") is not True:   # (owner, 2026-12-18: "all shop list selection should only choose portal spots")
-        log("  the last spot wasn't by the door (or not known): rooms with a free door spot only")
-        return "skip", ch, None
-    lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
-    if (lc, room) in skip_places():
-        log(f"  the last spot, channel {lc} room {room}, is kept out (store_skip_rooms)")
-        return "skip", ch, None
-    if not claim_room(lc, room, log):
-        return "skip", ch, None
-    log(f"Ch {lc} room {room}: " + ("the spot our store was just closed on (a full relist): trying it first" if first else
-                                    f"the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): "
-                                    "trying it first"))
-    here = rm.where_am_i(hwnd, fresh=True, log=log)
-    if not (here == room and ch == lc):
-        if here != "entrance" and not rm.back_to_entrance(hwnd, log):
-            return "skip", ch, None
-        if ch != lc:
-            if not rm.change_channel_persistently(hwnd, lc, log, stop=STOP_SEARCH):
-                return "skip", ch, None
-            import channel as chan
-            ch = sr.CHANNEL = chan.STATE.get("channel") or lc
-        if not rm.enter_room(hwnd, room, log, keep_minimap=True):
-            return "skip", ch, None
-    rm.show_room_minimap(hwnd)
-    floor = rm.floor_of(room, dot)
-    if floor is not None and rm.go_to_floor(hwnd, room, floor, log) is None:
-        log(f"  couldn't get to its floor ({floor})")
-        return "refused", ch, room
-    got = (rm.fast_walk_to_x if room in rm.JUMP_ROOMS else rm.walk_to_x)(hwnd, dot[0], log)
-    if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
-        log(f"  couldn't get back onto it ({got} for {dot})")
-        return "refused", ch, room
-    # (the permit at once, no look round or permit lookup first: owner, 2026-10-16; looked at only if refused)
-    here_m, frame = None, sr.grab(hwnd)
-    got, at = try_open_here(hwnd, None, ready=ready_permit(hwnd))
-    if got in ("refused", "nothing"):
-        here_m, frame = measure_here(hwnd, fy)
-    if got == "named":
-        got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
-    elif got == "window":   # (the Mac: the store window at once: its title typed in it)
-        set_title(hwnd, at, log)
-        got = "taken"
-    save_try(room, None, fy, [], got, here_m, frame, log)
-    log(f"  the last spot: {got}")
-    if got == "taken":
-        save_last_spot(room, fy, dot, door=last.get("door"))
-        return "named", ch, room
-    return "refused", ch, room
-
-
 def go_to_spot(hwnd, spot, ch, log=print):
     """To a store spot ({"channel", "room", "sign_y", "dot"}: save_last_spot's, e.g. the other money account's store
-    for a handover, owner 2026-10-16) from anywhere in the Free Market: its channel, room, floor and minimap x, as
-    try_last_spot goes back to ours. (True | False, the channel now)."""
+    for a handover, owner 2026-10-16) from anywhere in the Free Market: its channel, room, floor and minimap x. (True |
+    False, the channel now)."""
     import room_mover as rm
     lc, room, dot = spot["channel"], spot["room"], spot["dot"]
     here = rm.where_am_i(hwnd, fresh=True, log=log)
@@ -4171,8 +4064,7 @@ STOP_SEARCH = None    # a callable: when it answers True the store search stops 
                       # before the next item (the lone buyer's runner: orders.pending, a buy order comes first)
 SEARCH_ROOMS = None   # the rooms one search may look into before it gives up (None: no limit; the lone buyer's runner:
                       # 5, owner 2026-11-25: "it should only take maybe 2 or 3 shops or atmost 5 you visit")
-ROOMY_ONLY = False    # only roomy_places (ROOMY free spots), no "where we stand" or "the last spot" first (but a full
-                      # relist's own spot: spot_kept), no other room
+ROOMY_ONLY = False    # only roomy_places (ROOMY free spots), no "where we stand" first, no other room
                       # (the lone buyer's runner; owner 2026-11-25: "always choose a just barely not full room ... remove
                       # the step of your last spot. and just choose one from almost full like 2-4 shop space open")
 
@@ -4244,6 +4136,10 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
         out = skip_places()   # (the owner's rooms to keep out of: store_skip_rooms)
         if out:
             log("  kept out of (store_skip_rooms): " + ", ".join(f"ch {c} room {r}" for c, r in sorted(out)))
+        last = last_room()   # (every store in another room than the one before: OWNER_DECISIONS 299)
+        if last:
+            log(f"  our last store's room, ch {last[0]} room {last[1]}, kept out: the new store goes up in another room")
+            out = out | {last}
         up = _open_somewhere(hwnd, log, set(skip) | out, later)
         return up
     finally:
@@ -4286,22 +4182,16 @@ def _open_somewhere(hwnd, log=print, skip=(), later=None):
             f"{ROOMY_FRESH_H} h, {ROOMY_FULL:.0%}+ full, the newest look first: "
             + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
     left = (set(roomy) if ROOMY_ONLY else {(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
-    if not SPACE_ONLY and (not ROOMY_ONLY or spot_kept()):   # (a space test only tries free spots: these two would open a
-        #  store for real; a full relist's own spot first in a trader's runner too, which is ROOMY_ONLY: until 2026-12-15
-        #  06:38 it went to another room every time)
-        if not ROOMY_ONLY and not DOOR_ONLY_ROOMS:   # (where we stand: no door spot as a rule; 2026-12-18 portal spots only)
-            got, here_room = try_here(hwnd, ch, log)
-            if got == "named":
-                log(f"  store up in channel {ch} room {here_room}, where we stood")
-                set_store_location(ch, here_room, "where we stood", log)
-                return True
-        got, ch, last_room = try_last_spot(hwnd, ch, log)
+    # (never the last spot: our last store's room is kept out, open_somewhere; OWNER_DECISIONS 299. Where we stand: no
+    #  door spot as a rule, 2026-12-18 portal spots only; a space test only tries free spots)
+    if not SPACE_ONLY and not ROOMY_ONLY and not DOOR_ONLY_ROOMS:
+        got, here_room = try_here(hwnd, ch, log)
         if got == "named":
-            log(f"  store up in channel {ch} room {last_room}")
-            set_store_location(ch, last_room, "the last spot", log)
+            log(f"  store up in channel {ch} room {here_room}, where we stood")
+            set_store_location(ch, here_room, "where we stood", log)
             return True
     sr.CHANNEL = ch
-    here = rm.where_am_i(hwnd, fresh=True, log=log)   # (in the last spot's room: its other spots next)
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
     at, landed, looked = None, False, 0
     while left:
         if STOP_SEARCH is not None and STOP_SEARCH():

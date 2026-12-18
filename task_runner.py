@@ -771,21 +771,20 @@ try:
                 elif not money_swap.dual() and os.path.exists(os.path.join(ROOT, RELIST_FULL)):
                     # (a full relist asked for, tools/relist.py N --full; owner, 2026-12-11: "lets do a reslist fully
                     #  which is like consider everything in inventory and storage. choose what it needs the relist", then
-                    #  "check same spot first before looking for new fresh spot"): our store closed, then as after a buy
-                    #  trip: the storage step and a new store's plan from what's held (the branch below), the spot just
-                    #  left tried first (store.keep_last_spot, try_last_spot), else the usual search. The quick relist,
-                    #  on the spot with the inventory only, is store_reprice.txt. No store up: set up at once all the
-                    #  same. The file taken either way (here, before the set-up branch: never a store set up, then closed)
+                    #  then "check same spot first ..." until 2026-12-18): our store closed, then as after a buy trip:
+                    #  the storage step and a new store's plan from what's held (the branch below), in another room
+                    #  than the one it stood in (store.last_room; owner, 2026-12-18: "every time a shop closes you go to
+                    #  another room to set up new shop", OWNER_DECISIONS 299). The quick relist is store_reprice.txt.
+                    #  No store up: set up at once all the same. The file taken either way (here, before the set-up
+                    #  branch: never a store set up, then closed)
                     try:
                         os.remove(os.path.join(ROOT, RELIST_FULL))
                     except OSError:
                         pass
                     if own_store:
                         gone = store.close_store(hwnd)
-                        kept = gone and store.keep_last_spot(print)
                         print("=== a full relist asked for (store_relist_full.txt): our store closed" +
-                              ((": the storage step, then a new store, its spot tried first" if kept else
-                                ": the storage step, then a new store (the usual search)") if gone else
+                              (": the storage step, then a new store in another room" if gone else
                                ": IT DIDN'T CLOSE (it stands as it was)"), flush=True)
                         store.close_inventory(hwnd)
                         own_store = not gone
@@ -902,19 +901,22 @@ try:
                             room_mover.to_wait_spot(hwnd, print)
                             print("=== back to waiting for buy orders", flush=True)
                 elif own_store and not money_swap.dual() and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):
-                    # (a relist asked for by hand: closed and opened again on the same spot, no spot search; the opener
-                    #  takes the file (store.reopen_here) and falls back to the usual search only if that fails. Owner,
-                    #  2026-11-29: "just directly close shop and open it again. no need to do all that re-assessment")
-                    print("=== a relist asked for (store_reprice.txt): our store closed and opened again here", flush=True)
-                    store_since = time.time()
-                    own_store, next_store = False, 0.0   # (until it stands again: a relist that fails part way, an
-                    # error out of the opener, leaves no store, tried again at once (its window up: filled), not an
-                    # empty one taken for open; 2026-12-05 07:31, the server's prices timed out during a deploy)
-                    own_store = store.open_own(hwnd, print)
-                    print("=== our store stands: waiting for buy orders in it" if own_store else
-                          "=== no store now: tried again at once", flush=True)
-                    if not own_store:
-                        next_store = 0.0
+                    # (the quick relist, by hand or timed: our store closed, and a new one set up at once by the set-up
+                    #  branch above, in another room than the one it stood in (store.last_room; owner, 2026-12-18:
+                    #  "every time a shop closes you go to another room to set up new shop. That should be clean simple
+                    #  logic", OWNER_DECISIONS 299; it reopened on the same spot from 2026-11-29 until then). The full
+                    #  one, store_relist_full.txt, also tries storage again at once after a failed try)
+                    try:
+                        os.remove(os.path.join(ROOT, "store_reprice.txt"))
+                    except OSError:
+                        pass
+                    gone = store.close_store(hwnd)
+                    print("=== a relist asked for (store_reprice.txt): our store closed" +
+                          (": a new store in another room" if gone else ": IT DIDN'T CLOSE (it stands as it was)"),
+                          flush=True)
+                    store.close_inventory(hwnd)
+                    own_store = not gone
+                    next_store = 0.0
                 elif own_store and not money_swap.dual() and time.time() >= next_full_look:
                     # (owner, 2026-12-10: "counterfeits has 30 slots in use and storage spaces. so why didn't it free up
                     #  some use slots. as if there is a buy order for use it won't be able to get it": storage runs only
@@ -946,19 +948,6 @@ try:
                     #  not wait 1min until last person there". Its own look every RELIST_LOOK_S, packets only: in the
                     #  10-s sales look it came up to 10 s late)
                     last_relist_look = time.time()
-                    crowd = store_policy.crowded(store_since)
-                    if crowd and time.time() - last_asked >= store_policy.RELIST_AGAIN_S:
-                        # (owner, 2026-12-18: "if 3 people are in the store and they stay ... and don't buy anything for
-                        #  5min or longer ... you close the store and go somewhere else to open a store"): the full relist
-                        #  branch closes it; its room kept out of the searches (store.crowd_out), the last spot with it
-                        print(f"=== our store full for {crowd / 60:.0f} min with no sale: closed, set up in another room",
-                              flush=True)
-                        store.crowd_out(print)
-                        last_asked = time.time()
-                        with open(os.path.join(ROOT, RELIST_FULL), "w", encoding="utf-8") as fh:
-                            fh.write("full of visitors with no sale\n")
-                        orders.wait(0.3)
-                        continue
                     due, sold = store_policy.sell_only_restart(store_since, asked=last_asked)
                     timed, stood, ready = (False, 0, 0) if due else store_policy.timed_relist(store_since, last_asked)
                     if due or timed:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD,

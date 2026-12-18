@@ -53,9 +53,10 @@ if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today
     except Exception as e:   # noqa: BLE001
         print(f"relist put off: the pricing feed couldn't be fetched ({type(e).__name__}: {e}); our store left standing",
               flush=True)
-    else:
-        reopened = store.reopen_here(hwnd)
-        lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
+    else:   # (closed, and the usual search below, which keeps out the room it stood in: store.last_room; owner,
+        #     2026-12-18: "every time a shop closes you go to another room to set up new shop", OWNER_DECISIONS 299;
+        #     it reopened on the same spot, store.reopen_here, until then)
+        lap("store closed: a new store in another room" if store.close_store(hwnd) else "the store DIDN'T CLOSE")
 # Where the store stands (recorded for the logs and the Buyers tab; it no longer prices anything). store_location.txt ("<channel> <room>",
 # used once) says where a store put up by hand is; else the spot code records it when it opens one, a reopen keeps it,
 # and a store window found up keeps it only if it was recorded in the last 30 min (a fill stopped part way): older, it
