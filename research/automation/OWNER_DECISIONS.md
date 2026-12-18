@@ -3241,7 +3241,7 @@ this file behind the live code); each cites the commit that carries the owner's 
    - The 5 min is the open chart's only, its own bid's too. The tab's tables stay at every minute (owner, right after: "the tab
      itself should be fast. like realized sales, trades, no-orders"): their rows change around the chart, which stays where it
      is (buyers.html fill); before, each load drew it anew.
-288. **The NX our stores list: the piece held in the most copies first (2026-12-17 ~23:00 UTC, HOME-1-NA).** Owner: "for nx
+288. **The NX our stores list: the piece held in the most copies first (2026-12-18 ~04:30 UTC, HOME-1-NA).** Owner: "for nx
      when you list it in shop. instead of cheapest ... you should do most quantity. like if there is 4 of one and only 3 of 2
      and only 1 spot you list the 4 one of them first. then if all things tied you think of cheapest to most expensive".
      store.list_order, the NX tier: the copies held of the piece (store.plan's "held", summed over the bag's slots) the most
