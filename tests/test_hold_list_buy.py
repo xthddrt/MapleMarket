@@ -1,6 +1,6 @@
 """The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its 3 items (trade_items.HOLD_IDS, HOLD_COPIES) are bought at
-a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291 and 296: 0.90 x for the ring, 0.95 x for
-the scepter and the Work Gloves copy; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
+a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291, 296 and 298: 0.90 x for the ring, 0.95 x for
+the scepter, 0.97 x for the Work Gloves copy; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
 rule (cap, minimum profit, chance, sales count, the 12.5% buy line), by the server (_rule, _judge_order), the
 equipment rule (equip_feed.decide_key) and the buyer's own check (buyer.order_units); every other item as before.
 Offline: a temp server database, the feed and the equipment table stood in. Prints each check and ends with "FAILURES: n"."""
@@ -41,6 +41,7 @@ TABLE = {"items": {str(EQ): {KEQ.split("|", 1)[1]: HELD, KOTHER.split("|", 1)[1]
 cs._equip_table = lambda: TABLE
 EF.excluded = lambda: {}
 trade_items.HOLD_COPIES[EQ] = {KEQ.split("|", 1)[1]}   # (this sword's copy held, as the Work Gloves variant is live)
+P.HOLD_BIDS[EQ] = P.HOLD_BIDS[1082000]   # (... at the Work Gloves copy's share, 0.97: OWNER_DECISIONS 298)
 
 
 def rule(item, each, key=None):
@@ -56,14 +57,14 @@ checks.append(("held scepter: a buy at 0.95 x the blend (23.75M), not a mesos ov
                (rule(SCEPTER, 23_750_000), rule(SCEPTER, 23_750_001) is not None), (None, True)))
 p0 = EF.price(HELD, "Dave", None, NOW)
 ff, bl = p0["fair_formula"], p0["blend"]
-held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.95 * bl, "Dave", None, now_ms=NOW)
-held_no = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.95 * bl + 1, "Dave", None, now_ms=NOW)
-other = EF.decide_key(TABLE, EQ, KOTHER.split("|", 1)[1], 0.95 * bl, "Dave", None, now_ms=NOW)
-checks.append(("held copy: a buy at 0.95 x its smoothed blend (5% over the formula's: bid_now so), not over; the other copy refused at it",
-               (round(bl) == round(1.05 * BASE), held_ok[0], round(held_ok[2]["bid_now"]) == round(0.95 * bl), held_no[0], other[0]),
+held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
+held_no = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl + 1, "Dave", None, now_ms=NOW)
+other = EF.decide_key(TABLE, EQ, KOTHER.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
+checks.append(("held copy: a buy at 0.97 x its smoothed blend (5% over the formula's: bid_now so), not over; the other copy refused at it",
+               (round(bl) == round(1.05 * BASE), held_ok[0], round(held_ok[2]["bid_now"]) == round(0.97 * bl), held_no[0], other[0]),
                (True, True, True, False, False)))
 checks.append(("... the server asks the same: the held copy's order a buy, the other's refused",
-               (rule(EQ, 0.95 * bl, KEQ), rule(EQ, 0.95 * bl, KOTHER) is not None), (None, True)))
+               (rule(EQ, 0.97 * bl, KEQ), rule(EQ, 0.97 * bl, KOTHER) is not None), (None, True)))
 # the buy line (12.5% under the lowest other offer of 60 min), switched on: a held item's order is never refused by it
 open(cs.LOW_LINE_ON, "w").close()
 cs.LOW_EQUIP.add(EQ)
@@ -77,8 +78,8 @@ checks.append(("_judge_order with the line on: the held ring at 9.4M (over 1.125
                (refused, (refused_other or "").startswith("skipped: over the line")), (None, True)))
 # the buyer's own check: the held copy's order goes by the server's word, the other copy by the usual cap
 buyer.feed = lambda: rows
-eqo = {"item_id": EQ, "price": round(0.95 * bl), "bundle_size": 1, "units": 1, "fair": ff, "low_key": KEQ}
-checks.append(("buyer.order_units: held copy at 0.95 x its blend let through; the other copy at it refused by the cap",
+eqo = {"item_id": EQ, "price": round(0.97 * bl), "bundle_size": 1, "units": 1, "fair": ff, "low_key": KEQ}
+checks.append(("buyer.order_units: held copy at 0.97 x its blend let through; the other copy at it refused by the cap",
                (buyer.order_units(eqo)[0], buyer.order_units(dict(eqo, low_key=KOTHER))[0]), (None, 0)))
 checks.append(("... the held ring at 0.90 x the blend a buy here too, the scepter at 0.95 x; another NX at it not",
                (buyer.order_units({"item_id": RING, "price": 9_450_000, "bundle_size": 1, "units": 1})[0],

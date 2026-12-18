@@ -3341,3 +3341,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      stand" no longer tried. No room with a free door spot: no store at that search, tried again at the next (8 rooms
      qualified at 17:52 UTC). Where: each trader's runner at its start onto this code. Tests: tests/test_room_spots.py,
      tests/test_relist.py.
+
+298. **The held Work Gloves copy at 0.97 x the smoothed blend (2026-12-18, HOME-1-NA).** Owner: "actually update the held
+     item buy discount factor to .97 for work gloves 10 atk 2crit, so its .97 for them. .95 for scepter". pricing.HOLD_BIDS
+     {1112223: 0.90, 1082000: 0.97} (the ring unchanged; the Work Gloves copy WATK 10, WDEF 6, CR 2, 0 slots, the only
+     Work Gloves held), HOLD_BID 0.95 the scepter. Replaces 296's 0.95 for the gloves. Where: the server's order check at
+     its deploy; each trader's own check at its runner's start onto this code. tests/test_hold_list_buy.py.

@@ -369,12 +369,14 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
 # place of the usual rule: no cap, minimum profit, chance, new item's cut, sales count or buy line (owner, 2026-12-18:
 # "implement that as our new buy trigger for the 3 held items. so its on the new smoothed fair blend and it is .95x for
 # ring and glove and .91x for scepter"; OWNER_DECISIONS 291; same day, 296: "ok lets make it so fondue scepter is 0.95x
-# and inkwash is 0.9x smoothed fair for buy trigger"). From 2026-12-16 to then 0.99 x fair, the lower of the sales
+# and inkwash is 0.9x smoothed fair for buy trigger"; then 298: "update the held item buy discount factor to .97 for work
+# gloves 10 atk 2crit"). From 2026-12-16 to then 0.99 x fair, the lower of the sales
 # median and the quote median / premium (252). Replayed on Nov 15 to Dec 18's offers, each copy at its first offer at or
 # under the share x the k = 1 blend of the refresh before: the ring 22 copies (4.1M a day), the scepter 9 (6.2M), the
 # gloves 8 (7.6M), 17.9M a day in all.
-HOLD_BID = 0.95                 # the Soft Chocolate Fondue Scepter and the Work Gloves copy (any held item not in HOLD_BIDS)
-HOLD_BIDS = {1112223: 0.90}     # the Ink-and-Wash Painting Name Tag Ring
+HOLD_BID = 0.95                 # the Soft Chocolate Fondue Scepter (any held item not in HOLD_BIDS)
+HOLD_BIDS = {1112223: 0.90,     # the Ink-and-Wash Painting Name Tag Ring
+             1082000: 0.97}     # the Work Gloves copy (WATK 10, WDEF 6, CR 2, 0 slots: the only Work Gloves held)
 
 
 def held_share(item_id=None):
