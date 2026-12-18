@@ -312,9 +312,11 @@ def realized_rows(ops, central, account, body, is_equip, again=False):
     if any(account in (tr["from"], tr["to"]) for tr in TRANSFERS):
         for a, b in ops.execute("SELECT account, body FROM buyer_reports WHERE account != ?", (account,)):
             reports[a] = (None, None, json.loads(b))
-    rep = apply_transfers(reports)[account][2]
-    flips, _ = lots_of(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [],
-                       opens_of(rep) if rep.get("listed_since") is not None else None)
+    moved = apply_transfers(reports)
+    mark_held_buys(ops, moved)   # (a held equipment copy's buys: never matched to another copy's sale, as on the tab)
+    rep = moved[account][2]
+    flips, _ = lots_of([b for b in rep.get("buys") or [] if not copy_held(b)], rep.get("sales") or [],
+                       rep.get("outs") or [], opens_of(rep) if rep.get("listed_since") is not None else None)
     of = {}
     for f in flips:
         of.setdefault((f["sold_at"], f["item_id"], f["n"]), []).append(f)
