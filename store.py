@@ -3562,8 +3562,9 @@ def server_rooms():
 
 DOOR_ROOMS = range(1, 13)   # a store at the door: in these rooms (owner, 2026-11-26: "in rooms 1 to 7"; 2026-12-01: "lets
 #                             make it just 1 to 6 now"; 2026-12-18: "set up shops in rooms 7 to 12 as well")
-DOOR_ONLY_ROOMS = range(7, 13)   # ... and in these, the door spot only, never another (owner, 2026-12-18: "in 7 to 12, you
-#                                  only choose the two spots immediately left or right of portal on that level and nothing else")
+DOOR_ONLY_ROOMS = range(1, 13)   # ... and in these, the door spot only, never another: every room (owner, 2026-12-18: "in 7 to
+#                                  12, you only choose the two spots immediately left or right of portal on that level and
+#                                  nothing else", then "all shop list selection should only choose portal spots. in all rooms")
 DOOR_FRESH_MIN = 60        # ... seen free this lately: of the door spots free at a look, 46% were still free at the
                            # room's next look 30-90 min later, 15% at 90-180 min (12,588 looks, 2026-11-18..26)
 
@@ -3915,8 +3916,8 @@ def try_last_spot(hwnd, ch, log=print):
     first = marked and time.time() - last["at"] <= FIRST_MAX_S
     if not first and time.time() - last["at"] > LAST_SPOT_MAX_S:
         return "skip", ch, None
-    if not first and last.get("door") is False and DOOR_PICKS:   # (owner, 2026-11-27: "a higher priority for closer
-        log(f"  the last spot wasn't by the door: {len(DOOR_PICKS)} rooms with a free door spot tried first")   # to portal spots")
+    if last.get("door") is not True:   # (owner, 2026-12-18: "all shop list selection should only choose portal spots")
+        log("  the last spot wasn't by the door (or not known): rooms with a free door spot only")
         return "skip", ch, None
     lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
     if (lc, room) in skip_places():
@@ -3960,7 +3961,7 @@ def try_last_spot(hwnd, ch, log=print):
     save_try(room, None, fy, [], got, here_m, frame, log)
     log(f"  the last spot: {got}")
     if got == "taken":
-        save_last_spot(room, fy, dot)
+        save_last_spot(room, fy, dot, door=last.get("door"))
         return "named", ch, room
     return "refused", ch, room
 
@@ -4277,7 +4278,7 @@ def _open_somewhere(hwnd, log=print, skip=(), later=None):
     if not SPACE_ONLY and (not ROOMY_ONLY or spot_kept()):   # (a space test only tries free spots: these two would open a
         #  store for real; a full relist's own spot first in a trader's runner too, which is ROOMY_ONLY: until 2026-12-15
         #  06:38 it went to another room every time)
-        if not ROOMY_ONLY:
+        if not ROOMY_ONLY and not DOOR_ONLY_ROOMS:   # (where we stand: no door spot as a rule; 2026-12-18 portal spots only)
             got, here_room = try_here(hwnd, ch, log)
             if got == "named":
                 log(f"  store up in channel {ch} room {here_room}, where we stood")
@@ -4347,7 +4348,7 @@ def _open_somewhere(hwnd, log=print, skip=(), later=None):
                 continue
         left.discard((ch, room))
         looked += 1
-        got = open_at_free_spot(hwnd, room, db, log, door_only=(ch, room) in DOOR_PICKS)
+        got = open_at_free_spot(hwnd, room, db, log, door_only=(ch, room) in DOOR_PICKS or room in DOOR_ONLY_ROOMS)
         if got != "named":
             NO_SPOT[(ch, room)] = time.time()
         if got == "space test":

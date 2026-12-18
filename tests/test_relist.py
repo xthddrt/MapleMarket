@@ -46,13 +46,22 @@ try:
     spot(at=time.time() - 20 * 60, first=True)   # (20 min: past the usual 10, within FIRST_MAX_S)
     claimed.clear()
     store.try_last_spot(None, 30, log=said.append)
-    checks.append(("a marked spot 20 min old, not by the door, door rooms known: gone back to (its room claimed)",
+    checks.append(("a marked spot not by the door: never gone back to (owner, 2026-12-18: portal spots only, every room)",
+                   list(claimed), []))
+    spot(at=time.time() - 20 * 60, first=True, door=True)
+    claimed.clear()
+    store.try_last_spot(None, 30, log=said.append)
+    checks.append(("a marked door spot 20 min old, door rooms known: gone back to (its room claimed)",
                    list(claimed), [(30, 2)]))
     checks.append(("... the mark dropped: once", "first" in read(), False))
     claimed.clear()
     said.clear()
     store.try_last_spot(None, 30, log=said.append)
     checks.append(("the next opening: the usual rules (20 min old: not gone back to)", list(claimed), []))
+    spot(at=time.time(), first=False, door=True)
+    claimed.clear()
+    store.try_last_spot(None, 30, log=said.append)
+    checks.append(("no mark, a door spot 0 min old: gone back to", list(claimed), [(30, 2)]))
     spot(at=time.time(), first=False)
     claimed.clear()
     said.clear()
@@ -93,9 +102,9 @@ try:
     got.append(list(tried))
     channel.STATE["channel"], room_mover.where_am_i = was, where
     checks.append(("a trader's search: a full relist's spot first; after a buy trip, or a mark too old, its usual search; "
-                   "any other runner: where we stand, then the last spot", got,
+                   "any other runner: the last spot (not where we stand: portal spots only, 2026-12-18)", got,
                    [(True, ["the last spot", (30, 2, "the last spot")]), (False, []), (False, []),
-                    ["where we stand", "the last spot", (30, 2, "the last spot")]]))
+                    ["the last spot", (30, 2, "the last spot")]]))
 finally:
     for k, v in saved.items():
         setattr(store, k, v)
