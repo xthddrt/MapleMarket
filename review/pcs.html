@@ -55,6 +55,44 @@
   .up .d i.g1 { background: #0e4429; } .up .d i.g2 { background: #006d32; } .up .d i.g3 { background: #26a641; }
   .up .d i.g4 { background: #39d353; } .up .d i.fut { background: none; box-shadow: inset 0 0 0 1px var(--line); }
   .up .hrs { display: flex; gap: 3px; color: var(--muted); font-weight: 400; } .up .hrs span { flex: 0 0 12px; overflow: visible; }
+  /* phones (owner, 2026-12-18, after the Buyers tab's: "Do the same for pc tab"): the PCs first, a PC in one line (its
+     name, state, channel, rooms in the last hour, last room read or order), the rest under a tap; Uptime (today) and the
+     Mysterium plans folded to one line each, opened by a tap. Nothing of it on the desktop (.ph, .fold) */
+  .ph, .fold { display: none; }
+  @media (max-width: 700px) {
+    header { padding: 8px 10px; gap: 6px; } header h1 { display: none; }
+    .tabs a { padding: 5px 10px; }
+    main { padding: 10px 10px 60px; display: flex; flex-direction: column; }
+    #sum { order: 1; } .tbl { order: 2; } #up { order: 3; } #vpn { order: 4; } #note, .dk { display: none; }
+    .card { padding: 8px 10px; margin-bottom: 10px; }
+    .sum { gap: 0 12px; } .sum b { font-size: 15px; }
+    .fold { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; font-weight: 600; }
+    .fold::after { content: "▸"; color: var(--muted); } .open > .fold::after { content: "▾"; }
+    #up:not(.open) > :not(.fold), #vpn:not(.open) > :not(.fold) { display: none; }
+    .open > .fold { margin-bottom: 8px; }
+    .up tr > :nth-child(2), .up tr > :nth-child(3) { display: none; }   /* (Uptime: today only) */
+    .up tr.grp td { white-space: normal; font-size: 12px; }
+    .up .d, .up .hrs { gap: 2px; } .up .d i, .up .hrs span { flex-basis: 10px; width: 10px; } .up .d i { height: 10px; }
+    .tbl { overflow: visible; border: 0; background: none; border-radius: 0; margin-bottom: 10px; }
+    .tbl table, .tbl thead, .tbl tbody { display: block; }
+    .tbl tr { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); align-items: baseline;
+              border-bottom: 1px solid var(--line); padding: 6px 0; }
+    .tbl :is(th, td) { display: none; }
+    .tbl :is(th, td).ph { display: block; border: 0; padding: 0 4px 0 0; background: none; white-space: nowrap; overflow: hidden;
+                          text-overflow: ellipsis; text-align: right; font-size: 13px; }
+    .tbl th.ph { font-size: 11px; font-weight: 400; color: var(--muted); }
+    .tbl .ph.ttl { grid-column: span 15; text-align: left; font-weight: 600; }
+    .tbl .ph.st { grid-column: span 13; text-align: left; }
+    .tbl .ph.ch { grid-column: span 5; } .tbl .ph.rm { grid-column: span 8; } .tbl .ph.last { grid-column: span 7; }
+    .tbl tr.rest .ph.st { color: var(--muted); } .tbl tr.rest .ph.ttl .dot { background: var(--down); }
+    .tbl .ph.more { display: none; grid-column: 1 / -1; white-space: normal; text-align: left; font-size: 12px; padding-top: 4px; }
+    .tbl .ph.more div { margin-top: 2px; }
+    .tbl tr.open .ph.more { display: block; } .tbl tr.open { background: #1f1f1d; } .tbl tr.open .ph.ttl { white-space: normal; }
+    .tbl tbody tr:not(.grp) { cursor: pointer; }
+    .tbl tr.grp { display: block; padding: 12px 0 4px; }
+    .tbl tr.grp td { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+                     white-space: normal; padding: 0; font-size: 12px; background: none; border: 0; }
+  }
 </style>
 </head>
 <body>
@@ -68,7 +106,8 @@
   <div class="card" id="vpn"></div>
   <div class="tbl"><table>
     <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">State</th><th>Channel</th><th>Rooms, 1 h</th><th>Last room read</th><th>Last order</th>
-      <th>Store up</th><th class="l"></th></tr></thead>
+      <th>Store up</th><th class="l"></th>
+      <th class="ph ttl">PC</th><th class="ph st">State</th><th class="ph ch">Ch</th><th class="ph rm">Rooms/h</th><th class="ph last">Last</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <p class="muted" id="note"></p>
@@ -156,6 +195,44 @@ function groups() {
       .sort(String(k).startsWith("m") ? (a, b) => nat(a.name).localeCompare(nat(b.name)) : () => 0), k])
     .filter(([, ps, k]) => ps.length || minis && /^m\d$/.test(k));   // (the three 16 h sets shown, an empty one too)
 }
+// (phones: a PC's line and its details; a buyer/seller by its account's name. Its state short, "resting" in its hours off)
+const SHORT = {scraping: "scraping", off: "not scraping", store: "in its store", order: "to an order", fm: "in the FM",
+               signin: "sign in!", setup: "setting up", store_idle: "in store, idle", fm_idle: "in FM, idle", down: "off",
+               maint: "maintenance"};
+const openPcs = new Set(), PHONE = matchMedia("(max-width: 700px)");
+function since(ts) {   // ("12s", "4m", "2.1h", "3d" ago)
+  if (!ts) return "—";
+  const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
+  return s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : s < 172800 ? `${(s / 3600).toFixed(1)}h` : `${Math.round(s / 86400)}d`;
+}
+function resting(p) {
+  const S = data.shift || {};
+  return (p.shift && p.shift.stage === "off") || (p.rotation && !p.rotation.on) ||
+    (!p.trader && !p.rotation && p.set && S.set != null && S.set !== p.set);
+}
+const rests = p => ["off", "down"].includes(p.status) && resting(p);   // (not on now by its shift: grey, its numbers blank)
+function phoneCells(p) {
+  const r = rests(p), st = r ? "resting" : SHORT[p.status] || p.status;
+  const lab = (k, v) => `<div><span class="muted">${k}</span> ${v}</div>`;
+  const more = lab("PC", esc(p.name) + (p.follows ? ` <span class="muted">(auto)</span>` : "")) +
+    lab("Account", esc(p.trader || p.account || "—")) + lab("State", stateText(p)) +
+    (p.trader ? lab("Last order", p.order_at ? `${ago(p.order_at)} ago` : "—") : lab("Last room read", p.room_at ? `${ago(p.room_at)} ago` : "—")) +
+    (p.store_since ? lab("Store up", ago(p.store_since)) : "") + (infoText(p) ? `<div>${infoText(p)}</div>` : "");
+  return `<td class="ph ttl"><span class="dot"></span>${esc(p.trader || p.name)}</td><td class="ph st ${p.status}">${esc(st)}</td>` +
+    `<td class="ph ch">${p.trader || r ? "" : p.channel ?? "—"}</td><td class="ph rm">${p.trader || r ? "" : p.rooms_1h ?? 0}</td>` +
+    `<td class="ph last">${p.trader ? (p.order_at ? since(p.order_at) : "—") : r && !p.room_at ? "" : since(p.room_at)}</td><td class="ph more">${more}</td>`;
+}
+document.getElementById("rows").addEventListener("click", e => {   // (phones: a PC's details, kept open through the refreshes)
+  const tr = e.target.closest("tr[data-n]");
+  if (!PHONE.matches || !tr) return;
+  const n = tr.dataset.n;
+  openPcs.has(n) ? openPcs.delete(n) : openPcs.add(n);
+  tr.classList.toggle("open", openPcs.has(n));
+});
+document.addEventListener("click", e => {   // (phones: Uptime and the Mysterium plans, opened by a tap on their line)
+  const f = e.target.closest(".fold");
+  if (f) f.parentElement.classList.toggle("open");
+});
 function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, tradersUp = data.pcs.filter(p => p.trader && !["down", "maint"].includes(p.status)).length, R = data.rooms;
@@ -168,12 +245,12 @@ function render() {
     (R.median_at ? `<span>median channel <b>${ago(R.median_at)}</b> (of ${R.channels})</span>` : "") +
     (R.n ? "" : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
     `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
-  document.getElementById("rows").innerHTML = groups().map(([label, ps]) => `<tr class="grp"><td colspan="9">${label}</td></tr>` + ps.map(p => `<tr class="${p.status}">
+  document.getElementById("rows").innerHTML = groups().map(([label, ps]) => `<tr class="grp"><td colspan="9">${label}</td></tr>` + ps.map(p => `<tr class="${p.status}${openPcs.has(p.name) ? " open" : ""}${rests(p) ? " rest" : ""}" data-n="${esc(p.name)}">
     <td class="l"><b>${esc(p.name)}</b>${auto(p)}</td><td class="l">${esc(p.trader || p.account || "—")}</td>
     <td class="l ${p.status}"><span class="dot"></span>${stateText(p)}</td>
     <td>${p.trader ? "" : p.channel ?? "—"}</td><td>${p.trader ? "" : p.rooms_1h ?? 0}</td><td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
     <td>${p.store_since ? ago(p.store_since) : ""}</td>
-    <td class="l line">${infoText(p)}</td></tr>`).join("")).join("");
+    <td class="l line">${infoText(p)}</td>${phoneCells(p)}</tr>`).join("")).join("");
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
     `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game. ` +
     `Under maintenance: the game told the PC so; gone once it's back in the game. ` +
@@ -185,8 +262,8 @@ function render() {
 let vpn = null, vpnAt = 0;
 function renderVpn() {
   const el = document.getElementById("vpn");
-  if (!vpn) { el.innerHTML = `<span class="muted">Mysterium plans: loading…</span>`; return; }
-  if (vpn.error) { el.innerHTML = `<span class="err">Mysterium plans couldn't load: ${esc(vpn.error)}</span>`; return; }
+  if (!vpn) { el.innerHTML = `<div class="fold">Mysterium plans · loading…</div><span class="muted">Mysterium plans: loading…</span>`; return; }
+  if (vpn.error) { el.innerHTML = `<div class="fold err">Mysterium plans couldn't load</div><span class="err">Mysterium plans couldn't load: ${esc(vpn.error)}</span>`; return; }
   const since = ts => { const s = Math.max(0, (Date.parse(vpn.now) - Date.parse(ts)) / 1000 + (Date.now() - vpnAt) / 1000);
     return s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`; };
   // (owner, 2026-12-12: "sallyliu is 15 limit and richardzhangg is 10 limit ... the 25 limit is split between the 20 running
@@ -204,7 +281,10 @@ function renderVpn() {
   const B = vpn.budget || [], total = vpn.plans.reduce((n, p) => n + p.limit, 0);
   const split = B.filter(b => b.share || b.connected).map(b => `${esc(b.label)} <b${b.connected > b.share ? ' class="err"' : ""}>${b.connected}</b> of ${b.share}`).join(" · ");
   const minis = (vpn.minis || []).map(m => `<span${m.signins < vpn.mini_live ? ' class="err"' : ""} title="${esc(m.plans.join(", "))}">${esc(m.mini)} ${m.signins}</span>`).join(" · ");
-  el.innerHTML = `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel · each account allows so many at once ·
+  const on = vpn.plans.reduce((n, p) => n + p.connected, 0), fix = (vpn.todo || []).length;
+  el.innerHTML = `<div class="fold"><span>Mysterium plans <span class="muted" style="font-weight:400">· ${on} of ${total} connected` +
+    (fix ? ` · </span><span class="err" style="font-weight:400">${fix} to fix</span>` : " · nothing to fix</span>") + `</span></div>` +
+    `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel · each account allows so many at once ·
     a PC reports its tunnels when a display starts and when its shift timer stops or starts one</span></div>` +
     `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` +
     ((vpn.own_line || []).length ? `<div style="margin-top:4px">No VPN, on their PC's own line: ${vpn.own_line.map(o => `<b>${esc(o.pc)}</b>`).join(" · ")}</div>` : "") +
@@ -245,7 +325,8 @@ function renderUptime() {   // today and the 2 days before, in this browser's ti
       return `<i class="${upLevel(f)}" title="${esc(name)} · ${new Date(a).toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})} ${t(a)}–${t(Math.min(b, now))} · ${tip(l, span, f)}"></i>`;
     }).join("")}</div></td>`).join("") + `<td class="muted">${total}</td></tr>`;
   const from = now - 86400000;   // (the Live column: the last 24 h; owner, 2026-12-05)
-  document.getElementById("up").innerHTML = `<div class="muted" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was scraping (a room read; a buyer/seller: its log), saved every 3 hours (the last few hours show at the next save); grey: not scraping. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
+  document.getElementById("up").innerHTML = `<div class="fold"><span>Uptime <span class="muted" style="font-weight:400">· today, a dot per 2 hours</span></span></div>` +
+    `<div class="muted dk" style="margin-bottom:6px">Uptime · a dot is 2 hours, green the share of it the PC was scraping (a room read; a buyer/seller: its log), saved every 3 hours (the last few hours show at the next save); grey: not scraping. <span style="white-space:nowrap">Less <span class="d" style="display:inline-flex;vertical-align:-1px"><i></i><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i></span> More</span></div>` +
     `<table><thead><tr><th></th>${days.map(d => `<th class="l">${d.toLocaleDateString([], {weekday: "short", month: "numeric", day: "numeric"})}<div class="hrs">${Array.from({length: 12}, (_, i) => `<span>${i % 3 ? "" : 2 * i}</span>`).join("")}</div></th>`).join("")}<th class="l">Scraping, 24 h</th></tr></thead><tbody>` +
     groups().map(([label, ps]) => `<tr class="grp"><td colspan="${days.length + 2}" style="padding-top:8px;background:none">${label}</td></tr>` +
       [...ps].sort((x, y) => x.name.localeCompare(y.name, undefined, {numeric: true})).map(p => row(p.name, "", (a, b) => live(p.uptime || [], a, b),
