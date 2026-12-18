@@ -166,9 +166,18 @@ elif not plan_only:
     _here = (lambda: store.open_right_here(hwnd, room=_h["room"], ready=_h.get("ready"), given_at=_h.get("given_at"))
              if _h else store.open_right_here(hwnd))
     _room_only = getattr(store, "ROOM_ONLY", None)   # (the pre-shop's spot seen while scraping: money_swap.space_check)
+
+    # (config.local.json's "store_skip_rooms", store.skip_places, read here too: this file is read afresh at each
+    #  opening, store.open_own, so a runner started on older code keeps out of them without a restart)
+    try:
+        _out = {(int(c), int(r)) for c, r in (sync_client.load_config().get("store_skip_rooms") or ())}
+    except (Exception, SystemExit):   # noqa: BLE001
+        _out = set()
+    if _out and not hasattr(store, "skip_places"):
+        print("  kept out of (store_skip_rooms): " + ", ".join(f"ch {c} room {r}" for c, r in sorted(_out)), flush=True)
     if _room_only:
         print(f"room only: the free spots seen in room {_room_only[0]} as we came in", flush=True)
-    if not (_here() if here_only else store.open_in_room(hwnd) if _room_only else store.open_somewhere(hwnd)):
+    if not (_here() if here_only else store.open_in_room(hwnd) if _room_only else store.open_somewhere(hwnd, skip=_out)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
 

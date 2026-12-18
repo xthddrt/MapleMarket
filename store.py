@@ -3457,6 +3457,18 @@ NO_SPOT = {}          # {(channel, room): when} a store search looked into it an
 NO_SPOT_S = 60 * 60   # ... not tried first again for this long (a search 10 minutes later walked the same 5 rooms)
 
 
+def skip_places():
+    """The channel-room pairs config.local.json's "store_skip_rooms" keeps every store search out of: [[channel, room],
+    ...], read at each search (no restart). Owner, 2026-12-18 11:26: "ok stop choosing that room. go to another channel"
+    / "that room has a crowd" (channel 38 room 4: a crowd round our store; the scrapers' door spot put it first every
+    time). Remove the pair from the list to allow the room again."""
+    import sync_client
+    try:
+        return {(int(c), int(r)) for c, r in (sync_client.load_config().get("store_skip_rooms") or ())}
+    except (Exception, SystemExit):   # noqa: BLE001  (no config or an incomplete one, or not pairs: nothing kept out)
+        return set()
+
+
 def crawl_dbs():
     """Every scraper's database of config.local.json's "crawl_db" that is there (a list or one path), else crawl_db's
     one: for what reads the rooms' looks across scrapers (roomy_places)."""
@@ -3887,6 +3899,9 @@ def try_last_spot(hwnd, ch, log=print):
         log(f"  the last spot wasn't by the door: {len(DOOR_PICKS)} rooms with a free door spot tried first")   # to portal spots")
         return "skip", ch, None
     lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
+    if (lc, room) in skip_places():
+        log(f"  the last spot, channel {lc} room {room}, is kept out (store_skip_rooms)")
+        return "skip", ch, None
     if not claim_room(lc, room, log):
         return "skip", ch, None
     log(f"Ch {lc} room {room}: " + ("the spot our store was just closed on (a full relist): trying it first" if first else
@@ -4194,7 +4209,10 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     """_open_somewhere; a search that ends without a store drops our spot claim (claim_room) at once."""
     up = False
     try:
-        up = _open_somewhere(hwnd, log, skip, later)
+        out = skip_places()   # (the owner's rooms to keep out of: store_skip_rooms)
+        if out:
+            log("  kept out of (store_skip_rooms): " + ", ".join(f"ch {c} room {r}" for c, r in sorted(out)))
+        up = _open_somewhere(hwnd, log, set(skip) | out, later)
         return up
     finally:
         if not up:

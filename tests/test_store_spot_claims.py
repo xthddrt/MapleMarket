@@ -122,6 +122,13 @@ try:
     store.LAST_SPOT = last
     checks.append(("try_last_spot: our last spot's room claimed by Brahma: not gone back to",
                    store.try_last_spot(None, 13, log), ("skip", 13, None)))
+    # the owner's rooms kept out (store_skip_rooms; owner, 2026-12-18: "stop choosing that room. go to another channel")
+    cs._SPOT_CLAIMS.clear()
+    sync_client.load_config = lambda *a, **k: dict(CFG, store_skip_rooms=[[13, 15]])
+    checks.append(("try_last_spot: our last spot's room kept out by store_skip_rooms: not gone back to",
+                   (store.try_last_spot(None, 13, log), "kept out (store_skip_rooms)" in logs[-1]),
+                   (("skip", 13, None), True)))
+    sync_client.load_config = lambda *a, **k: CFG
 
     # open_somewhere: Brahma claimed channel 30 room 4 (the door spot all three would pick); Illusionists goes on to
     # the next place, channel 16 room 5
@@ -159,6 +166,19 @@ try:
     checks.append(("open_somewhere: channel 30 room 4 claimed by Brahma is skipped, the store goes up in channel 16 "
                    "room 5", (up, list(went)), (True, [("channel", 16), ("room", 5)])))
     checks.append(("... and that room is Illusionists' claim now", cs._SPOT_CLAIMS.get(I, (None, None))[:2], (16, 5)))
+    # store_skip_rooms: nobody claimed channel 30 room 4, the owner's list keeps the search out of it
+    cs._SPOT_CLAIMS.clear()
+    went.clear()
+    chan.STATE["channel"] = 13
+    sync_client.load_config = lambda *a, **k: dict(CFG, store_skip_rooms=[[30, 4]])
+    up = store.open_somewhere(None, log)
+    checks.append(("store_skip_rooms [[30, 4]]: that room skipped, the store goes up in channel 16 room 5",
+                   (up, list(went)), (True, [("channel", 16), ("room", 5)])))
+    checks.append(("... and the log says so", "  kept out of (store_skip_rooms): ch 30 room 4" in logs, True))
+    sync_client.load_config = lambda *a, **k: CFG
+    went.clear()
+    up = store.open_somewhere(None, log)
+    checks.append(("... none listed: channel 30 room 4 tried first again", (up, list(went)), (True, [("channel", 30), ("room", 4)])))
     store.open_at_free_spot = lambda hwnd, room, db, log=print, door_only=False: "nothing"
     rm.back_to_room_entrance = lambda hwnd, room, log=print, **k: True
     rm.leave_room = lambda hwnd, log=print, **k: True
