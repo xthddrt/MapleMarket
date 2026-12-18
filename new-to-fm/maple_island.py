@@ -41,6 +41,8 @@ REACH_PX = 85          # attack a mob on our height this close (the owner's firs
 SAME_HEIGHT_PX = 20    # "on our height" (88 of 94 of the owner's first hits at dy 0)
 LOOT_PX = 120          # our drops this close are picked up (the owner: within 105)
 WALK_PX_S = 154        # walking speed
+TICK_WALK_PX = 80       # a walk's last stretch to a precise spot (a jump's, a ladder's) watched closely within this: one
+                        # fight tick (up to ~0.5 s) of walking at WALK_PX_S, and some
 SLIDE_PX = 14          # walking at full speed, how far on we go after the arrow goes up (mini-5 :8, 2026-12-04 09:47:11:
                        # let go at ~2334, stopped at 2350; a step's length is ~WALK_PX_S x its hold + 3, the slide paying
                        # for the start): a stop on a take-off lets go this much early
@@ -1453,6 +1455,19 @@ class Player:
             if nxt == "jump" and KEY[d] in self.keys and now - self.hold_since.get(KEY[d], now) > 0.2:
                 stop_at = SLIDE_PX   # (a take-off, at full speed: let go the slide early; at 8 px it slid on to 19 px
                 #                      past a straight-up jump's spot and the jump missed, mini-5 :8 09:47:12)
+            if nxt in ("jump", "climb", "climb_down") and stop_at < abs(dx) <= stop_at + TICK_WALK_PX:
+                # The spot within one tick's walk: the rest watched closely, let go on the spot. The tick (0.2-0.5 s,
+                # 30-75 px at walking speed) let it pass a straight-up jump's spot by a tick and slide off the ledge's end
+                # (mini-10 :9, 2026-12-17 18:46, map 40: 12 -> 13 at x 2331, 12's end 48 px on at 2379; right held
+                # 0.73 s from the rope at 2270, it fell to 15, three times in 30 s; owner: "on the platform above the
+                # middle right you don't jump to the second platform to get to the snails. fix it")
+                self.only(KEY[d])   # (from a stand too: one tick's walk from the spot, the walk starts here)
+                self.hold(KEY[d], True)
+                t_end = time.time() + (abs(dx) - stop_at) / WALK_PX_S + 0.1   # (a cap: the walk's own time)
+                while time.time() < t_end and (b[1] - self.me_x()) * d > stop_at:
+                    self.wait(0.01)
+                x = self.me_x()
+                dx = b[1] - x
             passed = leg_x0 is not None and (b[1] - leg_x0) * dx < 0
             if abs(dx) <= stop_at or passed:
                 # The next step on the same way (a walk further on, a fall off the end): the arrow stays down. Let go and
