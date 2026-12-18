@@ -292,9 +292,10 @@ def decide_key(table, item_id, key, price_each, seller, serial, now_ms=None, fir
         return False, f"fewer than {IDENT_MIN} identical sales by other sellers", None
     bid_now(p, first_seen_ms, low, time.time() * 1000 if now_ms is None else now_ms)
     import trade_items
-    if trade_items.held_key(item_id, key):   # (the owner's hold list: 0.99 x the formula's fair alone, pricing.HOLD_BID)
-        p["bid_now"] = P.held_bid(p["fair_formula"])
-        why = P.held_why(price_each, p["fair_formula"])
+    if trade_items.held_key(item_id, key):   # (the owner's hold list: its share of the copy's blend alone, smoothed;
+        #                                     pricing.held_bid, OWNER_DECISIONS 291)
+        p["bid_now"] = P.held_bid(p["blend"], item_id)
+        why = P.held_why(price_each, p["blend"], item_id)
         return (False, f"{why} ({p['n']} identical sales)", p) if why else (True, "the hold list's rule buys it", p)
     why = P.why_not(K, p["list"], price_each, p["chance"], p["new"], fair=p["fair_formula"])
     if why:

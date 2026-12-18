@@ -3272,3 +3272,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      the fair of the 15-minute refresh before it: the next sale missed 9.83% -> 10.07% (the owner chose steadiness), the
      line's travel 33% -> 16% a day; ~/mm-review-7d/cfit/smooth*.py. tests/test_fair_smoothing.py. Items smoothed at the
      server's deploy; an equipment copy's list price on a PC at its runner's restart onto this code.
+291. **The held items bought on the smoothed blend: 0.95 x for the ring and the gloves, 0.91 x for the scepter (2026-12-18
+     ~15:00 UTC, HOME-2-NA).** Owner, after the replays of what each trigger would have bought: "implement that as our new
+     buy trigger for the 3 held items. so its on the new smoothed fair blend and it is .95x for ring and glove and .91x for
+     scepter". pricing.held_bid (HOLD_BID 0.95: the Ink-and-Wash Painting Name Tag Ring and the Work Gloves copy WATK 10,
+     WDEF 6, CR 2, 0 slots; HOLD_BIDS: the Soft Chocolate Fondue Scepter 0.91) x the blend, the fair smoothed at k = 1
+     (290): an item's the feed's "blend" (the Fair tab's fair), the gloves copy's equip_feed.price's "blend" (the
+     refresh's bl / bl0 in it). Replaces 252's 0.99 x the lower median; everything else of 252 stands (no cap, minimum
+     profit, chance, sales count or buy line; never listed, never sold; no limit but mesos and space). Replayed on Nov 15
+     to Dec 18 (32.7 days), each copy at its first offer at or under the trigger x the k = 1 blend of the refresh before:
+     ring 22 copies (133M, 4.1M a day), scepter 9 (202M, 6.2M), gloves 8 (249M, 7.6M): 17.9M a day. Where: the server's order check (_rule: pricing.units, equip_feed.decide_key) at its
+     deploy; the buyer's own check (buyer.order_units, its page loop) on each trader at its runner's restart onto this
+     code: until then a trader on older code still refuses over 0.99 x the lower median, which is under the new bid for
+     the scepter. The green buy-level line still draws the usual rule for these 3 (252). tests/test_hold_list_buy.py.
