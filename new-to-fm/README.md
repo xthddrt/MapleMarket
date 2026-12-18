@@ -103,8 +103,10 @@ Every stop presses nothing more, and the game stays where it was. From the log l
   `tests/test_setup_character.py` checks the reading on mini-4 :8's screens.
 - **route: `off the owner's way` or `map N didn't come`.** Each map is tried again first: back to where it was entered
   and its keys again, up to `RETRIES` (2) times, and a portal's Up is held at least 0.25 s (the owner's 64 ms tap went
-  unseen on a slow PC, work-1 :5 2026-12-03). Stopped all the same: `--from route` from the map it's on (0 to 30);
-  from map 40 on, `--from fm`.
+  unseen on a slow PC, work-1 :5 2026-12-03). Stopped all the same, new_to_fm runs the route again from the map it's on
+  (`ROUTE_AGAIN`, 2), then once more after a client restart on the same exit, and only then stops for a look (owner,
+  2026-12-17: "make the code smarter so it doesn't just stop for no reason"). By hand after that: `--from route` from the
+  map it's on (0 to 30); from map 40 on, `--from fm`.
 - **The VPN exit moved** (its address changed by itself; the game server then hears nothing): new_to_fm watches the
   display's tunnel. In fm it restarts the client on a new exit, logs back in and plays on, up to 3 times a run
   (`== fm: the VPN exit changed by itself ...`, `back in the game after the restart`). In create, setup and route it

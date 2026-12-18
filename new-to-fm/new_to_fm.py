@@ -71,6 +71,10 @@ DRIFT_RESTARTS = 3       # at most this many drift restarts in one run
 STUCK_RESTARTS = 3       # at most this many restarts of a stage that stopped by itself (stuck): owner, 2026-12-04, mini-7 :5,
 #                          stuck at 10000020's east portal (the client's Up sent the portal packet, the server never took
 #                          it): "if its getting stuck then restart the wayland and resume the route to fm"
+ROUTE_AGAIN = 2          # a route that stopped by itself (a map that didn't come, off the owner's way) run again this many
+#                          times from the map it's on, then once more after a client restart, before it stops for a look
+#                          (owner, 2026-12-17, mini-1 :8, stopped on map 30 with map 40's portal right there, and a plain
+#                          `--from route` then went through: "make the code smarter so it doesn't just stop for no reason")
 LOOK_S = 2.0             # how often the stage is checked for a drift (exit_watch's own look: every 20 s)
 STALL_S = 300            # fm with no progress this long is stuck: above every wait of its own that says nothing (a walk
 #                          to a portal, maple_island.walk_to, and the death on 10001020, die_and_revive: 180 s each; the
@@ -333,7 +337,8 @@ def snapshot(stage):
 
 
 def run(a, cmds, t_all):
-    restarts = stucks = 0
+    restarts = stucks = route_again = 0
+    route_restarted = False
     for stage in STAGES[STAGES.index(a.start):]:
         numbers_check()
         while True:
@@ -353,6 +358,20 @@ def run(a, cmds, t_all):
                 what = {STALLED: f"no progress for {STALL_S} s",
                         SILENT: f"the game server silent for {SILENT_S} s"}.get(code, f"exit {code}")
                 log(f"== {stage}: STOPPED ({what}) in {time.time() - t0:.0f} s")
+                if stage == "route" and code not in (STALLED, SILENT):
+                    # (the route's own stop: run again from the map it's on, as `--from route` does by hand; then once
+                    #  after a client restart on the same exit, which clears a portal the server won't take)
+                    let_go()
+                    if route_again < ROUTE_AGAIN:
+                        route_again += 1
+                        log(f"== route: again from the map it's on ({route_again}/{ROUTE_AGAIN})")
+                        time.sleep(2)
+                        continue
+                    if not route_restarted:
+                        route_restarted = True
+                        if restart(f"route stopped {ROUTE_AGAIN + 1} times", True, new_exit=False):
+                            continue
+                        sys.exit(f"stopped at {stage}; once the game is back: --from {stage}")
                 if code not in (STALLED, SILENT):   # (its own stop, on something it doesn't know: for a look, no restart)
                     sys.exit(f"stopped at {stage} for a look ({what}): the game is left as it is{snapshot(stage)}. The "
                              f"stage's last lines above say what it met; once it's put right: --from {stage}")

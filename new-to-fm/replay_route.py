@@ -134,6 +134,9 @@ def main():
         sys.exit(f"STOPPED: no fresh packet recording in {a.packets}")
     held = set()
     maps = [r[0] for r in route]
+    if ps.FEED.map == maps[-1]:   # (already on the route's last map: a run again after its portal came late; nothing to do)
+        print(f"  on map {ps.FEED.map}, the route's end: done", flush=True)
+        return
     if ps.FEED.map in maps[1:-1]:   # (a route stopped on a later map: on from that map, from where the owner entered it;
         route = route[maps.index(ps.FEED.map):]   # owner, 2026-12-03: "upgrade the launch code", :5 stopped on map 10)
         print(f"  on map {ps.FEED.map}: the route from there", flush=True)

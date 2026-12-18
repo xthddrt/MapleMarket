@@ -74,9 +74,14 @@ out, calls, _ = scenario("fm", [FAIL, OK], [])
 checks.append(("fm fails by itself, no drift: stopped for a look, no restart, says --from fm",
                (out.startswith("stopped at fm for a look (exit 1): the game is left as it is"), "--from fm" in out,
                 calls["restarts"]), (True, True, 0)))
-out, calls, _ = scenario("route", [FAIL], [])
-checks.append(("route fails, no drift: the same", (out.startswith("stopped at route for a look"), calls["restarts"]),
-               (True, 0)))
+# route fails by itself, no drift: run again from the map it's on ROUTE_AGAIN times, then once after a client restart, then
+# stopped for a look (owner, 2026-12-17: "make the code smarter so it doesn't just stop for no reason")
+out, calls, _ = scenario("route", [FAIL] * (nf.ROUTE_AGAIN + 2), [])
+checks.append((f"route fails, no drift: {nf.ROUTE_AGAIN} runs again, a restart and one more, then stopped for a look",
+               (out.startswith("stopped at route for a look"), calls["restarts"]), (True, 1)))
+out, calls, _ = scenario("route", [FAIL, OK, OK], [])
+checks.append(("route fails once, its run again goes through: on to fm, finished, no restart",
+               (out, calls["restarts"], any("route: again from the map it's on (1/" in l for l in log)), ("finished", 0, True)))
 # fm getting nowhere (the stall watch): restarted as stuck, STUCK_RESTARTS times, then stopped
 out, calls, _ = scenario("fm", ["STALL"] * (nf.STUCK_RESTARTS + 1), [])
 checks.append((f"fm stalls, no drift: {nf.STUCK_RESTARTS} stuck restarts, then stopped",
