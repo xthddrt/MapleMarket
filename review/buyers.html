@@ -77,7 +77,7 @@
     details.sec > summary { margin-bottom: 4px; }
     details.sec > summary .hint, #note { display: none; }   /* (the sections' and the page's explanations: on the desktop) */
     /* Tables, the accounts too: one line a row, a few columns (LAYOUT, in 48ths of the width), numbers short (140k,
-       1.07m), times as ages; the rest of a row under a tap (owner, 2026-12-18: "a more concise design is same row ... It
+       1.07m), times as clock times (4:14p); the rest of a row under a tap (owner, 2026-12-18: "a more concise design is same row ... It
        should feel more table like. So if you need to cut info short like instead of 140000 you do 140k that's fine") */
     .accts { display: block; margin: 0 0 12px; }
     .ahead, .accts > .acct { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); align-items: baseline; }
@@ -512,11 +512,11 @@ const TITLE_COL = {trades: 1, lowRows: 1, flips: 2};   // (a table's name column
 const SHORT = {"Paid each": "Paid", "Sold at each": "Sold at", "Net each (after fee)": "Net each", "Price": "Buy",
                "Fair Floor": "Fair"};   // (the labels in a row's details, kept short)
 // (phones: a row in one line, its name and these columns in 48ths of the width; the outcome last; the rest under a tap)
-const LAYOUT = {trades: {name: 17, out: 8, keys: {Time: 5, Buy: 6, Fair: 6, Profit: 6}},
-                flips: {name: 23, keys: {Sold: 5, Paid: 6, "Sold at": 7, Profit: 7}},
+const LAYOUT = {trades: {name: 15, out: 8, keys: {Time: 7, Buy: 6, Fair: 6, Profit: 6}},
+                flips: {name: 21, keys: {Sold: 7, Paid: 6, "Sold at": 7, Profit: 7}},
                 holds: {name: 26, keys: {Units: 4, Paid: 9, Worth: 9}}};
 LAYOUT.lowRows = LAYOUT.trades; LAYOUT.held = LAYOUT.holds;
-const HEAD = {Time: "Ago", Sold: "Ago", "Sold at": "Sold", Outcome: ""};   // (the columns' headings there)
+const HEAD = {Sold: "Time", "Sold at": "Sold", Outcome: ""};   // (the columns' headings there)
 // (these as the row's total, units x each, like its worth and profit: owner, 2026-12-18, "I need you to have paid to be
 //  the full amount per unit considered. Cuz right now I see ink ring is paid is per unit but worth is total")
 const TOTALS = {holds: ["Paid"], held: ["Paid"], flips: ["Paid", "Sold at"]};
@@ -534,9 +534,10 @@ function short(t) {   // ("215,000" -> "215k", "1,079,999" -> "1.08m"; anything 
   const [v, u] = a < 999500 ? [a / 1e3, "k"] : a < 999500000 ? [a / 1e6, "m"] : [a / 1e9, "b"];
   return sg + (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") + u;
 }
-function age(ts) {   // ("6m", "3.4h", "14h" before now)
-  const m = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000) / 60;
-  return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 600 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 60)}h`;
+function clock(ts) {   // ("4:14p", "11:52a": the time of day, short; owner, 2026-12-18: "I rather have actual time than
+  //  min ago"; the date, when not today, in the row's card)
+  const d = new Date(ts), h = d.getHours();
+  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}${h < 12 ? "a" : "p"}`;
 }
 function shorten(td, s) {   // (the short text shown in place of the cell's own: on its one element, so its colour stays)
   const el = td.children.length === 1 && td.firstElementChild.textContent.trim() === td.textContent.trim() ? td.firstElementChild : td;
@@ -580,7 +581,7 @@ function labelTables() {
         td.classList.toggle("more", one && !shown);
         td.classList.toggle("nil", one && (txt === "" || txt === "—"));
         if (shown && lab !== "Outcome") {
-          const s = td.dataset.t ? age(td.dataset.t) : short(txt);
+          const s = td.dataset.t ? clock(td.dataset.t) : short(txt);
           if (s != null) shorten(td, s);
         } else if (lab === "Outcome") {
           const v = td.querySelector(".v");
