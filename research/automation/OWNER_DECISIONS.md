@@ -3326,3 +3326,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      first and there only a door spot taken. store.DOOR_ONLY_ROOMS 7-12: no longer in the 2-4 free spot picks (any spot).
      Room 12 added to ARRIVAL_SIGN_Y (the spot model knows it): the scrapers count it once they run this code. Where:
      each trader's runner at its start onto this code. Test: tests/test_room_spots.py.
+296. **The held items: the scepter at 0.95 x the smoothed blend, the ring at 0.90 x (2026-12-18 ~17:50 UTC, HOME-2-NA).**
+     Owner: "ok lets make it so fondue scepter is 0.95x and inkwash is 0.9x smoothed fair for buy trigger". pricing.HOLD_BID
+     0.95 (the Soft Chocolate Fondue Scepter and the Work Gloves copy WATK 10, WDEF 6, CR 2, 0 slots, unchanged), HOLD_BIDS
+     {1112223: 0.90} (the Ink-and-Wash Painting Name Tag Ring). Replaces 291's 0.91 for the scepter and 0.95 for the ring;
+     everything else of 291 and 252 stands. Where: the server's order check at its deploy; each trader's own check
+     (buyer.order_units) at its runner's start onto this code. tests/test_hold_list_buy.py.

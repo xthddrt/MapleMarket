@@ -1,6 +1,6 @@
 """The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its 3 items (trade_items.HOLD_IDS, HOLD_COPIES) are bought at
-a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291: 0.95 x for the ring and the Work Gloves
-copy, 0.91 x for the scepter; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
+a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291 and 296: 0.90 x for the ring, 0.95 x for
+the scepter and the Work Gloves copy; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
 rule (cap, minimum profit, chance, sales count, the 12.5% buy line), by the server (_rule, _judge_order), the
 equipment rule (equip_feed.decide_key) and the buyer's own check (buyer.order_units); every other item as before.
 Offline: a temp server database, the feed and the equipment table stood in. Prints each check and ends with "FAILURES: n"."""
@@ -49,11 +49,11 @@ def rule(item, each, key=None):
                     key or str(item), each, {"30": None, "60": None}, NOW)[0]
 
 
-checks.append(("held ring: a buy at 0.95 x the blend (over fair), not a mesos over; another NX at it refused (the 0.80 cap)",
-               (rule(RING, 9_975_000), rule(RING, 9_975_001) is not None, rule(OTHER, 9_975_000) is not None,
+checks.append(("held ring: a buy at 0.90 x the blend (9.45M, under fair here), not a mesos over; another NX at it refused (the 0.80 cap)",
+               (rule(RING, 9_450_000), rule(RING, 9_450_001) is not None, rule(OTHER, 9_450_000) is not None,
                 rule(OTHER, 7_000_000)), (None, True, True, None)))
-checks.append(("held scepter: a buy at 0.91 x the blend (22.75M), not a mesos over",
-               (rule(SCEPTER, 22_750_000), rule(SCEPTER, 22_750_001) is not None), (None, True)))
+checks.append(("held scepter: a buy at 0.95 x the blend (23.75M), not a mesos over",
+               (rule(SCEPTER, 23_750_000), rule(SCEPTER, 23_750_001) is not None), (None, True)))
 p0 = EF.price(HELD, "Dave", None, NOW)
 ff, bl = p0["fair_formula"], p0["blend"]
 held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.95 * bl, "Dave", None, now_ms=NOW)
@@ -69,22 +69,23 @@ open(cs.LOW_LINE_ON, "w").close()
 cs.LOW_EQUIP.add(EQ)
 cs.LOWS.add_scan(NOW - 60_000, 77, "Zed", [{"item_id": RING, "price": 8_000_000, "bundle_size": 1, "sold": 0},
                                           {"item_id": OTHER, "price": 8_000_000, "bundle_size": 1, "sold": 0}])
-order = {"item_id": RING, "price": 9_500_000, "bundle_size": 1, "units": 1, "low_key": None, "seller_id": 12,
+order = {"item_id": RING, "price": 9_400_000, "bundle_size": 1, "units": 1, "low_key": None, "seller_id": 12,
          "seller": "Dave", "purpose": None, "serial": None, "fair": 1.0, "expected_profit": 0}
 _, refused = cs._judge_order(order)
 _, refused_other = cs._judge_order(dict(order, item_id=OTHER, seller="Eve", seller_id=13))
-checks.append(("_judge_order with the line on: the held ring at 9.5M (over 1.125 x an 8M offer) bought; another NX refused",
+checks.append(("_judge_order with the line on: the held ring at 9.4M (over 1.125 x an 8M offer) bought; another NX refused",
                (refused, (refused_other or "").startswith("skipped: over the line")), (None, True)))
 # the buyer's own check: the held copy's order goes by the server's word, the other copy by the usual cap
 buyer.feed = lambda: rows
 eqo = {"item_id": EQ, "price": round(0.95 * bl), "bundle_size": 1, "units": 1, "fair": ff, "low_key": KEQ}
 checks.append(("buyer.order_units: held copy at 0.95 x its blend let through; the other copy at it refused by the cap",
                (buyer.order_units(eqo)[0], buyer.order_units(dict(eqo, low_key=KOTHER))[0]), (None, 0)))
-checks.append(("... the held ring at 0.95 x the blend a buy here too, the scepter at 0.91 x; another NX at it not",
-               (buyer.order_units({"item_id": RING, "price": 9_975_000, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": RING, "price": 9_975_001, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": SCEPTER, "price": 22_750_000, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": OTHER, "price": 9_975_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0)))
+checks.append(("... the held ring at 0.90 x the blend a buy here too, the scepter at 0.95 x; another NX at it not",
+               (buyer.order_units({"item_id": RING, "price": 9_450_000, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": RING, "price": 9_450_001, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": SCEPTER, "price": 23_750_000, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": SCEPTER, "price": 23_750_001, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": OTHER, "price": 9_450_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0, 0)))
 checks.append(("hold list: the 2 NX and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
                (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
                ([1112223, 1702048], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048])))
