@@ -3308,3 +3308,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      blend as the buy base overbought at every bar (400k: 50.8M a day spent for the same 17.92M, 436 units unsold). Where:
      the server's order check and refresh (the feed's chance, the buy level line) at its deploy; each trader's own check
      and store cuts at its runner's start onto this code (pulls main at each shift start). Review pages' text 500,000.
+
+294. **A crowded store closed and set up in another room (2026-12-18, HOME-1-NA).** Owner: "i want to add logic for store
+     listing. if 3 people are in the store and they stay in the store and don't buy anything for 5min or longer (which
+     functionally stops any other buyer from visiting the store), you close the store and go somewhere else to open a
+     store." Our store full (3 visitors by the game server's member messages) for 5 min (store_policy.CROWDED_S) with no
+     one coming, going or buying (a sale resends its list): the full relist (store_relist_full.txt: closed, the storage
+     step, a new store), its channel and room kept out of the store searches for 30 min (store.CROWD_OUT_S), the last
+     spot with it. Packets only: not known, nothing done. Asked again after 5 min if the store didn't close. Where: each
+     trader's runner at its start onto this code. Test: tests/test_sell_only_restart.py.

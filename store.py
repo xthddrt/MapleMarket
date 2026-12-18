@@ -3463,10 +3463,27 @@ def skip_places():
     / "that room has a crowd" (channel 38 room 4: a crowd round our store; the scrapers' door spot put it first every
     time). Remove the pair from the list to allow the room again."""
     import sync_client
+    crowds = {k for k, at in CROWD_OUT.items() if time.time() - at < CROWD_OUT_S}
     try:
-        return {(int(c), int(r)) for c, r in (sync_client.load_config().get("store_skip_rooms") or ())}
+        return crowds | {(int(c), int(r)) for c, r in (sync_client.load_config().get("store_skip_rooms") or ())}
     except (Exception, SystemExit):   # noqa: BLE001  (no config or an incomplete one, or not pairs: nothing kept out)
-        return set()
+        return crowds
+
+
+CROWD_OUT = {}         # {(channel, room): when} our store closed there for a crowd (store_policy.crowded): kept out...
+CROWD_OUT_S = 30 * 60  # ... of the store searches this long (owner, 2026-12-18: "go somewhere else to open a store")
+
+
+def crowd_out(log=print):
+    """Our store's channel and room (STORE_LOCATION) kept out of the next searches for CROWD_OUT_S: True if known."""
+    try:
+        where = json.load(open(STORE_LOCATION, encoding="utf-8"))
+        CROWD_OUT[(int(where["channel"]), int(where["room"]))] = time.time()
+    except (OSError, ValueError, KeyError, TypeError):
+        log("  our store's room isn't known: the usual search")
+        return False
+    log(f"  ch {where['channel']} room {where['room']} kept out of the store search for {CROWD_OUT_S // 60} min (a crowd)")
+    return True
 
 
 def crawl_dbs():

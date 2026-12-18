@@ -946,6 +946,19 @@ try:
                     #  not wait 1min until last person there". Its own look every RELIST_LOOK_S, packets only: in the
                     #  10-s sales look it came up to 10 s late)
                     last_relist_look = time.time()
+                    crowd = store_policy.crowded(store_since)
+                    if crowd and time.time() - last_asked >= store_policy.RELIST_AGAIN_S:
+                        # (owner, 2026-12-18: "if 3 people are in the store and they stay ... and don't buy anything for
+                        #  5min or longer ... you close the store and go somewhere else to open a store"): the full relist
+                        #  branch closes it; its room kept out of the searches (store.crowd_out), the last spot with it
+                        print(f"=== our store full for {crowd / 60:.0f} min with no sale: closed, set up in another room",
+                              flush=True)
+                        store.crowd_out(print)
+                        last_asked = time.time()
+                        with open(os.path.join(ROOT, RELIST_FULL), "w", encoding="utf-8") as fh:
+                            fh.write("full of visitors with no sale\n")
+                        orders.wait(0.3)
+                        continue
                     due, sold = store_policy.sell_only_restart(store_since, asked=last_asked)
                     timed, stood, ready = (False, 0, 0) if due else store_policy.timed_relist(store_since, last_asked)
                     if due or timed:   # (the relist branch above takes it on the next pass; store_policy.SELL_ONLY_SOLD,

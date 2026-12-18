@@ -191,6 +191,35 @@ checks.append(("pricing.cut_clock: the cuts and the timer left at a set-up: 5 mi
                [(n, round(m, 6)) for n, m in map(pricing.cut_clock, ([5 / 60], [0, 35 / 60], [0, 0.5, 0.5 + 10 / 60], []))],
                [(0, 5.0), (1, 0.0), (1, 10.0), (0, 0.0)]))
 
+# a crowd: 3 in it, nobody buying, coming or going for 5 min: closed, set up in another room (owner, 2026-12-18: "if 3 people
+# are in the store and they stay in the store and don't buy anything for 5min or longer ... you close the store and go
+# somewhere else to open a store")
+os.remove(store_policy.OPEN_ROWS)
+C = S0 + 90000
+f.item_list = None
+f._take(msg(int(C * 1e9), members("a", "b")))
+checks.append(("2 in it for an hour: no crowd", store_policy.crowded(C - 10, now=C + 3600), 0))
+f._take(msg(int((C + 10) * 1e9), members("a", "b", "c")))
+checks.append(("3 in it 4.9 min / 5 min, nothing sold", [store_policy.crowded(C - 10, now=C + 304), store_policy.crowded(C - 10, now=C + 310)],
+               [0, 300.0]))
+f.item_list = (int((C + 100) * 1e9), b"")
+checks.append(("... a sale at 1.5 min: 5 min from it", [store_policy.crowded(C - 10, now=C + 310), store_policy.crowded(C - 10, now=C + 400)],
+               [0, 300.0]))
+f._take(msg(int((C + 200) * 1e9), left(2)))
+checks.append(("one left: no crowd", store_policy.crowded(C - 10, now=C + 9999), 0))
+f._take(msg(int((C + 210) * 1e9), members("a", "c", "d")))
+checks.append(("another came in: 5 min from then", [store_policy.crowded(C - 10, now=C + 500), store_policy.crowded(C - 10, now=C + 510)],
+               [0, 300.0]))
+f.fresh = lambda: False
+checks.append(("no fresh recording: not known, no crowd", store_policy.crowded(C - 10, now=C + 9999), 0))
+f.fresh = lambda: True
+store.STORE_LOCATION = os.path.join(tmp, "store_location.json")
+json.dump({"channel": 38, "room": 4}, open(store.STORE_LOCATION, "w"))
+store.crowd_out(lambda *a: None)
+checks.append(("its room kept out of the store searches", (38, 4) in store.skip_places(), True))
+store.CROWD_OUT[(38, 4)] -= store.CROWD_OUT_S
+checks.append(("... for 30 min", (38, 4) in store.skip_places(), False))
+
 bad = 0
 for name, g, want in checks:
     ok = g == want

@@ -468,6 +468,18 @@ def sell_only_restart(since, now=None, asked=0.0):
     return sold > SELL_ONLY_SOLD and empty is not None and now - empty >= SELL_ONLY_EMPTY_S, sold
 
 
+CROWDED_S = 5 * 60   # our store full (3 visitors) this long with no sale: closed, set up in another room (crowded)
+
+
+def crowded(since, now=None):
+    """Seconds our store (set up at `since`) has stood full with nobody buying, coming or going, when that is CROWDED_S
+    or more (packet_shop.store_crowded_since), else 0: the three in it keep every other buyer out."""
+    import packet_shop
+    at = packet_shop.store_crowded_since(min(since, opened_at() or since))
+    stood = ((time.time() if now is None else now) - at) if at is not None else 0
+    return stood if stood >= CROWDED_S else 0
+
+
 # Our store closed and opened again once it has stood this long since it was set up, as soon as nobody has been in it for
 # SELL_ONLY_EMPTY_S (owner, 2026-12-15: "shops automatically relist every 30min its been set up when atleast 1min has passed
 # and nobody is inside. because i see we aren't relisting our items for cheaper due to cut"; OWNER_DECISIONS 230): the cuts'
