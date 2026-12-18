@@ -3258,3 +3258,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      them, or by two of them at once, or the exit both blocked ones left from: 184.144.208.228, 24.202.142.123 and
      76.65.184.97 (Quebec), with 174.95.3.110 (281). linux/vpn_netns.sh BLOCKED_EXITS, on every PC, as 281: a display
      already on one moves at its next start on this code.
+290. **The fair blend smoothed between refreshes, k = 1 (2026-12-18 ~14:20 UTC, HOME-2-NA).** Owner: "I want us to implement
+     k = 1 smoothing for fair price blend going forward. we don't need to backfill and refit the old fair blend. just make
+     sure going forward it is going to be smoothed. build, implement and deploy". The owner's formulation: each refresh's
+     fair = the last one x w + the formula's blend x (1 - w), the share moved 1 - w = n_new / (n_new + n_prev + k), n = the
+     sales + the quotes / 20 read in that 15 minutes, n_prev the same of the 15 minutes before. fair_formula.smooth
+     (SMOOTH_K 1): the server's refresh (research/lean/sales_fair.py) writes every item's fair (the Fair tab's table and
+     line, the feed's "blend", what our stores list at) and every equipment copy's ("bl" over "bl0" in the buyer's table;
+     equip_feed.price's blend) smoothed; a group's first run since starts at its blend, the lines drawn before stay. Nothing
+     new read: the fair stays. Never under the lower of the two medians (fair_min): the blend never was, so what we buy on
+     and every bid are as before (pricing.bid_on), and no store lists under it. The Variants tab's line is smoothed from
+     fair_formula.SMOOTH_FROM_MS on (variants.smoothed). Backtest on every sale of a traded item 11-10 to 12-18, each against
+     the fair of the 15-minute refresh before it: the next sale missed 9.83% -> 10.07% (the owner chose steadiness), the
+     line's travel 33% -> 16% a day; ~/mm-review-7d/cfit/smooth*.py. tests/test_fair_smoothing.py. Items smoothed at the
+     server's deploy; an equipment copy's list price on a PC at its runner's restart onto this code.

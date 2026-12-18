@@ -6,7 +6,8 @@ chart: every sale and every offer kept in the refresh's own state (research/lean
 
 The fair line is the blend, what our store lists a copy at to begin with (equip_feed.price's "blend"; pricing.py, our
 store's price), worked out again at each sale and offer on what was known then: the sales up to it, the quote median of
-the offers up to it; its last point is now's (equip_feed.price_held).
+the offers up to it; its last point is now's (equip_feed.price_held). From fair_formula.SMOOTH_FROM_MS on the line is the
+smoothed blend (OWNER_DECISIONS 290; smoothed()): the blend of then at each 15 minutes, moved as the server's refresh moves it.
 """
 import bisect
 import json
@@ -122,6 +123,35 @@ def fair_line(sales, quotes, key=None):
     return line, before
 
 
+STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
+
+
+def smoothed(line, sales_t, quotes_t, now, start=None):
+    """The fair line [[t, fair]] (time order) from start (fair_formula.SMOOTH_FROM_MS) on as the server's refresh shows it:
+    at every 15 minutes the blend standing then (the line's last point before it) smoothed by fair_formula.smooth on the sales
+    (sales_t) and offers (quotes_t) of each quarter hour; before start as it is. No floor: the line holds no lower median
+    (the server's own fair, the last point, has it)."""
+    start = F.SMOOTH_FROM_MS if start is None else start
+    if not line or now <= start:
+        return line
+    out, ts = [p for p in line if p[0] < start], [p[0] for p in line]
+    ev = sorted([(t, 1.0) for t in sales_t if t >= start] + [(t, F.Q_SAY) for t in quotes_t if t >= start])
+    sf, before, j, T = None, 0.0, 0, (start // STEP + 1) * STEP
+    while T <= now:
+        n = 0.0
+        while j < len(ev) and ev[j][0] < T:
+            n += ev[j][1]
+            j += 1
+        i = bisect.bisect_right(ts, T) - 1
+        if i >= 0:
+            f = F.smooth(sf, math.log10(line[i][1]), n, before)
+            if sf is None or f != sf:
+                out.append([T, 10 ** f])
+            sf = f
+        before, T = n, T + STEP
+    return out
+
+
 def saved_line(pts, sales):
     """The fair line out of the saved buy-level line (buy_level.replay's points, the fair their 6th number): ([[t, fair]],
     each sale's fair just before it), or None: the line has no fair from its start (saved before 2026-12-15's rebuild)."""
@@ -157,6 +187,10 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         line, before = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
     now = time.time() * 1000 if now_ms is None else now_ms
+    if now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)
+        line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now)
+        ts = [x[0] for x in line]
+        before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
     if p and p.get("blend"):
         line.append([now, p["blend"]])
     step = []

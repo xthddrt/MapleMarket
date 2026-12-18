@@ -8,7 +8,10 @@ equip_feed.json, served at /api/equip-feed). The same five steps as every item (
           median (pricing.fair; a table without the quote side: S); "blend" the blend of the two, THE fair (fair_formula:
           the Fair and Variants tabs). An ask over ASK_MAX x the sales median is no offer (owner, 2026-11-25: a Fish
           Spear at 100,000,000,000)
-          The blend is also what our store lists the copy at to begin with (store.equip_fair; OWNER_DECISIONS 227)
+          The blend is also what our store lists the copy at to begin with (store.equip_fair; OWNER_DECISIONS 227).
+          Smoothed since 2026-12-18 (OWNER_DECISIONS 290): the server's refresh writes the group's smoothed blend "bl"
+          beside "bl0", the blend it was smoothed from; this copy's own blend moved as much (bl / bl0: the same when no
+          seller or copy is left out), never under the lower
   sell    step 2, what a buy of it is judged on (an order's fair): pricing.list_fair on the table's credible low
           ("cl", the last 24 h) and the cheapest identical copy listed now, both over the bargain line
   chance  pricing.chance: N x fair / (N x fair + pricing.CHANCE_BAR), fair step 1's (the formula's, "fair_formula":
@@ -125,7 +128,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold, each
     at its latest listing; "s0": its sales before those of "s", for the sales median alone (a group whose N asks for
     more than the last 20); "ns", "nt": its sales N and that N's time; "q", "nq", "nqt": its quote median, N and time;
-    "cl": its credible low; "sh": its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
+    "cl": its credible low; "bl", "bl0": its smoothed blend and the blend it was smoothed from (fair_formula.smooth);
+    "sh": its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
     (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: IDENT_MIN to buy (decide); 1 for a copy we
     hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you shouldn't use that a filter to
     not sell an item").
@@ -176,6 +180,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     line0 = P.bargain(K, fair_formula, chance)
     cl = float(group["cl"]) if group.get("cl") else None
     blend = round(10 ** P.blend(K, s_med, ns, lq, nq), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
+    if group.get("bl") and group.get("bl0"):   # (the server's smoothing, OWNER_DECISIONS 290; never under the lower, as before)
+        blend = round(max(blend * group["bl"] / group["bl0"], fair_formula), 6)
     line = sell = None
     for _ in range(len(asks) + 2):
         over = [a for a in asks if line is not None and a > line]
@@ -466,6 +472,11 @@ def self_check():
     assert not ok and abs(q["new"] - 0.38) < 1e-9 and "cut 62%" in why and decide(t5, 1, st_, 500_000, "x", None, now_ms=0, first_seen_ms=1)[0]
     assert decide_key(t5, 1, key, 1_500_000, "x", None, now_ms=0)[0] and decide_key(t5, 1, "nope", 1, "x", None)[2] is None
     assert decide(t5, 1, {"Weapon Attack": {"value": 7}}, 1, "x", None)[1] == "its stats or slots left not read"
+    # the smoothed blend (OWNER_DECISIONS 290): the server's bl over bl0 moves this copy's blend as much, never under the
+    # lower; the bid stays on the formula's fair whatever the blend
+    ps = price(dict(bq, bl=2_600_000, bl0=pb["blend"]), "x", None, now_ms=0)
+    assert round(ps["blend"]) == 2_600_000 and ps["bid"] == pb["bid"] and ps["fair_formula"] == pb["fair_formula"]
+    assert round(price(dict(bq, bl=2_000_000, bl0=pb["blend"]), "x", None, now_ms=0)["blend"]) == 2_500_000
     # the blend's copy (bq): its list fair 2,664,746, bid on the formula's 2,500,000 (OWNER_DECISIONS 220)
     tb, b0 = {"items": {"1": {key: bq}}}, cap * 2_500_000 * pb["chance"]
     ok, _, q = decide(tb, 1, st_, math.floor(b0), "x", None, now_ms=0)

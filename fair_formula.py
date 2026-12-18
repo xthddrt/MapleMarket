@@ -29,6 +29,17 @@ from the blend. Was, 2026-12-10 to 12-14: every kind but NX min(S, Q / premium) 
 days, sales H 3-20, the newest max(6 H, 20) points, Q_SAY 0.1 (from 2026-12-09; 10 / (Nq + 30) each before).
 No sales: Q / premium. No quotes: S.
 
+    smoothed    shown = was + n / (n + n_before + SMOOTH_K) x (blend - was),  never under the lower
+
+The blend as the Fair and Variants tabs show it and our stores list at, since 2026-12-18 (owner: "I want us to implement
+k = 1 smoothing for fair price blend going forward. we don't need to backfill and refit the old fair blend";
+OWNER_DECISIONS 290): each 15-minute refresh moves the fair it showed (was) toward the blend of now by that share, n the
+sales and the quotes x Q_SAY read since the refresh before, n_before those of the one before it (smooth()). Nothing new
+read: it stays. A sale moves it more than a quote, a burst more than a trickle. Never under the lower (fair_min): the blend
+never was, so what we buy on and every bid stay as they were (pricing.bid_on). Backtest (every sale of a traded item
+11-10 to 12-18 against the fair of the refresh before it; ~/mm-review-7d/cfit/smooth*.py): the next sale missed 9.83 ->
+10.07%, the line's travel 33 -> 16% a day.
+
 A group: a non-equipment item; an equipment copy its item, stats and slots left. A quote: an unsold listing of the first
 read of a shop (one opening: the game's seller and shop ids), our own stores' left out. Measured in research/four_metrics (RESULTS.md: every sale 11-09 to
 12-06, 4 expanding folds; the mean miss of the next sale 10.82% on S alone, 10.31% on this; equipment 21.7 -> 19.1%).
@@ -61,6 +72,8 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 # under 10 it still collapses, 30 starts to lag (research/adaptive_depth/replay6.py; replay7.py the rule as built). The
 # owner looked through every equipment: this one alone.
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
+SMOOTH_K = 1.0                              # the smoothing's k (owner, 2026-12-18: k = 1; OWNER_DECISIONS 290)
+SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines smoothed from here on
 
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "fair = lower of today's and the credible low"; pricing.list_fair): the cheapest
@@ -157,6 +170,21 @@ def fair_min(s, q, premium):
     return min(sides) if sides else None
 
 
+def smooth(was, raw, n, n_before, floor=None):
+    """The fair (log10) a refresh shows: the one the refresh before showed (was; None: none yet, raw itself) moved toward
+    raw, the blend now, by n / (n + n_before + SMOOTH_K), n the sales and the quotes x Q_SAY read since the refresh before
+    and n_before those read before that one (nothing read: it stays); never under floor (fair_min's, None: none). raw None:
+    was."""
+    if raw is None:
+        return was
+    if was is None:
+        f = raw
+    else:
+        d = n + n_before + SMOOTH_K
+        f = was + n / d * (raw - was) if d > 0 else was
+    return floor if floor is not None and f < floor else f
+
+
 def fair_of(kind_, s, ns, q, nq):
     """The fair (log10) of a group of this kind (kind: NX, scroll, stackable, equipment): the blend on its premium."""
     return fair(s, ns, q, nq, PREMIUM[kind_])
@@ -194,6 +222,11 @@ def self_check():
     assert abs(fair_min(lg(3_299_999), lg(2_599_999), 1.1) - lg(2_599_999 / 1.1)) < 1e-12
     assert fair_min(lg(100), lg(1_000), 1.04) == lg(100) and fair_min(5.0, None, 1.1) == 5.0 and fair_min(None, None, 1.1) is None
     assert abs(fair_min(None, 5.0, 1.05) - (5.0 - lg(1.05))) < 1e-12
+    # the smoothing (k = 1): one sale after a quiet spell half the way, one quote 1/21 of it, a busy item's steady flow 44%,
+    # nothing read: where it was; never under the lower; none before: the blend itself
+    assert smooth(5.0, 5.2, 1.0, 0.0) == 5.1 and abs(smooth(5.0, 5.21, Q_SAY, 0.0) - 5.01) < 1e-12 and smooth(5.0, 5.3, 0.0, 3.5) == 5.0
+    assert abs(smooth(5.0, 5.9, 3.5, 3.5) - (5.0 + 0.9 * 3.5 / 8.0)) < 1e-12 and smooth(None, 5.2, 0.0, 0.0) == 5.2
+    assert smooth(5.0, 5.4, 1.0, 0.0, floor=5.3) == 5.3 and smooth(5.0, None, 1.0, 0.0) == 5.0
     assert fair_of("scroll", 5.0, 5, None, 0) == 5.0 and abs(fair_of("stackable", None, 0, 5.0, 3) - (5.0 - lg(PREMIUM["stackable"]))) < 1e-12
     # the credible low, within 15%: Dark Cleave 12-10 (1,799,999 with 2,005,000 11.4% over it); Blue Sauna Robe (the
     # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)

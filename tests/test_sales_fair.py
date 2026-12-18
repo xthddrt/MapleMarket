@@ -66,6 +66,13 @@ def table(out):
     return {r["key"]: (r["fair"], r["sales"], r["sigma_pct"]) for r in json.load(open(os.path.join(out, "fair_web", "items.json")))["items"]}
 
 
+def formula(out):
+    """The table's formula numbers, the fair aside: the fair a run writes is smoothed from the one the run before wrote
+    (OWNER_DECISIONS 290; tests/test_fair_smoothing.py), so many runs and one run end at the same numbers, not the same fair."""
+    return {r["key"]: (r["s_med"], r["s_n"], r["q_med"], r["q_n"], r["sales"], r["sigma_pct"])
+            for r in json.load(open(os.path.join(out, "fair_web", "items.json")))["items"]}
+
+
 checks = []
 db = make_db(os.path.join(TMP, "c.db"))
 prices = [100, 104, 98, 120, 101, 99, 97, 103, 150, 100, 102, 96, 105, 101, 100]
@@ -76,8 +83,8 @@ st1, st2 = SF.open_state(os.path.join(TMP, "a")), SF.open_state(os.path.join(TMP
 SF.run(db, st1, os.path.join(TMP, "oa"), log=lambda m: None)
 for upto in (5, 11, 22, None):   # (four runs, each only the sales since the last)
     SF.run(db, st2, os.path.join(TMP, "ob"), log=lambda m: None, upto=upto)
-checks.append(("runs on the new sales only end where one run over all ends", table(os.path.join(TMP, "ob")),
-               table(os.path.join(TMP, "oa"))))
+checks.append(("runs on the new sales only end where one run over all ends (the formula's numbers)", formula(os.path.join(TMP, "ob")),
+               formula(os.path.join(TMP, "oa"))))
 # a run from the first sale reads them in time order (OWNER_DECISIONS 255: our ledger's sales put in late, new ids at
 # their own old times): the same sales put in last-first make the same table
 dbt = make_db(os.path.join(TMP, "t.db"))
@@ -441,9 +448,12 @@ def state_of(st, out):
     hist = {k: sorted(r[:8] for x in open(os.path.join(out, "fair_web", "hist", f"{k}.jsonl")) for r in json.loads(x).get("s", ()))
             for k in ("4000000", "1002000")}
     return ({k: ([r[:6] for r in v["s"]], v["n"], round(v["N"], 6), round(v["S"], 9), round(v["f"], 9)) for k, v in g.items()}, hist,
-            {r["key"]: {x: r[x] for x in ("fair", "s_med", "s_n", "chance_n", "sales", "sales_24h", "units_24h", "mesos_24h")}
+            {r["key"]: {x: r[x] for x in ("s_med", "s_n", "chance_n", "sales", "sales_24h", "units_24h", "mesos_24h")}
              for r in json.load(open(os.path.join(out, "fair_web", "items.json")))["items"]},
-            json.load(open(os.path.join(out, "equip_deviation_web", "equip_feed.json")))["items"])
+            # (the fair shown, an item's "fair" and a copy's "bl" / "bl0", is smoothed from what the run before showed:
+            #  OWNER_DECISIONS 290)
+            {i: {ck: {x: v for x, v in e.items() if x not in ("bl", "bl0")} for ck, e in cs.items()}
+             for i, cs in json.load(open(os.path.join(out, "equip_deviation_web", "equip_feed.json")))["items"].items()})
 
 
 both = []
