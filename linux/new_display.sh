@@ -18,6 +18,7 @@
 #        --checkout names another display's)
 #   --installer FILE   Nexon's installer from this file (a copy; checked) instead of the display's own download
 #   --dry-run          what it would do; nothing changes, nothing is deleted
+#   --no-launcher      a new display's launcher not started at the end (by default it is, for the owner's sign-in at once)
 #
 # Walled off: everything a display writes is its own and no other display can see it. Its checkout (logs, captures, market.db,
 # config.local.json with its machine name and account), its Wine prefix, its Chrome folder, its sandbox state (its accounts'
@@ -38,10 +39,10 @@
 # Left for the owner after it (linux/NEW_PC_SETUP.md, part 4): the display's Chrome and Google sign-in, Nexon's account pages,
 # and the game's download in the launcher.
 set -u
-usage() { sed -n '8,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
 case "$N" in [5-9]|1[0-9]) ;; *) usage ;; esac
-MODE=new MACHINE= ACCOUNT= CHECKOUT= DRY= OTHERS_ANSWER= DELETE= GIVEN_INSTALLER=
+MODE=new MACHINE= ACCOUNT= CHECKOUT= DRY= OTHERS_ANSWER= DELETE= GIVEN_INSTALLER= START_LAUNCHER=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --machine) MACHINE=${2:-}; shift 2 ;;
@@ -52,6 +53,7 @@ while [ $# -gt 0 ]; do
         --delete-others) OTHERS_ANSWER=delete DELETE=$(tr ',' ' ' <<< "${2:-}" | tr -d ':'); shift 2 ;;
         --installer) GIVEN_INSTALLER=$(realpath -m "${2:-}"); shift 2 ;;
         --dry-run) DRY=1; shift ;;
+        --no-launcher) START_LAUNCHER=; shift ;;
         *) usage ;;
     esac
 done
@@ -400,9 +402,19 @@ fi
 "$HERE/memtrim.sh" --check >/dev/null && say "memory: the desktop's extras off (linux/memtrim.sh)"
 aside=$(ls -d "$PREFIX".set-aside-* "$CHROME".set-aside-* 2>/dev/null | tr '\n' ' ')
 [ -z "$aside" ] || say "set aside, kept for now: $aside($(du -sch $aside 2>/dev/null | tail -1 | cut -f1)). Once :$N runs again, the owner decides: linux/remove_display.sh $N --set-asides --yes"
+# (a new display's launcher started straight away, so its window is up for the owner's sign-in the moment the build ends;
+#  owner, 2026-12-17, mini-1 :8: "you should have done that as soon as possible and automatically. fix the code to make that
+#  happen". sbin in PATH: an agent's session may lack it, and the sandbox's fence needs nft. --no-launcher: not started)
+LAUNCHED=
+if [ "$MODE" = new ] && [ -n "$START_LAUNCHER" ]; then
+    (cd "$CHECKOUT" && PATH="$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" MM_DISPLAY=:$N \
+        setsid nohup systemd-run --user --scope --quiet --unit="mm$N-launcher-$(date +%H%M%S)" linux/own_display.sh linux/nexon-launcher \
+        >> logs/launcher_start.log 2>&1 < /dev/null &) &&
+        LAUNCHED=1 && say "the launcher started on :$N for the owner's sign-in (its window: Xwayland on :$N; log $CHECKOUT/logs/launcher_start.log)"
+fi
 cat <<EOF
 == :$N built from nothing, walled off. Next (linux/NEW_PC_SETUP.md, part 4, from step 4.4):
-   - start it with the launcher:
+   - $( [ -n "$LAUNCHED" ] && echo "its launcher is starting now (a minute or so); again if closed:" || echo "start it with the launcher:")
        cd $CHECKOUT && MM_DISPLAY=:$N systemd-run --user --scope --quiet --unit=mm$N-launcher-\$(date +%H%M%S) linux/own_display.sh linux/nexon-launcher
    - the owner, in its window: Chrome's first-run terms, the Google sign-in ($(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('google_account') or 'its account')" "$CHECKOUT/config.local.json")), Nexon's account pages (MapleStory itself: the runner's first start downloads it)
    - the runner through the keeper with MM_DISPLAY=:$N: on an account with no character it makes one and walks it to the FM

@@ -273,6 +273,8 @@ Stopped half way (exit 4: no VPN sign-in yet, a slow download): fix what it says
 
 ### 4.4 First start and the owner's sign-ins
 
+`new_display.sh` starts the launcher by itself at the end of a new display's build (owner, 2026-12-17: "as soon as possible
+and automatically"; `--no-launcher` leaves it off), so its window is up for the sign-in at once. Again by hand, if it was closed:
 ```bash
 cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mmN-launcher-$(date +%H%M%S) linux/own_display.sh linux/nexon-launcher
 ```
