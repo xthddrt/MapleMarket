@@ -15,6 +15,13 @@ itself. A stage that stops leaves the game as it is for a look (new-to-fm/README
 character. The runner then waits, saying so in its log every HOLD_SAY_S and in an alert, until whoever looks runs
 new_to_fm.py --from STAGE by hand to the FM (which writes .done) or stop_now.txt. Every line of the run and of the wait
 holds PREFIX, so the keeper (linux/keep_runner.sh, waits_on_purpose) doesn't restart a runner busy at it.
+
+But a run whose VPN exit moved in create before any name was taken (new_to_fm.py's MOVED_UNMADE: nothing made, so no
+second character can come of it) isn't held: the client is restarted on a new exit (login.restart_or_stop, as the
+runner's own drift restart) and, at character select again, create runs again, at most MOVED_RETRIES times a display
+(logs/new_to_fm.moved counts them). (mini-10 :9, 2026-12-17 18:33: the exit moved 2 s into create, the run stopped for a
+look and the runner held for the owner, who saw nothing happen: "what went wrong. what is the fix. upgrade the code and
+fix this issue".)
 """
 import os
 import queue
@@ -29,6 +36,8 @@ QUIET_S = 300              # a line in the runner's log at least this often whil
 HOLD_SAY_S = 300           # while waiting for a look: the line again this often
 HOLD_LOOK_S = 30           # ... and its .done / stop_now.txt looked for this often
 PREFIX = "new-to-fm: "
+MOVED_UNMADE = 75          # new_to_fm.py's exit: the VPN exit moved in create before any name was taken (nothing made)
+MOVED_RETRIES = 3          # ... restarted on a new exit and create run again by itself at most this many times a display
 
 
 def _path(*parts):
@@ -165,4 +174,22 @@ def make(log=print):
         mark_in_game()
         log(f"{PREFIX}in the Free Market: the runner goes on")
         return True
+    if code == MOVED_UNMADE:
+        moved = _path("logs", "new_to_fm.moved")
+        try:
+            n = len(open(moved).read().split())
+        except OSError:
+            n = 0
+        if n < MOVED_RETRIES:
+            with open(moved, "a") as f:
+                f.write(time.strftime("%H:%M:%S") + "\n")
+            os.remove(started)   # (nothing made: create may run again, at the next character select)
+            why = (f"the VPN exit moved in create before any name was taken (nothing made), {n + 1}/{MOVED_RETRIES}: "
+                   "restarting the client on a new exit, then create again")
+            log(f"=== {PREFIX}{why}")
+            import login
+            login.restart_or_stop(why, log, fresh=True, new_exit=True, force=True)   # (GameRestarted once back)
+            _stamp(started)   # (the restart couldn't be done: held as any stop)
+        return hold(log, f"new_to_fm stopped: the VPN exit moved in create ({n + 1 if n < MOVED_RETRIES else n} times, "
+                         "nothing made)")
     return hold(log, f"new_to_fm stopped (exit {code})")

@@ -127,6 +127,42 @@ try:
                    (stopped, lines[-1].startswith("stop_now.txt found")), (True, True)))
     os.environ.pop("STAND_IN_EXIT")
 
+    # -- the exit moved in create before a name was taken (MOVED_UNMADE): no hold, the client restarted on a new exit
+    #    (GameRestarted: create again at the next character select), MOVED_RETRIES times, then held as any stop
+    #    (mini-10 :9, 2026-12-17)
+    os.environ["STAND_IN_EXIT"] = str(na.MOVED_UNMADE)
+    rsaved, restarts = login.restart_or_stop, []
+
+    def restart_or_stop(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
+        restarts.append((fresh, new_exit, force))
+        raise login.GameRestarted("the game was started again")
+    login.restart_or_stop = restart_or_stop
+    try:
+        r, lines, outs, alerts_before = checkout(), [], [], len(alerted)
+        for _ in range(na.MOVED_RETRIES):
+            try:
+                na.make(lines.append)
+                outs.append("returned")
+            except login.GameRestarted:
+                outs.append(("restarted", has(r, "logs", "new_to_fm.started")))
+        checks.append(("moved exit, nothing made: restarted on a new exit (fresh, past the guard) each time, the "
+                       "started mark taken away, no alert", (outs, restarts, alerted[alerts_before:]),
+                       ([("restarted", False)] * na.MOVED_RETRIES, [(True, True, True)] * na.MOVED_RETRIES, [])))
+        threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+        got = na.make(lines.append)
+        checks.append(("... the next one past MOVED_RETRIES: held for the owner, no more restarts",
+                       (got, len(restarts), any("moved in create" in ln and "stopped for the owner" in ln for ln in lines)),
+                       (True, na.MOVED_RETRIES, True)))
+        r, lines = checkout(), []
+        login.restart_or_stop = lambda *a, **k: False   # (the restart couldn't be done)
+        threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+        got = na.make(lines.append)
+        checks.append(("... the restart couldn't be done: held, the started mark back (never run twice by itself)",
+                       (got, has(r, "logs", "new_to_fm.started")), (True, True)))
+    finally:
+        login.restart_or_stop = rsaved
+        os.environ.pop("STAND_IN_EXIT")
+
     # -- the login: character select with Select a character unanswered -> make, then GameRestarted; a display that had a
     #    character goes on as before (Select clicked again); an answer ("Connecting") starts the wait over
     W = {"character": [("Character", 300, 100), ("Select a", 900, 500)], "connecting": [("Connecting to server", 600, 400)],

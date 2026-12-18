@@ -65,6 +65,18 @@ checks.append(("... logged: the drift, then done, and the restart count at the e
 out, calls, _ = scenario("route", [SLOW, OK], [None, D])
 checks.append(("route, the exit moves: stopped, no restart, says to restart the client and go on --from route",
                (calls["restarts"], "--from route" in out and "VPN exit moved" in out), (0, True)))
+# create, the exit moves before any name was taken: nothing made, MOVED_UNMADE for the runner (new_account.py) to
+# restart on a new exit and run create again (mini-10 :9, 2026-12-17 18:33)
+nf.MADE[0] = False
+out, calls, _ = scenario("create", [SLOW, OK], [None, D])
+checks.append(("create, the exit moves before a name is taken: ends with MOVED_UNMADE, no restart of its own",
+               (out, calls["restarts"]), (str(nf.MOVED_UNMADE), 0)))
+NAMED = [py, "-c", "import time; print(\"  the are-you-sure box: 'Cobble' is free\", flush=True); time.sleep(30)"]
+nf.MADE[0] = False
+out, calls, _ = scenario("create", [NAMED, OK], [None, D])
+checks.append(("create, the exit moves after a name was taken: stopped as before (--from create), never made again",
+               (calls["restarts"], "--from create" in out and "VPN exit moved" in out, nf.MADE[0]), (0, True, True)))
+nf.MADE[0] = False
 # a stage that fails by itself: a look of its own through the tunnel; a moved exit -> restart and fm again
 out, calls, _ = scenario("fm", [FAIL, OK], [None, D])
 checks.append(("fm fails by itself and the look finds a moved exit: restarted, fm again, finished",
