@@ -3359,3 +3359,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      does. Left as it was: a store window found up but never opened (a fill cut short) is still closed and opened again
      on its spot (store.reopen_here), since it never stood open. Where: each trader's runner at its start onto this code.
      Tests: tests/test_relist.py, tests/test_store_spot_claims.py.
+300. **The held scepter at 0.97 x the smoothed blend too (2026-12-18, HOME-2-NA).** Owner: "Ok so I want to adjust it so
+     that the buy trigger limit for chocolate scepter and 10atk 2 crit work gloves are .97x fair blend smoothed. So it is
+     increased. Keep ink name with .9x. push and merge and make this active". pricing.HOLD_BID 0.95 -> 0.97 (the Soft
+     Chocolate Fondue Scepter, 1702048); HOLD_BIDS unchanged: the ring 1112223 at 0.90, the Work Gloves copy 1082000 at
+     0.97 (298). Replaces 296's 0.95 for the scepter. Where: the server's order check at its deploy (push_server.py and
+     setup_refresh_server.py); each trader's own check at its runner's start onto this code (restarted the same hour).
+     tests/test_hold_list_buy.py.
