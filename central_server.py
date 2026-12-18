@@ -1681,7 +1681,10 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
     "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
-    "mini-10": ("mini-10-8", "mini-10-6", "mini-10-7"),   # mini-10.3 (mini-10 :8), mini-10.1, mini-10.2 (mini-10 :7: the
+    "mini-10": ("mini-10-8", "mini-10-6", "mini-10-9"),   # mini-10.3 (mini-10 :8), mini-10.1, mini-10.2 (mini-10 :9 since
+    #   2026-12-17, a new account; :7, machine mini-10-7, deleted that day on the owner's word after a Google identity check
+    #   its account couldn't pass: "can you fully delete the wayland for this chinese verification account and make me a
+    #   new wayland"; mini-10-7 is off the PCs tab, PCS_RETIRED. Before it, :7 was the
     #   third slot, empty from the morning of 2026-12-13, owner: "for the 3 shift for this pc, just have one of them blank
     #   for now. i'll add one in later"; then, 13:45 CST: "the mini-10 that is not in a set should be in set 3. make that
     #   update in pc tab"). (:5's account met a Google check only the owner can pass at each sign-in; the owner retired it
@@ -3553,11 +3556,12 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
     "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
-    "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-7": "mini-10.2",
+    "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-9": "mini-10.2",
     "mini-10-8": "mini-10.3",   # (mini-10 :8, 2026-12-13, in place of :5, retired by the owner: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
+               "mini-10-7",   # (mini-10's :7, deleted 2026-12-17 for a new account on :9, mini-10-9: now mini-10.2)
                "mini-10",   # (mini-10's :5, its bobfamily168 account retired 2026-12-13; owner: "bobfamily168@... is not
                #             scraping anymore so you can remove that", "remove the other one")
                "mini-4-8",   # (mini-4.1: its account permanently blocked by Nexon 2026-12-03 13:29 local, :8 deleted for :9)
