@@ -178,7 +178,10 @@ store.spot_model.free_spots = lambda room, fy, signs, *a: [(0, 1.0, 50)] * signs
 checks.append(("store rooms from this PC's own crawls (no table from the server): 2-4 free spots at a look under 4 h old "
                "and a spot at the look before, 70%+ full (channel 1; not 2, full at the look before; nor 3, 9 free now; "
                "nor 4, 1 free now; nor 5, 2 shops and 3 free: 40% full; nor 6, last seen 6 h ago)",
-               store.roomy_places(_db, rooms={1}), [(1, 1)]))
+               (lambda d: (setattr(store, "DOOR_ONLY_ROOMS", ()), store.roomy_places(_db, rooms={1}),
+                           setattr(store, "DOOR_ONLY_ROOMS", d))[1])(store.DOOR_ONLY_ROOMS), [(1, 1)]))
+checks.append(("... none with every room's door spot only (owner, 2026-12-18: portal spots only; OWNER_DECISIONS 297)",
+               store.roomy_places(_db, rooms={1}), []))
 store.bad_places, store.floors, store.spot_model.free_spots = _saved
 store.trade_items.HOLD_IDS[4] = "Hat NX"   # (as if on the owner's hold list)
 chosen, notes = store.plan(inventory, feed, buys)
