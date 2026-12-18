@@ -116,7 +116,10 @@
     .tbl tr.open td.out { order: -25 !important; }
     .tbl tr.open td.key { grid-column: span 16 !important; text-align: left; white-space: normal; font-size: 12px; padding-top: 3px; }
     .tbl tr.open td.key::before { content: attr(data-label); color: var(--muted); font-size: 11px; margin-right: 4px; }
-    .tbl tr.open :is(td, td *).sh:not(.v) { font-size: 12px !important; } .tbl tr.open .sh:not(.v)::after { content: none; }
+    .tbl tr.open :is(td, td *).sh:not(.v):not([data-f]) { font-size: 12px !important; }
+    .tbl tr.open .sh:not(.v):not([data-f])::after { content: none; }
+    .tbl tr.open .sh[data-f]::after { content: attr(data-f); font-size: 12px; }   /* (a total: exact, and its each) */
+    .tbl td.sum { font-weight: 700; }
     .tbl td.more { display: none; grid-column: span 16; white-space: normal; font-size: 12px; padding-top: 3px; }
     .tbl td.more[data-label="Account"] { grid-column: span 24; }
     .tbl tr.open td.more { display: block; }
@@ -506,7 +509,7 @@ $("again").onclick = load;
 // (phones: each table row a card, its cells labelled by their column's heading (the CSS above shows the label before
 //  the value); the row's name its title; a blank or "—" value left out. Done again whenever a table's rows change)
 const TITLE_COL = {trades: 1, lowRows: 1, flips: 2};   // (a table's name column, by its body's id; the Stock and Held tables': 0)
-const SHORT = {"Paid each": "Paid", "Sold at each": "Sold at", "Net each (after fee)": "Net", "Price": "Buy",
+const SHORT = {"Paid each": "Paid", "Sold at each": "Sold at", "Net each (after fee)": "Net each", "Price": "Buy",
                "Fair Floor": "Fair"};   // (the labels in a row's details, kept short)
 // (phones: a row in one line, its name and these columns in 48ths of the width; the outcome last; the rest under a tap)
 const LAYOUT = {trades: {name: 17, out: 8, keys: {Time: 5, Buy: 6, Fair: 6, Profit: 6}},
@@ -514,6 +517,9 @@ const LAYOUT = {trades: {name: 17, out: 8, keys: {Time: 5, Buy: 6, Fair: 6, Prof
                 holds: {name: 26, keys: {Units: 4, Paid: 9, Worth: 9}}};
 LAYOUT.lowRows = LAYOUT.trades; LAYOUT.held = LAYOUT.holds;
 const HEAD = {Time: "Ago", Sold: "Ago", "Sold at": "Sold", Outcome: ""};   // (the columns' headings there)
+// (these as the row's total, units x each, like its worth and profit: owner, 2026-12-18, "I need you to have paid to be
+//  the full amount per unit considered. Cuz right now I see ink ring is paid is per unit but worth is total")
+const TOTALS = {holds: ["Paid"], held: ["Paid"], flips: ["Paid", "Sold at"]};
 const TAGS = {"bought part": "part", "sold before us": "sold", "sold while inside": "inside", "taken off": "gone",
               "shop not there": "no shop", "shop full": "full", "up, not bought": "missed", "no recording": "no rec",
               "couldn't afford": "no mesos", "too old to go": "too old", "not tried": "skipped", "cancelled, shop shut": "shut",
@@ -559,12 +565,15 @@ function labelTables() {
       th.dataset.s = isName && title === 0 ? th.firstChild.textContent.trim() : `${isName ? "Item" : HEAD[heads[c]] ?? heads[c]}${arrow ? " " + arrow : ""}`;
     });
     if (ths[0] && title === 0) ths[0].classList.add("cap");   // (the Stock and Held tables' account, its heading)
+    let paidSum = 0, paidAll = true, totalPaid = null;   // (Stock and Held: their Total line's paid, all its rows' paid)
     for (const tr of tb.rows) {
       let col = 0, name = null;
+      const cells = {};
       for (const td of tr.cells) {
         const span = td.colSpan || 1, txt = td.textContent.trim(), isName = span === 1 && col === title, one = span === 1 && !isName;
         const lab = one ? heads[col] || "" : "";
         if (isName) name = txt;
+        if (lab) cells[lab] = td;
         td.dataset.label = lab;
         td.classList.toggle("wide", span > 1);
         const shown = place(td, lab, isName);
@@ -580,10 +589,28 @@ function labelTables() {
         }
         col += span;
       }
+      const units = cells.Units ? +cells.Units.textContent.trim().replace(/,/g, "") : NaN;
+      for (const lab of TOTALS[kind] || []) {
+        const td = cells[lab], each = td ? td.textContent.trim() : "", n = +each.replace(/,/g, "");
+        if (!td || !each || isNaN(n) || !(units > 0)) continue;
+        const tot = Math.round(n * units);
+        if (lab === "Paid") paidSum += tot;
+        shorten(td, short(String(tot)));
+        const el = td.querySelector(".sh") || td;
+        if (units > 1) el.dataset.f = `${fmt(tot)} (${each} each)`; else delete el.dataset.f;
+      }
+      if (name === "Total" && cells.Paid && !cells.Paid.textContent.trim()) totalPaid = cells.Paid;
+      else if (name !== null && (TOTALS[kind] || []).includes("Paid") && !(cells.Paid && /^[\d,]+$/.test(cells.Paid.textContent.trim()))) paidAll = false;
       if (!tr.classList.contains("click") && name !== null) {   // (Stock and Held: opened by a tap, kept open through the refreshes)
         tr.dataset.k = `${kind}|${cap}|${name}`;
         tr.classList.toggle("open", opened.has(tr.dataset.k));
       }
+    }
+    if (totalPaid && paidAll && paidSum > 0) {
+      totalPaid.classList.remove("nil");
+      totalPaid.classList.add("sum");
+      shorten(totalPaid, short(String(paidSum)));
+      totalPaid.dataset.f = fmt(paidSum);
     }
   });
 }
