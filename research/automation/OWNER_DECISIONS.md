@@ -3317,3 +3317,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      step, a new store), its channel and room kept out of the store searches for 30 min (store.CROWD_OUT_S), the last
      spot with it. Packets only: not known, nothing done. Asked again after 5 min if the store didn't close. Where: each
      trader's runner at its start onto this code. Test: tests/test_sell_only_restart.py.
+
+295. **Stores in rooms 7-12 too, at the door only (2026-12-18, HOME-1-NA).** Owner: "i want to add the logic that you are
+     allowed to set up shops in rooms 7 to 12 as well. as long as in 7 to 12, you only choose the two spots immediately
+     left or right of portal on that level and nothing else. and again you choose the busiest rooms. similar to the
+     rooms 1 to 6". store.DOOR_ROOMS 1-12 (was 1-6): a room with a free door spot (room_space.door_spot, within
+     DOOR_NEAR of the door on the arrival floor), almost full, counted in the last hour, the best channel first, tried
+     first and there only a door spot taken. store.DOOR_ONLY_ROOMS 7-12: no longer in the 2-4 free spot picks (any spot).
+     Room 12 added to ARRIVAL_SIGN_Y (the spot model knows it): the scrapers count it once they run this code. Where:
+     each trader's runner at its start onto this code. Test: tests/test_room_spots.py.

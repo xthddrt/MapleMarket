@@ -3560,8 +3560,10 @@ def server_rooms():
         return None
 
 
-DOOR_ROOMS = range(1, 7)   # a store at the door: in these rooms (owner, 2026-11-26: "in rooms 1 to 7"; 2026-12-01: "lets
-#                            make it just 1 to 6 now")
+DOOR_ROOMS = range(1, 13)   # a store at the door: in these rooms (owner, 2026-11-26: "in rooms 1 to 7"; 2026-12-01: "lets
+#                             make it just 1 to 6 now"; 2026-12-18: "set up shops in rooms 7 to 12 as well")
+DOOR_ONLY_ROOMS = range(7, 13)   # ... and in these, the door spot only, never another (owner, 2026-12-18: "in 7 to 12, you
+#                                  only choose the two spots immediately left or right of portal on that level and nothing else")
 DOOR_FRESH_MIN = 60        # ... seen free this lately: of the door spots free at a look, 46% were still free at the
                            # room's next look 30-90 min later, 15% at 90-180 min (12,588 looks, 2026-11-18..26)
 
@@ -3617,7 +3619,8 @@ def roomy_places(db=None, rooms=None):
         #  free, passed before the fullness check)
         want = set(ARRIVAL_SIGN_Y if rooms is None else rooms)
         picks = [p for _, p in sorted((r["age_min"], (r["channel"], r["room"])) for r in table
-                                      if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1] and almost_full(r)
+                                      if r["room"] in want and r["room"] not in DOOR_ONLY_ROOMS
+                                      and ROOMY[0] <= r["free"] <= ROOMY[1] and almost_full(r)
                                       and r["age_min"] <= ROOMY_FRESH_H * 60
                                       and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
         door = door_places(table, rooms)
@@ -3628,7 +3631,7 @@ def roomy_places(db=None, rooms=None):
     fresh = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_FRESH_H * 3600))
     looks = {}
     try:
-        for room in sorted(ARRIVAL_SIGN_Y if rooms is None else rooms):
+        for room in sorted(set(ARRIVAL_SIGN_Y if rooms is None else rooms) - set(DOOR_ONLY_ROOMS)):
             tried = [(fy, CLIMB_SLACK if k else 0, [b for b in bad_places(room, fy) if spot_model.allowed(room, fy, b)])
                      for k, fy in enumerate(floors(room))]
             # (every scraper's crawls together: a room's last look by the display scraping now, the one before it by
@@ -3667,7 +3670,7 @@ def space_chances(db, prior_weight=5.0, into=None):
     Returns (chances, the rooms' rates). Takes ~30 s: the store search uses cached_space_chances."""
     into = CHANNEL_RATE if into is None else into
     seen = {}
-    for room in range(1, 12):
+    for room in range(1, 13):
         occ = occupancy(db, room)
         tried = [(fy, known_spots(db, room, fy), bad_places(room, fy)) for fy in floors(room)]
         for cid, ch in db.execute("SELECT id, channel FROM crawls WHERE room = ? AND finished_all = 1 AND channel IS NOT NULL",
@@ -3677,13 +3680,13 @@ def space_chances(db, prior_weight=5.0, into=None):
             h[0] += any(free_spots(signs, spots, fy, 600, bad, occ) for fy, spots, bad in tried)
             h[1] += 1
     rate = {}
-    for room in range(1, 12):
+    for room in range(1, 13):
         hits = sum(h[0] for (c, r), h in seen.items() if r == room)
         n = sum(h[1] for (c, r), h in seen.items() if r == room)
         rate[room] = hits / n if n else 0.5
     chances = {}
     for ch in range(1, 41):   # (40 channels since 2026-11; 20 from 2026-10-14)
-        for room in range(1, 12):
+        for room in range(1, 13):
             hits, n = seen.get((ch, room), (0, 0))
             chances[(ch, room)] = (hits + prior_weight * rate[room]) / (n + prior_weight)
         h = sum(seen.get((ch, r), (0, 0))[0] for r in SWEEP_ROOMS)
@@ -3734,7 +3737,7 @@ def cached_space_chances():
     return value
 
 
-ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 455 for r in range(7, 12)}}   # the floor we arrive on's
+ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 455 for r in range(7, 13)}}   # the floor we arrive on's
 # signs (rooms 7-11: the top of the central rock, 2026-10-11 crawl pictures; it was 545, the bottom floor, by mistake)
 GROUND_SIGN_Y = 548   # rooms 7-11: the bottom floor below the rock (a drop, no ladder)
 

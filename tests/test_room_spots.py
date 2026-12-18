@@ -36,39 +36,41 @@ except ValueError:
 
 # a PC's count: every spot of an empty room the model knows; none for a room it doesn't
 empty = store.count_free(7, [])
-checks.append(("an empty room 7 has free spots; room 12 isn't known to the spot model", (empty > 4, store.count_free(12, [])),
+checks.append(("an empty room 7 has free spots; room 13 isn't known to the spot model", (empty > 4, store.count_free(13, [])),
                (True, None)))
 
 # the store search's rooms from the server's table: 2-4 free, counted in the last 4 hours, a room a store can be opened
 # in, not one just looked into for nothing; the newest count first
 row = lambda ch, room, free, age: {"channel": ch, "room": room, "free": free, "shops": 15, "age_min": age}
 saved, saved_no = store.server_rooms, dict(store.NO_SPOT)
-store.server_rooms = lambda: [row(1, 7, 3, 50), row(2, 7, 2, 5), row(3, 7, 1, 1), row(4, 7, 5, 1), row(5, 7, 3, 300),
-                              row(6, 15, 3, 1), row(7, 7, 4, 20), row(8, 7, 3, 2),
-                              dict(row(9, 7, 3, 1), shops=6)]   # (6 shops, 3 free: 67% full, under ROOMY_FULL)
-store.NO_SPOT[(8, 7)] = time.time()
+store.server_rooms = lambda: [row(1, 5, 3, 50), row(2, 5, 2, 5), row(3, 5, 1, 1), row(4, 5, 5, 1), row(5, 5, 3, 300),
+                              row(6, 15, 3, 1), row(7, 5, 4, 20), row(8, 5, 3, 2),
+                              dict(row(9, 5, 3, 1), shops=6), row(10, 9, 3, 1)]   # (room 9: a door spot only, 2026-12-18)   # (6 shops, 3 free: 67% full, under ROOMY_FULL)
+store.NO_SPOT[(8, 5)] = time.time()
 try:
     checks.append(("rooms with 2-4 free spots, the newest count first (not 1 free, 5 free, 5 h old, room 15, or the one "
-                   "just found full, nor a room under 70% full)", store.roomy_places(), [(2, 7), (7, 7), (1, 7)]))
+                   "just found full, nor a room under 70% full, nor rooms 7-12 but by their door spot)", store.roomy_places(),
+                   [(2, 5), (7, 5), (1, 5)]))
     local = []
     store.crawl_dbs = lambda: local.append(1) or []
-    store.server_rooms = lambda: [row(3, 7, 1, 1)]
+    store.server_rooms = lambda: [row(3, 5, 1, 1)]
     checks.append(("a table with no such room yet: this PC's own crawls decide (none here: no rooms)",
                    (store.roomy_places(), len(local) > 0), ([], True)))
     store.server_rooms = lambda: None
     checks.append(("no table from the server: this PC's own crawls decide too", store.roomy_places(), []))
-    # rooms 1-7 with a free door spot, counted in the last hour: first, the busiest channel first (channel 2, then 1,
+    # rooms 1-12 with a free door spot (7-12 since the owner's 2026-12-18 "set up shops in rooms 7 to 12 as well"), counted in the last hour: first, the busiest channel first (channel 2, then 1,
     # not channel 30's: 3 shops, not almost full), then the 2-4 free spot rooms; not room 8, not 2 h old, not a room whose
     # door spot is taken
     door = lambda ch, room, free, age, d: dict(row(ch, room, free, age), door=d)
-    store.server_rooms = lambda: [row(4, 7, 3, 5), dict(door(30, 6, 3, 10, 70), shops=3), door(1, 4, 1, 50, 190), door(2, 5, 1, 59, 70),
-                                  door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None),
-                                  door(7, 7, 1, 5, 70)]   # (room 7: no longer a door room, owner 2026-12-01: "just 1 to 6")
-    checks.append(("a free door spot in rooms 1-6 first, the best channel first, only almost full rooms, then the 2-4 free spot rooms",
-                   store.roomy_places(), [(2, 5), (1, 4), (3, 8), (6, 6), (4, 7), (5, 6)]))
+    store.server_rooms = lambda: [row(4, 7, 3, 5), row(4, 3, 3, 5), dict(door(30, 6, 3, 10, 70), shops=3), door(1, 4, 1, 50, 190),
+                                  door(2, 5, 1, 59, 70), door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None),
+                                  door(7, 12, 1, 5, 70), door(8, 9, 3, 2, None), door(9, 13, 1, 5, 70)]
+    checks.append(("a free door spot in rooms 1-12 first, the best channel first, only almost full rooms, then the 2-4 free spot "
+                   "rooms 1-6 (7-12: their door spot only; room 13 not one a store opens in)",
+                   store.roomy_places(), [(2, 5), (1, 4), (3, 8), (7, 12), (6, 6), (4, 3), (5, 6)]))
     # (owner, 2026-11-27: "a higher priority for closer to portal spots"): the door rooms are remembered, so there only a
     # door spot is taken, and a last spot that wasn't by the door isn't gone back to while there are door rooms to try
-    checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4)}))
+    checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4), (3, 8), (7, 12)}))
     import json as _json, tempfile as _tf
     saved_last = store.LAST_SPOT
     store.LAST_SPOT = _tf.mktemp(suffix=".json")
@@ -78,8 +80,8 @@ try:
     checks.append(("a last spot away from the door: skipped while door rooms are known",
                    (store.try_last_spot(None, 38, log=said.append), any("wasn't by the door" in m for m in said)),
                    (("skip", 38, None), True)))
-    store.server_rooms = lambda: [row(4, 7, 3, 5)]
-    checks.append(("... and no door rooms: none remembered", (store.roomy_places(), set(store.DOOR_PICKS)), ([(4, 7)], set())))
+    store.server_rooms = lambda: [row(4, 5, 3, 5)]
+    checks.append(("... and no door rooms: none remembered", (store.roomy_places(), set(store.DOOR_PICKS)), ([(4, 5)], set())))
     store.LAST_SPOT = saved_last
 finally:
     store.server_rooms = saved
