@@ -197,6 +197,35 @@ def is_held(it):
     return it.get("item_id") is not None and (bool(it.get("held")) or int(it["item_id"]) in trade_items.HOLD_IDS)
 
 
+def copy_held(b):
+    """A buy of a held equipment copy (mark_held_buys), not of a whole held item: kept out of its item's other copies'
+    lots and flips (never sold), its held row's paid from it."""
+    import trade_items
+    return bool(b.get("held")) and b.get("item_id") is not None and int(b["item_id"]) not in trade_items.HOLD_IDS
+
+
+def mark_held_buys(ops, reports):
+    """Each report's buys of a held equipment copy marked "held", by their buy order's copy key (buy_orders.low_key,
+    trade_items.held_key): the PCs' buys carry no stats. Owner, 2026-12-18: "on buyers tab, can you add the purchased
+    price for the work gloves. I'm not sure why that isn't there" (the held copy's row had no paid: its buy wasn't told
+    from the item's other copies')."""
+    import trade_items
+    want = {int(b["order_id"]) for _, _, rep in reports.values() for b in (rep or {}).get("buys") or []
+            if b.get("order_id") and b.get("item_id") in trade_items.HOLD_COPIES}
+    if not want:
+        return
+    try:
+        held = {i for i, iid, key in ops.execute(f"SELECT id, item_id, low_key FROM buy_orders WHERE id IN "
+                                                 f"({','.join('?' * len(want))})", sorted(want))
+                if trade_items.held_key(iid, key)}
+    except sqlite3.OperationalError:   # (an ops.db from before low_key)
+        return
+    for _, _, rep in reports.values():
+        for b in (rep or {}).get("buys") or []:
+            if b.get("order_id") and int(b["order_id"]) in held:
+                b["held"] = True
+
+
 def held_counts(hold, stor):
     """{short name: units} of the hold list's an account has, wherever they are (owner, 2026-12-17: "storage can't store
     deco items ... automatically have it in held updated correctly. so it still shows how many we have"): the holdings'
@@ -651,8 +680,10 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
             else:
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
     listed_since = (rep or {}).get("listed_since")
-    _, lots = lots_of((rep or {}).get("buys") or [], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [],
+    buys = (rep or {}).get("buys") or []
+    _, lots = lots_of([b for b in buys if not copy_held(b)], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [],
                       opens_of(rep) if listed_since is not None else None)
+    _, held_lots = lots_of([b for b in buys if copy_held(b)], [])   # (a held copy's own buys: never sold)
     # (a lot's order, by its buy's item and time as fifo keeps them: copy_fair prices its copy from it)
     order_at = {(b.get("item_id"), utc(b.get("at"))): b.get("order_id") for b in (rep or {}).get("buys") or []}
     listed_secs = listed_in(rep)
@@ -668,9 +699,9 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
         if r["units"] <= 0:
             continue
         hsent = r.pop("sent", None)   # (the hold list's: [units, worth] of those its PC sent a fair with)
-        # (their buys, what was paid: every buy of a held item; a held equipment copy's own isn't told from its item's
-        #  other copies' (shortcut: no paid for it; its buy order's copy key would tell, if the owner wants it))
-        lot = lots.get(r["item_id"]) if not hsent or r["item_id"] in trade_items.HOLD_IDS else None
+        # (their buys, what was paid: every buy of a held item; a held equipment copy's, its own buys by their order's
+        #  copy key (mark_held_buys; owner, 2026-12-18: "add the purchased price for the work gloves"))
+        lot = (held_lots if r.get("held") and r["item_id"] not in trade_items.HOLD_IDS else lots).get(r["item_id"])
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
         worth = round(fair * r["units"]) if fair else None
         r["fair_of"] = "item"
@@ -809,6 +840,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
     acct = {t["machine"]: t["account"] for t in traders}
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
     reports = apply_transfers(reports)   # (items handed between our accounts: TRANSFERS)
+    mark_held_buys(ops, reports)   # (a held equipment copy's buys, by their order's copy key: its row's paid)
     # (purpose: "npc" a lot bought to sell to an NPC, "shop" an offer at half the minimum in a shop whose offers bring
     #  a set total together, owner 2026-12-10 decision 165, off since decision 201; an older table has no column)
     have = {r[1] for r in ops.execute("PRAGMA table_info(buy_orders)")}
@@ -899,8 +931,8 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
         #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
         since = rep.get("listed_since")
-        f, _ = lots_of(rep.get("buys") or [], rep.get("sales") or [], rep.get("outs") or [],
-                       opens_of(rep) if since is not None else None)
+        f, _ = lots_of([b for b in rep.get("buys") or [] if not copy_held(b)], rep.get("sales") or [],
+                       rep.get("outs") or [], opens_of(rep) if since is not None else None)
         f = [dict({k: v for k, v in x.items() if k not in ("listed_s", "n", "fair")}, account=t["account"],
                   listed_h=None if since is None else round(x["listed_s"] / 3600, 1))
              for x in f if (utc(x["sold_at"]) or 0) >= lo]

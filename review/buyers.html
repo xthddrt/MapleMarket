@@ -57,12 +57,68 @@
   /* the market edge: a card like the orders' summary, its breakdown by kind a click away (owner, 2026-12-05) */
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .jump { display: none; }
+  /* phones (owner, 2026-12-18: "see how you can make it more mobile friendly because it's not as easy to navigate or
+     mobile as on desktop"): a row of jumps to the sections under the tabs; the accounts swiped through one at a time;
+     each table row a card of its own, every value labelled by its column (labelTables), nothing off to the right; the
+     Trades and Refused headings a row of sort buttons. The desktop's look is the same as before. */
+  @media (max-width: 700px) {
+    header { padding: 8px 10px; gap: 6px; } header h1 { display: none; }
+    .tabs button, .tabs a { padding: 5px 10px; }
+    .jump { display: flex; gap: 5px; overflow-x: auto; width: 100%; scrollbar-width: none; }
+    .jump a { flex: none; font-size: 12px; padding: 3px 8px; border-radius: 12px; border: 1px solid var(--line);
+              color: var(--muted); text-decoration: none; }
+    main { padding: 10px 10px 60px; }
+    .ctl { margin-bottom: 10px; } .ctl button { padding: 5px 10px; }
+    .accts { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -10px 12px;
+             padding: 0 10px; scrollbar-width: none; }
+    .accts > .acct { flex: 0 0 88%; scroll-snap-align: center; margin-bottom: 0; }
+    .card { padding: 10px 12px; margin-bottom: 10px; }
+    .kv { gap: 2px 10px; font-size: 13px; }
+    .sum { gap: 2px 16px; } .sum b { font-size: 18px; }
+    details.sec { margin-top: 16px; scroll-margin-top: calc(var(--hdr, 84px) + 6px); }
+    details.sec > summary .hint { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tbl { overflow: visible; border: 0; background: none; border-radius: 0; margin-bottom: 10px; }
+    .tbl table, .tbl tbody, .tbl thead { display: block; }
+    .tbl thead tr { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+    .tbl thead th { display: none; position: static; border: 0; padding: 0; background: none; }
+    .tbl thead th.sort { display: block; flex: none; font-size: 12px; padding: 3px 9px; border: 1px solid var(--line);
+                         border-radius: 12px; }
+    .tbl thead th.cap { display: block; font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
+    .tbl tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 10px; margin-bottom: 8px;
+                    padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+    .tbl td { display: block; border: 0; padding: 0; text-align: left; white-space: normal; min-width: 0; max-width: none;
+              font-size: 13px; }
+    .tbl td::before { content: attr(data-label); display: inline-block; color: var(--muted); font-size: 11px; margin-right: 5px; }
+    /* (inline-block: a label too long for its column goes above its value; a number is never split) */
+    .tbl td.ttl, .tbl td.wide { grid-column: 1 / -1; order: -2; font-size: 14px; font-weight: 600; }
+    .tbl td.ttl::before, .tbl td.wide::before { content: none; }
+    .tbl tr:has(td[data-label="Outcome"]) td.ttl { grid-column: 1 / 3; }   /* (the outcome beside the name) */
+    .tbl td[data-label="Outcome"] { grid-column: 3; order: -2; text-align: right; }
+    .tbl td[data-label="Outcome"]::before { content: none; }
+    .tbl td.nil { display: none; }
+    /* Trades and Refused: the money first (price, fair, profit), then the offer, where and when, then our trip */
+    :is(#trades, #lowRows) td[data-label="Price"] { order: 1; } :is(#trades, #lowRows) td[data-label="Fair Floor"] { order: 2; }
+    :is(#trades, #lowRows) td[data-label="Profit"] { order: 3; } :is(#trades, #lowRows) td[data-label="Low 60m"] { order: 4; }
+    :is(#trades, #lowRows) td[data-label="Units"] { order: 5; } :is(#trades, #lowRows) td[data-label="Kind"] { order: 6; }
+    :is(#trades, #lowRows) td[data-label="Time"] { order: 7; } :is(#trades, #lowRows) td[data-label="Ch/rm"] { order: 8; }
+    :is(#trades, #lowRows) td[data-label="Last read"] { order: 9; } :is(#trades, #lowRows) td[data-label="Order"] { order: 10; }
+    :is(#trades, #lowRows) td[data-label="To shop"] { order: 11; } :is(#trades, #lowRows) td[data-label="To buy"] { order: 12; }
+    .tbl td[data-label="Account"] { order: 13; grid-column: span 2; }
+    /* Realized profit: paid, sold at, profit, then the cut, net and listed hours, then when */
+    #flips td[data-label="Paid"] { order: 1; } #flips td[data-label="Sold at"] { order: 2; } #flips td[data-label="Profit"] { order: 3; }
+    #flips td[data-label="Cut"] { order: 4; } #flips td[data-label="Net"] { order: 5; } #flips td[data-label="Listed"] { order: 6; }
+    #flips td[data-label="Sold"] { order: 7; } #flips td[data-label="Units"] { order: 8; }
+    .tbl td.chart { font-size: 13px; font-weight: 400; }
+    tr.click:hover td { background: none; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>MapleStory Market</h1>
   <div class="tabs"><a data-lists hidden href="/sales">Sales</a><a data-lists hidden href="/sales#quotes">Quotes</a><a href="/fair">Fair price</a><a href="/variants">Variants</a><a data-retired hidden href="/deviation">Deviation</a><a data-retired hidden href="/equip-deviation">Equipment</a><a href="/pcs">PCs</a><button class="on">Buyers</button></div>
+  <nav class="jump" id="jump"><a href="#" data-to="top">Accounts</a><a href="#" data-to="trades">Trades</a><a href="#" data-to="flips">Realized</a><a href="#" data-to="holds">Stock</a><a href="#" data-to="held">Held</a><a href="#" data-to="low">Refused</a></nav>
 </header>
 <main>
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
@@ -430,6 +486,43 @@ document.querySelectorAll("details.sec").forEach(d => {
   d.addEventListener("toggle", () => { try { d.open === first ? localStorage.removeItem(key) : localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 });
 $("again").onclick = load;
+// (phones: each table row a card, its cells labelled by their column's heading (the CSS above shows the label before
+//  the value); the row's name its title; a blank or "—" value left out. Done again whenever a table's rows change)
+const TITLE_COL = {trades: 1, lowRows: 1, flips: 2};   // (a table's name column, by its body's id; the Stock and Held tables': 0)
+const SHORT = {"Paid each": "Paid", "Sold at each": "Sold at", "Net each (after fee)": "Net"};   // (a card's labels, kept short)
+function labelTables() {
+  document.querySelectorAll("main .tbl table").forEach(t => {
+    const ths = t.tHead && t.tHead.rows[0] ? [...t.tHead.rows[0].cells] : [], tb = t.tBodies[0];
+    if (!tb) return;
+    const heads = ths.map(th => { const h = th.textContent.replace(/[▲▼]/g, "").trim(); return SHORT[h] || h; }),
+      title = TITLE_COL[tb.id] ?? 0;
+    if (ths[0] && title === 0) ths[0].classList.add("cap");   // (the Stock and Held tables' account, its heading)
+    for (const tr of tb.rows) {
+      let col = 0;
+      for (const td of tr.cells) {
+        const span = td.colSpan || 1, txt = td.textContent.trim();
+        td.dataset.label = span === 1 && col !== title ? heads[col] || "" : "";
+        td.classList.toggle("ttl", span === 1 && col === title);
+        td.classList.toggle("wide", span > 1);
+        td.classList.toggle("nil", span === 1 && col !== title && (txt === "" || txt === "—"));
+        col += span;
+      }
+    }
+  });
+}
+let labelling = false;
+new MutationObserver(() => { if (!labelling) { labelling = true; requestAnimationFrame(() => { labelTables(); labelling = false; }); } })
+  .observe(document.querySelector("main"), {childList: true, subtree: true});
+// (the jumps: a section opened and scrolled to, under the header; Accounts: the top)
+const hdr = () => document.documentElement.style.setProperty("--hdr", document.querySelector("header").offsetHeight + "px");
+hdr(); window.addEventListener("resize", hdr);
+document.querySelectorAll("#jump a").forEach(a => a.onclick = e => {
+  e.preventDefault();
+  const d = document.querySelector(`details.sec[data-sec="${a.dataset.to}"]`);
+  if (!d) { window.scrollTo({top: 0, behavior: "smooth"}); return; }
+  d.open = true;
+  d.scrollIntoView({behavior: "smooth", block: "start"});
+});
 // (every 5 min while the page is in view, and at once when it comes back into view: every 30 min till 2026-12-06,
 //  so a store's sales showed in Realized profit up to 35 min late; owner: "how come realized profit is not showing the
 //  sales that happened in counterfeit's store", then "just do every 5 min like for everything else". The buyer PCs

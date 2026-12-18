@@ -162,7 +162,36 @@ checks.append(("holdings: held rows apart, at their PC's fair or the item's, the
                        for r in _h["items"]), _h["worth"], _h["held_worth"]),
                ([("Ink Ring", True, 1, 10, 50, "IN"), ("Scroll B", False, 1, 10, None, None),
                  ("Work Gloves", False, 1, 10, None, None), ("Work Gloves", True, 1, 5000, None, "WG")], 20, 5010)))
+# the held copy's paid (owner, 2026-12-18: "on buyers tab, can you add the purchased price for the work gloves. I'm not sure
+# why that isn't there"): its buy told from the item's other copies by its order's copy key (mark_held_buys), its row's
+# paid from it; the other copy's row keeps its own buy, and no sale is ever matched to the held one
 import sqlite3
+import trade_items
+_held_key = "1082000|" + next(iter(trade_items.HOLD_COPIES[1082000]))
+_odb = sqlite3.connect(":memory:")
+_odb.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, item_id INTEGER, low_key TEXT)")
+_odb.executemany("INSERT INTO buy_orders VALUES (?, ?, ?)", [(6270, 1082000, _held_key), (6124, 1082000, "1082000|other"),
+                                                              (6125, 1082000, None)])
+_reps = {"Brahma": ("m", "x", {"buys": [
+    {"at": iso(T0 - 5 * H), "item_id": 1082000, "name": "Work Gloves", "units": 1, "price_each": 1399, "fair": 9, "order_id": 6124},
+    {"at": iso(T0 - 4 * H), "item_id": 1082000, "name": "Work Gloves", "units": 1, "price_each": 2000, "fair": 9, "order_id": 6125},
+    {"at": iso(T0 - 3 * H), "item_id": 1082000, "name": "Work Gloves", "units": 1, "price_each": 41999999, "fair": 9,
+     "order_id": 6270}],
+    "sales": [{"at": iso(T0 - 2.5 * H), "item_id": 1082000, "name": "Work Gloves", "units": 1, "paid": 900000, "net": 873000}]})}
+buyers.mark_held_buys(_odb, _reps)
+_b = _reps["Brahma"][2]["buys"]
+checks.append(("mark_held_buys: only the buy whose order's copy key is the held copy", [bool(x.get("held")) for x in _b],
+               [False, False, True]))
+_inv2 = {"taken_at": iso(T0 - 6 * H), "items": json.dumps([])}
+_h2 = buyers.holdings(dict(_inv2, items=json.dumps([
+    {"where": "storage", "item_id": 1082000, "name": "Work Gloves", "units": 1, "held": True, "fair": 44925599},
+    {"where": "equip", "item_id": 1082000, "name": "Work Gloves", "units": 1}]), taken_at=iso(T0 - 2 * H)),
+    _reps["Brahma"][2], lambda i: 10, now)
+checks.append(("holdings: the held copy's paid is its own buy's (41,999,999); the other copy's its own (2,000, the newest "
+               "unsold: the 1,399 one sold)",
+               sorted((bool(r.get("held")), r["paid"]) for r in _h2["items"]), [(False, 2000), (True, 41999999)]))
+_f, _ = buyers.lots_of([x for x in _b if not buyers.copy_held(x)], _reps["Brahma"][2]["sales"])
+checks.append(("flips: the other copy's sale never matched to the held buy", [x["paid"] for x in _f], [1399.0]))
 _db = sqlite3.connect(":memory:")
 _db.execute("CREATE TABLE storage_state (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, slots INTEGER, src TEXT, "
             "items TEXT NOT NULL)")
