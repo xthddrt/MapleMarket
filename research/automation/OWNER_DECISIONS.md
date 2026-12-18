@@ -3295,3 +3295,16 @@ this file behind the live code); each cites the commit that carries the owner's 
      :9 Illusionists and :11 Brahma; remove the pair to allow the room again. Counterfeits' store went up in channel 13
      room 6 at once (11:31 CST). Same time, by hand (mode.py, owner: "illusionist is buyer and counterfeit is seller"):
      Illusionists buyer_only, Counterfeits shop sell only. 3724f73, tests/test_store_spot_claims.py.
+293. **The buy chance's bar and the store cut's both 500k, from 400k (2026-12-18 ~17:55 UTC, HOME-2-NA).** Owner, after the
+     backtest of the buy trigger on the smoothed blend against the fair floor, each at bars 400k to 5M (offers Nov 20 to
+     Dec 11, 7 days to sell): "lets increase the buy discount chance parameter and sell 30min discount parameter from 400k
+     to 500k. and we will stick with fair floor as buy trigger price. and fair blend smoothed as sell listing price".
+     pricing.CHANCE_BAR 500_000 (the chance it sells N x fair / (N x fair + 500,000), every kind) and pricing.CUT_FAIR
+     500_000 (each 30-minute cut 10% x 500k / (blend + 500k): 8.3% at 100,000, 5% at 500,000, 3.3% at 1M). The buy
+     trigger stays on the fair floor (pricing.bid_on), the store's list price on the smoothed blend (290); 253's 400k
+     replaced. Backtest (~/mm-review-7d/trig): on the floor, 400k -> 500k: 150.5 -> 141.5 buys a day, 25.0M -> 22.8M spent,
+     profit on what sold 17.92M -> 17.73M, sold at a loss 258 -> 212 and unsold after 7 days 110 -> 82 units; net with
+     half the unsold written off 16.38M -> 16.51M a day (best of every bar), all written off 14.84M -> 15.29M. The smoothed
+     blend as the buy base overbought at every bar (400k: 50.8M a day spent for the same 17.92M, 436 units unsold). Where:
+     the server's order check and refresh (the feed's chance, the buy level line) at its deploy; each trader's own check
+     and store cuts at its runner's start onto this code (pulls main at each shift start). Review pages' text 500,000.

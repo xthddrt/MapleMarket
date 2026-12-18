@@ -372,14 +372,15 @@ buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 try:
     # (3 sales without times: chance 3 x 200,000 / (3 x 200,000 + bar), pricing.chance; the bid the lower of 0.75 x 200,000 x chance and what
-    #  leaves equipment's 80,000, 113,999 (since 2026-12-16, bar 400,000: chance 0.6, the cap's 96,000). Until 2026-12-14 the equipment S-curve's ~65,700)
+    #  leaves equipment's 80,000, 113,999 (since 2026-12-18, bar 500,000, OWNER_DECISIONS 293: chance 0.545, the cap's 87,273; 96,000 at
+    #  400,000 from 2026-12-16). Until 2026-12-14 the equipment S-curve's ~65,700)
     got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)
     # a new item (first sold 3 h ago by the feed's row): its list price cut 27% (pricing.KINDS's new_cut) to ~146,900,
-    # the bid what leaves 80,000 there, ~61,600: a copy at 90,000 (a buy were the item not new) isn't one
+    # the bid what leaves 80,000 there, ~61,600: a copy at 85,000 (a buy were the item not new) isn't one
     TFN = {**TF, CUTLUS: dict(TF[CUTLUS], first_seen_ms=buyer.time.time() * 1000 - 3 * 3_600_000)}
     _sent = len(sent)
     got_new = (decide([cutlus(100_000, 30)], feed=TFN), decide([cutlus(25_000, 30)], feed=TFN),
-               decide([cutlus(90_000, 30)], feed=TF))
+               decide([cutlus(85_000, 30)], feed=TF))
     sent_new = [o["price"] for o in sent[_sent:]]
     del sent[_sent:]
 finally:
@@ -394,8 +395,8 @@ checks.append(("equipment: a copy at 30,000 under the equipment rule's bid: one 
                ((200_000, round(equip_feed.P.chance(3, 0, 200_000), 6)), [(0, 1, None)],
                 [(CUTLUS, 30_000, 1, _fair, round(equip_feed.P.bid("Equipment", 200_000, equip_feed.P.chance(3, 0, 200_000))))])))
 checks.append(("... a new item's copy (first sold 3 h ago): at 100,000 over its cut bid, nothing; at 25,000 under it, sent; "
-               "at 90,000 when the item isn't new: sent",
-               (got_new, sent_new), (([], [(0, 1, None)], [(0, 1, None)]), [25_000, 90_000])))
+               "at 85,000 when the item isn't new: sent",
+               (got_new, sent_new), (([], [(0, 1, None)], [(0, 1, None)]), [25_000, 85_000])))
 checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 

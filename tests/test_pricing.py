@@ -482,8 +482,9 @@ check(f"... a cheap copy (list 110,000): what leaves 80,000 decides, 0.97 x 109,
 exact = {"s": [[139_999, "a", "01", 0], [139_999, "b", "02", 0], [139_999, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0}
 p = EF.price(exact, "x", None, now_ms=0)
 check("... 3 identical sales at 139,999: the list fair 139,999 to the mesos, rounded 139,999 (not a step down, "
-      "138,999), the bid 0.97 x 139,999 - 80,000 = 55,799.03",
-      (p["sell"], P.store_price(p["sell"]), r2(p["bid"])), (139_999, 139_999, 55_799.03))
+      "138,999), the bid 0.80 x 139,999 x the chance 419,997 / 919,997 = 51,129.87 (under what leaves 80,000, 0.97 x "
+      "139,999 - 80,000 = 55,799.03; the chance's bar 500,000 since 2026-12-18, OWNER_DECISIONS 293)",
+      (p["sell"], P.store_price(p["sell"]), r2(p["bid"])), (139_999, 139_999, 51_129.87))
 p = EF.price(dict(exact, q=220_000, nq=30.0, nqt=0, cl=160_000, a=[[139_999, "y", "91"]]), "x", None, now_ms=0)
 check("... a copy listed exactly at the fair is not an offer over it: no blend (the credible low 160,000 and the quotes "
       "are over it), the list fair stays 139,999", p["sell"], 139_999)

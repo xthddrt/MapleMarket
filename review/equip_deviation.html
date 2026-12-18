@@ -89,7 +89,7 @@
       <span id="t-cap">80%</span> of <b>our list fair</b> × the <b>chance it sells</b>, and what our list price leaves
       after the <span id="t-fee">3%</span> fee and the minimum profit of <span id="t-min">80,000</span> a copy.
       <b>Our list fair</b> = the careful resale price a buy is judged on (our list price: it rounded down as our store
-      rounds it; the store itself starts at the blended fair and cuts from there); <b>chance it sells</b> = N × fair ÷ (N × fair + <span id="t-a">400,000</span>): N its recent
+      rounds it; the store itself starts at the blended fair and cuts from there); <b>chance it sells</b> = N × fair ÷ (N × fair + <span id="t-a">500,000</span>): N its recent
       identical sales, each counting half as much every day, and its recent quotes at a twentieth of a sale; N × fair is about
       the mesos of that copy sold in a day<span id="chancenote"></span>. The rule every other kind goes by,
       with equipment's numbers and the chance. Nothing here buys anything: it shows what the rule would have picked.</p>
@@ -145,9 +145,9 @@ const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Ro
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1;   // (owner, 2026-11-19: price / base lowest first)
 // The equipment rule's numbers (pricing.py: FEE and KINDS["Equipment"]'s cap, minimum profit and identical sales
 // needed; pricing.CHANCE_BAR, the chance a copy sells N x fair / (N x fair + bar), N = sales N + quotes N / 20): the data's meta.rule when it has one, else these,
-// the code's of 2026-12-15 (owner: cap 0.80 since 12-14 evening, the chance's bar 400,000 since 12-16, 3 identical sales and 80,000 since 12-14; no minimum fair).
+// the code's of 2026-12-15 (owner: cap 0.80 since 12-14 evening, the chance's bar 500,000 since 12-18 (400,000 from 12-16), 3 identical sales and 80,000 since 12-14; no minimum fair).
 // They change at the owner's word, in pricing.py alone.
-let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, chance_bar: 400000};
+let RULE = {fee: 0.03, cap: 0.80, min_profit: 80000, sales: 3, chance_bar: 500000};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
