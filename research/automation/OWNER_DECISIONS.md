@@ -3285,3 +3285,13 @@ this file behind the live code); each cites the commit that carries the owner's 
      deploy; the buyer's own check (buyer.order_units, its page loop) on each trader at its runner's restart onto this
      code: until then a trader on older code still refuses over 0.99 x the lower median, which is under the new bid for
      the scepter. The green buy-level line still draws the usual rule for these 3 (252). tests/test_hold_list_buy.py.
+292. **Store search: rooms kept out by "store_skip_rooms", channel 38 room 4 for now (2026-12-18 ~17:28 UTC, HOME-2-NA).**
+     Owner, after closing Illusionists' game because "there was a crowd around my shop" in channel 38 room 4, and
+     Counterfeits then headed for the same room: "ok stop choosing that room. go to another channel" / "that room has a
+     crowd". The scrapers' free door spot there put it first in every search (roomy_places), players near or not.
+     config.local.json "store_skip_rooms": [[channel, room], ...], read at every store search (no restart): left out of
+     the rooms tried first, the usual order and the last spot (store.skip_places, open_somewhere, try_last_spot);
+     tests/store_open_live.py reads it too, as it is read afresh at each opening. Set to [[38, 4]] on :8 Counterfeits,
+     :9 Illusionists and :11 Brahma; remove the pair to allow the room again. Counterfeits' store went up in channel 13
+     room 6 at once (11:31 CST). Same time, by hand (mode.py, owner: "illusionist is buyer and counterfeit is seller"):
+     Illusionists buyer_only, Counterfeits shop sell only. 3724f73, tests/test_store_spot_claims.py.
