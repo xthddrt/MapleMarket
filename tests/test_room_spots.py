@@ -70,6 +70,9 @@ try:
                    store.roomy_places(), [(2, 5), (1, 4), (3, 8), (7, 12)]))
     # (owner, 2026-11-27: "a higher priority for closer to portal spots"): the door rooms are remembered, so there only a
     # door spot is taken, and a last spot that wasn't by the door isn't gone back to while there are door rooms to try
+    checks.append(("config \"store_rooms\" 7-12 (a test): their door rooms only", store.roomy_places(rooms=set(range(7, 13))),
+                   [(3, 8), (7, 12)]))
+    store.roomy_places()
     checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4), (3, 8), (7, 12)}))
     import json as _json, tempfile as _tf
     saved_last = store.LAST_SPOT

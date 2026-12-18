@@ -3470,6 +3470,17 @@ def skip_places():
         return crowds
 
 
+def only_rooms():
+    """config.local.json's "store_rooms": the only rooms a store search picks from (a test: owner, 2026-12-18, "i want it
+    to choose a 7 to 12 room for me to visually inspect"), read at each search; None (unset): every room."""
+    import sync_client
+    try:
+        r = sync_client.load_config().get("store_rooms")
+        return {int(x) for x in r} if r else None
+    except (Exception, SystemExit):   # noqa: BLE001
+        return None
+
+
 CROWD_OUT = {}         # {(channel, room): when} our store closed there for a crowd (store_policy.crowded): kept out...
 CROWD_OUT_S = 30 * 60  # ... of the store searches this long (owner, 2026-12-18: "go somewhere else to open a store")
 
@@ -4268,7 +4279,7 @@ def _open_somewhere(hwnd, log=print, skip=(), later=None):
     log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
     # (two shops may share a channel and a room: owner, 2026-10-16 "you don't have to avoid same channel or same room
     #  anymore. just search in the usual way"; was 2026-10-14: they "can't overlap")
-    roomy = [p for p in roomy_places() if p not in skip]   # (tried first, then the usual order)
+    roomy = [p for p in roomy_places(rooms=only_rooms()) if p not in skip]   # (tried first, then the usual order)
     if roomy:
         log(f"  {len(roomy)} channel-room pairs tried first: a free door spot seen in the last {DOOR_FRESH_MIN} min (rooms "
             f"{DOOR_ROOMS[0]}-{DOOR_ROOMS[-1]}, the best channel first), then {ROOMY[0]}-{ROOMY[1]} free spots seen in the last "

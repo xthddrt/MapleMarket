@@ -81,7 +81,7 @@ try:
     import room_mover
     tried = []
     more = {"crawl_db": lambda central=False: None, "learn_rule": lambda log: 0, "spot_tries": lambda: [],
-            "cached_space_chances": lambda: (None, None), "roomy_places": lambda: [], "ROOMY_ONLY": True,
+            "cached_space_chances": lambda: (None, None), "roomy_places": lambda rooms=None: [], "ROOMY_ONLY": True,
             "set_store_location": lambda ch, room, how, log: tried.append((ch, room, how)),
             "try_here": lambda hwnd, ch, log: tried.append("where we stand") or ("skip", None),
             "try_last_spot": lambda hwnd, ch, log: tried.append("the last spot") or ("named", 30, 2)}
