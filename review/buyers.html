@@ -62,6 +62,7 @@
      mobile as on desktop"): a row of jumps to the sections under the tabs; the accounts swiped through one at a time;
      each table row a card of its own, every value labelled by its column (labelTables), nothing off to the right; the
      Trades and Refused headings a row of sort buttons. The desktop's look is the same as before. */
+  .aline, .ahead { display: none; }
   @media (max-width: 700px) {
     header { padding: 8px 10px; gap: 6px; } header h1 { display: none; }
     .tabs button, .tabs a { padding: 5px 10px; }
@@ -70,44 +71,59 @@
               color: var(--muted); text-decoration: none; }
     main { padding: 10px 10px 60px; }
     .ctl { margin-bottom: 10px; } .ctl button { padding: 5px 10px; }
-    .accts { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -10px 12px;
-             padding: 0 10px; scrollbar-width: none; }
-    .accts > .acct { flex: 0 0 88%; scroll-snap-align: center; margin-bottom: 0; }
-    .card { padding: 10px 12px; margin-bottom: 10px; }
-    .kv { gap: 2px 10px; font-size: 13px; }
-    .sum { gap: 2px 16px; } .sum b { font-size: 18px; }
-    details.sec { margin-top: 16px; scroll-margin-top: calc(var(--hdr, 84px) + 6px); }
-    details.sec > summary .hint { display: none; }   /* (the sections' explanations: on the desktop) */
-    /* each row a card: its name (and outcome), its few key values in one line (KEYS), the rest under a tap (owner,
-       2026-12-18: "on mobile I really just need the few most important pieces of info ... too blocky ... more concise") */
-    .acct:not(.open) .kv .more, .acct:not(.open) .swap { display: none; }   /* (an account: the rest under a tap too) */
-    .acct { cursor: pointer; }
+    .card { padding: 8px 10px; margin-bottom: 8px; }
+    .sum { gap: 0 12px; } .sum b { font-size: 15px; }
+    details.sec { margin-top: 14px; scroll-margin-top: calc(var(--hdr, 84px) + 6px); }
+    details.sec > summary { margin-bottom: 4px; }
+    details.sec > summary .hint, #note { display: none; }   /* (the sections' and the page's explanations: on the desktop) */
+    /* Tables, the accounts too: one line a row, a few columns (LAYOUT, in 48ths of the width), numbers short (140k,
+       1.07m), times as ages; the rest of a row under a tap (owner, 2026-12-18: "a more concise design is same row ... It
+       should feel more table like. So if you need to cut info short like instead of 140000 you do 140k that's fine") */
+    .accts { display: block; margin: 0 0 12px; }
+    .ahead, .accts > .acct { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); align-items: baseline; }
+    .ahead { font-size: 11px; color: var(--muted); padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+    .ahead span:first-child, .acct h3 { grid-column: span 18; }
+    .ahead span + span, .aline span { grid-column: span 10; text-align: right; }
+    .accts > .acct { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 0;
+                     margin: 0; cursor: pointer; }
+    .accts > .acct.open { background: #1f1f1d; }
+    .acct h3 { font-size: 14px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .acct:not(.open) h3 .muted, .acct:not(.open) h3 .v { display: none; }
+    .acct.open h3 { white-space: normal; }
+    .aline { display: contents; } .aline span { font-size: 13px; font-variant-numeric: tabular-nums; }
+    .acct .kv { grid-column: 1 / -1; display: none; margin-top: 6px; } .acct.open .kv { display: grid; }
     .tbl { overflow: visible; border: 0; background: none; border-radius: 0; margin-bottom: 10px; }
     .tbl table, .tbl tbody, .tbl thead { display: block; }
-    .tbl thead tr { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
-    .tbl thead th { display: none; position: static; border: 0; padding: 0; background: none; }
-    .tbl thead th.sort { display: block; flex: none; font-size: 12px; padding: 3px 9px; border: 1px solid var(--line);
-                         border-radius: 12px; }
-    .tbl thead th.cap { display: block; font-size: 14px; color: var(--ink); text-align: left; white-space: normal; }
-    .tbl tbody tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px 8px; margin-bottom: 6px;
-                    padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-                    cursor: pointer; }
-    .tbl tbody tr.open { border-color: var(--muted); }
-    .tbl td { display: block; grid-column: span 4; border: 0; padding: 0; text-align: left; white-space: normal;
-              min-width: 0; max-width: none; font-size: 13px; }
-    .tbl td::before { content: attr(data-label); display: inline-block; color: var(--muted); font-size: 11px; margin-right: 5px; }
-    .tbl td.ttl { grid-column: 1 / -1; order: -20; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden;
-                  text-overflow: ellipsis; }
-    .tbl tr.open td.ttl { white-space: normal; }
-    .tbl tr:has(td.out) td.ttl { grid-column: span 8; }
-    .tbl td.out { grid-column: span 4; order: -20; text-align: right; }   /* (the outcome beside the name) */
-    .tbl td.wide { grid-column: 1 / -1; }
-    .tbl td.ttl::before, .tbl td.out::before, .tbl td.wide::before { content: none; }
-    .tbl td.key::before { display: block; font-size: 10px; line-height: 1.3; margin: 0; }   /* (its label over it) */
-    .tbl td.more { display: none; } .tbl tr.open td.more { display: block; }
-    .tbl tr.open td.more[data-label="Account"] { grid-column: span 6; }
+    .tbl tr { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); align-items: baseline;
+              border-bottom: 1px solid var(--line); padding: 6px 0; }
+    .tbl thead tr { padding: 0 0 3px; }
+    .tbl thead th { display: none; position: static; border: 0; padding: 0 4px 0 0; background: none; font-size: 0;
+                    text-align: left; white-space: nowrap; overflow: hidden; }
+    .tbl thead th::after { content: attr(data-s); font-size: 11px; }
+    .tbl thead th.ttl, .tbl thead th.key, .tbl thead th.out { display: block; }
+    .tbl thead th.cap::after { color: var(--ink); font-size: 13px; font-weight: 600; }
+    .tbl td { display: block; border: 0; padding: 0 4px 0 0; text-align: left; white-space: nowrap; overflow: hidden;
+              text-overflow: ellipsis; min-width: 0; max-width: none; font-size: 13px; }
+    .tbl :is(th, td).key { text-align: right; }
+    .tbl tbody tr { cursor: pointer; } .tbl tbody tr.open { background: #1f1f1d; }
+    .tbl td.ttl { font-weight: 600; } .tbl tr.open td.ttl { white-space: normal; }
+    .tbl td.out { padding-left: 6px; }
+    .tbl td.out { padding: 0; text-align: right; } .tbl td.out .v { padding: 0 4px; } .tbl td.out .muted { display: none; }
+    .tbl .sh { font-size: 0 !important; } .tbl .sh::after { content: attr(data-s); font-size: 13px; }
+    .tbl .v.sh::after { font-size: 11px; }
+    /* open: a card of every value, labelled, exact (the short line's values first) */
+    .tbl tr.open td.ttl { grid-column: 1 / -1 !important; } .tbl tr.open:has(td.out) td.ttl { grid-column: span 40 !important; }
+    .tbl tr.open td.out { order: -25 !important; }
+    .tbl tr.open td.key { grid-column: span 16 !important; text-align: left; white-space: normal; font-size: 12px; padding-top: 3px; }
+    .tbl tr.open td.key::before { content: attr(data-label); color: var(--muted); font-size: 11px; margin-right: 4px; }
+    .tbl tr.open :is(td, td *).sh:not(.v) { font-size: 12px !important; } .tbl tr.open .sh:not(.v)::after { content: none; }
+    .tbl td.more { display: none; grid-column: span 16; white-space: normal; font-size: 12px; padding-top: 3px; }
+    .tbl td.more[data-label="Account"] { grid-column: span 24; }
+    .tbl tr.open td.more { display: block; }
+    .tbl td.more::before { content: attr(data-label); color: var(--muted); font-size: 11px; margin-right: 4px; }
     .tbl td.nil { display: none !important; }
-    .tbl td.chart { font-size: 13px; font-weight: 400; cursor: default; }
+    .tbl td.wide { grid-column: 1 / -1; white-space: normal; }
+    .tbl td.chart { cursor: default; padding-top: 6px; }
     tr.click:hover td { background: none; }
   }
 </style>
@@ -251,11 +267,13 @@ function render() {
   if (!data) return;
   const H = data.hours ?? hours, W = WINDOWS.find(w => w[0] === H)?.[1] || `${H} h`;   // (the window the data is for)
   $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 1 min`;
-  $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
+  $("accts").innerHTML = data.accounts.length ? `<div class="ahead"><span>Account</span><span>Role</span><span>Mesos</span><span>Store</span></div>` + data.accounts.map(a => {
     const h = a.holdings;
     // (green: takes buy orders; amber: up but not taking them, e.g. shop sell only mode; red: down)
     return `<div class="card acct${openAccts.has(a.account) ? " open" : ""}" data-a="${esc(a.account)}"><h3><span class="dot" style="background:var(${a.live ? "--ok" : a.up ? "--warn" : "--bad"})"></span>${esc(a.account)}
       <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span>${a.sell_only ? ` <span class="v warn" style="font-size:11px">shop sell only</span>` : ""}</h3>
+      <div class="aline"><span>${esc(!a.up ? "off" : a.role || (a.sell_only ? "seller" : "—"))}</span><span>${mil(a.mesos)}</span><span>${!a.up ? "—"
+        : !a.store_open ? "closed" : a.store_listed == null ? "open" : `${a.store_listed}/${a.slots ?? "?"}`}</span></div>
       <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
       <span>Role</span><span>${role(a)}</span>
       <span>Wealth</span><span><b>${mil(a.mesos)}</b> mesos · <b>${h ? mil(sellable(h).reduce((t, r) => t + (r.worth || 0), 0)) : "—"}</b> stock · <b>${h ? mil(h.held_worth || 0) : "—"}</b> held</span>
@@ -391,7 +409,7 @@ function tradeTable(rows, head, body, W, empty) {
     const c = th.dataset.k; sortBy = [c, c === sortBy[0] ? -sortBy[1] : (c === "t" || c === "profit" ? -1 : 1)]; trades(W); });
   // (click a row: its item's last 7 days, a miss's screenshots too; owner, 2026-12-05: "bring back the thing where i can
   //  click the item on the trades row and see the sales history for it")
-  fill($(body), rows.map((r, i) => `<tr class="click${openRow === r.id ? " open" : ""}" data-i="${i}"><td class="l">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
+  fill($(body), rows.map((r, i) => `<tr class="click${openRow === r.id ? " open" : ""}" data-i="${i}"><td class="l" data-t="${esc(r.t)}">${when(r.t)}</td><td class="l nm">${esc(r.name)}</td><td class="l muted">${esc(KINDS[r.kind] || r.kind)}</td>
     <td>${fmt(r.each)}</td><td>${fmt(r.fair)}</td><td${r.lows ? ` title="${esc(lowsTitle(r.lows))}"` : ""}>${fmt(r.low)}${r.lows && r.lows.over ? ` <span class="v ${r.lows.on ? "" : "warn"}">over</span>` : ""}</td><td>${fmt(r.units)}</td><td><b>${fmt(r.profit)}</b></td><td class="l">${r.order == null ? `<span class="muted">—</span>` : `#${r.order}`}${PURPOSE[r.purpose] ? ` <span class="v" title="${esc(PURPOSE[r.purpose][1])}">${PURPOSE[r.purpose][0]}</span>` : ""}</td>
     <td class="l"${r.why ? ` title="${esc(r.why)}"` : ""}>${tag(r.verdict, outcome(r))}${r.closed == null ? "" : ` <span class="muted">closed ${r.closed < 10 ? r.closed.toFixed(1) : Math.round(r.closed)} s after seen</span>`}</td><td${r.first_in ? ` title="first in the shop: ${esc(r.first_in)}"` : ""}>${secs(r.to_shop)}</td><td>${secs(r.to_bought)}</td><td>${r.read === undefined ? "—" : r.read === null ? "6 h+" : `${fmt(r.read)} s`}</td><td class="l">${esc(r.account || "—")}</td><td>${r.ch ?? "—"} / ${r.room ?? "—"}</td></tr>` +
     (openRow === r.id ? `<tr><td colspan="${TRADE_COLS.length}" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("")
@@ -447,7 +465,7 @@ const cutText = x => x.cuts == null || x.cut_pct == null ? "—" : `${x.cut_pct.
 
 function flipsTable(W) {
   const f = data.flips, fid = x => `f${x.sold_at}|${x.item_id}|${x.account}|${x.serial || ""}`;
-  fill($("flips"), f.map((x, i) => `<tr class="click${openRow === fid(x) ? " open" : ""}" data-i="${i}"><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
+  fill($("flips"), f.map((x, i) => `<tr class="click${openRow === fid(x) ? " open" : ""}" data-i="${i}"><td class="l" data-t="${esc(x.sold_at)}">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
     <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.sold_each)}</td><td${x.cuts ? "" : ` class="muted"`}>${cutText(x)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.listed_h == null ? "—" : x.listed_h.toFixed(1) + " h"}</td></tr>` +
     (openRow === fid(x) ? `<tr><td colspan="10" class="chart" id="chart-open"><span class="muted">Loading…</span></td></tr>` : "")).join("") +
     (f.length ? `<tr><td class="l" colspan="8"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="10">No sales matched to our buys in the last ${W}.</td></tr>`));
@@ -489,37 +507,80 @@ $("again").onclick = load;
 //  the value); the row's name its title; a blank or "—" value left out. Done again whenever a table's rows change)
 const TITLE_COL = {trades: 1, lowRows: 1, flips: 2};   // (a table's name column, by its body's id; the Stock and Held tables': 0)
 const SHORT = {"Paid each": "Paid", "Sold at each": "Sold at", "Net each (after fee)": "Net", "Price": "Buy",
-               "Fair Floor": "Fair"};   // (a card's labels, kept short)
-// (a card's key values, in one line under its name; the rest under a tap)
-const KEYS = {trades: ["Time", "Buy", "Fair", "Profit"], lowRows: ["Time", "Buy", "Fair", "Profit"],
-              flips: ["Sold", "Paid", "Sold at", "Profit"], holds: ["Units", "Paid", "Worth"], held: ["Units", "Paid", "Worth"]};
+               "Fair Floor": "Fair"};   // (the labels in a row's details, kept short)
+// (phones: a row in one line, its name and these columns in 48ths of the width; the outcome last; the rest under a tap)
+const LAYOUT = {trades: {name: 17, out: 8, keys: {Time: 5, Buy: 6, Fair: 6, Profit: 6}},
+                flips: {name: 23, keys: {Sold: 5, Paid: 6, "Sold at": 7, Profit: 7}},
+                holds: {name: 26, keys: {Units: 4, Paid: 9, Worth: 9}}};
+LAYOUT.lowRows = LAYOUT.trades; LAYOUT.held = LAYOUT.holds;
+const HEAD = {Time: "Ago", Sold: "Ago", "Sold at": "Sold", Outcome: ""};   // (the columns' headings there)
+const TAGS = {"bought part": "part", "sold before us": "sold", "sold while inside": "inside", "taken off": "gone",
+              "shop not there": "no shop", "shop full": "full", "up, not bought": "missed", "no recording": "no rec",
+              "couldn't afford": "no mesos", "too old to go": "too old", "not tried": "skipped", "cancelled, shop shut": "shut",
+              "over low line": "over line", "not a buy at list price": "list cut", "refused by the buy rule": "refused",
+              "not judged yet": "…", "over our bid": "over bid", "under min profit": "min profit"};
 const PHONE = matchMedia("(max-width: 700px)");
+function short(t) {   // ("215,000" -> "215k", "1,079,999" -> "1.08m"; anything else: null)
+  const m = /^([−-]?)(\d{1,3}(?:,\d{3})+|\d+)$/.exec(t);
+  if (!m) return null;
+  const a = +m[2].replace(/,/g, ""), sg = m[1] ? "-" : "";
+  if (a < 1000) return sg + a;
+  const [v, u] = a < 999500 ? [a / 1e3, "k"] : a < 999500000 ? [a / 1e6, "m"] : [a / 1e9, "b"];
+  return sg + (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "") + u;
+}
+function age(ts) {   // ("6m", "3.4h", "14h" before now)
+  const m = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000) / 60;
+  return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 600 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 60)}h`;
+}
+function shorten(td, s) {   // (the short text shown in place of the cell's own: on its one element, so its colour stays)
+  const el = td.children.length === 1 && td.firstElementChild.textContent.trim() === td.textContent.trim() ? td.firstElementChild : td;
+  el.dataset.s = s;
+  el.classList.add("sh");
+}
 function labelTables() {
   document.querySelectorAll("main .tbl table").forEach(t => {
     const ths = t.tHead && t.tHead.rows[0] ? [...t.tHead.rows[0].cells] : [], tb = t.tBodies[0];
     if (!tb) return;
     const heads = ths.map(th => { const h = th.textContent.replace(/[▲▼]/g, "").trim(); return SHORT[h] || h; }),
       title = TITLE_COL[tb.id] ?? 0, kind = tb.id || (t.closest("#holds") ? "holds" : t.closest("#held") ? "held" : ""),
-      keys = KEYS[kind] || [], cap = ths[0] ? ths[0].textContent : "";
+      lay = LAYOUT[kind] || {name: 48, keys: {}}, keys = Object.keys(lay.keys), cap = ths[0] ? ths[0].textContent : "";
+    const place = (c, lab, isName) => {   // (a cell's or heading's place in the line: its width and order)
+      const k = keys.indexOf(lab), out = lab === "Outcome";
+      c.classList.toggle("ttl", isName);
+      c.classList.toggle("key", k >= 0);
+      c.classList.toggle("out", out);
+      c.style.gridColumn = isName ? `span ${lay.name}` : k >= 0 ? `span ${lay.keys[lab]}` : out ? `span ${lay.out || 7}` : "";
+      c.style.order = isName ? "-30" : k >= 0 ? String(k - 20) : out ? "-10" : "";
+      return k >= 0 || out;
+    };
+    ths.forEach((th, c) => {
+      const isName = c === title, arrow = (th.textContent.match(/[▲▼]/) || [""])[0];
+      place(th, heads[c], isName);
+      th.dataset.s = isName && title === 0 ? th.firstChild.textContent.trim() : `${isName ? "Item" : HEAD[heads[c]] ?? heads[c]}${arrow ? " " + arrow : ""}`;
+    });
     if (ths[0] && title === 0) ths[0].classList.add("cap");   // (the Stock and Held tables' account, its heading)
     for (const tr of tb.rows) {
-      let col = 0, name = "";
+      let col = 0, name = null;
       for (const td of tr.cells) {
-        const span = td.colSpan || 1, txt = td.textContent.trim(), one = span === 1 && col !== title;
-        const lab = one ? heads[col] || "" : "", k = one ? keys.indexOf(lab) : -1;
-        if (span === 1 && col === title) name = txt;
+        const span = td.colSpan || 1, txt = td.textContent.trim(), isName = span === 1 && col === title, one = span === 1 && !isName;
+        const lab = one ? heads[col] || "" : "";
+        if (isName) name = txt;
         td.dataset.label = lab;
-        td.classList.toggle("ttl", span === 1 && col === title);
         td.classList.toggle("wide", span > 1);
-        td.classList.toggle("out", lab === "Outcome");
-        td.classList.toggle("key", k >= 0);
-        td.classList.toggle("more", one && k < 0 && lab !== "Outcome");
+        const shown = place(td, lab, isName);
+        td.classList.toggle("more", one && !shown);
         td.classList.toggle("nil", one && (txt === "" || txt === "—"));
-        td.style.gridColumn = k >= 0 ? `span ${12 / keys.length}` : "";
-        td.style.order = k >= 0 ? String(k - 10) : "";
+        if (shown && lab !== "Outcome") {
+          const s = td.dataset.t ? age(td.dataset.t) : short(txt);
+          if (s != null) shorten(td, s);
+        } else if (lab === "Outcome") {
+          const v = td.querySelector(".v");
+          if (v) { const o = v.textContent.trim(), few = /^under (\d+)( identical)? sales$/.exec(o);
+                   v.dataset.s = few ? `<${few[1]} sales` : TAGS[o] || o; v.classList.add("sh"); }
+        }
         col += span;
       }
-      if (!tr.classList.contains("click")) {   // (Stock and Held: opened by a tap, kept open through the refreshes)
+      if (!tr.classList.contains("click") && name !== null) {   // (Stock and Held: opened by a tap, kept open through the refreshes)
         tr.dataset.k = `${kind}|${cap}|${name}`;
         tr.classList.toggle("open", opened.has(tr.dataset.k));
       }
