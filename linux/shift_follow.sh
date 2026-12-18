@@ -284,7 +284,9 @@ while read -r n machine kind run since _ <&3; do
     if [ "$s" != yes ]; then   # (its group's sign-in: in the tunnel of one that is down and should be)
         from=
         for m in ${GROUP[$n]}; do
-            [ "$m" != "$n" ] && grep -q "^$m [^ ]* [^ ]* 0 " <<< "$PLAN" && ! up_in "$m" "${CO[$m]}" &&
+            # (not a held one's: shift_hold.txt leaves it and its sign-in alone; owner, 2026-12-18: "just keep it with 1
+            #  runner for now", Mini-2's :10 held with no account while :7 would have taken its sign-in at 04:00)
+            [ "$m" != "$n" ] && [ ! -e "${CO[$m]}/shift_hold.txt" ] && grep -q "^$m [^ ]* [^ ]* 0 " <<< "$PLAN" && ! up_in "$m" "${CO[$m]}" &&
                 [ "$(vpn signed_in "$m" 2>/dev/null)" = yes ] && { from=$m; break; }
         done
         [ -n "$from" ] || { note "vpn$n" ":$n should run, but mm$n holds no Mysterium sign-in and no stopped display of its group (${GROUP[$n]}) has one: not started (the owner: sudo linux/vpn_netns.sh auth $n)"; rc=1; continue; }
