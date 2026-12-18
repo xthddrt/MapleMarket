@@ -21,8 +21,10 @@ restart on vpn drift too"): exit_watch looks through the display's tunnel every 
 and it plays on from any map from Snail Hunting Ground I to the FM) the stage is stopped, the client restarted on a new
 exit (login.restart_client: the sandbox and the tunnel too) and logged back in, and fm started again, up to
 DRIFT_RESTARTS times. In create, setup and route (seconds to a minute; they can't take up again half-way) a drift stops
-the stage, and the log says how to go on. (CobbleCinder on linux-B :6, 2026-11-29: the exit went 50.35.x.x ->
-208.85.x.x at ~22:58 mid-fm; the server silent, its level-2 AP never answered; restarted by hand at 23:02.)
+the stage, and the log says how to go on. In create before any name was taken (nothing made) the run ends with
+MOVED_UNMADE, and the runner (new_account.py) restarts the client on a new exit and runs create again by itself.
+(CobbleCinder on linux-B :6, 2026-11-29: the exit went 50.35.x.x -> 208.85.x.x at ~22:58 mid-fm; the server
+silent, its level-2 AP never answered; restarted by hand at 23:02.)
 
 A stage that stops by itself in fm, and an fm stage that still runs but gets nowhere (its position unmoved and nothing
 killed, picked up, rested, levelled or died for STALL_S, 5 min), is stuck: the stage stopped, the client and its display (Xwayland)
@@ -89,6 +91,10 @@ SILENT = "silent"        # run_stage's answer for a stage stopped here for a sil
 CAPTURES = os.path.join(ROOT, "captures", "packets")   # (the display's sandbox records the game's messages here)
 RECORD_ALL = os.path.join(CAPTURES, "RECORD_ALL")     # (packet_proxy.py: every message of the connections made meanwhile)
 NO_NUMBERS = 4           # maple_island.NO_NUMBERS: the game's build has no island numbers
+MOVED_UNMADE = 75        # this run's exit code: the exit moved in create before any name was taken (nothing made: the
+#                          runner, new_account.py, restarts the client on a new exit and runs create again by itself)
+NAME_TAKEN = re.compile(r"is free'?$|^CREATED ")   # create's lines once a name is taken (its are-you-sure box)
+MADE = [False]           # this run's create took a name: a character may be made (create never again by itself)
 
 
 class ServerWatch:
@@ -261,6 +267,8 @@ def run_stage(cmd, watch=False):
             sys.stdout.write(line)
             sys.stdout.flush()
             prog.see(line)
+            if NAME_TAKEN.search(line.strip()):
+                MADE[0] = True
     reader = threading.Thread(target=echo, daemon=True)
     reader.start()
     while True:
@@ -385,6 +393,13 @@ def run(a, cmds, t_all):
                     continue
                 sys.exit(f"stopped at {stage}; again from there: --from {stage}")
             log(f"== {stage}: {d[0]} ({time.time() - t0:.0f} s in)")
+            if stage == "create" and not MADE[0]:
+                # (no name taken yet: nothing made, create can start over on a new exit. mini-10 :9, 2026-12-17 18:33:
+                #  the exit moved 2 s into create, and the run stopped for a look, the runner holding for the owner,
+                #  who saw nothing happen; owner: "what went wrong. what is the fix. upgrade the code and fix this")
+                log(f"stopped at create: the VPN exit moved before any name was taken (nothing made): the client is "
+                    f"to be restarted on a new exit, then --from create (the runner does both by itself)")
+                raise SystemExit(MOVED_UNMADE)
             if stage not in RESUMABLE:
                 sys.exit(f"stopped at {stage}: the VPN exit moved. Restart the client on a new exit (as the runner does: "
                          f"login.restart_client(..., fresh=True, new_exit=True)), then --from {stage}")
