@@ -1674,8 +1674,9 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-1": ("Linux-A", "mini-1-6", "mini-1-8"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
-    "mini-2": ("linux-B-6", "linux-B-7", "mini-2-9"),   # mini-2, mini-2.1, mini-2.3 (linux-B :9, 2026-12-16, in place of :8,
-    #   whose thgiewten61 account Nexon blocked 2026-12-15 23:31; owner: "get me another wayland up ... remove the old wayland")
+    "mini-2": ("linux-B-6", "linux-B-7", "mini-2-10"),   # mini-2, mini-2.1, mini-2.4 (linux-B :10, 2026-12-18, in place of :9,
+    #   whose account Nexon blocked 2026-12-17 22:27; owner: "cycle out blocked wayland and create a new one for me"; :9 had
+    #   replaced :8, blocked 2026-12-15 23:31)
     "mini-3": ("mini-3-6", "mini-3-7", "mini-3-8"),   # mini-3.1, mini-3.2, mini-3.3 (mini-3 :8; :5 deleted 12-05)
     "mini-4": ("mini-4-9", "mini-4-10", "mini-4-11"),   # mini-4.2, mini-4.3, mini-4.4 (mini-4 :11)
     "mini-5": ("mini-5-12", "mini-5-11", "mini-5-13"),   # mini-5.5, mini-5.4, mini-5.6 (mini-5 :13)
@@ -3558,7 +3559,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # each Mini's third display, for its third account (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
-    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
+    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-10": "mini-2.4", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
     "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-9": "mini-10.2",
     "mini-10-8": "mini-10.3",   # (mini-10 :8, 2026-12-13, in place of :5, retired by the owner: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
@@ -3580,6 +3581,8 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "linux-home-2", "linux-home-2-B",
                "mini-5-10",   # (mini-5.3, crestendo168: retired 2026-12-10, :10 deleted for :12; owner: "crestendo168 lets
                #               remove that gmail ... fully deprecate all crestendo168 stuff", "and remove that row from pc tab")
+               "mini-2-9",   # (mini-2.3: blocked by Nexon 2026-12-17 22:27, :9 deleted for :10; owner, 2026-12-18: "cycle out
+               #               blocked wayland and create a new one for me")
                "mini-2-8",   # (mini-2.2, thgiewten61: blocked by Nexon 2026-12-15 23:31, :8 deleted for :9; owner, 2026-12-16:
                #               "remove the old wayland. for the thgie account")
                "mini-8-5"}   # (mini-8, everythingbread168: blocked by Nexon 2026-12-09 13:09, :5 deleted; owner, 2026-12-10:
