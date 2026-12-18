@@ -1671,7 +1671,9 @@ TURN_SELL_S = 3600   # the first hour after a turn the account staying only sell
 MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one, slot 2: the new third; each Mini's own
     #                     report 2026-12-12, after the owner's "set all the mini-pcs each individually up so that they can
     #                     fully functionally operate 2 waylands")
-    "mini-1": ("Linux-A", "mini-1-6", "mini-1-7"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :7, built 2026-12-12)
+    "mini-1": ("Linux-A", "mini-1-6", "mini-1-8"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :8 since 2026-12-17, a new account;
+    #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
+    #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
     "mini-2": ("linux-B-6", "linux-B-7", "mini-2-9"),   # mini-2, mini-2.1, mini-2.3 (linux-B :9, 2026-12-16, in place of :8,
     #   whose thgiewten61 account Nexon blocked 2026-12-15 23:31; owner: "get me another wayland up ... remove the old wayland")
     "mini-3": ("mini-3-6", "mini-3-7", "mini-3-8"),   # mini-3.1, mini-3.2, mini-3.3 (mini-3 :8; :5 deleted 12-05)
@@ -3536,8 +3538,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                         pc tab ... as mini-9")
     "mini-1-6": "mini-1.1",   # (mini-1 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
     #                           taking 12 h turns; owner: "mini-1.1")
-    "mini-1-7": "mini-1.2",   # (mini-1 :7, built from nothing 2026-12-12 for mini-1's third account, :6's Mysterium sign-in
-    #                           moved to it; owner: "just choose a name like mini-1.x or the new one and keep the naming
+    "mini-1-8": "mini-1.2",   # (mini-1 :8, built from nothing 2026-12-17 in place of :7 (mini-1-7, built 2026-12-12 for mini-1's
+    #                           third account, its account blocked by Nexon 2026-12-17), :7's Mysterium sign-in moved to it;
+    #                           owner: "just choose a name like mini-1.x or the new one and keep the naming
     #                           consistent": a Mini's displays mini-N, mini-N.1, mini-N.2, ...)
     "mini-3-6": "mini-3.1",   # (mini-3 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
     #                           taking 12 h turns; owner: "add this as mini-3.1 to pc")
@@ -3561,6 +3564,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
+               "mini-1-7",   # (mini-1's :7, its account blocked by Nexon 2026-12-17, deleted that day for a new account on :8, mini-1-8: now mini-1.2)
                "mini-10-7",   # (mini-10's :7, deleted 2026-12-17 for a new account on :9, mini-10-9: now mini-10.2)
                "mini-10",   # (mini-10's :5, its bobfamily168 account retired 2026-12-13; owner: "bobfamily168@... is not
                #             scraping anymore so you can remove that", "remove the other one")
