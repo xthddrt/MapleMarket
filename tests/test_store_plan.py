@@ -564,6 +564,20 @@ _t = list(_ch[1:])
 store.top_up(_t, list(_nxs), 1)
 checks.append(("... an NX piece goes ahead of the scrolls in the store's list", (_t[0]["tab"], len(_t)), ("deco", 18)))
 
+# (NX: the piece held in the most copies first, ties the cheapest first; owner, 2026-12-17, OWNER_DECISIONS 288)
+NAMES.update({"Many NX": 11, "Cheap NX": 12, "Cheaper NX": 13})
+_inv = {"deco": [{"slot": i, "name": "Many NX", "count": 1, "why": "ok"} for i in range(3)]
+        + [{"slot": 3, "name": "Cheap NX", "count": 1, "why": "ok"}, {"slot": 4, "name": "Cheaper NX", "count": 1, "why": "ok"}]}
+_feed = {11: {"item_id": 11, "fair": 900_000}, 12: {"item_id": 12, "fair": 300_000}, 13: {"item_id": 13, "fair": 200_000}}
+_buys = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1} for i in _feed]
+store.SLOTS = 1
+checks.append(("NX, 1 slot: the piece we hold 3 of (900k) over the cheaper ones held once",
+               [e["name"] for e in store.plan(_inv, _feed, _buys)[0]], ["Many NX"]))
+store.SLOTS = 2
+checks.append(("NX, 2 slots: then of the two held once, the cheaper (200k over 300k)",
+               sorted(e["name"] for e in store.plan(_inv, _feed, _buys)[0]), ["Cheaper NX", "Many NX"]))
+store.SLOTS = real
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

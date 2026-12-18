@@ -1365,6 +1365,9 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                         "rule": rule, "listed_h": round(stood[-1], 2)})
     # (the order the slots are given in, list_order; a copy of an item already taken: the cheapest kept)
     nx_tier = -1 if nx_first else 3
+    for e in out:   # (an NX piece's copies held here: list_order puts the most held first)
+        if e["kind"] == "NX" and not is_gear(e):   # (not star and bullet sets, kind "NX" too)
+            e["held"] = sum(x["count"] for x in out if x["item_id"] == e["item_id"])
     out.sort(key=lambda e: list_order(e, nx_tier))
     slots = SLOTS - len(listed)
     # (one of each non-stackable item per store (e["one"]), counting what's already listed; owner, 2026-10-15, NX: "if we
@@ -1460,7 +1463,11 @@ def list_order(e, nx_tier=3):
     use = e.get("tab") == "use" or e["item_id"] // 1_000_000 == 2
     kind = 0 if is_gear(e) else nx_tier if e["kind"] == "NX" else 1 if use else 2
     sack = kind == 1 and trade_items.is_sack(e["item_id"])
-    return kind, not sack, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
+    # (NX: the piece we hold the most copies of first, then the cheapest; owner, 2026-12-17: "you should do most quantity.
+    #  like if there is 4 of one and only 3 of 2 and only 1 spot you list the 4 one of them first. then if all things tied
+    #  you think of cheapest to most expensive"; OWNER_DECISIONS 288)
+    most = -e.get("held", 1) if kind == nx_tier else 0
+    return kind, not sack, most, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
 
 
 def is_gear(e):
