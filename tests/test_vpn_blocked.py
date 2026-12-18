@@ -74,6 +74,9 @@ def check(name, got, want):
 
 
 check("the owner's IP is on the list", BLOCKED in re.search(r'^BLOCKED_EXITS="(.*?)"', SCRIPT, re.M).group(1).split(), True)
+check("the owner's four of 2026-12-18 (OWNER_DECISIONS 289) are on it",
+      set(re.search(r'^BLOCKED_EXITS="(.*?)"', SCRIPT, re.M).group(1).split()),
+      {"174.95.3.110", "184.144.208.228", "24.202.142.123", "76.65.184.97"})
 check("a connect that comes out on it: the next one", run("connect", "9", IPS=f"{BLOCKED} 5.5.5.5")[:3], (0, "5.5.5.5", 2))
 check("twice in a row: the one after", run("connect", "9", IPS=f"{BLOCKED} {BLOCKED} 6.6.6.6")[:3], (0, "6.6.6.6", 3))
 check("the saved connection is on it: a new one", run("connect", "9", SAVED=BLOCKED, IPS="5.5.5.5")[:3], (0, "5.5.5.5", 1))

@@ -151,8 +151,10 @@ allowed_cc() { [ -n "${1:-}" ] && grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }
 # Exit IPs never used, space-separated (owner, 2026-12-17: "VPN exit 174.95.3.110 the quebec one, please put this in blocked
 # ip addresses as in ones we will nto use"). For good, on every PC; not vpn_quality's list of unreliable ones, which is off
 # (BAD_SKIP). A connect that comes out on one goes on to the next place, a saved connection or a tunnel already up on one
-# is connected again, and linux/sandbox.sh starts no sandbox whose live exit is one (`check`, `allowed`).
-BLOCKED_EXITS="174.95.3.110"
+# is connected again, and linux/sandbox.sh starts no sandbox whose live exit is one (`check`, `allowed`). 2026-12-18, the
+# three other Quebec exits the blocked accounts shared (owner: "put those 4 vpn ip addresses into our list of never
+# connect"; OWNER_DECISIONS 289).
+BLOCKED_EXITS="174.95.3.110 184.144.208.228 24.202.142.123 76.65.184.97"
 blocked() { [ -n "${1:-}" ] && tr ' ' '\n' <<< "$BLOCKED_EXITS" | grep -qxF -- "$1"; }
 exit_ip() { myst status 2>/dev/null | awk '/^Connected:/{c=$2} c == "yes" && /^IP address:/{print $3; exit}'; }   # (empty: not known)
 allowed_places() {   # stdin: lines "CC city"; stdout: those in VPN_COUNTRIES

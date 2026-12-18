@@ -3252,3 +3252,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      first, then the cheapest by fair as before. Still one of each NX piece in a store at a time; star and bullet sets
      (kind "NX" in the plan) keep their place with the equipment. Only the choice of the slots; the store's shown order
      (store_order) and what is taken out of storage (storage_policy) are unchanged. PCs take it at their runner restart.
+289. **Three more VPN exits never used (2026-12-18 ~05:45 UTC, HOME-1-NA).** Owner: "put those 4 vpn ip addresses into our
+     list of never connect". From the server's vpn_exit_log, the exits of four accounts (chickennoodlesoup994 mini-1-7 and
+     thgiewten61 mini-2-8, both blocked by Nexon; hin283854 mini-10-8, kim227890kimchi mini-2-9) used by two or more of
+     them, or by two of them at once, or the exit both blocked ones left from: 184.144.208.228, 24.202.142.123 and
+     76.65.184.97 (Quebec), with 174.95.3.110 (281). linux/vpn_netns.sh BLOCKED_EXITS, on every PC, as 281: a display
+     already on one moves at its next start on this code.
