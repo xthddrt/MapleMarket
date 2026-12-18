@@ -1028,13 +1028,14 @@ def play(log):
     google_since, google_look, play_seen, play_moved = None, 0.0, None, False
     navigated, classic, next_at, install_end, said_pct = False, False, 0.0, None, None
     download_at, downloading, popups = None, False, [0]
+    signin_closed = False   # (the sign-in's Chrome closed once the launcher showed it signed in: no more Google looks)
     while time.time() < end:
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:   # (PLAY pressed already, by the owner: the launcher's PLAY only spins while the game runs)
             log("  account fix: the game is open already")
             gio.activate(hwnd)
             return hwnd
-        if LINUX and time.time() - google_look >= 5:
+        if LINUX and not signin_closed and time.time() - google_look >= 5:
             google_look = time.time()
             joined = _google_words()
             if joined is None or "returning" in joined:
@@ -1077,6 +1078,15 @@ def play(log):
         size = getattr(img, "shape", None) or (wins[0].get("h", 0), wins[0].get("w", 0))   # (its picture's h, w)
         step = _launcher_next(ws, size[1], size[0], pick_classic=navigated and not classic)
         p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
+        if LINUX and gio.linux.NESTED and not signin_closed and (p or _launcher_signed_in_words(ws)):
+            # (the launcher signed in: its games page, PLAY or the game's download. The sign-in's Chrome is closed now,
+            #  not once the game starts: each 5 s look at Google's page brought Chrome in front of the launcher and
+            #  back, all through a first download. mini-10 :9, 2026-12-17 18:26; owner: "i'm seeing constant toggling
+            #  between launcher and the chrome ... especailly when the launcher is already loaded and logged in. you
+            #  should just close the crhome. fix it")
+            signin_closed = True
+            close_signin_browser(log)   # (a display of its own: its Chrome, only for the sign-in, by its processes)
+            google_since = None
         if p and not (step and step[0] == "Classic World"):
             at = (l + p[0], t + p[1])   # (where it is now, and since when: see the docstring)
             if not play_seen or abs(play_seen[0][0] - at[0]) > STEADY_PX or abs(play_seen[0][1] - at[1]) > STEADY_PX:
@@ -1283,6 +1293,17 @@ LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this
 RETURN_LOST_S = 75
 LAUNCHER_SIGNED_IN = ("buynx", "activategame", "whatsnew")   # (its games page's top bar and foot, its What's New popup)
 LAUNCHER_WAITING = ("loginonyourbrowser", "cancel")          # (its page while the browser signs in)
+
+
+def _launcher_signed_in_words(ws):
+    """A launcher picture's words (_words) show it signed in: its games page's top bar and foot, or What's New."""
+    joined = _letters(" ".join(w for w, _, _ in ws))
+    return any(k in joined for k in LAUNCHER_SIGNED_IN)
+
+
+def _launcher_signed_in():
+    """The launcher is open and signed in already: PLAY, or its games page (a game to download), on one of its windows."""
+    return bool(_launcher_windows()) and (_launcher_page() == "signed in" or _launcher_shows_play())
 
 
 def _launcher_page():
@@ -1539,6 +1560,19 @@ def _launch(account, log):
     """The launcher opened, Google's sign-in, PLAY: the new game window; up to LAUNCH_TRIES, the launcher quit and
     opened again each time, then Stuck."""
     ip = new_exit(account)
+    if _state.pop("launcher_kept", False) and _launcher_signed_in():
+        # (signed in already, run kept it: PLAY, or the game's download, from here; on a new exit too, since this
+        #  launcher's sign-in is the owner's own. Anything wrong: the usual way below, the launcher quit first)
+        try:
+            hwnd = play(log)
+            note_signed_in(account, ip)
+            return hwnd
+        except (OwnersTurn, LauncherPageError):
+            raise
+        except Stuck as e:
+            log(f"  account fix: {e}: the kept launcher quit, signed in again the usual way")
+            close_launcher(log)
+            end_leftover_game(log)
     if ip:
         wait_for_owner_signin(account, ip, log)
         hwnd = play(log)
@@ -1682,7 +1716,15 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
             if not fresh:
                 raise
             unclosed = e   # (restart_everything below ends it with the sandbox)
-        close_launcher(log)
+        if not fresh and not game_open and LINUX and gio.linux.NESTED and _launcher_signed_in():
+            # (the launcher signed in already, PLAY or a game to download: kept, not quit and signed in again through
+            #  Chrome. mini-10 :9, 2026-12-17 18:24: the owner had signed it in, and the runner's first fix quit it and
+            #  went through Google again; owner: "especailly when the launcher is already loaded and logged in")
+            log("  account fix: the launcher is open and signed in already: kept (no quit, no sign-in again)")
+            _state["launcher_kept"] = True
+        else:
+            _state["launcher_kept"] = False
+            close_launcher(log)
         if fresh and not (restart_everything(log, new_exit=True) if new_exit else restart_everything(log)) \
                 and unclosed is not None:
             raise unclosed
