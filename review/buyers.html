@@ -107,7 +107,7 @@ let hours = 1, data = null, fetchedAt = 0, asked = 0;
 // profit because the shop's offers together bring 50,000 or more (owner, 2026-12-10, OWNER_DECISIONS 165; 50,000 since 12-12, 200)
 const PURPOSE = {npc: ["npc", "a lot bought to sell to an NPC: 25,000 or more for the whole lot"],
   shop: ["shop", "under its kind's minimum a unit but at least half of it: the shop's offers together bring 50,000 or more"]};
-const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair"],
+const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], ["each", "Price", 0, "price each"], ["fair", "Fair Floor", 0, "the lower of the sales median and the offers median (the credible low for some equipment): what the buy was judged on and its profit worked out from. The chart's Fair is the blend of the two, what our store lists at first"],
   ["low", "Low 60m", 0, "lowest other offer, last 60 min"], ["units", "Units"], ["profit", "Profit", 0, "expected profit"],
   ["order", "Order", 1, "our buy order"], ["outcome", "Outcome", 1], ["to_shop", "To shop", 0, "first account off → the first account in the shop (a race's accounts too)"],
   ["to_bought", "To buy", 0, "first account off → bought"],

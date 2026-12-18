@@ -3241,6 +3241,10 @@ this file behind the live code); each cites the commit that carries the owner's 
    - The 5 min is the open chart's only, its own bid's too. The tab's tables stay at every minute (owner, right after: "the tab
      itself should be fast. like realized sales, trades, no-orders"): their rows change around the chart, which stays where it
      is (buyers.html fill); before, each load drew it anew.
+   - The Trades and Refused tables' "Fair" column is "Fair Floor" (owner, of the 1,000,000 there and the chart's 1,164,428:
+     "lets have another name for it", then "Fair Floor. call it that"): the lower of the two medians (the credible low for
+     some equipment), what a buy is judged on and its profit worked out from; the header's hover says so. The chart's Fair
+     is the blend of the two, what the store lists at first. The holdings table's Fair is unchanged.
 288. **The NX our stores list: the piece held in the most copies first (2026-12-18 ~04:30 UTC, HOME-1-NA).** Owner: "for nx
      when you list it in shop. instead of cheapest ... you should do most quantity. like if there is 4 of one and only 3 of 2
      and only 1 spot you list the 4 one of them first. then if all things tied you think of cheapest to most expensive".
