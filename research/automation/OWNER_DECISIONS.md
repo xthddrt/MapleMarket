@@ -3333,7 +3333,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      everything else of 291 and 252 stands. Where: the server's order check at its deploy; each trader's own check
      (buyer.order_units) at its runner's start onto this code. tests/test_hold_list_buy.py.
 
-296. **Portal spots only, every room (2026-12-18, HOME-1-NA).** Owner, after 295: "well the thing is all shop list
+297. **Portal spots only, every room (2026-12-18, HOME-1-NA).** Owner, after 295: "well the thing is all shop list
      selection should only choose portal spots. in all rooms. so make sure that is the case". store.DOOR_ONLY_ROOMS 1-12:
      the store search's rooms are only those with a free door spot (door_places: almost full, counted in the last hour,
      the best channel first), and in any room only a door spot is taken (look_for_space door_only); no 2-4 free spot
