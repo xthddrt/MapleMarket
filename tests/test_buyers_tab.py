@@ -617,11 +617,11 @@ cc.execute("INSERT INTO listings (serial, stats) VALUES ('abc', ?)",
 gk = json.dumps([[["WDEF", 47]], 7])
 tab = lambda n: {"items": {"1302000": {gk: {"s": [[100_000, f"o{i}", f"s{i}"] for i in range(n)], "a": []}}}}  # noqa: E731
 checks.append(("rule_skips: equipment at 80k+ a copy kept, under it skipped; NX at its 10k, a scroll at 20k; a copy with "
-               "under IDENT_MIN identical sales by others skipped, enough or stats unknown kept",
+               "no identical sale by others skipped (BUY_MIN 1 since OWNER_DECISIONS 302: 1 and 2 kept), enough or stats unknown kept",
                (sk(), sk(fair=100_000), sk(kind="NX", fair=30_000, each=15_000),
-                sk(kind="stat scroll", fair=30_000, each=15_000), sk(cc, tab(2), serial="abc"),
-                sk(cc, tab(3), serial="abc"), sk(cc, tab(2), serial="zzz")),
-               (False, pricing.KINDS["Equipment"]["min_profit"] > 47_000, False, True, True, False, False)))
+                sk(kind="stat scroll", fair=30_000, each=15_000), sk(cc, tab(0), serial="abc"), sk(cc, tab(1), serial="abc"),
+                sk(cc, tab(2), serial="abc"), sk(cc, tab(3), serial="abc"), sk(cc, tab(2), serial="zzz")),
+               (False, pricing.KINDS["Equipment"]["min_profit"] > 47_000, False, True, True, False, False, False, False)))
 checks.append(("... a star or bullet set (the tab's \"stars\") at equipment's 80k a set; any other kind at 20k",
                (sk(kind="stars", item_id=2330000, fair=100_000), sk(kind="stars", item_id=2070005, fair=200_000),
                 sk(kind="etc", item_id=4000000, fair=100_000), sk(kind=None, item_id=4000000, fair=60_000)),

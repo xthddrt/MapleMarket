@@ -29,6 +29,8 @@ import variants  # noqa: E402
 checks = []
 near = lambda a, b: a is not None and abs(a - b) <= 1 + 1e-3 * abs(b)   # noqa: E731
 H, NOW = 3600_000, int(time.time() * 1000)
+buy_level.SHARE_FROM = NOW - int(28.8 * H)   # (OWNER_DECISIONS 302's start, here between the copy's first two sales: 30 and
+#                                              29 hours ago; the third 28)
 open(cs.LOW_LINE_ON, "w").close()   # (the buy line's switch, as on the server)
 db = cs.DB = cs.open_db()
 sales.ensure_table(db)
@@ -136,8 +138,12 @@ checks.append(("too cheap to bring the minimum profit: no line, its sales counte
 checks.append(("no such item", level_store.points(S, "999"), None))
 key = f"{SWORD}|{CK}"
 h = level_store.points(S, key)
-checks.append(("a copy: none before three identical sales", level(h, 28.5)[1:3], [0, "sales"]))
-checks.append(("... then a level", (level(h, 27.5)[1] > 1_000_000, level(h, 27.5)[2]), (True, "cap")))
+got = level(h, 29.5)
+checks.append(("a copy of 1 identical sale before the rule of 1/3 and 2/3 (buy_level.SHARE_FROM): no level, its fair drawn",
+               (got[1:3], got[5]), ([0, "sales"], 3_000_000)))
+got = level(h, 28.5)
+checks.append(("... 2 from it: 2/3 of the bid (OWNER_DECISIONS 302)", (got[2], near(got[1], pricing.bid("Equipment", got[3], got[4]) * 2 / 3)), ("cap 2/3", True)))
+checks.append(("... then 3: the whole of it", (level(h, 27.5)[1] > 1_000_000, level(h, 27.5)[2]), (True, "cap")))
 m, _ = level_store.pickle.loads(level_store.zlib.decompress(S.execute("SELECT state FROM lv WHERE key = ?", (key,)).fetchone()[0]))
 checks.append(("a copy seen again with other stats is no offer of this variant any more", list(m.asks), []))
 
@@ -353,6 +359,32 @@ d = json.loads(cs.gzip.decompress(cs.variants_list()))
 checks.append(("the Variants list as it is sent", (d["generated_ms"], [dict(zip(d["cols"], r))["key"] for r in d["rows"]], cs.variants_list() is cs.variants_list()), (1000, [key], True)))
 r = dict(zip(d["cols"], d["rows"][0]))
 checks.append(("... its class and every sale's mesos (3 sold at 3m; the packed ones and the newest)", (r["cls"], r["m_all"], cs._lifetime()[key]), ("Warrior", 9_000_000, 9_000_000)))
+
+# ---------- a copy of 1 identical sale since the rule (OWNER_DECISIONS 302) ----------
+C = A.replace('"value": 20', '"value": 22')
+CK1, cs._equip_table = equip_feed.copy_key(C), lambda: {"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G}}}
+scan(20, "f0", SWORD, 2_000_000, 1, C, "0c1")
+db.commit()
+k1 = f"{SWORD}|{CK1}"
+T = level_store.open_store(os.path.join(TMP, "thin.db"))
+refreshed(T, 0)
+h1 = level_store.points(T, k1)
+got = level(h1, 19.5)
+checks.append(("a copy of 1 identical sale: its line from the sale, 1/3 of the bid, its fair",
+               (got[2], near(got[1], pricing.bid("Equipment", got[3], got[4]) / 3), got[5]), ("cap 1/3", True, 2_000_000)))
+for tb in ("lv", "at", "old"):   # (a store of before the rule: the copy counted in few, no line)
+    T.execute(f"DELETE FROM {tb} WHERE key = ?", (k1,))
+T.execute("INSERT INTO few VALUES (?, 1, 2000000.0)", (k1,))
+T.execute("DELETE FROM meta WHERE k = 'thin'")
+T.commit()
+log = refreshed(T, 0)
+checks.append(("... a store of before it: the line drawn once at the next update (level_store.thin), the same, few emptied",
+               (level_store.points(T, k1) == h1, T.execute("SELECT 1 FROM few WHERE key = ?", (k1,)).fetchone(), level_store.meta(T, "thin"),
+                any("1 or 2 identical sales: 1 lines of 1 items" in x for x in log)), (True, None, [], True)))
+checks.append(("... the next update: nothing more to do", any("1 or 2 identical" in x for x in refreshed(T, 0)), False))
+r = buy_level.rule_of("Equipment")
+checks.append(("the rule's numbers for the page's words: a copy bought from 1 identical sale since SHARE_FROM",
+               (r["sales"], r["least"], r["least_from"], buy_level.rule_of("Scroll")["least_from"]), (3, 1, buy_level.SHARE_FROM, None)))
 
 bad = 0
 for what, got, want in checks:

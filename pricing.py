@@ -82,8 +82,13 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 #   min_profit  what one unit must bring at our list price, the fee taken (owner, 2026-12-13 and 12-14: 10,000 NX, 20,000
 #               scrolls and the rest, 80,000 equipment; star and bullet sets with equipment, 2026-12-14: "equipments
 #               stars and bullets are all one grouping ... so min 80k profit")
-#   sales       the sales needed before it is bought: of the item (5; owner, 2026-12-13), or of identical copies by
-#               other sellers (equipment, 3; owner, 2026-12-14)
+#   sales       the sales needed before it is bought at its whole bid: of the item (5; owner, 2026-12-13), or of
+#               identical copies by other sellers (equipment, 3; owner, 2026-12-14)
+#   least       the fewest of those it is bought at all with, at least / sales of the bid and so on up to the whole at
+#               sales (sales_share): equipment from 1 identical sale, 1/3 of the bid with 1 and 2/3 with 2 (owner,
+#               2026-12-19: "lets just implement the 1/3 2/3 discount but allowed buy trigger going forward for equipments
+#               variants"; OWNER_DECISIONS 302); every other kind only at its sales (the same n/5 for items was looked at
+#               that day, 4 more buys a week, and not taken)
 #   new_cut     a new item's cut (a, h1, b, h2, k): cut(h) = a x 0.5^(h / h1) + b x 0.5^(h / h2) x (1 - (h / 120)^k), h the
 #               hours since its first sale (h2 None: the slow part doesn't halve; k None: no easing); None: no cut.
 #               Fitted per kind to the median new item's fair a day later (owner, 2026-12-09; research/new_item_cuts)
@@ -92,17 +97,17 @@ NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded a
 # S-curve": equipment's too). The curves' history: git, buy_rule.py and equip_feed.py before this file.
 KINDS = {
     "NX":        {"fair": "lower", "premium": F.PREMIUM["NX"], "offers": None,    "cap": 0.80, "min_profit": 10_000,
-                  "sales": 5, "new_cut": (0.20, 2, 0.16, 16, None)},     # 36 / 15 / 10 / 6 / 2 / 0% at 0 / 6 / 12 / 24 / 48 / 96 h
+                  "sales": 5, "least": 5, "new_cut": (0.20, 2, 0.16, 16, None)},     # 36 / 15 / 10 / 6 / 2 / 0% at 0 / 6 / 12 / 24 / 48 / 96 h
     "Scroll":    {"fair": "lower", "premium": F.PREMIUM["scroll"], "offers": 60,      "cap": 0.80, "min_profit": 20_000,
-                  "sales": 5, "new_cut": (0.56, 3, 0.13, None, 2)},      # 69 / 27 / 16 / 13 / 11 / 5%
+                  "sales": 5, "least": 5, "new_cut": (0.56, 3, 0.13, None, 2)},      # 69 / 27 / 16 / 13 / 11 / 5%
     "Use":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "min_profit": 20_000,
-                  "sales": 5, "new_cut": (0.03, 12, 0.22, 16, None)},    # 25 / 19 / 15 / 9 / 3 / 0%
+                  "sales": 5, "least": 5, "new_cut": (0.03, 12, 0.22, 16, None)},    # 25 / 19 / 15 / 9 / 3 / 0%
     "Etc":       {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "min_profit": 20_000,
-                  "sales": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
+                  "sales": 5, "least": 5, "new_cut": (0.17, 5, 0.10, 120, 2)},       # 27 / 17 / 12 / 9 / 6 / 2%
     "Stars":     {"fair": "lower", "premium": F.PREMIUM["stackable"], "offers": 60,      "cap": 0.80, "min_profit": 80_000,
-                  "sales": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
+                  "sales": 5, "least": 5, "new_cut": None},                          # throwing stars and bullets, one set a slot
     "Equipment": {"fair": "lower", "premium": F.PREMIUM["equipment"], "offers": 24 * 60, "cap": 0.80, "min_profit": 80_000,
-                  "sales": 3, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
+                  "sales": 3, "least": 1, "new_cut": (0.51, 1.75, 0.11, None, 8)},   # 62 / 16 / 11 / 11 / 11 / 9%
 }
 # What an item is (trade_items.item_group, the one place that says so) -> its row. A pet is NX; a Setup item is priced
 # as Etc (never bought: not on the buy list); an item the game's table doesn't have is priced as NX (never bought).
@@ -342,6 +347,15 @@ def bid(k, list_price, chance=1.0, new=1.0, fair=None):
     return max(0.0, min(row["cap"] * lp * chance, (1 - FEE) * store_price(lp) - row["min_profit"]))
 
 
+def sales_share(k, n):
+    """The share of the bid paid for one of kind k with n sales (an equipment copy: identical sales by other sellers):
+    the whole at the kind's "sales" or more, n / sales from its "least" up (equipment: 1/3 with 1 identical sale, 2/3 with
+    2; OWNER_DECISIONS 302), 0 under it (never a buy)."""
+    row = KINDS[k]
+    n = int(n or 0)
+    return 1.0 if n >= row["sales"] else n / row["sales"] if n >= row["least"] else 0.0
+
+
 def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
     """Why a unit at price is no buy at this list price, in words (None: it is a buy): by whichever of the two lines is
     the bid, the cap or the minimum profit. fair: bid()'s (the bid never on more than it)."""
@@ -467,10 +481,14 @@ def describe():
             f"N = sales N + quotes N / {round(1 / F.Q_SAY)}) and what leaves the minimum "
             f"profit after the {FEE:.0%} fee, on our list price never over fair; "
             f"cap: {by('cap')}; minimum profit a unit: {by('min_profit')}; never over {BUY_LINE:g} x the lowest other "
-            f"offer of the last {OFFERS_MIN} minutes")
+            f"offer of the last {OFFERS_MIN} minutes; an equipment copy with 1 or 2 identical sales by other sellers at "
+            f"1/3 or 2/3 of the bid, from {KINDS['Equipment']['sales']} the whole")
 
 
 def self_check():
+    assert [sales_share("Equipment", n) for n in (0, 1, 2, 3, 9)] == [0.0, 1 / 3, 2 / 3, 1.0, 1.0]   # (OWNER_DECISIONS 302)
+    assert [sales_share("NX", n) for n in (0, 1, 4, 5)] == [0.0, 0.0, 0.0, 1.0] and sales_share("Etc", None) == 0.0
+    assert all(KINDS[k]["least"] == KINDS[k]["sales"] for k in KINDS if k != "Equipment")
     assert store_price(188_600) == 187_999 and store_price(1_880_000) == 1_879_999 and store_price(47_682) == 47_599
     assert store_price(5_996) == 5_989 and store_price(2_809) == 2_809 and store_price(999) == 999 and store_price(0.4) == 1
     assert kind("Pet") == "NX" and kind("Bullets") == "Stars" and kind("Throwing Stars") == "Stars" and kind(None) == "NX"

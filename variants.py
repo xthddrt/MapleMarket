@@ -156,7 +156,8 @@ def saved_line(pts, sales):
     """The fair line out of the saved buy-level line (buy_level.replay's points, the fair their 6th number): ([[t, fair]],
     each sale's fair just before it), or None: the line has no fair from its start (saved before 2026-12-15's rebuild)."""
     line = [[p[0], p[5]] for p in pts or () if len(p) > 5 and p[5]]
-    if not line or len(pts[0]) < 6:   # (its first point without the field: saved before; None: no fair yet, under 3 sales)
+    if not line or len(pts[0]) < 6:   # (its first point without the field: saved before; None: no fair yet, under 3 sales
+        #                                in a line made before OWNER_DECISIONS 302: the fair from the first sale since)
         return None
     ts = [x[0] for x in line]
     return line, [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, s[0]) for s in sales)]

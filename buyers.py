@@ -979,10 +979,11 @@ def rule_skips(r, central=None, table=None):
     """True for a Trades row the buy rule as it stands would not take (owner, 2026-12-14: "Yes, filter them", after
     OWNER_DECISIONS 208 raised equipment to 3 identical sales and 80,000 a copy while rows judged before it, and orders
     from PCs still on older code, stayed on the tab): one unit at r["each"] brings under its kind's minimum profit at our
-    list price r["fair"] (pricing.KINDS), or an equipment copy whose identical copies have under equip_feed.IDENT_MIN
-    sales by other sellers on the buyers' table (central, table: its stats by its serial; not known: kept).
+    list price r["fair"] (pricing.KINDS), or an equipment copy whose identical copies have under equip_feed.BUY_MIN
+    sales by other sellers on the buyers' table (central, table: its stats by its serial; not known: kept): none since
+    OWNER_DECISIONS 302 (2026-12-19; 3 before, IDENT_MIN: 1 and 2 are bought at 1/3 and 2/3 of the bid).
     r: kind (group_of's), item_id, fair, each, serial, seller.
-    shortcut: the table and minimums as of now, not the row's time: a group that reaches IDENT_MIN shows its rows again."""
+    shortcut: the table and minimums as of now, not the row's time: a group that reaches BUY_MIN shows its rows again."""
     import equip_feed
     import pricing
     kind = r.get("kind")

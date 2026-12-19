@@ -450,9 +450,16 @@ B3 = 0.80 * 1_000_000 * C3
 check(f"an equipment copy with 3 identical sales at 1,000,000: list fair 1,000,000, chance 3M / (3M + {P.CHANCE_BAR:,}), bid "
       f"0.80 x 1,000,000 x {C3:.4f} = {B3:,.0f}", (round(p["sell"]), p["sell"] == p["fair"], r2(p["chance"]), r2(p["bid"])),
       (1_000_000, True, r2(C3), r2(B3)))
-check("... 2 identical sales by others (the third the offering seller's own): not priced to buy",
-      (EF.price(three, "c", None), EF.decide(tab, 1, STATS, 1, "c", None)[:2]),
-      (None, (False, "fewer than 3 identical sales by other sellers")))
+p2 = EF.decide(tab, 1, STATS, 1, "c", None)[2]   # (OWNER_DECISIONS 302: bought at 2/3 of the whole bid with 2)
+B2 = 0.80 * 1_000_000 * (2e6 / (2e6 + P.CHANCE_BAR))
+check("... 2 identical sales by others (the third the offering seller's own): 2/3 of the bid on their N of 2 (OWNER_DECISIONS 302)",
+      (EF.price(three, "c", None)["n"], r2(p2["bid_full"]), r2(p2["bid_now"]), EF.decide(tab, 1, STATS, math.floor(p2["bid_now"]), "c", None)[:2]),
+      (2, r2(B2), r2(B2 * 2 / 3), (True, "the equipment rule buys it")))
+check("... a mesos over its 2/3 not, in words",
+      EF.decide(tab, 1, STATS, math.floor(p2["bid_now"]) + 1, "c", None)[1].split(" (sales")[0],
+      f"over 2/3 of the bid with 2 identical sales: {p2['bid_now']:,.0f} (the whole bid {p2['bid_full']:,.0f} from 3)")
+check("... none by others: never", EF.decide({"items": {"1": {KEY: {"s": three["s"][:1], "a": []}}}}, 1, STATS, 1, "a", None)[:2],
+      (False, "no identical sale by other sellers"))
 check("... at its bid a buy, a mesos over not, in why_not's words with the copy's N",
       (EF.decide(tab, 1, STATS, math.floor(B3), "x", None)[:2], EF.decide(tab, 1, STATS, math.floor(B3) + 1, "x", None)[:2]),
       ((True, "the equipment rule buys it"),

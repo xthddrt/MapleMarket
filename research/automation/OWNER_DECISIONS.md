@@ -3372,3 +3372,23 @@ this file behind the live code); each cites the commit that carries the owner's 
      always the right one for that exact buy". buyers.chart takes an order's own low key (the copy the server judged it
      on) first, then the stats last read under its serial; a Realized row the same by its order. The card no longer says
      "This copy's stats weren't read" when the key is there. tests/test_buyers_tab.py.
+302. **Equipment copies bought from 1 identical sale, at 1/3 or 2/3 of the bid (2026-12-19, HOME-2-NA).** Owner, after
+     the 7-day what-if of the gap review (28 more lines, ~22 copies, ~1.9M spent, ~+10M at worth; the same n/5 for items
+     added 4 lines and was not taken): "Ok so let just implement the 1/3 2/3 discount but allowed buy trigger going forward
+     for equipments variants", then "Approved. And also for bid line and fair line we should show them both for equipment
+     variants now that we are trading them if they even have 1 sale identical. So please do that as well. Functionally any
+     display on website graphs or lines should fully represent and accurately represent the live process right now". An
+     equipment copy with 1 or 2 identical sales by other sellers is bought at 1/3 or 2/3 of today's whole bid (pricing.KINDS
+     Equipment "least" 1, pricing.sales_share; equip_feed.BUY_MIN 1, bid_now's "share" and "bid_full"); from 3 the whole bid
+     as before (IDENT_MIN 3, still the count the refresh moves a copy's sale into its item's Fair tab line by). Every other
+     filter as it was: the cap, the minimum profit, the chance, a new item's cut, the 60-minute buy line after the share;
+     0 sales never; items keep 5 sales. The refusal says "over 2/3 of the bid with 2 identical sales: X (the whole bid Y
+     from 3)". A copy the share refuses still goes to the NPC check as before (buyer.py). The pages: the green line
+     (buy_level.copy_level: why "cap 1/3", "profit 2/3" and so on, the buy line after it) from buy_level.SHARE_FROM
+     (2026-12-19 05:25 CST, its deploy), never before it (no backfill: a line drawn from an earlier first sale shows no level under 3
+     sales there, as was live, and its fair from the first sale); level_store.worth from 1 sale, and once (meta "thin",
+     at most 5 minutes an update) the lines of the copies of 1 or 2 sales that had none. The Variants list's We'd pay marks
+     1/3 or 2/3; chart.js words them; the Variants, Fair and (retired) Equipment tabs' texts. Where: the server's order
+     check and pages at its deploy (push_server.py and setup_refresh_server.py); each scraper's own check at its runner's
+     next start onto this code (traders buy orders as sent: nothing). Tests: tests/test_buy_level.py, equip_feed.py,
+     buy_level.py and pricing.py self-checks (their stale chance checks of before 293's 500,000 bar fixed with it).

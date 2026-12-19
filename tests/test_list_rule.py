@@ -112,10 +112,11 @@ grp3 = {"s": [[900_000, "a", "0100000000000000"], [1_100_000, "b", "020000000000
 _et = buyer.equip_table
 buyer.equip_table = lambda: {"items": {str(HAT): {EK: grp3}}}
 _p = store._equip_price(HAT, _own)
-checks.append(("a held copy whose own purchase is one of its group's 3 sales: priced by the other 2 (n 2); the buyer: none "
-               "(IDENT_MIN 3)",
-               (_p and _p["n"], _p is not None and _p["fair"] >= 900_000, equip_feed.price(grp3, None, "0300000000000000")),
-               (2, True, None)))
+_b = equip_feed.price(grp3, None, "0300000000000000")
+checks.append(("a held copy whose own purchase is one of its group's 3 sales: priced by the other 2 (n 2); the buyer: the "
+               "same 2 (2/3 of the bid since OWNER_DECISIONS 302; the whole from IDENT_MIN 3)",
+               (_p and _p["n"], _p is not None and _p["fair"] >= 900_000, _b and _b["n"], equip_feed.price(grp3, None, "0300000000000000", min_n=3)),
+               (2, True, 2, None)))
 buyer.equip_table = lambda: {"items": {str(HAT): {EK: {"s": [[700_000, "a", "0100000000000000"]], "a": []}}}}
 checks.append(("... one identical sale by another seller: priced by it; none: no price",
                (round(store._equip_price(HAT, _own)["fair_formula"]),

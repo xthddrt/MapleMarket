@@ -932,7 +932,7 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
                  "listed": listed, "n_unpriced": unpriced, "n_timed": timed,
                  "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": P.FEE, "last_n": EQ_LAST_N,
                  "spread": {}, "fair_model": FAIR_MODEL,
-                 "rule": dict({k: P.KINDS["Equipment"][k] for k in ("cap", "min_profit", "sales")}, fee=P.FEE,
+                 "rule": dict({k: P.KINDS["Equipment"][k] for k in ("cap", "min_profit", "sales", "least")}, fee=P.FEE,
                               chance_bar=P.CHANCE_BAR, text=P.describe())},
         "cols": TAB_COLS, "rows": rows, "sales": sales, "cells": cells})
     return len(rows)

@@ -3,7 +3,8 @@ in the deviations tab and equipment tab"), on the table the server's refresh wri
 equip_feed.json, served at /api/equip-feed). The same five steps as every item (pricing.py), per copy group:
 
   group   same item, same stats (the tooltip's) and same enhancement slots left
-  n       of its group's last 20 sales, the other sellers', other copies' (IDENT_MIN or more to buy it)
+  n       of its group's last 20 sales, the other sellers', other copies' (BUY_MIN or more to buy it at all, IDENT_MIN or
+          more for the whole bid: pricing.sales_share, OWNER_DECISIONS 302)
   fair    step 1: the lower, min(S, Q / premium), S the weighted median of the group's sales, Q its first-read quote
           median (pricing.fair; a table without the quote side: S); "blend" the blend of the two, THE fair (fair_formula:
           the Fair and Variants tabs). An ask over ASK_MAX x the sales median is no offer (owner, 2026-11-25: a Fish
@@ -19,7 +20,8 @@ equip_feed.json, served at /api/equip-feed). The same five steps as every item (
           seller's and our own copies left out) as of its newest sale plus its quotes N as of its newest quote at a
           twentieth of a sale (the fair's weight, fair_formula.Q_SAY; owner, 2026-12-14: "N/N+a, where N = new sales N
           + Quotes N/20")
-  bid     step 4: pricing.bid, the lower of 0.80 x sell x chance and what leaves 80,000 at our list price
+  bid     step 4: pricing.bid, the lower of 0.80 x sell x chance and what leaves 80,000 at our list price, times
+          pricing.sales_share: 1/3 of it with 1 identical sale, 2/3 with 2 (owner, 2026-12-19; OWNER_DECISIONS 302)
   stood   the cheapest identical copy another seller listed in the last STOOD_D days that we haven't seen sold: shown on
           the Equipment tab, deciding nothing (the store's 3-hour price-down read it until OWNER_DECISIONS 227)
 
@@ -40,9 +42,12 @@ import fair_formula as F
 import pricing as P
 
 K = "Equipment"
-IDENT_MIN = P.KINDS[K]["sales"]   # the identical sales by other sellers a copy's group needs to be bought (owner,
-#   2026-12-14: "lets bring equipments back up to 3 identical sales minimum"; OWNER_DECISIONS 208). A copy we hold is
-#   priced from 1 (price_held)
+IDENT_MIN = P.KINDS[K]["sales"]   # the identical sales by other sellers a copy's group needs to be bought at its whole bid
+#   (owner, 2026-12-14: "lets bring equipments back up to 3 identical sales minimum"; OWNER_DECISIONS 208); the refresh's
+#   fair moves a sale to its item's normal copy by it too (research/lean/sales_fair.py)
+BUY_MIN = P.KINDS[K]["least"]     # ... and to be bought at all: 1, at 1/3 or 2/3 of the bid under IDENT_MIN (owner, 2026-12-19:
+#   "lets just implement the 1/3 2/3 discount but allowed buy trigger going forward for equipments variants";
+#   pricing.sales_share, OWNER_DECISIONS 302). A copy we hold is priced from 1 too (price_held)
 STOOD_D = 3                      # "stood": each copy's latest listing, read in this many days
 ASK_MAX = 10                     # an ask over this many times the sales' weighted median: no offer
 HALF_D = F.HALF_D               # a sale's weight halves every HALF_D days, the fair's (owner, 2026-12-14: "i want equipment
@@ -121,7 +126,7 @@ def serial_key(serial):
     return serial[6:] if serial.startswith("000000") else serial[:10]
 
 
-def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
+def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     """{n, na, fair, sell, c1, stood, fair_formula, cl, line0, line, bid, value, N, chance, chance_n, base,
     s_med, s_n, q_med, q_n, s_w, s_half, s_used} of a copy of this group offered by seller, or None under min_n sales by
     others. The table's group: {"s": [[price, seller, serial, t]] its sales in time order (t: ms), "a": [[price,
@@ -130,9 +135,9 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=IDENT_MIN):
     more than the last 20); "ns", "nt": its sales N and that N's time; "q", "nq", "nqt": its quote median, N and time;
     "cl": its credible low; "bl", "bl0": its smoothed blend and the blend it was smoothed from (fair_formula.smooth);
     "sh": its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
-    (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: IDENT_MIN to buy (decide); 1 for a copy we
-    hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you shouldn't use that a filter to
-    not sell an item").
+    (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: BUY_MIN to buy (decide; 1 since OWNER_DECISIONS
+    302, 3 before); 1 for a copy we hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you
+    shouldn't use that a filter to not sell an item").
     fair = sell: our list fair. line0: the bargain line on the formula's fair (an ask at or under it we would buy
     ourselves: not counted for the credible low or the cheapest copy). line: the same on our list fair. bid: the most we pay (pricing.bid, before a new item's cut):
     on sell, never over fair_formula (OWNER_DECISIONS 220). base: what the bid is on x chance."""
@@ -272,11 +277,14 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None, first
 
 def bid_now(p, first_seen_ms, low, now_ms):
     """Steps 3 and 4 on price()'s numbers p, in place: "list" and "step" (the cut under low, another seller's lower offer),
-    "new" (a new item's share) and "bid_now", the most we pay for the copy now, the buy line aside (the Variants tab's buy
-    level is worked out with it too: buy_level.copy_level). Returns p."""
+    "new" (a new item's share), "share" (pricing.sales_share of its n identical sales: 1/3, 2/3 or 1), "bid_full" (the bid
+    at the whole share) and "bid_now", the most we pay for the copy now, the buy line aside (the Variants tab's buy level is
+    worked out with it too: buy_level.copy_level). Returns p."""
     p["list"], p["step"] = P.cut(K, p["sell"], low)
     p["new"] = P.new_share(K, first_seen_ms, now_ms)
-    p["bid_now"] = P.bid(K, p["list"], p["chance"], p["new"], fair=p["fair_formula"])   # (never over the formula's fair: 220)
+    p["bid_full"] = P.bid(K, p["list"], p["chance"], p["new"], fair=p["fair_formula"])   # (never over the formula's fair: 220)
+    p["share"] = P.sales_share(K, p["n"])
+    p["bid_now"] = p["bid_full"] * p["share"]   # (OWNER_DECISIONS 302: 1/3 or 2/3 of it with 1 or 2 identical sales)
     return p
 
 
@@ -286,10 +294,10 @@ def decide_key(table, item_id, key, price_each, seller, serial, now_ms=None, fir
         return False, f"too little traded ({_excluded[1]}: equip_excluded.json)", None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key)
     if group is None:
-        return False, f"fewer than {IDENT_MIN} identical sales", None
+        return False, "no identical sale known", None
     p = price(group, seller, serial, now_ms)
     if p is None:
-        return False, f"fewer than {IDENT_MIN} identical sales by other sellers", None
+        return False, "no identical sale by other sellers", None
     bid_now(p, first_seen_ms, low, time.time() * 1000 if now_ms is None else now_ms)
     import trade_items
     if trade_items.held_key(item_id, key):   # (the owner's hold list: its share of the copy's blend alone, smoothed;
@@ -298,9 +306,19 @@ def decide_key(table, item_id, key, price_each, seller, serial, now_ms=None, fir
         why = P.held_why(price_each, p["blend"], item_id)
         return (False, f"{why} ({p['n']} identical sales)", p) if why else (True, "the hold list's rule buys it", p)
     why = P.why_not(K, p["list"], price_each, p["chance"], p["new"], fair=p["fair_formula"])
+    if p["share"] < 1 and price_each > p["bid_now"] and (not why or why.startswith("over the bid")):   # (OWNER_DECISIONS
+        #  302: 1/3 or 2/3 of the whole bid with 1 or 2 identical sales; the whole one's own words when it can't leave the profit)
+        why = share_why(p)
     if why:
         return False, f"{why} (sales + quotes N {p['chance_n']:.1f}, {p['n']} identical sales)", p
     return True, "the equipment rule buys it", p
+
+
+def share_why(p):
+    """Why a copy of fewer than IDENT_MIN identical sales is no buy over its share of the bid (OWNER_DECISIONS 302)."""
+    n = p["n"]
+    return (f"over {n}/{IDENT_MIN} of the bid with {n} identical sale{'s' if n > 1 else ''}: {p['bid_now']:,.0f} "
+            f"(the whole bid {p['bid_full']:,.0f} from {IDENT_MIN})")
 
 
 def self_check():
@@ -310,7 +328,9 @@ def self_check():
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None   # (3 others' sales: IDENT_MIN 3)
-    assert price(g, "a", "03") is None and price({"s": g["s"][:3], "a": []}, "a", "03") is None   # (2 and 1 left: under IDENT_MIN 3)
+    assert price(g, "a", "03")["n"] == 2 and price({"s": g["s"][:3], "a": []}, "a", "03")["n"] == 1   # (2 and 1 left: bought
+    #  at 2/3 and 1/3 of the bid since OWNER_DECISIONS 302)
+    assert price(g, "a", "03", min_n=IDENT_MIN) is None and price({"s": g["s"][:1], "a": []}, "a", None) is None   # (none left)
     # a copy we hold whose stats never sold: the nearest group's fair (each stat over its spread), the lower of a tie
     item = {key_of({"WATK": 60}, 5): {"s": [[15_000, "a", "11"], [15_000, "b", "12"]], "a": []},
             key_of({"WATK": 64}, 6): {"s": [[90_000, "a", "21"]], "a": [[70_000, "c", "22"]]},
@@ -331,7 +351,8 @@ def self_check():
     # (a table without sale times: each sale weighs 1, N = 3, chance 3 x fair / (3 x fair + CHANCE_BAR))
     ch = lambda n, f: n * f / (n * f + CHANCE_BAR)   # noqa: E731  (pricing.chance on an N and the formula's fair)
     assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["value"] == 750_000 and abs(p["chance"] - ch(3, p["fair_formula"])) < 1e-12
-    assert abs(p["base"] - p["fair"] * ch(3, p["fair_formula"])) < 1e-6 and p["sell"] == p["fair"] and 0.84 < p["chance"] < 0.86
+    assert abs(p["base"] - p["fair"] * ch(3, p["fair_formula"])) < 1e-6 and p["sell"] == p["fair"] and 0.80 < p["chance"] < 0.82   # (at the
+    #  bar of 500,000 since OWNER_DECISIONS 293; 0.84 to 0.86 at 400,000)
     assert abs(p["bid"] - cap * p["base"]) < 1e-6 and p["bid"] == P.bid(K, p["sell"], p["chance"]) and p["line"] == cap * p["base"]
     assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
     assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None
@@ -374,7 +395,7 @@ def self_check():
     assert not ok and "over the bid" in why and q is not None   # (the chance's line the lower here: 107,960 under 123,699)
     many = dict(g, ns=200.0, nt=6 * D_)   # (the same copy selling all day: the profit line the lower, 0.97 x 209,999 - 80,000)
     pm = price(many, "x", None, now_ms=6 * D_)
-    assert pm["chance"] > 0.99 and abs(pm["bid"] - (0.97 * P.store_price(pm["sell"]) - 80_000)) < 1e-6
+    assert pm["chance"] > 0.98 and abs(pm["bid"] - (0.97 * P.store_price(pm["sell"]) - 80_000)) < 1e-6
     assert "under the 80,000 a unit of Equipment needs" in decide({"items": {"1": {key: many}}}, 1, st_, pm["bid"] + 1, "x", None, now_ms=6 * D_)[1]
     assert q["list"] == q["sell"] and q["new"] == 1.0
     assert price({"s": [r[:3] for r in g["s"]], "a": []}, "x", None)["N"] == 4   # (no times: each sale 1)
@@ -484,6 +505,21 @@ def self_check():
     assert ok and round(q["list"]) == 2_664_746 and abs(q["bid_now"] - b0) < 1e-3
     ok, why, q = decide(tb, 1, st_, math.floor(b0) + 1, "x", None, now_ms=0)
     assert not ok and "x fair 2,500,000" in why
+    # 1 or 2 identical sales by other sellers: 1/3 or 2/3 of the whole bid (owner, 2026-12-19; OWNER_DECISIONS 302); none: never
+    one, two = {"s": [[900_000, "a", "01"]], "a": []}, {"s": [[900_000, "a", "01"], [900_000, "b", "02"]], "a": []}
+    full = decide({"items": {"1": {key: dict(two, s=two["s"] + [[900_000, "c", "03"]])}}}, 1, st_, 1, "x", None, now_ms=0)[2]
+    for grp, n in ((one, 1), (two, 2)):
+        ok, _, q = decide({"items": {"1": {key: grp}}}, 1, st_, 1, "x", None, now_ms=0)
+        assert ok and q["n"] == n and q["share"] == n / 3 and abs(q["bid_now"] - q["bid_full"] * n / 3) < 1e-6 and q["bid_full"] > 0
+        tab = {"items": {"1": {key: grp}}}
+        assert decide(tab, 1, st_, math.floor(q["bid_now"]), "x", None, now_ms=0)[0]
+        ok, why, _ = decide(tab, 1, st_, math.floor(q["bid_now"]) + 1, "x", None, now_ms=0)
+        assert not ok and why.startswith(f"over {n}/3 of the bid with {n} identical sale") and f"{q['bid_now']:,.0f}" in why
+        ok, why, _ = decide(tab, 1, st_, math.floor(q["bid_full"]) + 1, "x", None, now_ms=0)   # (over the whole one too)
+        assert not ok and why.startswith(f"over {n}/3 of the bid")
+    assert full["share"] == 1.0 and full["bid_now"] == full["bid_full"]
+    assert decide({"items": {"1": {key: one}}}, 1, st_, 1, "a", "01", now_ms=0)[1] == "no identical sale by other sellers"
+    assert decide({"items": {}}, 1, st_, 1, "x", None)[1] == "no identical sale known"
     print("equip_feed self-check ok")
 
 

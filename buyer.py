@@ -821,7 +821,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 continue
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"),
                                             first_seen_ms=(items.get(it["item_id"]) or {}).get("first_seen_ms"))
-            if not ok and eq is None and not gone:   # (a copy the Equipment tab doesn't price: one we don't trade)
+            if not ok and (eq is None or eq["share"] < 1) and not gone:   # (a copy the Equipment tab doesn't price: one we
+                #  don't trade; or one of 1 or 2 identical sales its share of the bid doesn't take, priced since
+                #  OWNER_DECISIONS 302: to an NPC as before it)
                 npc_offer(it, each, slot, room, seller, hwnd, anchor)
             if not ok:
                 if eq and not gone and each <= NEAR_MISS * eq["bid_now"]:

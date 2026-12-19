@@ -47,6 +47,13 @@ STATE = "1"        # the replay state's shape (buy_level.Item, Copy): another on
 # at once), worked out again from there on: each had been put last, as if just sold, and not at its own time, so an old price
 # bent the line (the name tag ring's, 4.8M for 7.5M). The points before it stay.
 LATE = 1797427260000
+# Once (meta "thin"): the lines of the equipment copies of 1 or 2 identical sales, bought at 1/3 or 2/3 of the bid since
+# buy_level.SHARE_FROM (OWNER_DECISIONS 302, 2026-12-19; 3 sales were needed before, so they had none: "few"), made from
+# their first sale like any new line, the rule of its time at each moment (no level under 3 sales before it), so the
+# Variants tab draws their fair and bid lines (owner: "for bid line and fair line we should show them both for equipment
+# variants now that we are trading them if they even have 1 sale identical"). THIN_S: the seconds of it an update, the
+# rest at the next (the next update doesn't wait on this one)
+THIN_S = 300
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = ("pricing.py", "equip_feed.py", "fair_formula.py", "low_offers.py", "trade_items.py", "buy_level.py")
 SCHEMA = """CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -414,9 +421,10 @@ class Items:
 
 
 def worth(kind, n, top):
-    """Whether a thing of n sales, the dearest at top each, could ever be bought: enough of them, and (a kind that goes by the
-    lower of its two medians never pays more than its dearest sale would bring) one that leaves our profit."""
-    return n >= P.KINDS[kind]["sales"] and (P.KINDS[kind]["fair"] != "lower" or P.bid(kind, top, 1.0, fair=top) > 0)
+    """Whether a thing of n sales, the dearest at top each, could ever be bought: enough of them (the kind's "least": an
+    equipment copy from 1 since OWNER_DECISIONS 302), and (a kind that goes by the lower of its two medians never pays more
+    than its dearest sale would bring) one that leaves our profit."""
+    return n >= P.KINDS[kind]["least"] and (P.KINDS[kind]["fair"] != "lower" or P.bid(kind, top, 1.0, fair=top) > 0)
 
 
 def put(s, key, iid, m, at, pts, new, li, sa, od, until):
@@ -603,6 +611,34 @@ def late(db, s, ops, items, rest, log=print):
     log(f"our ledgers' old sales at their own time: {n:,} lines of {k:,} items worked out again in {time.time() - t0:.0f} s")
 
 
+def thin(db, s, ops, items, rest, log=print, most=THIN_S):
+    """THIN's lines, an item at a time (meta "thin": those still to do, so a stop goes on where it was), for at most `most`
+    seconds an update."""
+    todo = meta(s, "thin")
+    if todo is None:
+        few = [(int(k.split("|", 1)[0]), n, top) for k, n, top in s.execute("SELECT key, n, top FROM few WHERE key LIKE '%|%'")]
+        todo = sorted({i for i, n, top in few if not (items.get(i) or {"never": True})["never"] and items.get(i)["equip"]
+                       and worth(items.get(i)["kind"], n, top)})
+        set_meta(s, "thin", todo)
+        log(f"{len(todo):,} items with copies of 1 or 2 identical sales to draw lines for (OWNER_DECISIONS 302)")
+    if not todo:
+        return
+    t0, n, k, floor = time.time(), 0, len(todo), floor_of(db, s, ops, items, int(time.time() * 1000))
+    while todo and time.time() - t0 < most:
+        t1, iid = time.time(), todo.pop()
+        s.execute("BEGIN IMMEDIATE")
+        try:
+            n += make_item(db, s, ops, items, iid, int(time.time() * 1000), floor)
+            set_meta(s, "thin", todo)
+            s.execute("COMMIT")
+        except Exception as e:   # noqa: BLE001  (one item's: its copies wait for their next sale)
+            s.execute("ROLLBACK")
+            set_meta(s, "thin", todo)
+            log(f"{iid}: thin lines not made: {type(e).__name__}: {e}")
+        time.sleep(rest * (time.time() - t1))
+    log(f"copies of 1 or 2 identical sales: {n:,} lines of {k - len(todo):,} items made in {time.time() - t0:.0f} s, {len(todo):,} items to go")
+
+
 def make(db, s, ops, items, rest, log=print):
     """Every line there is, once (meta "todo": the items still to do, so a stop goes on where it was)."""
     todo = meta(s, "todo")
@@ -611,7 +647,7 @@ def make(db, s, ops, items, rest, log=print):
         ids = {i for (i,) in s.execute("SELECT DISTINCT item FROM sa")} | {int(i) for (i,) in db.execute("SELECT DISTINCT item_id FROM sales WHERE id > ?", (meta(s, "sa", 0),)) if i}
         size = dict(s.execute("SELECT item, SUM(LENGTH(b)) FROM li GROUP BY item"))
         todo = sorted((i for i in ids if not (items.get(i) or {"never": True})["never"]), key=lambda i: size.get(i, 0))
-        for k, v in (("b_li", li), ("b_sa", sa), ("b_od", last_order(ops)), ("b_ref", sale_ref(db, sa)), ("todo_all", len(todo)), ("todo", todo), ("late", [])):
+        for k, v in (("b_li", li), ("b_sa", sa), ("b_od", last_order(ops)), ("b_ref", sale_ref(db, sa)), ("todo_all", len(todo)), ("todo", todo), ("late", []), ("thin", [])):
             set_meta(s, k, v)
         log(f"{len(todo):,} items to work out from their first sale")
     floor, n, t0 = floor_of(db, s, ops, items, int(time.time() * 1000)) if todo else None, 0, time.time()
@@ -687,7 +723,7 @@ def advance(db, s, ops, items, rules=False, log=print):
 def update(db, s, st, ops, rows, rest=0.0, log=print, again=False):
     """After each refresh. The first time (or again: the owner's word): the store filled and every line worked out."""
     if again:
-        s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until');")
+        s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until', 'thin');")
     items, rules, was = Items(db, st, rows), rules_now(), meta(s, "rules", [])
     renumbered(db, s, log)
     if meta(s, "todo") is None or meta(s, "todo"):
@@ -706,6 +742,7 @@ def update(db, s, st, ops, rows, rest=0.0, log=print, again=False):
         raise
     fill(db, s, rest, log)
     late(db, s, ops, items, rest, log)
+    thin(db, s, ops, items, rest, log)
 
 
 # ---------- for the pages ----------

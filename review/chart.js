@@ -73,16 +73,20 @@ function tradesTable(d, fairName, runFair) {
 // minute till 2026-12-17, its redraw showed; owner: "slow it down", "make it every 5min").
 const PAY_EVERY = 5 * 60e3, PAYS = {};   // PAYS: key -> its answer, "asked" when
 let payTimer = null;
+// An equipment copy of 1 or 2 identical sales by other sellers is bought at 1/3 or 2/3 of the bid from rule.least_from
+// on (OWNER_DECISIONS 302, 2026-12-19): its why "cap 1/3", "profit 2/3" and so on; before it 3 were needed ("sales").
 function payWhy(p, rule) {   // what sets the level, in words
-  const [, pay, why, on, chance] = p, r = rule || {};
-  const few = `fewer than ${r.sales ?? "enough"} sales known`;
-  return why === "never" ? "not something we buy" : why === "sales" ? few
-    : why === "line" ? `${fmt(100 * (1 - r.line), 1)}% under the cheapest other offer of the hour, ${each(Math.round(pay / r.line))}`
-    : why === "cap" ? `${fmt(100 * r.cap)}% of ${each(on)} × ${fmt(100 * chance, 1)}% chance it sells`
-    : pay > 0 ? `leaves ${fmt(r.min_profit)} profit, selling at ${each(on)}` : `can't bring ${r.min_profit ? fmt(r.min_profit) : "the minimum"} profit`;
+  const [t, pay, why, on, chance] = p, r = rule || {};
+  const [w, share] = String(why).split(" "), n = share ? +share.split("/")[0] : 0;
+  const few = r.least_from != null && !(t < r.least_from) ? "no identical sale by another seller yet" : `fewer than ${r.sales ?? "enough"} sales known`;
+  const base = w === "never" ? "not something we buy" : w === "sales" ? few
+    : w === "line" ? `${fmt(100 * (1 - r.line), 1)}% under the cheapest other offer of the hour, ${each(Math.round(pay / r.line))}`
+    : w === "cap" ? `${fmt(100 * r.cap)}% of ${each(on)} × ${fmt(100 * chance, 1)}% chance it sells`
+    : pay > 0 ? `${share ? "what " : ""}leaves ${fmt(r.min_profit)} profit, selling at ${each(on)}` : `can't bring ${r.min_profit ? fmt(r.min_profit) : "the minimum"} profit`;
+  return share && pay > 0 ? `${share} of ${base} (${n} identical sale${n > 1 ? "s" : ""}; the whole bid from ${r.sales ?? 3})` : base;
 }
-const payCell = (pay, why) => pay == null ? "–" : pay > 0 ? each(pay)
-  : `<span class="muted" title="${esc({never: "not something we buy", sales: "too few sales known", profit: "can't bring the minimum profit"}[why] || "")}">no buy</span>`;
+const payCell = (pay, why) => pay == null ? "–" : pay > 0 ? each(pay) + (/ \d\/\d$/.test(why || "") ? ` <span class="muted" title="${esc(why.split(" ")[1])} of the bid: ${why.split(" ")[1][0]} identical sale${why.split(" ")[1][0] > 1 ? "s" : ""} so far, the whole bid from 3">${esc(why.split(" ")[1])}</span>` : "")
+  : `<span class="muted" title="${esc({never: "not something we buy", sales: "too few sales known", profit: "can't bring the minimum profit"}[String(why).split(" ")[0]] || "")}">no buy</span>`;
 const payAt = (d, t) => { const a = d.pay; if (!a || !a.length || t < a[0][0]) return null;
   let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m][0] <= t) lo = m; else hi = m - 1; } return a[lo]; };
 const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">loading…</span></div>`;
