@@ -1190,7 +1190,7 @@ def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=N
     2026-12-15: "i want it to just be the actual fair plot or variant plot for the 7 days ... you can retire the existing
     visualization"). {name, chart: ["fair", item key] or ["variants", variant key], note}; an equipment copy also
     "copy": its stats, base and slots left (copy_detail; None: not read). None: no such order or listing."""
-    seller = None
+    seller, low_key = None, None   # (low_key: an order's "item|copy key", the copy the server judged the buy on)
     if offer is not None:
         r = edge.execute("SELECT item_id, name, key, seller FROM offers WHERE key = ?", (offer,)).fetchone()
         if r is None:
@@ -1199,18 +1199,26 @@ def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=N
     elif item is not None:   # (a copy we sold: its full serial from the order we bought it by, if one was sent)
         iid, name = int(item), None
         sk, serial = _skey(serial), None
-        for s, nm in ops.execute("SELECT serial, item_name FROM buy_orders WHERE item_id = ? AND serial IS NOT NULL", (iid,)):
+        for s, nm, lk in ops.execute("SELECT serial, item_name, low_key FROM buy_orders WHERE item_id = ? AND serial IS NOT "
+                                     "NULL", (iid,)):
             if sk and _skey(s) == sk:
-                serial, name = s, nm
+                serial, name, low_key = s, nm, lk
     else:
-        r = ops.execute("SELECT item_id, item_name, serial, seller FROM buy_orders WHERE id = ?", (int(order_id),)).fetchone()
+        r = ops.execute("SELECT item_id, item_name, serial, seller, low_key FROM buy_orders WHERE id = ?",
+                        (int(order_id),)).fetchone()
         if r is None:
             return None
-        iid, name, serial, seller = r
+        iid, name, serial, seller, low_key = r
     out = {"name": name, "chart": ["fair", str(iid)], "note": None}
     if is_equip(iid):
         out["copy"] = copy_detail(central, iid, serial)
-        key, _ = copy_now(central, table, iid, serial, seller)
+        # (the order's own copy key first: the exact copy the buy was judged on (owner, 2026-12-19: "make sure the graph
+        #  showing on buyer tab is always the right one for that exact buy"; order 6437, its serial not yet in the
+        #  listings, drew every Brown Guiltian's chart for an INT 5 copy); else the stats last read under its serial)
+        own = low_key.split("|", 1)[1] if isinstance(low_key, str) and low_key.startswith(f"{iid}|") else None
+        key = own or copy_now(central, table, iid, serial, seller)[0]
+        if own and out["copy"] is None:
+            out.pop("copy")   # (its stats are in the key, not read under its serial: no "weren't read" line)
         if key is None:
             out["note"] = "its copy's stats aren't known: the item's own chart, every copy"
         else:

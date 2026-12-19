@@ -3366,3 +3366,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      0.97 (298). Replaces 296's 0.95 for the scepter. Where: the server's order check at its deploy (push_server.py and
      setup_refresh_server.py); each trader's own check at its runner's start onto this code (restarted the same hour).
      tests/test_hold_list_buy.py.
+
+301. **The Buyers tab's chart: the exact copy bought (2026-12-19, HOME-1-NA).** Owner, of order 6437 (a Brown Guiltian INT 5
+     bought at 29,000, its card charting every Brown Guiltian at 11,908): "make sure the graph showing on buyer tab is
+     always the right one for that exact buy". buyers.chart takes an order's own low key (the copy the server judged it
+     on) first, then the stats last read under its serial; a Realized row the same by its order. The card no longer says
+     "This copy's stats weren't read" when the key is there. tests/test_buyers_tab.py.

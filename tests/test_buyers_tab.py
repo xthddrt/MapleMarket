@@ -661,6 +661,20 @@ fe.execute("UPDATE offers SET lows = ? WHERE seller = 'B'", (json.dumps({"cut": 
 checks.append(("... over the low line while it was off: not refused, left out as before",
                [r["seller"] for r in buyers.edge_view(fe, fk, 24, lambda i: "equipment", now=nowt, skips=rs)["unordered"]], ["A"]))
 
+# a trade's chart: an equipment buy's own copy, by its order's low key, also when its serial's stats aren't in the listings
+# (owner, 2026-12-19: "make sure the graph showing on buyer tab is always the right one for that exact buy"; order 6437)
+co = sqlite3.connect(":memory:")
+co.execute("CREATE TABLE buy_orders (id INTEGER, item_id INTEGER, item_name TEXT, serial TEXT, seller TEXT, low_key TEXT)")
+cc = sqlite3.connect(":memory:")
+cc.execute("CREATE TABLE listings (id INTEGER, serial TEXT, stats TEXT, upgrades INTEGER)")
+LK = '1002146|[[["INT", 5], ["MDEF", 22], ["WDEF", 19]], 7]'
+co.executemany("INSERT INTO buy_orders VALUES (?, ?, ?, ?, ?, ?)", [(6437, 1002146, "Brown Guiltian", "ce0d", "P", LK),
+                                                                   (6438, 1002146, "Brown Guiltian", "ce0e", "P", None)])
+c1, c2 = (buyers.chart(co, cc, {}, o, lambda i: True) for o in (6437, 6438))
+checks.append(("chart: the order's own copy (its low key), no \"weren't read\"; no key and no stats: the item's chart",
+               [c1["chart"], "copy" in c1, c1["note"], c2["chart"], c2["copy"]],
+               [["variants", LK], False, None, ["fair", "1002146"], None]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
