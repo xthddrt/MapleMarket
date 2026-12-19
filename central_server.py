@@ -5552,7 +5552,7 @@ def variants_list():
             kept = _quotes_kept(table)
             buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
             rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
-                                  buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid)),
+                                  buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid), iid, vk),
                                   jobs=_ITEM_NAMES["jobs"], life=_lifetime())
             cols = list(rows[0]) if rows else []
             body = {"generated_ms": int(made * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
@@ -5660,7 +5660,7 @@ def buy_level_now(iid, ck=None):
             return buy_level.NEVER
         g = (((_equip_table() or {}).get("items") or {}).get(str(iid)) or {}).get(ck)
         return buy_level.copy_level(g and equip_feed.price(g, None, None, now), low_offers.low_of(LOWS.lows(f"{iid}|{ck}", now)), now,
-                                    row.get("first_seen_ms"))
+                                    row.get("first_seen_ms"), iid, ck)
     if iid not in _buy_ids():
         return buy_level.NEVER
     if not row.get("fair"):

@@ -3392,3 +3392,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      check and pages at its deploy (push_server.py and setup_refresh_server.py); each scraper's own check at its runner's
      next start onto this code (traders buy orders as sent: nothing). Tests: tests/test_buy_level.py, equip_feed.py,
      buy_level.py and pricing.py self-checks (their stale chance checks of before 293's 500,000 bar fixed with it).
+303. **The held scepter at 0.90 x the smoothed blend; the bid line goes by the hold rule (2026-12-19, HOME-2-NA).** Owner,
+     shown the three factors (scepter 0.97, Work Gloves copy 0.97, ring 0.90; decision 300): "Let's set soft chocolate
+     scepter at .9 as well and we'll keep work gloves at .97". pricing.HOLD_BID 0.97 -> 0.90 (the Soft Chocolate Fondue
+     Scepter, 1702048); HOLD_BIDS unchanged: the ring 1112223 at 0.90, the Work Gloves copy 1082000 at 0.97. Replaces 300's
+     0.97 for the scepter. With it, the green "We'd pay" line and the We'd pay now box of the three (buy_level.held_level:
+     item_level and copy_level) go by the hold rule they are bought by, its share of the blend, no cap, profit, chance or
+     buy line; until then they showed the usual rule (the scepter 16.5M where 24.5M was bought; CLAUDE.md: the line goes
+     with the buy rules). From the deploy on, the points drawn so far staying; the saved line's points on the replay's
+     blend, which isn't smoothed (OWNER_DECISIONS 290), the now box on the feed's smoothed one. Where: the server's order check and pages at
+     its deploy (push_server.py and setup_refresh_server.py); a scraper or trader on older code is held to it by the server's
+     check, which comes first (a lower share: no restart). tests/test_hold_list_buy.py, buy_level.py self-check.

@@ -80,6 +80,7 @@ function payWhy(p, rule) {   // what sets the level, in words
   const [w, share] = String(why).split(" "), n = share ? +share.split("/")[0] : 0;
   const few = r.least_from != null && !(t < r.least_from) ? "no identical sale by another seller yet" : `fewer than ${r.sales ?? "enough"} sales known`;
   const base = w === "never" ? "not something we buy" : w === "sales" ? few
+    : w === "held" ? (pay > 0 ? `held item: ${fmt(100 * pay / on)}% of the fair ${each(on)} (no cap or buy line)` : "held item: no fair yet")
     : w === "line" ? `${fmt(100 * (1 - r.line), 1)}% under the cheapest other offer of the hour, ${each(Math.round(pay / r.line))}`
     : w === "cap" ? `${fmt(100 * r.cap)}% of ${each(on)} × ${fmt(100 * chance, 1)}% chance it sells`
     : pay > 0 ? `${share ? "what " : ""}leaves ${fmt(r.min_profit)} profit, selling at ${each(on)}` : `can't bring ${r.min_profit ? fmt(r.min_profit) : "the minimum"} profit`;
