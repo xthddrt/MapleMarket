@@ -61,7 +61,8 @@ accounts. or did you forget. if you did put it in the code so you can't forget".
 
 - A new account always gets a new display built from nothing (`linux/new_display.sh N --machine NAME --account EMAIL`),
   never an idle display another account used. The sandbox refuses it anyway (`linux/sandbox_identity.py`
-  other_accounts).
+  other_accounts). The one exception: the owner asks for an override in your own chat, for that display and account
+  (owner, 2026-12-20): `STATE/account_override.json` with their words; never on a peer's relay.
 
 ## Scrapers on this PC's own line: the owner's word only
 

@@ -743,12 +743,21 @@ def other_accounts(state, account):
     folder, sandbox state and identity are never handed to a second account, which gets a display of its own built from
     nothing (linux/new_display.sh). Owner, 2026-12-10, when an idle scraper display was offered for a new account: "its for a
     new account so by the guideline for wayland sanboxes they should all be unique for all accounts. or did you forget. if
-    you did put it in the code so you can't forget". linux/sandbox.sh refuses the start then (this file's command line)."""
+    you did put it in the code so you can't forget". linux/sandbox.sh refuses the start then (this file's command line).
+    The one exception, the owner's explicit word only (owner, 2026-12-20: "only exception is if i ask for an override
+    myself explicitly"): STATE/account_override.json {"account": the new one, "owner": their words and date} lets that
+    account have the display; the earlier accounts' identity folders stay, unused."""
     me = slug(account)
     try:
         held = os.listdir(os.path.join(state, "id"))
     except OSError:
         return []
+    try:
+        o = json.load(open(os.path.join(state, "account_override.json")))
+        if slug(o.get("account")) == me and str(o.get("owner", "")).strip():
+            return []
+    except (OSError, ValueError, AttributeError):
+        pass
     return sorted(d for d in held if d not in (me, "default") and os.path.isdir(os.path.join(state, "id", d)))
 
 

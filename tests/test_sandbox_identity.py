@@ -287,6 +287,17 @@ checks.append(("one account: the sandbox's start refuses the new account, says w
                (r.returncode, "a new account gets its own display" in r.stderr and "first@gmail.com" in r.stderr,
                 os.path.exists(os.path.join(one, "id", "new@gmail.com"))), (1, True, False)))
 
+with open(os.path.join(one, "account_override.json"), "w") as f:
+    json.dump({"account": "New@gmail.com", "owner": "owner, 2026-12-20: do it"}, f)
+checks.append(("one account: the owner's override lets the named account have the display",
+               si.other_accounts(one, "new@gmail.com"), []))
+checks.append(("one account: the override is for that account only", si.other_accounts(one, "third@gmail.com"),
+               ["first@gmail.com"]))
+with open(os.path.join(one, "account_override.json"), "w") as f:
+    json.dump({"account": "new@gmail.com"}, f)
+checks.append(("one account: an override without the owner's words is none", si.other_accounts(one, "new@gmail.com"),
+               ["first@gmail.com"]))
+
 bad = 0
 for name, got, want in checks:
     good = got == want
