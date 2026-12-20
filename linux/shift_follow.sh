@@ -273,7 +273,9 @@ done 3<<< "$PLAN"   # (fd 3: what a stop or start runs mustn't read the plan fro
 while read -r n machine kind run since _ <&3; do
     co=${CO[$n]}
     [ "$run" = 1 ] && [ ! -e "$co/shift_hold.txt" ] || continue
-    up_in "$n" "$co" && continue
+    # (a runner or keeper up: running. A sandbox alone, no runner or keeper, is an owner's sign-in left up: started, the
+    #  runner takes that sandbox over. Owner, 2026-12-20, :7 left down after a sign-in: "when i say run it just happen immediatley")
+    { runner_in "$co" || [ -n "$(keeper_in "$co")" ]; } && continue
     # (started once a shift: one down again since, stopped by hand, crashed past its keeper or blocked, stays down)
     f="$MAIN/logs/shift_follow.started$n"   # (written before this login: a reboot ended it, so it's started again)
     [ "$(cat "$f" 2>/dev/null)" = "$since" ] && [ "$(stat -c %Y "$f")" -ge "$(login_at)" ] &&

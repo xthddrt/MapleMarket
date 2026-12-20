@@ -44,19 +44,44 @@ def _path(*parts):
     return os.path.join(ROOT, *parts)
 
 
-def _stamp(path):
+def _account():
+    """This checkout's Google account (config.local.json google_account), "" when none."""
+    try:
+        import json
+        with open(_path("config.local.json")) as f:
+            return str(json.load(f).get("google_account") or "").strip().lower()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _stamp(path):   # (the time and the account: a display given to another account keeps none of the old one's marks)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + "\n")
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + " " + _account() + "\n")
     except OSError:
         pass
+
+
+def _whose(path):
+    """None: no such mark. "": a mark of no named account (before 2026-12-20: taken as this account's). Else its account."""
+    try:
+        with open(path) as f:
+            words = f.read().split()
+    except OSError:
+        return None
+    return words[2].lower() if len(words) > 2 else ""
+
+
+def _mine(path):
+    w = _whose(path)
+    return w is not None and w in ("", _account())
 
 
 def mark_in_game():
     """This display has a character (the login got into the game): never a new-to-fm run here. Only a display's runner
     (MM_DISPLAY, as own_display.sh and the keeper set it): an offline test of the login marks nothing."""
-    if os.environ.get("MM_DISPLAY") and not os.path.exists(_path("logs", "had_character")):
+    if os.environ.get("MM_DISPLAY") and not _mine(_path("logs", "had_character")):
         _stamp(_path("logs", "had_character"))
 
 
@@ -79,8 +104,10 @@ def _read_a_room():
 
 def had_character():
     """This display has had a character (see the module doc): its character select is never a new account's."""
-    if os.path.exists(_path("logs", "had_character")) or os.path.exists(_path("logs", "new_to_fm.done")):
+    if _mine(_path("logs", "had_character")) or _mine(_path("logs", "new_to_fm.done")):
         return True
+    if _whose(_path("logs", "had_character")) is not None:
+        return False   # (another account's mark: the display was given to this one, owner 2026-12-20; its crawl logs are the old one's)
     if _read_a_room():
         mark_in_game()
         return True
@@ -159,7 +186,7 @@ def make(log=print):
     """This display's new account: its character made and walked to the FM (new_to_fm.py), once. True when it's there
     (the caller's game window may be new: login raises GameRestarted)."""
     started = _path("logs", "new_to_fm.started")
-    if os.path.exists(started) and not os.path.exists(_path("logs", "new_to_fm.done")):
+    if _mine(started) and not _mine(_path("logs", "new_to_fm.done")):
         try:
             at = open(started).read().strip()
         except OSError:

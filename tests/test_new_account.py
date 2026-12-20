@@ -65,6 +65,21 @@ try:
     r = checkout()
     open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")
     checks.append(("had a character: a new-to-fm run reached the FM here", na.had_character(), True))
+    # -- a display given to another account (owner, 2026-12-20, :7 litendo131 -> honolulurichard): the old marks aren't its
+    r = checkout()
+    cfg = lambda acc: open(os.path.join(r, "config.local.json"), "w").write('{"google_account": "%s"}' % acc)
+    cfg("old@gmail.com")
+    open(os.path.join(r, "logs", "crawl_2026-12-12_020000.log"), "w").write("Done: 3 of 4 shops logged\n")
+    na.mark_in_game()
+    old = na.had_character()
+    cfg("New@gmail.com")
+    new = na.had_character()
+    open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-12 23:00:00 old@gmail.com\n")
+    na.mark_in_game()
+    checks.append(("another account's marks: the old one had a character, the new one hasn't, then has its own",
+                   (old, new, na.had_character(), open(os.path.join(r, "logs", "had_character")).read().split()[2],
+                    na._mine(os.path.join(r, "logs", "new_to_fm.started"))),
+                   (True, False, True, "new@gmail.com", False)))
     r = checkout()
     os.environ.pop("MM_DISPLAY")
     na.mark_in_game()
