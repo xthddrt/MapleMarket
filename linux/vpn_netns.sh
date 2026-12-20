@@ -28,6 +28,8 @@
 #                                               copy of Nexon's installer (linux/new_display.sh); exit 1 when the tunnel isn't up
 #   sudo linux/vpn_netns.sh plans               every tunnel's Mysterium plan (vpn_plans.py; the PCs tab): mm<N>, its sign-in's
 #                                               fingerprint (- signed out), 1 when connected
+#   sudo linux/vpn_netns.sh countries N CC [CC ...]  this display's own exit countries in place of VPN_COUNTRIES (- : back to
+#                                               VPN_COUNTRIES); only on the owner's word for that display. Prints them
 #   sudo linux/vpn_netns.sh take N OLD          move mm<OLD>'s Mysterium sign-in to mm<N> (OLD's tunnel taken down first), its
 #                                               exit-history left behind: a deleted display's sign-in for a new one. Refused when
 #                                               mm<N> is signed in already (one sign-in in two tunnels at once breaks both)
@@ -147,6 +149,11 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # A tunnel up in another country fails `check` and is connected again (linux/sandbox.sh), and linux/sandbox.sh starts
 # no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
 VPN_COUNTRIES="CA"
+# One display's own countries in place of VPN_COUNTRIES: $CONF/countries, set by `countries N CC [CC ...]`, cleared by
+# `countries N -` (owner, 2026-12-20, Mini-2 :11 before its Nexon sign-up: "can you choose another ip address this time a usa
+# one and restart the wayland. i want to try to sign up again"). It stays with the display, not its sign-in (take).
+VPN_DEFAULT=$VPN_COUNTRIES
+[ -s "$CONF/countries" ] && VPN_COUNTRIES=$(tr -cs 'A-Za-z' ' ' < "$CONF/countries" | tr 'a-z' 'A-Z')
 allowed_cc() { [ -n "${1:-}" ] && grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }
 # Exit IPs never used, space-separated (owner, 2026-12-17: "VPN exit 174.95.3.110 the quebec one, please put this in blocked
 # ip addresses as in ones we will nto use"). For good, on every PC; not vpn_quality's list of unreliable ones, which is off
@@ -477,6 +484,14 @@ check) tunnel_up || exit 1
        note_ip ;;
 allowed) if ! allowed_cc "${3:-}" || blocked "${4:-}"; then exit 1; fi ;;
 signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;
+countries) shift 2
+    mkdir -p "$CONF"
+    if [ "${1:-}" = - ]; then rm -f "$CONF/countries"
+    elif [ $# -gt 0 ]; then
+        for c in "$@"; do [[ "$c" =~ ^[A-Za-z]{2}$ ]] || { echo "$NS: '$c' isn't a two-letter country code" >&2; exit 2; }; done
+        echo "$*" | tr 'a-z' 'A-Z' > "$CONF/countries"
+    fi
+    echo "$NS: exit countries $( [ -s "$CONF/countries" ] && echo "$(cat "$CONF/countries") (its own)" || echo "$VPN_DEFAULT (VPN_COUNTRIES)")" ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
 down) # (keep: a shift's end. Mysterium still holds the connection, so the next start's resume gets the same exit IP back
       #  and Google sees no new one; owner, 2026-12-14: "retain the same ip address as before")
