@@ -622,7 +622,7 @@ def listed_in(rep):
                                          for a, b in by_id.get(iid, []) + by_name.get(name, []))
 
 
-def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
+def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None):
     """What an account holds, by inventory slot (owner, 2026-12-02: "instead of units, it should first say slots. so
     stackables that are all in one stack is a slot"): its latest inventory record (taken as its store opens, before
     listing: everything back in its tabs) less its store's sales since and plus its buys since. Each item's slots,
@@ -683,8 +683,8 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None):
                 r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
     listed_since = (rep or {}).get("listed_since")
     buys = (rep or {}).get("buys") or []
-    _, lots = lots_of([b for b in buys if not copy_held(b)], (rep or {}).get("sales") or [], (rep or {}).get("outs") or [],
-                      opens_of(rep) if listed_since is not None else None)
+    _, lots = sold or lots_of([b for b in buys if not copy_held(b)], (rep or {}).get("sales") or [],
+                              (rep or {}).get("outs") or [], opens_of(rep) if listed_since is not None else None)
     _, held_lots = lots_of([b for b in buys if copy_held(b)], [])   # (a held copy's own buys: never sold)
     # (a lot's order, by its buy's item and time as fifo keeps them: copy_fair prices its copy from it)
     order_at = {(b.get("item_id"), utc(b.get("at"))): b.get("order_id") for b in (rep or {}).get("buys") or []}
@@ -918,7 +918,12 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
             status += f" · {t['note']}: no buy orders" if sell_only else " · not taking buy orders"
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
-        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair)
+        # (the account's whole history replayed once: holdings and the flips below share it; twice was half the tab's time)
+        since = rep.get("listed_since")
+        sold = lots_of([b for b in rep.get("buys") or [] if not copy_held(b)], rep.get("sales") or [],
+                       rep.get("outs") or [], opens_of(rep) if since is not None else None)
+        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair,
+                        sold=sold)
         now_tabs = beat_tabs(t, rep, rep_at, up, inv[0]) if inv else None
         if hold and now_tabs:   # (the slots used now, by its beat; Set-up, Deco and Cash still by the record)
             hold["tabs"].update(now_tabs)
@@ -932,12 +937,9 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
                 r["stored"] = min(r["units"], h if r.get("held") else stor["units"].get(r["item_id"], 0) - h)
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
         #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
-        since = rep.get("listed_since")
-        f, _ = lots_of([b for b in rep.get("buys") or [] if not copy_held(b)], rep.get("sales") or [],
-                       rep.get("outs") or [], opens_of(rep) if since is not None else None)
         f = [dict({k: v for k, v in x.items() if k not in ("listed_s", "n", "fair")}, account=t["account"],
                   listed_h=None if since is None else round(x["listed_s"] / 3600, 1))
-             for x in f if (utc(x["sold_at"]) or 0) >= lo]
+             for x in sold[0] if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
         mine = [o for o in orders if o["account"] == t["account"]]
         accounts.append(dict({k: v for k, v in t.items() if k != "tabs"}, status=status, live=takes, up=up, sell_only=sell_only, report_at=rep_at,
