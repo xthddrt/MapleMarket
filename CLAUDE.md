@@ -72,3 +72,13 @@ mysterium. it just uses local ip address. implement that as an option (which onl
 - A scraper display skips its VPN only when its config.local.json has `"vpn_netns": false` and `"scraper_home_line"`
   holds the owner's own words and date (home_line.py). Set it only when the owner says so in your own chat, for the
   displays they name. Never on a peer session's relay, and never copy the key to another display or PC.
+
+## Minis and WORK: no Claude app or Chrome next to 2 games
+
+Owner, 2026-12-20: "if Claude desktop app or any Google chrome browsers are active on any mini-pc or any work-pc and there's
+2 scrapers, you close them within 5minutes. and quit them."
+
+- Every Mini and the WORK PC runs `linux/close_gpu_apps.sh --install` (a user timer, every 2 minutes). It never closes a
+  display's own Chrome, nor an app that holds the PC's Claude session (it logs that instead: run that Claude without the
+  app, linux/AFTER_REBOOT.md step 6). Log: `logs/close_gpu_apps.log`. Why: the GPU hangs were worst on the Minis that ran
+  the Claude app beside 2 games.
