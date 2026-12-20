@@ -34,6 +34,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 NEW_ACCOUNT_AFTER_S = 45   # Select a character clicked this long (every login.CLICK_AGAIN_S) with no answer
 QUIET_S = 300              # a line in the runner's log at least this often while the run is quiet (the keeper's STALL_MIN)
 HOLD_SAY_S = 300           # while waiting for a look: the line again this often
+RESUMES = 3               # a run cut short with the display (stage setup, route or fm) resumed this often by itself
 HOLD_LOOK_S = 30           # ... and its .done / stop_now.txt looked for this often
 PREFIX = "new-to-fm: "
 MOVED_UNMADE = 75          # new_to_fm.py's exit: the VPN exit moved in create before any name was taken (nothing made)
@@ -128,12 +129,12 @@ def _die_with_parent():   # (the run ends with the runner: a keeper's restart ne
         pass
 
 
-def _run(log):
-    """new_to_fm.py --from create on this display, its lines into the runner's log; its exit code."""
+def _run(log, args=("--from", "create")):
+    """new_to_fm.py (--from create, or args) on this display, its lines into the runner's log; its exit code."""
     env = dict(os.environ, MM_NESTED="1")
     if env.get("MM_DISPLAY"):
         env["DISPLAY"] = env["MM_DISPLAY"]
-    cmd = [sys.executable, "-u", "-W", "ignore", _path("new-to-fm", "new_to_fm.py"), "--slot", "1", "--from", "create"]
+    cmd = [sys.executable, "-u", "-W", "ignore", _path("new-to-fm", "new_to_fm.py"), "--slot", "1", *args]
     p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                          preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None)
     lines = queue.Queue()
@@ -191,10 +192,39 @@ def make(log=print):
             at = open(started).read().strip()
         except OSError:
             at = "?"
-        return hold(log, f"a new-to-fm run started here at {at} and didn't reach the FM (never started twice by itself)")
+        # (its character made, the run cut short with the whole display: the keeper's restart after a GPU hang or a dead
+        #  exit. Again from character select through setup to the stage it was at, up to RESUMES times; owner,
+        #  2026-12-20: "fix that in the code. and get new to fm improved so it can deal with this")
+        try:
+            stage = open(_path("logs", "new_to_fm.stage")).read().split()[0]
+        except (OSError, IndexError):
+            stage = ""
+        resumed = _path("logs", "new_to_fm.resumed")
+        try:
+            n = len(open(resumed).read().split())
+        except OSError:
+            n = 0
+        if stage not in ("setup", "route", "fm") or n >= RESUMES:
+            return hold(log, f"a new-to-fm run started here at {at} and didn't reach the FM (stage {stage or '?'}"
+                             + (f", resumed {n} times" if n else "") + "; never made twice by itself)")
+        with open(resumed, "a") as f:
+            f.write(time.strftime("%H:%M:%S") + "\n")
+        log(f"=== {PREFIX}its run of {at} was cut short at {stage} (the display restarted): again from character select, "
+            f"setup then {stage} ({n + 1}/{RESUMES}; new_to_fm.py --resume)")
+        code = _run(log, ("--resume",))
+        return _after(log, code, started)
+    for mark in ("new_to_fm.stage", "new_to_fm.resumed"):
+        try:
+            os.remove(_path("logs", mark))
+        except OSError:
+            pass
     _stamp(started)
     log(f"=== {PREFIX}no character here (this display never had one): making it and walking it to the Free Market (new-to-fm/new_to_fm.py --from create)")
-    code = _run(log)
+    return _after(log, _run(log), started)
+
+
+def _after(log, code, started):
+    """A run's end: True in the FM; a create cut short before a name: again on a new exit; else held for a look."""
     if code == 0 or os.path.exists(_path("logs", "new_to_fm.done")):
         if not os.path.exists(_path("logs", "new_to_fm.done")):
             _stamp(_path("logs", "new_to_fm.done"))

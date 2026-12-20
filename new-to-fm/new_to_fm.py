@@ -68,6 +68,11 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 STAGES = ["select", "create", "setup", "route", "fm"]
+# The stage a run is at (logs/new_to_fm.stage) and what --resume runs from character select for each: a run the keeper
+# cut short with the whole display (owner, 2026-12-20: Mini-2 :11's GPU hang at 11:12 in fm's snails, then the runner held
+# for a look; "fix that in the code. and get new to fm improved so it can deal with this")
+STAGE_MARK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "new_to_fm.stage")
+RESUME_FROM = {"setup": ["setup", "route", "fm"], "route": ["setup", "route", "fm"], "fm": ["setup", "fm"]}
 RESUMABLE = {"fm"}       # stages that start again after a drift restart, from wherever the character is
 DRIFT_RESTARTS = 3       # at most this many drift restarts in one run
 STUCK_RESTARTS = 3       # at most this many restarts of a stage that stopped by itself (stuck): owner, 2026-12-04, mini-7 :5,
@@ -301,7 +306,21 @@ def main():
                     "made-up one (owner, 2026-12-05: \"it always chooses a name for me and its a random one\")")
     ap.add_argument("--slot", type=int, default=1, help="its place at character select (1 on a new account)")
     ap.add_argument("--from", dest="start", default="select", choices=STAGES)
+    ap.add_argument("--resume", action="store_true",
+                    help="after a restart of the whole display mid-run (the keeper's: a GPU hang, a dead exit), from character "
+                         "select: setup (it logs in; each of its steps acts only when not done already), then the stage the run "
+                         "was at (logs/new_to_fm.stage, route or fm). Its character is made: never create again")
     a = ap.parse_args()
+    if a.resume:
+        try:
+            last = open(STAGE_MARK).read().split()[0]
+        except (OSError, IndexError):
+            last = ""
+        if last not in RESUME_FROM:
+            sys.exit(f"--resume: the run was at '{last or '?'}', not after its character was made (setup, route, fm)")
+        a.stages = RESUME_FROM[last]
+    else:
+        a.stages = STAGES[STAGES.index(a.start):]
     py, tools = sys.executable, os.path.dirname(os.path.abspath(__file__))
     # (refused here, before any stage: a name with a digit, owner 2026-12-05, "can't have any ... numbers")
     if a.name and not all(0 < len(n) <= 12 and n.isascii() and n.isalpha() for n in a.name.split(",")):
@@ -347,8 +366,13 @@ def snapshot(stage):
 def run(a, cmds, t_all):
     restarts = stucks = route_again = 0
     route_restarted = False
-    for stage in STAGES[STAGES.index(a.start):]:
+    for stage in a.stages:
         numbers_check()
+        try:   # (the stage this run is at, for a --resume after the whole display restarted: new_account.py)
+            with open(STAGE_MARK, "w") as f:
+                f.write(stage + "\n")
+        except OSError:
+            pass
         while True:
             t0 = time.time()
             log(f"== {stage}")

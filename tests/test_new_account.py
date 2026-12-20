@@ -128,8 +128,33 @@ try:
     threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
     got = na.make(lines.append)
     checks.append(("once: an earlier run that didn't reach the FM: not run again, waited for a look",
-                   (got, has(r, "new-to-fm", "ran.txt"), any("didn't reach the FM (never started twice" in ln for ln in lines)),
+                   (got, has(r, "new-to-fm", "ran.txt"), any("didn't reach the FM (stage ?; never made twice" in ln for ln in lines)),
                    (True, False, True)))
+    # -- resume: a run cut short after its character was made (logs/new_to_fm.stage setup, route or fm) runs again with
+    #    --resume, up to RESUMES times; cut short in create: held as before (owner, 2026-12-20)
+    exit_was = os.environ.pop("STAND_IN_EXIT", None)   # (the stand-in reaches the FM)
+    for stage, want_args in (("fm", "--slot 1 --resume"), ("route", "--slot 1 --resume"), ("create", None)):
+        r, lines = checkout(), []
+        open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-20 11:00:00\n")
+        open(os.path.join(r, "logs", "new_to_fm.stage"), "w").write(stage + "\n")
+        if want_args is None:
+            threading.Timer(0.3, lambda r=r: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+        got = na.make(lines.append)
+        try:
+            ran = open(os.path.join(r, "new-to-fm", "ran.txt")).read().split("|")[0]
+        except OSError:
+            ran = None
+        checks.append((f"resume: cut short at {stage}: " + ("new_to_fm --resume, then in the FM" if want_args else
+                       "held for a look, not run again"), (got, ran), (True, want_args)))
+    r, lines = checkout(), []
+    open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("2026-12-20 11:00:00\n")
+    open(os.path.join(r, "logs", "new_to_fm.stage"), "w").write("fm\n")
+    open(os.path.join(r, "logs", "new_to_fm.resumed"), "w").write("1\n2\n3\n")
+    threading.Timer(0.3, lambda: open(os.path.join(r, "logs", "new_to_fm.done"), "w").write("x\n")).start()
+    got = na.make(lines.append)
+    checks.append(("resume: after RESUMES resumes, held for a look", (got, has(r, "new-to-fm", "ran.txt")), (True, False)))
+    if exit_was is not None:
+        os.environ["STAND_IN_EXIT"] = exit_was
     r, lines = checkout(), []
     open(os.path.join(r, "logs", "new_to_fm.started"), "w").write("x\n")
     threading.Timer(0.3, lambda: open(os.path.join(r, "stop_now.txt"), "w").write("x\n")).start()
