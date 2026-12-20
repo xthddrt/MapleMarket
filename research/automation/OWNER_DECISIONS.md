@@ -3403,3 +3403,23 @@ this file behind the live code); each cites the commit that carries the owner's 
      blend, which isn't smoothed (OWNER_DECISIONS 290), the now box on the feed's smoothed one. Where: the server's order check and pages at
      its deploy (push_server.py and setup_refresh_server.py); a scraper or trader on older code is held to it by the server's
      check, which comes first (a lower share: no restart). tests/test_hold_list_buy.py, buy_level.py self-check.
+
+304. **The buyer/seller accounts work 7 h shifts, one alone and buying only the hour before each login; no hour of only
+     selling (2026-12-20, HOME-2-NA).** Owner, of a 48 h diagram of HOME-1's "Option A" (2026-12-19: "there is 2 hour block
+     where only on trader is live and they are on buy only", then "I want shorter like 7 hour split into two", "I like A
+     better"): "I also want to remove that when a new trader signs in, the existing one turns seller only. so build it with
+     specs of 1hour alone per account per shift"; asked whether the swaps stay: "if the accounts need to shift who is buyer
+     and who is seller buyer they can still do so based on mesos and inventory and listing spot right" (yes); "ok build it
+     and implement it".
+     - central_server.TRADE_SHIFT_H 7 (was 2 x TRADE_STEP_H, 8): a login every 4 h as before (Illusionists 8 PM and 8 AM,
+       Brahma midnight and noon, Counterfeits 4 AM and 4 PM Regina), each in 7 h, out 5: Illusionists to 3 AM and 3 PM,
+       Brahma to 7 AM and 7 PM, Counterfeits to 11 AM and 11 PM. 14 h a day each (16 before); 6 h a day with one account
+       in, 18 with two.
+     - The lone hour (trade_shift "alone", hour 3 to 4 of a shift): the one in is the buyer whoever was, no store, every
+       order its own (_stays_buyer). A lone account at another time (the other's runner down, a login not come off) as
+       before: the buyer 10 minutes (BUYER_HOLD_S), then buyer and seller.
+     - TURN_SELL_S 0 (3600 since 229): at a login the new one is the buyer, the one staying a seller that takes the orders
+       the buyer can't and the 250k rooms at once; the swaps (a full tab, mesos, the store's stock) go on from the login.
+     - The PCs tab: the heading's next logout and next login apart, 7 h on, 5 h off; a row in its lone hour says "alone,
+       buying only"; each account's hours of every day.
+     - The server alone: the PCs' timers ask it which displays run, the runners their role; no runner needs new code.

@@ -138,7 +138,7 @@ const clock = ts => new Date(Date.parse(ts)).toLocaleTimeString([], {hour: "nume
 function shiftText(p) {   // a buyer/seller's shift (owner, 2026-12-13): when it logs out, or is back
   const s = p.shift;
   if (!s) return "";
-  return s.stage === "off" ? ` · resting, back ${clock(s.until)}` : ` · logs out ${clock(s.until)}`;
+  return s.stage === "off" ? ` · resting, back ${clock(s.until)}` : (s.alone ? " · alone, buying only" : "") + ` · logs out ${clock(s.until)}`;
 }
 // (owner, 2026-12-15: "a 8 hour shift with 4 overlap for the trade accounts ... set it up so the pc tab accurately reflects
 //  it"): all from the server's own clock: the next swap on the heading, each account's hours of every day on its row
@@ -151,6 +151,9 @@ const hoursText = p => p.shift && (p.shift.hours || []).length ? "every day " + 
   .map(([a, b]) => `${hour(a)} to ${hour(b)}`).join(" and ") + " (your time)" : "";
 function tradeLabel() {
   const t = data.trade;
+  // (owner, 2026-12-20, OWNER_DECISIONS 304: 7 h shifts, one in every 4 h, alone and buying only the hour before each login)
+  if (t && t.out_at) return "Buyers / sellers · " + `${t.hours} h on, ${t.rest_h} h off, one in every ${t.every_h} h, the one in alone ` +
+    `and buying only for ${t.alone_h} h before each login · next out ${clock(t.out_at)}: ${esc(t.out)} · next in ${clock(t.at)}: ${esc(t.in)} (your time)`;
   return "Buyers / sellers · " + (t ? `${t.hours} h on, ${t.rest_h} h off, two in at a time · next swap ${clock(t.at)} (your time): ${esc(t.in)} in, ${esc(t.out)} out`
     : "no shifts on, started and stopped by hand");
 }
