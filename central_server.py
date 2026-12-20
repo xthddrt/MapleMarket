@@ -1693,12 +1693,14 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
     "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
-    "mini-10": ("mini-10-10", "mini-10-6", "mini-10-9"),   # mini-10.3 (mini-10 :10 since 2026-12-20, a new account: :5,
+    "mini-10": ("mini-10-10", "mini-10-6", "mini-10-11"),   # mini-10.3 (mini-10 :10 since 2026-12-20, a new account: :5,
     #   machine mini-10-5, built 2026-12-17 for an account that didn't work ("the gmail wont work"), deleted that day,
     #   mini-10-5 in PCS_RETIRED; before it mini-10 :5 since 2026-12-17: :8, machine mini-10-8,
     #   its account permanently blocked by Nexon 2026-12-17 20:03 CST, deleted that night for a new account on :5; owner:
     #   "remove 10.3 wayland and create me a new wayland"; mini-10-8 is off the PCs tab, PCS_RETIRED), mini-10.1,
-    #   mini-10.2 (mini-10 :9 since
+    #   mini-10.2 (mini-10 :11 since 2026-12-20, a new account built from nothing for slot 2, owner: "create a new Wayland
+    #   for me and i'll add it into the new account so we have a real scraper for set 3"; :9, machine mini-10-9, its
+    #   account blocked by Nexon 2026-12-19 03:27, mini-10-9 in PCS_RETIRED; before it mini-10 :9 since
     #   2026-12-17, a new account; :7, machine mini-10-7, deleted that day on the owner's word after a Google identity check
     #   its account couldn't pass: "can you fully delete the wayland for this chinese verification account and make me a
     #   new wayland"; mini-10-7 is off the PCs tab, PCS_RETIRED. Before it, :7 was the
@@ -3590,13 +3592,15 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
     "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
-    "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-9": "mini-10.2",
+    "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-11": "mini-10.2",   # (mini-10 :11, 2026-12-20, in place of :9, mini-10-9, blocked by Nexon)
     "mini-10-10": "mini-10.3",   # (mini-10 :10 since 2026-12-20, a new account in place of :5, mini-10-5, whose account
     #                              didn't work; :5 was in place of :8, mini-10-8, blocked by Nexon: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-1-7",   # (mini-1's :7, its account blocked by Nexon 2026-12-17, deleted that day for a new account on :8, mini-1-8: now mini-1.2)
+               "mini-10-9",   # (mini-10's :9, its account blocked by Nexon 2026-12-19 03:27, deleted; a new account on :11,
+               #               mini-10-11, built 2026-12-20: now mini-10.2)
                "mini-10-5",   # (mini-10's :5, built 2026-12-17 for an account that didn't work, deleted 2026-12-20 for a
                #               new account on :10, mini-10-10: now mini-10.3)
                "mini-10-8",   # (mini-10's :8, its account permanently blocked by Nexon 2026-12-17 20:03 CST, deleted that
