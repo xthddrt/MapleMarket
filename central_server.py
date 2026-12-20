@@ -1680,6 +1680,8 @@ TURN_SELL_S = 0   # no hour of only selling after a turn since 2026-12-20 (owner
 MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one, slot 2: the new third; each Mini's own
     #                     report 2026-12-12, after the owner's "set all the mini-pcs each individually up so that they can
     #                     fully functionally operate 2 waylands")
+    "work-1": ("richard-linux-6", "richard-linux-5", "richard-linux-7"),   # work-1.1.1, work-1.1, work-1.2 (WORK :6, :5 and :7,
+    #   on the Minis' 16 h shifts from 2026-12-20, owner: "set it up so work-1 is just like mini with 3 scrapers and 16h shift")
     "mini-1": ("Linux-A", "mini-1-6", "mini-1-8"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
@@ -3537,6 +3539,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "linux-home-2-F": "home-2-C", "linux-home-2-G": "home-2-D",   # (HOME-2 :7 and :10, built 2026-12-05 for the owner's
     #   6-display plan; scrapers: "both of these accounts are scrapers so get them up and running and make sure pc tab has
     #   them logged as home-2-C and D". The old linux-home-2-C, also "home-2-C", stays hidden below)
+    "richard-linux-7": "work-1.2",   # (WORK's :7, built from nothing 2026-12-20 for a new account, the third of its 16 h shifts)
     "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.1",   # (WORK's :6, icbc; its :5, a new account
     #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
     #   name work-1.2.1 and the existing runner here should be work-1.1.1")
