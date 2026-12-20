@@ -1617,7 +1617,7 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10-5",
+    {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10-10",
      "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
     #   mini-3.1, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10.3, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
@@ -1684,7 +1684,9 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
     "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
-    "mini-10": ("mini-10-5", "mini-10-6", "mini-10-9"),   # mini-10.3 (mini-10 :5 since 2026-12-17: :8, machine mini-10-8,
+    "mini-10": ("mini-10-10", "mini-10-6", "mini-10-9"),   # mini-10.3 (mini-10 :10 since 2026-12-20, a new account: :5,
+    #   machine mini-10-5, built 2026-12-17 for an account that didn't work ("the gmail wont work"), deleted that day,
+    #   mini-10-5 in PCS_RETIRED; before it mini-10 :5 since 2026-12-17: :8, machine mini-10-8,
     #   its account permanently blocked by Nexon 2026-12-17 20:03 CST, deleted that night for a new account on :5; owner:
     #   "remove 10.3 wayland and create me a new wayland"; mini-10-8 is off the PCs tab, PCS_RETIRED), mini-10.1,
     #   mini-10.2 (mini-10 :9 since
@@ -3564,12 +3566,14 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
     "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
     "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-9": "mini-10.2",
-    "mini-10-5": "mini-10.3",   # (mini-10 :5 since 2026-12-17, a new account in place of :8, mini-10-8, blocked by Nexon:
-    #                             slot 0, set 1)
+    "mini-10-10": "mini-10.3",   # (mini-10 :10 since 2026-12-20, a new account in place of :5, mini-10-5, whose account
+    #                              didn't work; :5 was in place of :8, mini-10-8, blocked by Nexon: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-1-7",   # (mini-1's :7, its account blocked by Nexon 2026-12-17, deleted that day for a new account on :8, mini-1-8: now mini-1.2)
+               "mini-10-5",   # (mini-10's :5, built 2026-12-17 for an account that didn't work, deleted 2026-12-20 for a
+               #               new account on :10, mini-10-10: now mini-10.3)
                "mini-10-8",   # (mini-10's :8, its account permanently blocked by Nexon 2026-12-17 20:03 CST, deleted that
                #               night for a new account on :5, mini-10-5: now mini-10.3)
                "mini-10-7",   # (mini-10's :7, deleted 2026-12-17 for a new account on :9, mini-10-9: now mini-10.2)

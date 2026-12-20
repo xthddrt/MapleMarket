@@ -668,7 +668,7 @@ checks.append(("the plan: a Mini's displays by their 16 h shifts (before their 1
                 ("scraper", "mini-1", 2, False, "2026-12-07T18:00:00Z"), ("scraper", None, None, True, "2026-12-07T14:00:00Z")]))
 with open(cs.MINI_ROTATION_ON, "a") as f:
     f.write("mini-10\n")
-plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-5", "mini-10-6", "mini-10-9"], at(h))["displays"].values()]
+plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-10", "mini-10-6", "mini-10-9"], at(h))["displays"].values()]
 checks.append(("mini-10's third slot is :9, mini-10.2 (owner, 2026-12-13 13:45 CST: \"the mini-10 that is not in a set should be "
                "in set 3\"; :7 there until 2026-12-17, then :9, a new account): two of its three in at a time, as every Mini",
                (plan10(9), plan10(17), cs.mini_slot("mini-10-9")),
@@ -679,10 +679,14 @@ checks.append(("mini-10's retired :5 (its machine \"mini-10\", the bobfamily168 
 checks.append(("mini-10's deleted :7 (machine mini-10-7) off the PCs tab, its name mini-10.2 now :9's (mini-10-9)",
                ("mini-10-7" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-9"), "mini-10-7" in cs.PC_NAMES), (True, "mini-10.2", False)))
 checks.append(("mini-10's deleted :8 (machine mini-10-8, blocked by Nexon 2026-12-17) off the PCs tab, its name mini-10.3 and "
-               "its slot 0 (set 1) now :5's (mini-10-5, a new account)",
-               ("mini-10-8" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-5"), "mini-10-8" in cs.PC_NAMES,
-                cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-5"), any("mini-10-5" in s for s in cs.SCRAPER_SETS[:1]),
-                any("mini-10-8" in s for s in cs.SCRAPER_SETS)), (True, "mini-10.3", False, "mini-10-5", 0, True, False)))
+               "(its slot went to :5, mini-10-5, then :10, mini-10-10)",
+               ("mini-10-8" in cs.PCS_RETIRED, "mini-10-8" in cs.PC_NAMES, any("mini-10-8" in s for s in cs.SCRAPER_SETS)),
+               (True, False, False)))
+checks.append(("mini-10's deleted :5 (machine mini-10-5, an account that didn't work) off the PCs tab; mini-10.3 and slot 0 "
+               "(set 1) now :10's (mini-10-10, a new account, 2026-12-20)",
+               ("mini-10-5" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-10"), "mini-10-5" in cs.PC_NAMES,
+                cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-10"), any("mini-10-10" in s for s in cs.SCRAPER_SETS[:1]),
+                any("mini-10-5" in s for s in cs.SCRAPER_SETS)), (True, "mini-10.3", False, "mini-10-10", 0, True, False)))
 os.remove(cs.SHIFTS_ON)
 checks.append(("... the scrapers' shifts switched off (no shifts_on or scraper_shifts_on): no 16 h shifts either",
                (cs.rotation_shift(M[0], at(9)), cs.shift_plan([M[0]], at(9))["displays"][M[0]]["run"]), (None, None)))
