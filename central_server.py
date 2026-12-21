@@ -5788,7 +5788,31 @@ def buy_level_api(query):
             s.close()
         note = None if pts or not note else f"history on its way: {note}"
     return {"key": key, "ck": ck, "label": variants.label(ck) + f", {json.loads(ck)[1]} slots left" if ck and "|" not in key else None,
-            "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or {})), "pts": pts or [], "until": until, "now": now, "note": note}
+            "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or {})), "pts": pts or [], "until": until, "now": now, "note": note,
+            "ours": our_buys(iid, key if "|" in key else None)}
+
+
+def our_buys(iid, low_key=None):
+    """[[t ms, price each, units, order id]]: our own buys of an item, oldest first, drawn on the Fair and Variants tabs' charts
+    as their own mark. Never a sale and never in the fair (our_units; owner, 2026-12-10); shown so the chart has every trade
+    of the item, and marked not in the fair (owner, 2026-12-21, of the scepter we bought 4 of in 3 days, none a dot: "fix
+    both visualization and data processing and make sure fair and visualization fully coorespond", then: our buys "Keep
+    out, show marked"). low_key: a Variants tab's "item id|copy key": only the buys of that copy (its order's low_key)."""
+    try:   # (the chart's line and points come without them rather than not at all)
+        s = sqlite3.connect(f"file:{OPS_DB_PATH}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = s.execute("SELECT id, done_at, price, result, low_key FROM buy_orders WHERE item_id = ? AND status = 'done' "
+                             "AND result LIKE 'bought %' ORDER BY done_at, id", (iid,)).fetchall()
+        finally:
+            s.close()
+    except sqlite3.Error:
+        return []
+    out = []
+    for oid, done, price, result, lk in rows:
+        m, t = re.match(r"bought (\d+)", result or ""), _ms(done)
+        if m and t and price and (low_key is None or lk == low_key):
+            out.append([t, price, int(m.group(1)), oid])
+    return out
 
 
 BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")

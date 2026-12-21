@@ -332,6 +332,35 @@ try:
 except ValueError:
     checks.append(("... a copy key that isn't one is refused", True, True))
 
+# ---------- our own buys on the chart (owner, 2026-12-21: "Keep out, show marked"): never a sale, drawn apart ----------
+_ops_was = cs.OPS_DB_PATH
+cs.OPS_DB_PATH = os.path.join(TMP, "no_ops.db")
+checks.append(("our buys: none while the ops database can't be read (the line still comes)",
+               (cs.our_buys(SCROLL), cs.buy_level_api({"key": [str(SCROLL)]})["ours"]), ([], [])))
+cs.OPS_DB_PATH = os.path.join(TMP, "ops_ours.db")
+_o = sqlite3.connect(cs.OPS_DB_PATH)
+_o.execute("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT, result TEXT, done_at TEXT, "
+           "price REAL, low_key TEXT)")
+_o.executemany("INSERT INTO buy_orders VALUES (?, ?, ?, ?, ?, ?, ?)", [
+    (1, SCROLL, "done", "bought 2 at 500000", "2026-12-19T10:09:20Z", 500_000, None),
+    (2, SCROLL, "done", "gone: someone else bought it", "2026-12-19T10:10:00Z", 480_000, None),
+    (3, SCROLL, "claimed", None, None, 470_000, None),
+    (4, SWORD, "done", "bought 1 at 2350999", "2026-12-21T03:49:14Z", 2_350_999, key),
+    (5, SWORD, "done", "bought 1 at 3000000", "2026-12-20T03:49:14Z", 3_000_000, f"{SWORD}|other"),
+    (6, SCROLL, "done", "bought 1 at 510000", "2026-12-18T10:09:20Z", 510_000, None)])
+_o.commit()
+_o.close()
+import datetime as _dt  # noqa: E402
+_t = lambda s: int(_dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000)   # noqa: E731
+checks.append(("our buys: each done 'bought N' of the item, oldest first, [t, price each, units, order]; nothing else",
+               cs.our_buys(SCROLL), [[_t("2026-12-18T10:09:20Z"), 510_000, 1, 6], [_t("2026-12-19T10:09:20Z"), 500_000, 2, 1]]))
+checks.append(("... a copy's (the Variants tab): only its own copy's buys; the item's (the Fair tab): every copy's",
+               ([x[3] for x in cs.our_buys(SWORD, key)], [x[3] for x in cs.our_buys(SWORD)]), ([4], [5, 4])))
+checks.append(("... in /api/buy-level: the Fair tab's item and the Variants tab's copy",
+               ([x[3] for x in cs.buy_level_api({"key": [str(SCROLL)]})["ours"]], [x[3] for x in cs.buy_level_api({"key": [key]})["ours"]],
+                [x[3] for x in cs.buy_level_api({"key": [str(SWORD)]})["ours"]]), ([6, 1], [4], [5, 4])))
+cs.OPS_DB_PATH = _ops_was
+
 # ---------- the Variants list ----------
 lv = lambda iid, vk, p: buy_level.copy_level(p, low_offers.low_of(None), NOW)   # noqa: E731
 got = variants.index({"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G}}}, {SWORD: "Sword"}, None, lv)
