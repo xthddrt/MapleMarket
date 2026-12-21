@@ -82,3 +82,12 @@ Owner, 2026-12-20: "if Claude desktop app or any Google chrome browsers are acti
   display's own Chrome, nor an app that holds the PC's Claude session (it logs that instead: run that Claude without the
   app, linux/AFTER_REBOOT.md step 6). Log: `logs/close_gpu_apps.log`. Why: the GPU hangs were worst on the Minis that ran
   the Claude app beside 2 games.
+
+## Deploys: when the owner says deploy, go
+
+Owner, 2026-12-21: "ok stop this waiting for refresh to deploy thing. across all sessions when I say deploy you go".
+
+- When the owner says deploy in your own chat, deploy at once: push first, then `deploy/push_server.py --host
+  maplestory-market.com`, and `deploy/setup_refresh_server.py` right after it when the change touches the refresh's code
+  (pricing.py, fair_formula.py, equip_feed.py, trade_items.py, research/lean). Never wait for a gap between the 15-minute
+  refreshes (:05 :20 :35 :50), and don't hold the deploy to watch a refresh first.
