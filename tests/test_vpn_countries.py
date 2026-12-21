@@ -74,6 +74,22 @@ places = out.stdout.split("\n")[:-1]
 check("set back to CA US: the US places come back, own 3 cities first",
       places[:3] == ["US oregon", "CA regina", "US washington"] and "US california" in places, places)
 
+# This PC's own places (PC_PLACES, `places`; owner, 2026-12-21, Mini-2: "prefer calgary Vancouver or Toronto vs Quebec")
+with tempfile.NamedTemporaryFile("w", suffix=".places", delete=False) as pf:
+    pf.write("CA calgary\nCA vancouver\nUS oregon\nCA toronto\n")
+try:
+    out = bash(f'PC_PLACES="{pf.name}"; connect_places', hist="")
+    check("this PC's places: before FAST_PLACES, in their order, other countries left out, each once",
+          out.stdout.split("\n")[:-1] == ["CA calgary", "CA vancouver", "CA toronto", "CA quebec", "CA montreal", "CA ottawa"],
+          out.stdout)
+    out = bash(f'PC_PLACES="{pf.name}"; connect_places', hist=HIST)
+    check("this PC's places: after the display's own cities (the account stays where it was)",
+          out.stdout.split("\n")[:-1][:4] == ["CA regina", "CA waterloo", "CA calgary", "CA vancouver"], out.stdout)
+finally:
+    os.remove(pf.name)
+out = bash('PC_PLACES=/nonexistent; connect_places', hist="")
+check("no PC_PLACES file: FAST_PLACES' order", out.stdout.split("\n")[:-1] == CA_FAST, out.stdout)
+
 out = bash('printf "CA toronto\\nUS utah\\nca montreal\\n" | allowed_places')
 check("allowed_places keeps only listed countries", out.stdout.split("\n")[:-1] == ["CA toronto", "ca montreal"],
       out.stdout)

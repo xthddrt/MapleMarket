@@ -38,6 +38,24 @@ cmd=${1:-}; N=${2:-}
 # plans: every tunnel's Mysterium plan, "mm<N> <fingerprint|-|?> <connected 1|0>" (vpn_plans.py: the PCs tab counts each plan's
 # lines; the fingerprint is the sign-in's account id hashed, never the token; owner, 2026-12-10: "build something that our server
 # or website knows this and its in the pc tab")
+# places: this PC's own preferred exit cities, tried after a display's own last cities and before FAST_PLACES (owner,
+# 2026-12-21, Mini-2: "make that a default on this mini-pc so prefer calgary Vancouver or Toronto vs Quebec"). In
+# PC_PLACES, one "CC city" a line; a PC without the file keeps FAST_PLACES' order. Not in git: each PC its own.
+#   sudo linux/vpn_netns.sh places "CA calgary" "CA vancouver" ...   set them, in that order
+#   sudo linux/vpn_netns.sh places -                                  remove them (FAST_PLACES' order again)
+#   sudo linux/vpn_netns.sh places                                    print them
+PC_PLACES=/root/mystvpn-pc-places
+if [ "$cmd" = places ]; then
+    shift
+    if [ "${1:-}" = - ]; then rm -f "$PC_PLACES"
+    elif [ $# -gt 0 ]; then
+        for pl in "$@"; do [[ "$pl" =~ ^[A-Za-z]{2}\ [A-Za-z-]+$ ]] || { echo "'$pl' isn't \"CC city\" (e.g. \"CA toronto\")" >&2; exit 2; }; done
+        printf '%s\n' "$@" | awk '{print toupper($1), tolower($2)}' > "$PC_PLACES.new" && mv "$PC_PLACES.new" "$PC_PLACES"
+    fi
+    if [ -s "$PC_PLACES" ]; then echo "this PC's places first: $(paste -sd, "$PC_PLACES" | sed 's/,/, /g')"
+    else echo "this PC has no places of its own: FAST_PLACES' order"; fi
+    exit 0
+fi
 if [ "$cmd" = plans ]; then
     for d in /root/mystvpn-mm*; do
         ns=${d#/root/mystvpn-}
@@ -170,9 +188,10 @@ allowed_places() {   # stdin: lines "CC city"; stdout: those in VPN_COUNTRIES
     return 0
 }
 # The places a connect with no country tries, in order: this display's own last PLACES_OWN cities (newest first: the
-# account stays where it was), then FAST_PLACES; only those in VPN_COUNTRIES, each once
+# account stays where it was), then this PC's own (PC_PLACES, `places`), then FAST_PLACES; only those in VPN_COUNTRIES, each once
 connect_places() {
     { tac "$HIST" 2>/dev/null | awk '!seen[$3" "$4]++ {print $3, $4}' | allowed_places | head -n "$PLACES_OWN"
+      [ -n "${PC_PLACES:-}" ] && [ -s "$PC_PLACES" ] && awk 'NF {print $1, $2}' "$PC_PLACES" | allowed_places
       printf '%s\n' "${FAST_PLACES[@]}" | allowed_places; } | awk '!seen[tolower($0)]++'
 }
 exit_cc() { myst status 2>/dev/null | awk '/^Connected:/{c=$2} c == "yes" && /^Country:/{print $2; exit}'; }   # (empty: not known)
