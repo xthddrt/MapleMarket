@@ -3423,3 +3423,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      - The PCs tab: the heading's next logout and next login apart, 7 h on, 5 h off; a row in its lone hour says "alone,
        buying only"; each account's hours of every day.
      - The server alone: the PCs' timers ask it which displays run, the runners their role; no runner needs new code.
+
+305. **The held ring and scepter at 0.95 x the smoothed blend (2026-12-21, HOME-1-NA).** Owner, after the last 3 days'
+     offers of the 3 held items against our fair (0.90 would have bought 2 offers, 0.925 5, 0.95 about 26, most of them
+     scepters at 5-8% under fair on 12-19): "ok I want to adjust buy factor for scepter and ink name to be .95x instead of
+     .9x now. push and deploy everything when done".
+     - pricing.HOLD_BID 0.95 (the scepter), HOLD_BIDS[1112223] 0.95 (the ring); the Work Gloves copy stays 0.97.
+     - The bid line (buy_level.held_level) takes it from the next refresh on; the past not redrawn.

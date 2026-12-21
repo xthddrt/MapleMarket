@@ -50,11 +50,11 @@ def rule(item, each, key=None):
                     key or str(item), each, {"30": None, "60": None}, NOW)[0]
 
 
-checks.append(("held ring: a buy at 0.90 x the blend (9.45M, under fair here), not a mesos over; another NX at it refused (the 0.80 cap)",
-               (rule(RING, 9_450_000), rule(RING, 9_450_001) is not None, rule(OTHER, 9_450_000) is not None,
+checks.append(("held ring: a buy at 0.95 x the blend (9.975M, under fair here), not a mesos over; another NX at it refused (the 0.80 cap)",
+               (rule(RING, 9_975_000), rule(RING, 9_975_001) is not None, rule(OTHER, 9_975_000) is not None,
                 rule(OTHER, 7_000_000)), (None, True, True, None)))
-checks.append(("held scepter: a buy at 0.90 x the blend (22.5M; OWNER_DECISIONS 303, 0.97 before), not a mesos over",
-               (rule(SCEPTER, 22_500_000), rule(SCEPTER, 22_500_001) is not None), (None, True)))
+checks.append(("held scepter: a buy at 0.95 x the blend (23.75M; OWNER_DECISIONS 305, 0.90 before), not a mesos over",
+               (rule(SCEPTER, 23_750_000), rule(SCEPTER, 23_750_001) is not None), (None, True)))
 p0 = EF.price(HELD, "Dave", None, NOW)
 ff, bl = p0["fair_formula"], p0["blend"]
 held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
@@ -81,12 +81,12 @@ buyer.feed = lambda: rows
 eqo = {"item_id": EQ, "price": round(0.97 * bl), "bundle_size": 1, "units": 1, "fair": ff, "low_key": KEQ}
 checks.append(("buyer.order_units: held copy at 0.97 x its blend let through; the other copy at it refused by the cap",
                (buyer.order_units(eqo)[0], buyer.order_units(dict(eqo, low_key=KOTHER))[0]), (None, 0)))
-checks.append(("... the held ring at 0.90 x the blend a buy here too, the scepter at 0.90 x; another NX at it not",
-               (buyer.order_units({"item_id": RING, "price": 9_450_000, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": RING, "price": 9_450_001, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": SCEPTER, "price": 22_500_000, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": SCEPTER, "price": 22_500_001, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": OTHER, "price": 9_450_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0, 0)))
+checks.append(("... the held ring at 0.95 x the blend a buy here too, the scepter at 0.95 x; another NX at it not",
+               (buyer.order_units({"item_id": RING, "price": 9_975_000, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": RING, "price": 9_975_001, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": SCEPTER, "price": 23_750_000, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": SCEPTER, "price": 23_750_001, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": OTHER, "price": 9_975_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0, 0)))
 checks.append(("hold list: the 2 NX and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
                (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
                ([1112223, 1702048], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048])))
@@ -95,10 +95,10 @@ checks.append(("hold list: the 2 NX and the Work Gloves WATK 10 / WDEF 6 / CR 2 
 import buy_level  # noqa: E402
 lv = {i: buy_level.item_level(rows[i], 1_000_000.0) for i in (RING, SCEPTER)}
 cv = cs.buy_level_now(EQ, KEQ.split("|", 1)[1])
-checks.append(("the bid line: the ring and the scepter at 0.90 x their blend, the held copy at 0.97 x its own; the other copy the usual rule",
+checks.append(("the bid line: the ring and the scepter at 0.95 x their blend, the held copy at 0.97 x its own; the other copy the usual rule",
                ([lv[i]["why"] for i in (RING, SCEPTER)], [round(lv[i]["pay"]) for i in (RING, SCEPTER)], cv["why"], round(cv["pay"]) == round(0.97 * bl),
                 cs.buy_level_now(EQ, KOTHER.split("|", 1)[1])["why"] != "held"),
-               (["held", "held"], [round(0.90 * P.row_blend(rows[RING])), round(0.90 * P.row_blend(rows[SCEPTER]))], "held", True, True)))
+               (["held", "held"], [round(0.95 * P.row_blend(rows[RING])), round(0.95 * P.row_blend(rows[SCEPTER]))], "held", True, True)))
 
 bad = 0
 for name, got, want in checks:
