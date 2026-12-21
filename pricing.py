@@ -391,8 +391,8 @@ def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
 # median and the quote median / premium (252). Replayed on Nov 15 to Dec 18's offers, each copy at its first offer at or
 # under the share x the k = 1 blend of the refresh before: the ring 22 copies (4.1M a day), the scepter 9 (6.2M), the
 # gloves 8 (7.6M), 17.9M a day in all.
-HOLD_BID = 0.95                 # the Soft Chocolate Fondue Scepter (any held item not in HOLD_BIDS; 0.97 from 300, 0.90 from 303, 0.95 since 305)
-HOLD_BIDS = {1112223: 0.95,     # the Ink-and-Wash Painting Name Tag Ring (0.90 until 305)
+HOLD_BID = 0.97                 # the Soft Chocolate Fondue Scepter (any held item not in HOLD_BIDS; 0.97 from 300, 0.90 from 303, 0.95 from 305, 0.97 since 306)
+HOLD_BIDS = {1112223: 0.97,     # the Ink-and-Wash Painting Name Tag Ring (0.90 until 305, 0.95 until 306)
              1082000: 0.97}     # the Work Gloves copy (WATK 10, WDEF 6, CR 2, 0 slots: the only Work Gloves held)
 
 

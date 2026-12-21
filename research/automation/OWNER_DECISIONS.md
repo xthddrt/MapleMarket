@@ -3430,3 +3430,7 @@ this file behind the live code); each cites the commit that carries the owner's 
      .9x now. push and deploy everything when done".
      - pricing.HOLD_BID 0.95 (the scepter), HOLD_BIDS[1112223] 0.95 (the ring); the Work Gloves copy stays 0.97.
      - The bid line (buy_level.held_level) takes it from the next refresh on; the past not redrawn.
+
+306. **All 3 held items at 0.97 x the smoothed blend (2026-12-21, HOME-1-NA).** Owner, minutes after 305: "ok actually lets
+     make it .97x for all 3 held items for now. push and deploy". pricing.HOLD_BID 0.97 (the scepter), HOLD_BIDS[1112223]
+     0.97 (the ring); the Work Gloves copy was 0.97 already. The bid line from the next refresh on; the past not redrawn.
