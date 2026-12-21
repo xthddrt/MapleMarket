@@ -3448,3 +3448,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      really pay ..."). The 3 lines redrawn once, by the owner's word: level_store.held, from their first "held" point
      (2026-12-19 12:09 UTC) on by the formula, the points before staying (meta "held"); every other line as drawn. The
      buy itself is unchanged. tests/test_buy_level.py, tests/test_hold_list_buy.py, buy_level.py self-check.
+
+308. **The chance's bar and the 30-minute cut's both 250,000; an equipment copy of 1 or 2 identical sales at 1/2 or 3/4 of
+     the bid; the buy line 10% under the lowest other offer (2026-12-21, HOME-2-NA).** Owner: "1. lets set the 30min
+     discount factor parameter and the chance discount pamareter to 250k. it is currently 500k 2. lets set the discount
+     for 1 identical sales and 2 identical sales to 1/2 and 3/4 vs the 1/3 and 2/3 that it currently is 3. lets reduce the
+     60min low and 24h low for items and equipments need to clear from 12.5% to 10%". pricing.CHANCE_BAR and CUT_FAIR
+     500,000 -> 250,000 (293's 500k; the chance N x fair / (N x fair + 250k), the store's cut 10% x 250k / (blend + 250k)
+     every 30 minutes); pricing.FEW_SHARES {"Equipment": {1: 0.5, 2: 0.75}} in place of 302's n / 3 (a level's why "cap
+     1/2", "cap 3/4": the share); pricing.BUY_LINE 0.875 -> 0.90 (176's 12.5%), every kind, on the lowest other offer of
+     the last 60 minutes: the one 12.5% rule there was (equipment's 24 h window is its credible low for the list price,
+     with no such %). The green line from the next refresh on, no backfill. Where: the server's order check and refresh at
+     the deploy (push_server.py, setup_refresh_server.py); a scraper or trader judges by its own copy until its next start.
+     The crash night's replay (tests/test_low_offers.py): at 10% the line alone lets the five 17.0M Steely orders and the
+     15.0M through too. tests/test_pricing.py, test_low_offers.py, test_low_line.py, test_buy_level.py; self-checks.

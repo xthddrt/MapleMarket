@@ -93,25 +93,25 @@ def row(oid):
 
 
 # the switch off: every order goes on and carries its numbers and the verdict
-oid, = cs.post_orders({"orders": [order(1, 900)]})["ids"]
+oid, = cs.post_orders({"orders": [order(1, 950)]})["ids"]
 st, result, lows = row(oid)
 checks.append(("the line off: an order over it is still open", (st, result), ("open", None)))
 checks.append(("... with the two numbers, its price each, the coverage and the verdict it would have had", lows,
-               {"30": [1000.0, 3], "60": [1000.0, 3], "each": 900.0, "scans_30": 3, "over": True, "on": False, "at": lows["at"]}))
+               {"30": [1000.0, 3], "60": [1000.0, 3], "each": 950.0, "scans_30": 3, "over": True, "on": False, "at": lows["at"]}))
 
 open(cs.LOW_LINE_ON, "w").close()
-oid, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
+oid, = cs.post_orders({"orders": [order(2, 950, "Dave", 22)]})["ids"]
 st, result, lows = row(oid)
-checks.append(("the line on: over 0.875 x the lowest of the 60 minutes is kept, closed, with why",
+checks.append(("the line on: over 0.90 x the lowest of the 60 minutes (OWNER_DECISIONS 308; 0.875 before) is kept, closed, with why",
                (st, result, lows["over"], lows["on"]),
-               ("done", "skipped: over the line: 900 each is 0.90 of the lowest other offer of the last 60 min, 1,000", True, True)))
+               ("done", "skipped: over the line: 950 each is 0.95 of the lowest other offer of the last 60 min, 1,000", True, True)))
 checks.append(("... the Buyers tab's verdict for it", buyers.no_trip(result), "over_line"))
 checks.append(("... and no buyer is sent for it", [o["id"] for o in cs.claim_orders({"machine": "buyer-pc"})["orders"]
                                                   if o["id"] == oid], []))
-again, = cs.post_orders({"orders": [order(2, 900, "Dave", 22)]})["ids"]
+again, = cs.post_orders({"orders": [order(2, 950, "Dave", 22)]})["ids"]
 checks.append(("the same offer read again: judged again, a new closed order", (again != oid, row(again)[0]), (True, "done")))
-ok, = cs.post_orders({"orders": [order(3, 875, "Erin", 23)]})["ids"]
-checks.append(("exactly 12.5% under: ordered", row(ok)[0], "open"))
+ok, = cs.post_orders({"orders": [order(3, 900, "Erin", 23)]})["ids"]
+checks.append(("exactly 10% under: ordered", row(ok)[0], "open"))
 own, = cs.post_orders({"orders": [order(4, 1000, "Alice", 11)]})["ids"]
 st, _, lows = row(own)
 checks.append(("the order's own seller is no other offer: 1,000 against the next seller's 1,200 (0.83: under the line)",

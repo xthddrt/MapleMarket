@@ -57,15 +57,18 @@ LIST_UNDER, LIST_MOST_UNDER = 0.975, 0.95   # step 3: 2.5% under an offer below 
 # could have, a dear one is worth the wait. CUT_FAIR is the owner's (2026-12-15: "ok lets do 250k for the listing cut
 # parameter", 1,000,000 looked at first; 2026-12-16: "400k is the parameter for both for now", OWNER_DECISIONS 253;
 # 2026-12-18: "lets increase the buy discount chance parameter and sell 30min discount parameter from 400k to 500k",
-# OWNER_DECISIONS 293), and so
+# OWNER_DECISIONS 293; 2026-12-21: "lets set the 30min discount factor parameter and the chance discount pamareter to 250k. it
+# is currently 500k", OWNER_DECISIONS 308), and so
 # is CUT_MOST (same day: "Go to 10%", 6% before; then
 # "lets increase it to 15%", "lets increase the cut from 15 to 20%", "lets reduce it from 20% to 10%"; 2026-12-16: "lets increase the cut % from
 # 10 to 15%", then "reduce the discount per 30min for listing from 15% as the parameter to 10%"; 2026-12-17: "lets reduce the
 # cut from 10% to 8%", then "lets increase the cut discount 30min from 8% to 10%"; OWNER_DECISIONS 234, 240, 242, 246, 253,
 # 264, 266, 282)
 CUT_EVERY_MIN = 30
-CUT_MOST, CUT_FAIR = 0.10, 500_000
-BUY_LINE = 0.875      # the buy line: 12.5% under the lowest other offer (owner, 2026-12-10; OWNER_DECISIONS 176)
+CUT_MOST, CUT_FAIR = 0.10, 250_000
+BUY_LINE = 0.90       # the buy line: 10% under the lowest other offer of the last OFFERS_MIN minutes, every kind (owner,
+#                       2026-12-21: "lets reduce the 60min low and 24h low for items and equipments need to clear from 12.5%
+#                       to 10%", OWNER_DECISIONS 308; 12.5% from 2026-12-10, 176)
 NEW_CUT_END_H = 120.0  # a new item's cut ends 5 days after its first sale
 NEW_DATA_DAYS = 3     # an item first seen in our data's first days was traded all along: not new
 
@@ -160,11 +163,11 @@ def blend(k, s, ns, q, nq):
 # Fair together in a intuitive way?", "simple and intuitive formulation that also accurate represents real sales data";
 # on N x fair / (N x fair + 250k): "Yes, every kind"; OWNER_DECISIONS 226; before it N / (N + 0.1), 222; 400k from
 # 2026-12-16: "400k is the parameter for both for now", 253; 500k since 2026-12-18: "lets increase the buy discount chance
-# parameter and sell 30min discount parameter from 400k to 500k", 293): N x fair is
+# parameter and sell 30min discount parameter from 400k to 500k", 293; 250k since 2026-12-21, 308): N x fair is
 # about the mesos of it sold in a day, CHANCE_BAR the mesos a day at which the chance is a half. It is N / (N + a) with
 # a = CHANCE_BAR / fair: 5 for a 100,000 item, 0.5 for a 1,000,000 one. The fair: step 1's, the one the bid is
 # never over (an item's: the feed row's "fair"; an equipment copy's: its "fair_formula")
-CHANCE_BAR = 500_000
+CHANCE_BAR = 250_000
 
 
 def chance(ns, nq, fair):
@@ -347,13 +350,26 @@ def bid(k, list_price, chance=1.0, new=1.0, fair=None):
     return max(0.0, min(row["cap"] * lp * chance, (1 - FEE) * store_price(lp) - row["min_profit"]))
 
 
+# An equipment copy of 1 or 2 identical sales by other sellers: this share of the bid (owner, 2026-12-21: "lets set the
+# discount for 1 identical sales and 2 identical sales to 1/2 and 3/4 vs the 1/3 and 2/3 that it currently is",
+# OWNER_DECISIONS 308; 1/3 and 2/3 from 2026-12-19, 302)
+FEW_SHARES = {"Equipment": {1: 0.5, 2: 0.75}}
+
+
 def sales_share(k, n):
     """The share of the bid paid for one of kind k with n sales (an equipment copy: identical sales by other sellers):
-    the whole at the kind's "sales" or more, n / sales from its "least" up (equipment: 1/3 with 1 identical sale, 2/3 with
-    2; OWNER_DECISIONS 302), 0 under it (never a buy)."""
+    the whole at the kind's "sales" or more, FEW_SHARES' from its "least" up (equipment: 1/2 with 1 identical sale, 3/4
+    with 2; OWNER_DECISIONS 308), else n / sales, 0 under it (never a buy)."""
     row = KINDS[k]
     n = int(n or 0)
-    return 1.0 if n >= row["sales"] else n / row["sales"] if n >= row["least"] else 0.0
+    return 1.0 if n >= row["sales"] else FEW_SHARES.get(k, {}).get(n, n / row["sales"]) if n >= row["least"] else 0.0
+
+
+def share_label(share):
+    """A share of the bid as the pages write it: "1/2", "3/4" (a level's why: "cap 1/2")."""
+    import fractions
+    f = fractions.Fraction(share).limit_denominator(12)
+    return f"{f.numerator}/{f.denominator}"
 
 
 def why_not(k, list_price, price, chance=1.0, new=1.0, fair=None):
@@ -483,11 +499,13 @@ def describe():
             f"profit after the {FEE:.0%} fee, on our list price never over fair; "
             f"cap: {by('cap')}; minimum profit a unit: {by('min_profit')}; never over {BUY_LINE:g} x the lowest other "
             f"offer of the last {OFFERS_MIN} minutes; an equipment copy with 1 or 2 identical sales by other sellers at "
-            f"1/3 or 2/3 of the bid, from {KINDS['Equipment']['sales']} the whole")
+            f"{share_label(sales_share('Equipment', 1))} or {share_label(sales_share('Equipment', 2))} of the bid, "
+            f"from {KINDS['Equipment']['sales']} the whole")
 
 
 def self_check():
-    assert [sales_share("Equipment", n) for n in (0, 1, 2, 3, 9)] == [0.0, 1 / 3, 2 / 3, 1.0, 1.0]   # (OWNER_DECISIONS 302)
+    assert [sales_share("Equipment", n) for n in (0, 1, 2, 3, 9)] == [0.0, 0.5, 0.75, 1.0, 1.0]   # (OWNER_DECISIONS 308)
+    assert [share_label(x) for x in (0.5, 0.75, 1 / 3, 2 / 3)] == ["1/2", "3/4", "1/3", "2/3"]
     assert [sales_share("NX", n) for n in (0, 1, 4, 5)] == [0.0, 0.0, 0.0, 1.0] and sales_share("Etc", None) == 0.0
     assert all(KINDS[k]["least"] == KINDS[k]["sales"] for k in KINDS if k != "Equipment")
     assert store_price(188_600) == 187_999 and store_price(1_880_000) == 1_879_999 and store_price(47_682) == 47_599
@@ -516,22 +534,22 @@ def self_check():
     assert low_of({"30": [5, 1], "60": [4, 2]}) == 4 and low_of({"30": [5, 1], "60": None}) is None and low_of(None) is None
     # the store's price: the blend, then 10% x 500k / (blend + 500k) off a cut, with no end but an NX piece's floor
     assert store_fair({"fair": 100_000, "blend": 120_000}) == 120_000 and store_fair({"fair": 100_000}) == 100_000 and store_fair({}) is None
-    assert abs(list_cut(100_000) - 0.1 * 5 / 6) < 1e-12 and abs(list_cut(500_000) - 0.05) < 1e-12 and abs(list_cut(1_000_000) - 0.1 / 3) < 1e-12
-    assert list_price(500_000, 0) == 500_000 and abs(list_price(500_000, 1) - 475_000) < 1e-6 and abs(list_price(500_000, 2) - 451_250) < 1e-6
-    assert abs(list_price(100_000, 50) - 1289.5) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
+    assert abs(list_cut(100_000) - 0.1 * 5 / 7) < 1e-12 and abs(list_cut(250_000) - 0.05) < 1e-12 and abs(list_cut(1_000_000) - 0.02) < 1e-12
+    assert list_price(250_000, 0) == 250_000 and abs(list_price(250_000, 1) - 237_500) < 1e-6 and abs(list_price(250_000, 2) - 225_625) < 1e-6
+    assert abs(list_price(100_000, 50) - 2459.0) < 1 and list_price(100_000, 50, 85_000) == 85_000 and list_price(100_000, 0, 110_000) == 100_000
     assert list_price(None, 3) is None and list_price(0, 3) == 0
     assert [cuts_due(x) for x in ([0], [0, 0.49], [0, 0.5], [0, 0.4, 0.8, 1.2, 1.3], [0, 7.0], [0, 0.6, 1.1, 1.5, 1.7])] == [0, 0, 1, 2, 1, 3]
     assert [cuts_due(x) for x in ([0, 1.2], [0, 1.2, 1.6], [0, 1.2, 1.7], [9.0])] == [1, 1, 2, 1]   # (the timer from 0 at each cut)
     nx = {"group": "NX", "fair": 90_000, "blend": 80_000}
     assert store_fair(nx) == 90_000 and store_floor(nx) == 90_000 and store_floor(dict(nx, floor=73_000)) == 73_000
     assert store_floor(dict(nx, floor=None)) is None and store_floor({"group": "Scroll", "fair": 5, "floor": 4}) is None
-    assert all(could_list_at(500_000, store_price(list_price(500_000, n))) for n in range(40)) and not could_list_at(500_000, 529_999)
-    assert not could_list_at(500_000, 486_999) and not could_list_at(500_000, 349_999) and could_list_at(500_000, store_price(list_price(500_000, 90))) and not could_list_at(None, 5) and not could_list_at(5, None)
+    assert all(could_list_at(250_000, store_price(list_price(250_000, n))) for n in range(40)) and not could_list_at(250_000, 264_999)
+    assert not could_list_at(250_000, 243_499) and not could_list_at(250_000, 174_999) and could_list_at(250_000, store_price(list_price(250_000, 90))) and not could_list_at(None, 5) and not could_list_at(5, None)
     assert could_list_at(90_000, 72_999, 73_000) and not could_list_at(90_000, store_price(70_000), 73_000)
     # the chance: N x fair / (N x fair + the bar), N the sales N + the quotes N / 20: a half at the bar's mesos a day
     assert abs(chance(1, 20, CHANCE_BAR / 2) - 0.5) < 1e-12 and abs(chance(3, 0, 1_000_000) - 3e6 / (3e6 + CHANCE_BAR)) < 1e-12
     assert chance(0, 0, 1_000_000) == 0.0 and chance(3, 0, 0) == 0.0 and chance(3, 0, None) == 0.0
-    assert chance(8.5, 0, 6_540_000) > 0.99 and 0.45 < chance(5, 0, 88_000) < 0.5   # (a 6.5M piece at N 8.5; an 88k one at N 5: 0.47)
+    assert chance(8.5, 0, 6_540_000) > 0.99 and 0.6 < chance(5, 0, 88_000) < 0.65   # (a 6.5M piece at N 8.5; an 88k one at N 5: 0.64)
     assert KINDS["Use"]["premium"] == F.PREMIUM["stackable"] and KINDS["Equipment"]["premium"] == F.PREMIUM["equipment"]
     # step 4: the lower of cap x list price and the minimum profit's price; equipment x its chance
     assert bid("Scroll", 1_000_000) == 800_000 and bid("NX", 100_000) == 80_000 and bid("Equipment", 1_000_000, 0.5) == 400_000
@@ -554,7 +572,7 @@ def self_check():
     assert abs(bid("NX", 100_000, new=0.64) - 0.8 * 64_000) < 1e-6 and "cut 36%" in why_not("NX", 100_000, 60_000, new=0.64)
     assert first_seen_new(None, 0) is None and first_seen_new(5, 0) is None and first_seen_new(4 * 86_400_000, 0) == 4 * 86_400_000
     # step 5
-    assert over_line(880, 1_000) and not over_line(875, 1_000) and not over_line(880, None)
+    assert over_line(905, 1_000) and not over_line(900, 1_000) and not over_line(905, None)
     # the hold list: 0.97 x the blend, all 3 (the ring 1112223, the scepter 1702048, the Work Gloves copy 1082000:
     # OWNER_DECISIONS 306), nothing else
     ring = {"fair": 10_000_000, "blend": 11_000_000, "group": "NX", "n_sales": 0, "first_seen_ms": None}

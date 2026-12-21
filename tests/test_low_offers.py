@@ -34,12 +34,12 @@ checks.append(("an item nobody offers: nothing in any window", s.lows("6", T), {
 checks.append(("the order's own seller never counts (by account number)", s.lows("5", T, seller_id=2)["30"], [1200.0, 1]))
 checks.append(("... or by name when the order has no number", s.lows("5", T, seller="c")["30"], [1000.0, 1]))
 checks.append(("shop reads held for the last 30 minutes", s.scans_30(T), 2))
-checks.append(("the buy line: over 0.875 x the lowest of the 60 minutes (700) is refused", L.over_line(613, s.lows("5", T)), True))
-checks.append(("... exactly 12.5% under is bought", L.over_line(612.5, s.lows("5", T)), False))
+checks.append(("the buy line: over 0.90 x the lowest of the 60 minutes (700) is refused (OWNER_DECISIONS 308; 0.875 before)", L.over_line(631, s.lows("5", T)), True))
+checks.append(("... exactly 10% under is bought", L.over_line(630, s.lows("5", T)), False))
 checks.append(("... the 60 minutes' lowest, not the 30's (1,000): 800 refused", L.over_line(800, s.lows("5", T)), True))
 checks.append(("... nothing to compare against: bought as now", L.over_line(10 ** 9, s.lows("6", T)), False))
-checks.append(("the line and its window are pricing's: 0.875 x the lowest other offer of the 60 minutes (low_of)",
-               (pricing.BUY_LINE, L.LINE_WINDOW, L.low_of(s.lows("5", T)), L.low_of(s.lows("6", T))), (0.875, "60", 700.0, None)))
+checks.append(("the line and its window are pricing's: 0.90 x the lowest other offer of the 60 minutes (low_of)",
+               (pricing.BUY_LINE, L.LINE_WINDOW, L.low_of(s.lows("5", T)), L.low_of(s.lows("6", T))), (0.90, "60", 700.0, None)))
 checks.append(("the snapshot for the history: every key with an offer in the hour",
                s.snapshot(T), {"5": ((1000.0, 2), (700.0, 4))}))
 
@@ -141,7 +141,11 @@ def crash(line=None):
 
 
 checks.append(("the crash night's Steely orders, as read: at 12.5% only the 14.5M and then the 14.0M are bought, as the replay had it",
-               (crash(), crash(0.875)), ([14499999, 13999999], [14499999, 13999999])))
+               crash(0.875), [14499999, 13999999]))
+# (at 10%, the line since OWNER_DECISIONS 308: the five 16,999,999 orders and the 15.0M one get through too; the night's
+#  other rules, the fair and the chance, aren't in this replay)
+checks.append(("... at 10% (the line as it stands) the 17.0M ones and the 15.0M too",
+               crash(), [16999999] * 5 + [14499999, 13999999, 15000000]))
 
 # the credible low (owner, 2026-12-10: the fair is the lower of the formula's and it): each other seller's cheapest offer
 # of the hour, not read sold since, over our buy limit, the cheapest with another within 10% over it

@@ -50,8 +50,8 @@ check("the table's new-item cut, by kind (a, h1, b, h2, k); stars and bullets ha
       {"NX": (0.20, 2, 0.16, 16, None), "Scroll": (0.56, 3, 0.13, None, 2), "Use": (0.03, 12, 0.22, 16, None),
        "Etc": (0.17, 5, 0.10, 120, 2), "Stars": None, "Equipment": (0.51, 1.75, 0.11, None, 8)})
 check("the numbers every kind shares: the fee 3%, the offers of the last 60 minutes, the credible low's band 15%, the "
-      "list cut 2.5% to 5% under, the buy line 12.5% under the lowest other offer",
-      (P.FEE, P.OFFERS_MIN, P.CL_BAND, P.LIST_UNDER, P.LIST_MOST_UNDER, P.BUY_LINE), (0.03, 60, 0.15, 0.975, 0.95, 0.875))
+      "list cut 2.5% to 5% under, the buy line 10% under the lowest other offer (OWNER_DECISIONS 308; 12.5% before)",
+      (P.FEE, P.OFFERS_MIN, P.CL_BAND, P.LIST_UNDER, P.LIST_MOST_UNDER, P.BUY_LINE), (0.03, 60, 0.15, 0.975, 0.95, 0.90))
 check("a new item's cut ends 5 days after its first sale; an item first seen in our data's first 3 days is not new",
       (P.NEW_CUT_END_H, P.NEW_DATA_DAYS), (120.0, 3))
 check("equipment's sales needed are identical copies' sales, the equipment table's IDENT_MIN: 3",
@@ -333,9 +333,9 @@ check("... first seen while our data was starting (2 days in, or exactly 3): tra
 check("... no first sight, or no data start: not new", (P.first_seen_new(None, D0), P.first_seen_new(NOW, None)), (None, None))
 
 # ---------------------------------------------------------------------------------------------------------------------
-# STEP 5, THE BUY LINE: never over 0.875 x the lowest other offer of the last 60 minutes
-check("over_line: 880 is over the line of an offer at 1,000 (875); 875 is at it, not over; no offer known: never refused",
-      (P.over_line(880, 1_000), P.over_line(875, 1_000), P.over_line(880, None), P.over_line(880, 0)), (True, False, False, False))
+# STEP 5, THE BUY LINE: never over 0.90 x the lowest other offer of the last 60 minutes (OWNER_DECISIONS 308; 0.875 before)
+check("over_line: 905 is over the line of an offer at 1,000 (900); 900 is at it, not over; no offer known: never refused",
+      (P.over_line(905, 1_000), P.over_line(900, 1_000), P.over_line(905, None), P.over_line(905, 0)), (True, False, False, False))
 
 # ---------------------------------------------------------------------------------------------------------------------
 # THE BUY DECISION for an item, on its feed row: units(row, the offer's quantity, the price each) -> (units, why, numbers)
@@ -450,14 +450,14 @@ B3 = 0.80 * 1_000_000 * C3
 check(f"an equipment copy with 3 identical sales at 1,000,000: list fair 1,000,000, chance 3M / (3M + {P.CHANCE_BAR:,}), bid "
       f"0.80 x 1,000,000 x {C3:.4f} = {B3:,.0f}", (round(p["sell"]), p["sell"] == p["fair"], r2(p["chance"]), r2(p["bid"])),
       (1_000_000, True, r2(C3), r2(B3)))
-p2 = EF.decide(tab, 1, STATS, 1, "c", None)[2]   # (OWNER_DECISIONS 302: bought at 2/3 of the whole bid with 2)
+p2 = EF.decide(tab, 1, STATS, 1, "c", None)[2]   # (OWNER_DECISIONS 308: bought at 3/4 of the whole bid with 2; 2/3 by 302)
 B2 = 0.80 * 1_000_000 * (2e6 / (2e6 + P.CHANCE_BAR))
-check("... 2 identical sales by others (the third the offering seller's own): 2/3 of the bid on their N of 2 (OWNER_DECISIONS 302)",
+check("... 2 identical sales by others (the third the offering seller's own): 3/4 of the bid on their N of 2 (OWNER_DECISIONS 308)",
       (EF.price(three, "c", None)["n"], r2(p2["bid_full"]), r2(p2["bid_now"]), EF.decide(tab, 1, STATS, math.floor(p2["bid_now"]), "c", None)[:2]),
-      (2, r2(B2), r2(B2 * 2 / 3), (True, "the equipment rule buys it")))
-check("... a mesos over its 2/3 not, in words",
+      (2, r2(B2), r2(B2 * 3 / 4), (True, "the equipment rule buys it")))
+check("... a mesos over its 3/4 not, in words",
       EF.decide(tab, 1, STATS, math.floor(p2["bid_now"]) + 1, "c", None)[1].split(" (sales")[0],
-      f"over 2/3 of the bid with 2 identical sales: {p2['bid_now']:,.0f} (the whole bid {p2['bid_full']:,.0f} from 3)")
+      f"over 3/4 of the bid with 2 identical sales: {p2['bid_now']:,.0f} (the whole bid {p2['bid_full']:,.0f} from 3)")
 check("... none by others: never", EF.decide({"items": {"1": {KEY: {"s": three["s"][:1], "a": []}}}}, 1, STATS, 1, "a", None)[:2],
       (False, "no identical sale by other sellers"))
 check("... at its bid a buy, a mesos over not, in why_not's words with the copy's N",
@@ -489,9 +489,9 @@ check(f"... a cheap copy (list 110,000): what leaves 80,000 decides, 0.97 x 109,
 exact = {"s": [[139_999, "a", "01", 0], [139_999, "b", "02", 0], [139_999, "c", "03", 0]], "a": [], "ns": 3.0, "nt": 0}
 p = EF.price(exact, "x", None, now_ms=0)
 check("... 3 identical sales at 139,999: the list fair 139,999 to the mesos, rounded 139,999 (not a step down, "
-      "138,999), the bid 0.80 x 139,999 x the chance 419,997 / 919,997 = 51,129.87 (under what leaves 80,000, 0.97 x "
-      "139,999 - 80,000 = 55,799.03; the chance's bar 500,000 since 2026-12-18, OWNER_DECISIONS 293)",
-      (p["sell"], P.store_price(p["sell"]), r2(p["bid"])), (139_999, 139_999, 51_129.87))
+      "138,999), the bid what leaves 80,000, 0.97 x 139,999 - 80,000 = 55,799.03 (under 0.80 x 139,999 x the chance "
+      "419,997 / 669,997 = 70,208.27; the chance's bar 250,000 since 2026-12-21, OWNER_DECISIONS 308)",
+      (p["sell"], P.store_price(p["sell"]), r2(p["bid"])), (139_999, 139_999, 55_799.03))
 p = EF.price(dict(exact, q=220_000, nq=30.0, nqt=0, cl=160_000, a=[[139_999, "y", "91"]]), "x", None, now_ms=0)
 check("... a copy listed exactly at the fair is not an offer over it: no blend (the credible low 160,000 and the quotes "
       "are over it), the list fair stays 139,999", p["sell"], 139_999)
@@ -518,7 +518,7 @@ check(f"... a copy at {OVER:,} is over that line and under the formula's fair: a
 
 check("describe(): the rule in one line names each kind's cap and minimum profit, the fee, the buy line and its 60 minutes",
       [w for w in ("NX 0.8", "Stars 0.8", "Equipment 0.8", "NX 10,000", "Scroll 20,000", "Use 20,000", "Etc 20,000",
-                   "Stars 80,000", "Equipment 80,000", "3% fee", "0.875 x the lowest other offer of the last 60 minutes")
+                   "Stars 80,000", "Equipment 80,000", "3% fee", "0.9 x the lowest other offer of the last 60 minutes")
        if w not in P.describe()], [])
 
 bad = 0

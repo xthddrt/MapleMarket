@@ -178,7 +178,7 @@ function recompute() {
     r.bid = bidOf(r.fair, r.chance, r.cut ?? 1);
     r.profit = (1 - RULE.fee) * storePrice(r.fair) - r.price;
     r.pick = r.src === "sales" && r.n >= RULE.least && r.price <= r.bid * Math.min(1, r.n / RULE.sales) ? 1 : 0;   // (only a
-    //  fair from identical sales: 1/3 or 2/3 of the bid with 1 or 2)
+    //  fair from identical sales: 1/2 or 3/4 of the bid with 1 or 2, OWNER_DECISIONS 308)
   }
   const pct = x => `${+(100 * x).toFixed(2)}%`;
   $("t-sales").textContent = RULE.sales; $("t-least").textContent = RULE.least; $("t-cap").textContent = pct(RULE.cap); $("t-fee").textContent = pct(RULE.fee);

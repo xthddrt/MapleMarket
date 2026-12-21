@@ -77,8 +77,8 @@ low_of = pricing.low_of   # (the lowest other offer of the last pricing.OFFERS_M
 
 
 def over_line(price, lows):
-    """True when the buy line refuses this price each (pricing.over_line: 12.5% under the lowest other offer of the last
-    hour; owner, 2026-12-10, OWNER_DECISIONS 176). lows: Store.lows' answer. No such offer: False (bought as now; owner,
+    """True when the buy line refuses this price each (pricing.over_line: BUY_LINE, 10% under the lowest other offer of the
+    last hour since OWNER_DECISIONS 308, 12.5% from 2026-12-10, 176). lows: Store.lows' answer. No such offer: False (bought as now; owner,
     2026-12-09: "buy now, when nothing to compare against"). No floor: an order the line refuses keeps its offer in the
     low, so asks falling in steps under 12.5% walk it down for the hour (owner, 2026-12-10: "no i like this")."""
     return pricing.over_line(price, low_of(lows))
@@ -247,6 +247,7 @@ if __name__ == "__main__":
                                      {"item_id": 5, "price": 100, "bundle_size": 1, "sold": 1}])
     assert s.lows("5", T) == {"30": [1000.0, 2], "60": [900.0, 3]}, s.lows("5", T)
     assert s.lows("5", T, seller_id=2)["30"] == [1200.0, 1]
-    # (the line on the 60 minutes, 900 the lowest of them (A's, 40 minutes old): 0.875 x 900 = 787.5 the most it buys at)
-    assert over_line(788, s.lows("5", T)) and not over_line(787.5, s.lows("5", T)) and not over_line(9e9, s.lows("6", T))
+    # (the line on the 60 minutes, 900 the lowest of them (A's, 40 minutes old): BUY_LINE x 900 the most it buys at)
+    top = pricing.BUY_LINE * 900
+    assert over_line(top + 0.5, s.lows("5", T)) and not over_line(top, s.lows("5", T)) and not over_line(9e9, s.lows("6", T))
     print("ok")

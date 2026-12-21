@@ -71,12 +71,13 @@ def feed_row(r, now_ms, credible, cheapest):
 def _level(k, list_price, chance, new, fair, bid, low, blend=None, share=1.0, n=None):
     """The level of a bid (pricing.bid's) beside the buy line on low, the lowest other offer of the hour (None: none; the
     line refuses only while its switch is on: LINE_ON). blend: THE fair of then, kept beside it for the charts' fair line.
-    share: pricing.sales_share of n sales, the part of the bid paid (an equipment copy of 1 or 2 identical sales: 1/3, 2/3;
-    OWNER_DECISIONS 302), its why "cap 1/3" and so on; the buy line after it, as the server judges an order."""
+    share: pricing.sales_share of n sales, the part of the bid paid (an equipment copy of 1 or 2 identical sales: 1/2, 3/4
+    since OWNER_DECISIONS 308, 1/3, 2/3 before), its why "cap 1/2" and so on (the share; the pages read the sales count from
+    it); the buy line after it, as the server judges an order."""
     on = (P.bid_on(list_price, fair) or 0.0) * new
     why = "cap" if P.KINDS[k]["cap"] * on * chance <= bid + 1e-6 and bid > 0 else "profit"
     if share < 1:
-        bid, why = bid * share, f"{why} {n}/{P.KINDS[k]['sales']}"
+        bid, why = bid * share, f"{why} {P.share_label(share)}"
     if LINE_ON and low and bid > P.BUY_LINE * low:
         bid, why = P.BUY_LINE * low, "line"
     return {"pay": bid, "why": why, "on": on, "chance": chance, "fair": blend}
@@ -445,11 +446,11 @@ def self_check():
     assert all(len(p) == 6 for p in pts) and then(pts, 5.5)[5] == 1_000_000, pts   # (each point's fair: the blend of then)
     n = sum(0.5 ** (i / 24) for i in range(6))
     assert abs(then(pts, 5.5)[1] - K["cap"] * 1e6 * n * 1e6 / (n * 1e6 + P.CHANCE_BAR)) < 2, pts
-    # another seller's lone offer at 760,000: the buy line, 665,000, for the hour (under the cap on the cut list price,
-    # 697,591 at the bar of 500,000: OWNER_DECISIONS 293); then the level is back
-    reads = [(at(6), 2, "read", 5, "c", [li(760_000)])]
+    # another seller's lone offer at 800,000: the buy line, 0.90 x it = 720,000, for the hour (under the cap on the cut list
+    # price at the bar of 250,000: OWNER_DECISIONS 308); then the level is back
+    reads = [(at(6), 2, "read", 5, "c", [li(800_000)])]
     whole, end = replay(Item(info), ev + reads, at(9))
-    assert [then(whole, h)[2] for h in (5.9, 6.2, 6.9, 7.2)] == ["cap", "line", "line", "cap"] and then(whole, 6.2)[1] == 665_000, whole
+    assert [then(whole, h)[2] for h in (5.9, 6.2, 6.9, 7.2)] == ["cap", "line", "line", "cap"] and then(whole, 6.2)[1] == round(P.BUY_LINE * 800_000), whole
     # in two goes: the same line
     m = Item(info)
     some, stop = replay(m, ev[:5], at(4.7))
@@ -464,28 +465,28 @@ def self_check():
     for i in range(3):
         g.sale(at(i), 1_000_000.0 + i, "b", None, "1|2|3")
     assert g.n == 1 and abs(g.ns - 1) < 1e-9 and g.s[0][1] == 1_000_002
-    # a copy: three identical sales; the level equip_feed.decide_key's. From SHARE_FROM 1/3 and 2/3 of the bid with 1 and 2
-    # (OWNER_DECISIONS 302); before it nothing under 3, the fair drawn all the same
+    # a copy: three identical sales; the level equip_feed.decide_key's. From SHARE_FROM part of the bid with 1 and 2
+    # (pricing.sales_share: 1/2 and 3/4 since OWNER_DECISIONS 308, 1/3 and 2/3 by 302 before); before it nothing under 3
     ck = EF.key_of({"WATK": 7}, 0)
     m = Copy({"item_id": 1, "group": "Equipment", "fair_kind": "Equipment"}, ck)
     pts, _ = replay(m, [(at(i), 0, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(3)], at(2.5))
-    assert [then(pts, h)[2] for h in (0.5, 1.5, 2.5)] == ["cap 1/3", "cap 2/3", "cap"], pts
-    assert abs(then(pts, 0.5)[1] - m.level(at(2.5))["pay"] / 3) > 0 and all(p[5] for p in pts), pts
+    assert [then(pts, h)[2] for h in (0.5, 1.5, 2.5)] == ["cap 1/2", "cap 3/4", "cap"], pts
+    assert abs(then(pts, 0.5)[1] - m.level(at(2.5))["pay"] / 2) > 0 and all(p[5] for p in pts), pts
     tab, pay = {"items": {"1": {ck: m.group(at(2.5))}}}, m.level(at(2.5))["pay"]
     assert EF.decide_key(tab, 1, ck, pay - 1, None, None, at(2.5))[0] and not EF.decide_key(tab, 1, ck, pay + 1, None, None, at(2.5))[0]
-    for h in (0.5, 1.5):   # (the level is what the scraper and the server buy at: 1/3, 2/3 of the whole bid)
+    for h in (0.5, 1.5):   # (the level is what the scraper and the server buy at: 1/2, 3/4 of the whole bid)
         m1 = Copy({"item_id": 1, "group": "Equipment", "fair_kind": "Equipment"}, ck)
         replay(m1, [(at(i), 0, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(int(h) + 1)], at(h))
         t1, v = {"items": {"1": {ck: m1.group(at(h))}}}, m1.level(at(h))
         ok, _, q = EF.decide_key(t1, 1, ck, v["pay"] - 1, None, None, at(h))
-        assert ok and abs(v["pay"] - q["bid_now"]) < 1e-6 and q["share"] == (int(h) + 1) / 3
+        assert ok and abs(v["pay"] - q["bid_now"]) < 1e-6 and q["share"] == P.sales_share("Equipment", int(h) + 1)
         assert not EF.decide_key(t1, 1, ck, v["pay"] + 1, None, None, at(h))[0]
     b = SHARE_FROM - 3 * HOUR   # (the same three sales before the rule: no level under 3, the fair from the first)
     m0 = Copy({"item_id": 1, "group": "Equipment", "fair_kind": "Equipment"}, ck)
     old, _ = replay(m0, [(b + i * HOUR, 0, "sale", 2_000_000.0, f"s{i}", f"{i:010d}") for i in range(2)], SHARE_FROM + HOUR)
     on = lambda u: [p for p in old if p[0] <= u][-1]   # noqa: E731
     assert on(b + 90 * MIN)[1:3] == [0, "sales"] and on(b + 90 * MIN)[5] == 2_000_000 and on(SHARE_FROM - 1)[2] == "sales", old
-    assert on(SHARE_FROM)[0] == SHARE_FROM and on(SHARE_FROM)[2] == "cap 2/3", old   # (at its very start, quiet as it is)
+    assert on(SHARE_FROM)[0] == SHARE_FROM and on(SHARE_FROM)[2] == "cap 3/4", old   # (at its very start, quiet as it is)
     # a held item (the owner's hold list): the line the formula's, as any item's (owner, 2026-12-21); what we really pay,
     # held_level: its share of the blend alone, no buy line
     row = {"item_id": 1702048, "group": "NX", "fair": 20e6, "blend": 25e6, "n_sales": 50, "chance": 0.9}
