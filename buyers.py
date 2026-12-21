@@ -1061,6 +1061,8 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
         except ValueError:
             lows = None
         refused = isinstance(lows, dict) and ((lows.get("over") and lows.get("on")) or lows.get("cut"))
+        if refused and why == "sold before we read it":
+            continue   # (no real offer to refuse: owner, 2026-12-21, "it should never show trades that was not a real quote")
         if not refused and skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial,
                                             "seller": seller}):
             continue   # (one the buy rule as it stands wouldn't take: rule_skips; one refused then: the Refused table's)

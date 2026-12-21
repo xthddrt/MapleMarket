@@ -411,8 +411,9 @@ buyers.no_orders(old, [no(t2, True, "sold before we read it", item_id=16, lows=L
                        no(t2, True, "sold before we read it", item_id=16, lows=L2),
                        no(t2, True, "sold before we read it", item_id=17, seller="Over", price=330, lows=L2)], lambda i: "etc")
 un = {r["item_id"]: r for r in buyers.edge_view(old, db, 24, lambda i: "etc", now=nowt)["unordered"]}
-checks.append(("no orders: the low line's numbers at the first sending kept and shown; none before them",
-               {i: un[i]["lows"] for i in (12, 16, 17)}, {12: None, 16: L1, 17: L2}))
+checks.append(("no orders: the low line's numbers at the first sending kept and shown; none before them; one sold before "
+               "we read it that the line refuses not shown (no real offer: owner, 2026-12-21)",
+               ({i: un[i]["lows"] for i in (12, 16)}, 17 in un), ({12: None, 16: L1}, False)))
 
 # items the buyer never buys (owner, 2026-12-09, AP Reset Scroll: "why are we even buy triggering it"): an NX item
 # untradable after a trade by the server's labels or by the scraper's reason, left out as they come and when shown
