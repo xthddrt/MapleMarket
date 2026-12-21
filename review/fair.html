@@ -131,7 +131,6 @@ const legend = () => `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
       <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair${S.meta.fair_model ? " " + esc(S.meta.fair_model) : ""} ±1σ</span>
       ${PAY_LEGEND}
-      ${OURS_LEGEND}
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
     </div>`;
 // ?embed#key=: one item's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner,

@@ -494,6 +494,17 @@ checks.append(("...a state with none doubled: nothing changed; the read with no 
                (clean[0], 12)))
 checks.append(("...done once: the next run does nothing of it", (twice[2], len(twice[3])), (twice[1], 1)))
 
+# our own store's sales marked "o" in the Fair tab's rows, its hover "Our sale" (owner, 2026-12-21: "when hovered it will say
+# our buys. or our sales"); "a" (quantity assumed) as before
+dbo = make_db(os.path.join(TMP, "o.db"))
+sale(dbo, 1, 4000000, 100, seller="x1")
+sale(dbo, 2, 4000000, 101, seller=OURS)
+sale(dbo, 3, 4000000, 102, seller=OURS.lower())
+SF.run(dbo, SF.open_state(os.path.join(TMP, "os")), os.path.join(TMP, "oo"), log=lambda m: None)
+_rows = [r for x in open(os.path.join(TMP, "oo", "fair_web", "hist", "4000000.jsonl")) for r in json.loads(x).get("s", ())]
+checks.append(("the Fair tab's sale rows: our own store's marked o (its seller's name in any case), the rest not",
+               [(r[3], r[9]) for r in _rows], [(100, ""), (101, "o"), (102, "o")]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

@@ -93,7 +93,6 @@ const payAt = (d, t) => { const a = d.pay; if (!a || !a.length || t < a[0][0]) r
 const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">loading…</span></div>`;
 const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay now: loading…</span>`;   // (an embed's one line)
 const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay (no line: no buy)</span>`;
-const OURS_LEGEND = `<span><svg viewBox="0 0 22 12"><path d="M11 1.5 L16.5 10.5 L5.5 10.5 Z" fill="var(--buy)"/></svg>our buy (never a sale: not in the fair)</span>`;
 const askPay = key => {
   const had = PAYS[key];
   if (had && Date.now() - had.asked < PAY_EVERY) return Promise.resolve(had);
@@ -201,7 +200,8 @@ function drawChart(d) {
   // our buy level: each point holds until the next; the one before the chart's start carries into it
   const pay = (d.pay || []).map((p, i, a) => [Math.max(p[0], x0), p[1], i + 1 < a.length ? a[i + 1][0] : p[0]]).filter(p => p[2] >= x0 && p[0] <= x1);
   // our own buys (/api/buy-level "ours": [t, price each, units, order]): never a sale and not in the fair (owner, 2026-12-10),
-  // drawn as their own mark so every trade of the item is on the chart (owner, 2026-12-21: "Keep out, show marked"). The
+  // drawn so every trade of the item is on the chart, as a sale's red dot whose hover says "Our buy" (owner, 2026-12-21:
+  // "Keep out, show marked", then "just make it red dots. same color but when hovered it will say our buys"). The
   // scale takes those within half to twice the fair then; the rest (a typo we bought: the 2,350,999 scepter) pinned at the edge
   const mine = (d.ours || []).filter(b => inX(b[0])), nearFair = b => { const f = fairOf(b[0]); return !f || (b[1] >= f / 2 && b[1] <= 2 * f); };
   const ours = [...pay.map(p => p[1]).filter(v => v > 0), ...d.buys.filter(b => inX(b.t)).map(b => av(b.price, b.cf)), ...d.fills.filter(f => inX(f.t)).map(f => av(f.ask, f.cf)),
@@ -265,15 +265,15 @@ function drawChart(d) {
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
   svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f" || k === "pf";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
-      html: `<span class="h">Sale: ${each(pe)} × ${fmt(n)}, seen ${when(t)}</span>${edgeText(fv, pe, n, mu, mg, t >= w0)}`});
+      html: `<span class="h">${fl.includes("o") || k === "ours" ? "Our sale" : "Sale"}: ${each(pe)} × ${fmt(n)}, seen ${when(t)}</span>${edgeText(fv, pe, n, mu, mg, t >= w0)}`});
     if (side(v)) return pin(x, v, "var(--sale)");
     return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="0.9"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
       ; }).join("");   // (no sale is crossed out: every one counts, owner 2026-10-17)
   svg += mine.map(([t, pe, n, oid]) => { const x = X(t), y = Y(pe);
-    marks.push({x, y, r: 6, html: `<b>Our buy</b> ${each(pe)} × ${fmt(n)}<br><span class="h">never a sale: not in the fair · order ${esc(String(oid))}<br>${when(t)}</span>`});
-    if (side(pe)) return pin(x, pe, "var(--buy)");
-    return `<path d="M${f1(x)} ${f1(y - 6)} L${f1(x + 5.5)} ${f1(y + 4)} L${f1(x - 5.5)} ${f1(y + 4)} Z" fill="var(--buy)" stroke="var(--panel)" stroke-width="1.2"/>`; }).join("");
+    marks.push({x, y, r: 4, html: `<span class="h">Our buy: ${each(pe)} × ${fmt(n)}, ${when(t)}</span>`});
+    if (side(pe)) return pin(x, pe, "var(--sale)");
+    return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" fill="var(--sale)" stroke="var(--panel)" stroke-width="1"/>`; }).join("");
   // (our asks per lot are not drawn (owner, 2026-10-11: they covered everything; the ask follows fair, the blue
   // line); the trades table below the chart lists them)
   // our fills: teal diamonds
