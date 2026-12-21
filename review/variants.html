@@ -96,6 +96,9 @@ const used = (n, h) => n == null ? (h == null ? "–" : `? <span class="muted">h
 const COLS = [   // [key, label, cell, class, first-click direction]
   ["name", "Item", r => esc(r.name), "wrap", 1],
   ["cls", "Class", r => r.cls ? esc(r.cls) : "–", "wrap", 1],   // (who can wear it, "All": Beginner too; owner, 2026-12-15: "a column which is by class")
+  // (the level it needs to be worn, game_items' req_level; 0: none; owner, 2026-12-21: "add one more column for all items
+  //  which is the level required")
+  ["lvl", "Level req.", r => r.lvl == null ? "–" : fmt(r.lvl), "num", 1],
   ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
   ["left", "Slots left", r => fmt(r.left), "num", -1],
   ["fair", "Fair", r => each(r.fair), "num", -1],

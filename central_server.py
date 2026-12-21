@@ -5569,18 +5569,21 @@ class Handler(review_server.Handler):
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
 _VARIANTS = {"mtime": None, "body": None, "quotes": {}, "life": {}, "lock": threading.Lock()}   # "quotes": key -> (its quote median, N and time, how many were kept then)
-_ITEM_NAMES = {"names": None, "jobs": None, "at": 0.0}
+_ITEM_NAMES = {"names": None, "jobs": None, "levels": None, "at": 0.0}
 
 
 def _item_names():
-    """{item_id: name} from game_items, read again every 10 min (with _ITEM_NAMES["jobs"]: {item_id: req_job})."""
+    """{item_id: name} from game_items, read again every 10 min (with _ITEM_NAMES["jobs"]: {item_id: req_job}, and
+    ["levels"]: {item_id: req_level}, the Variants tab's level column; a table without it: none)."""
     if _ITEM_NAMES["names"] is None or time.time() - _ITEM_NAMES["at"] > 600:
         db = _central_ro()
         try:
-            rows = db.execute("SELECT item_id, name, req_job FROM game_items").fetchall()
+            lv = "req_level" if any(c[1] == "req_level" for c in db.execute("PRAGMA table_info(game_items)")) else "NULL"
+            rows = db.execute(f"SELECT item_id, name, req_job, {lv} FROM game_items").fetchall()
         finally:
             db.close()
-        _ITEM_NAMES.update(names={i: n for i, n, _ in rows}, jobs={i: j for i, _, j in rows}, at=time.time())
+        _ITEM_NAMES.update(names={i: n for i, n, _, _ in rows}, jobs={i: j for i, _, j, _ in rows},
+                           levels={i: v for i, _, _, v in rows if v is not None}, at=time.time())
     return _ITEM_NAMES["names"]
 
 
@@ -5597,7 +5600,7 @@ def variants_list():
             buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
             rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
                                   buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid), iid, vk),
-                                  jobs=_ITEM_NAMES["jobs"], life=_lifetime())
+                                  jobs=_ITEM_NAMES["jobs"], life=_lifetime(), levels=_ITEM_NAMES["levels"])
             cols = list(rows[0]) if rows else []
             body = {"generated_ms": int(made * 1000), "cols": cols, "rows": [list(r.values()) for r in rows]}
             _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=made)

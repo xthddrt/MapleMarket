@@ -417,6 +417,15 @@ d = json.loads(cs.gzip.decompress(cs.variants_list()))
 checks.append(("the Variants list as it is sent", (d["generated_ms"], [dict(zip(d["cols"], r))["key"] for r in d["rows"]], cs.variants_list() is cs.variants_list()), (1000, [key], True)))
 r = dict(zip(d["cols"], d["rows"][0]))
 checks.append(("... its class and every sale's mesos (3 sold at 3m; the packed ones and the newest)", (r["cls"], r["m_all"], cs._lifetime()[key]), ("Warrior", 9_000_000, 9_000_000)))
+# the level it needs (owner, 2026-12-21: "add one more column for all items which is the level required"): game_items'
+# req_level; a table without the column: none
+db.execute("ALTER TABLE game_items ADD COLUMN req_level INTEGER")
+db.execute("UPDATE game_items SET req_level = 35 WHERE item_id = ?", (SWORD,))
+db.commit()
+cs._ITEM_NAMES["names"], cs._EQUIP_TABLE["mtime"] = None, 2.0
+d2 = json.loads(cs.gzip.decompress(cs.variants_list()))
+checks.append(("... and the level it needs to be worn (game_items' req_level; none without the column)", (r["lvl"], dict(zip(d2["cols"], d2["rows"][0]))["lvl"]), (None, 35)))
+cs._EQUIP_TABLE["mtime"] = 1.0
 
 # ---------- a copy of 1 identical sale since the rule (OWNER_DECISIONS 302) ----------
 C = A.replace('"value": 20', '"value": 22')

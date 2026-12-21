@@ -54,7 +54,7 @@ def q_used(g, kept=None):
     return (min(kept, most) if kept is not None else None), half
 
 
-def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None):
+def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None, levels=None):
     """Every variant of the buyers' table (equip_feed.json: the ones with a sale): [{key, item, name, variant, left,
     fair (what we'd list a copy at now), sales, last_sale, last_price, q_med (quote median), low (its cheapest live
     offer), s_n, s_med, q_n (the fair's sales N, sales median and quotes N, its own group's: equip_feed.price's, as the
@@ -65,7 +65,9 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
     we'd pay for a copy and "pay_why" what sets it (owner, 2026-12-15); None: both None. m7: the mesos of its sales in
     the last 7 days (owner, 2026-12-15: "total mesos 7 days"), from the table's newest 60 ("s0" + "s"); m7_more: all 60
     inside the 7 days, so it's at least that (the refresh keeps no more of an equipment group's). cls: classes() of
-    jobs {item id: req_job}; m_all: life[key] (level_store.lifetime), every sale's mesos; None without them."""
+    jobs {item id: req_job}; m_all: life[key] (level_store.lifetime), every sale's mesos; None without them. lvl: the level
+    the item needs to be worn, levels {item id: req_level} (game_items'; 0: none; None: not known; owner, 2026-12-21: "on
+    variants tab, I want to add one more column for all items which is the level required")."""
     rows, since = [], (time.time() * 1000 if now_ms is None else now_ms) - 7 * 864e5
     for iid, groups in ((table or {}).get("items") or {}).items():
         for vk, g in groups.items():
@@ -77,7 +79,8 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
             lv = level(int(iid), vk, own) if level else None
             kept_s = (g.get("s0") or []) + s
             in7 = [r[0] for r in kept_s if len(r) > 3 and r[3] and r[3] >= since]
-            rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "cls": classes((jobs or {}).get(int(iid))), "variant": label(vk),
+            rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "cls": classes((jobs or {}).get(int(iid))),
+                         "lvl": (levels or {}).get(int(iid)), "variant": label(vk),
                          "left": json.loads(vk)[1], "fair": round(p["blend"]) if p and p.get("blend") else None,
                          "sales": len(s), "m7": sum(in7), "m7_more": len(in7) >= F.keep(F.SALES) or None,
                          "m_all": round(life.get(key, 0)) if life is not None else None,
@@ -227,9 +230,10 @@ def selfcheck():
     assert r["m7"] == 5000, r   # (by then the older one is 8.1 days back, the newer 6.9)
     (r,) = index(tab, {}, kept={'1002128|[[["INT", 3]], 7]': 7})
     assert r["q_used"] == 7, r
-    assert r["cls"] is None and r["m_all"] is None, r
-    (r,) = index(tab, {}, jobs={1002128: 9}, life={'1002128|[[["INT", 3]], 7]': 21000.4})
-    assert r["cls"] == "Warrior, Thief" and r["m_all"] == 21000, r
+    assert r["cls"] is None and r["m_all"] is None and r["lvl"] is None, r
+    (r,) = index(tab, {}, jobs={1002128: 9}, life={'1002128|[[["INT", 3]], 7]': 21000.4}, levels={1002128: 35})
+    assert r["cls"] == "Warrior, Thief" and r["m_all"] == 21000 and r["lvl"] == 35, r
+    assert index(tab, {}, levels={1002128: 0})[0]["lvl"] == 0   # (0: no level needed, not "not known")
     assert classes(0) == "All" and classes(2) == "Magician" and classes(None) is None
     assert q_used({"q": 1, "nq": 100.0}) == (None, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 50)
     assert q_used({"q": 1, "nq": 100.0}, 120) == (120, 12.5) and q_used({"q": 1, "nq": 5.0}, 400) == (300, 3)
