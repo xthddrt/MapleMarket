@@ -83,17 +83,18 @@ def _level(k, list_price, chance, new, fair, bid, low, blend=None, share=1.0, n=
 
 
 def held_level(item_id, blend):
-    """A held item's level (the owner's hold list, trade_items.held_key): pricing.held_bid, its share of the blend alone, in
-    place of the usual rule: no cap, minimum profit, chance, sales count or buy line (OWNER_DECISIONS 291 to 303; as
-    pricing.units and equip_feed.decide_key judge it). why "held", on: the blend."""
+    """What we really pay for a held item (the owner's hold list, trade_items.held_key): pricing.held_bid, its share of the
+    blend alone: no cap, minimum profit, chance, sales count or buy line (OWNER_DECISIONS 291 to 306; as pricing.units and
+    equip_feed.decide_key judge it). why "held", on: the blend. Not the line's (item_level, copy_level: the formula's for
+    every item, the 3 held too; owner, 2026-12-21): the pages' note beside it (central_server.held_now)."""
     return {"pay": P.held_bid(blend, item_id), "why": "held", "on": blend, "chance": None, "fair": blend}
 
 
 def item_level(row, low=None, at_ms=None):
     """The most we'd pay for one of an item (not equipment), from its feed row after step 2 (feed_row) and the lowest other
-    offer of the last pricing.OFFERS_MIN minutes: pricing.units' answer, over every price at once (a held one: held_level)."""
-    if row.get("item_id") is not None and trade_items.held_key(row["item_id"]):
-        return held_level(row["item_id"], P.row_blend(row))
+    offer of the last pricing.OFFERS_MIN minutes: pricing.units' answer, over every price at once. A held one's too, by the
+    formula as any item's, never held_level (owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized
+    logic we have for all items. which is the formula. so even the held items list will show that line")."""
     p = P.row_price(row, low, at_ms)
     if row.get("n_sales") is not None and row["n_sales"] < P.KINDS[p["kind"]]["sales"]:
         return {"pay": 0.0, "why": "sales", "on": None, "chance": p["chance"]}
@@ -115,13 +116,11 @@ def copy_sales_min(at_ms=None):
 def copy_level(p, low=None, at_ms=None, first_seen_ms=None, item_id=None, key=None):
     """The most we'd pay for an equipment copy of equip_feed.price's numbers p (None: no identical sale by another seller;
     or fewer than copy_sales_min of then: pay 0, "sales", its fair kept): equip_feed.decide_key's answer, over every price
-    at once; 1/3 or 2/3 of the bid with 1 or 2 identical sales (OWNER_DECISIONS 302). item_id, key: the copy's (a held one,
-    trade_items.held_key: held_level on its blend)."""
+    at once; 1/3 or 2/3 of the bid with 1 or 2 identical sales (OWNER_DECISIONS 302). item_id, key: the copy's (a held one
+    too by the formula, as item_level; owner, 2026-12-21)."""
     at = time.time() * 1000 if at_ms is None else at_ms
     if p is None or p["n"] < copy_sales_min(at):
         return {"pay": 0.0, "why": "sales", "on": None, "chance": None, "fair": p and p.get("blend")}
-    if item_id is not None and trade_items.held_key(item_id, key):
-        return held_level(item_id, p.get("blend"))
     p = EF.bid_now(dict(p), first_seen_ms, low, at)
     return _level(EF.K, p["list"], p["chance"], p["new"], p["fair_formula"], p["bid_full"], low, p.get("blend"), p["share"], p["n"])
 
@@ -487,13 +486,17 @@ def self_check():
     on = lambda u: [p for p in old if p[0] <= u][-1]   # noqa: E731
     assert on(b + 90 * MIN)[1:3] == [0, "sales"] and on(b + 90 * MIN)[5] == 2_000_000 and on(SHARE_FROM - 1)[2] == "sales", old
     assert on(SHARE_FROM)[0] == SHARE_FROM and on(SHARE_FROM)[2] == "cap 2/3", old   # (at its very start, quiet as it is)
-    # a held item (the owner's hold list): its share of the blend alone, no buy line (the ring and the scepter 0.90, the Work
-    # Gloves copy 0.97: OWNER_DECISIONS 303)
-    hv = item_level({"item_id": 1702048, "group": "NX", "fair": 20e6, "blend": 25e6, "n_sales": 0}, low=1e6)
-    assert hv["why"] == "held" and abs(hv["pay"] - 0.90 * 25e6) < 1e-6 and hv["fair"] == 25e6
+    # a held item (the owner's hold list): the line the formula's, as any item's (owner, 2026-12-21); what we really pay,
+    # held_level: its share of the blend alone, no buy line
+    row = {"item_id": 1702048, "group": "NX", "fair": 20e6, "blend": 25e6, "n_sales": 50, "chance": 0.9}
+    hv, ov = item_level(row, low=30e6, at_ms=b), item_level(dict(row, item_id=1702049), low=30e6, at_ms=b)
+    assert hv["why"] != "held" and (hv["pay"], hv["why"]) == (ov["pay"], ov["why"]), (hv, ov)
+    assert held_level(1702048, 25e6)["why"] == "held" and abs(held_level(1702048, 25e6)["pay"] - P.held_share(1702048) * 25e6) < 1e-6
     wg = next(iter(trade_items.HOLD_COPIES[1082000]))
-    gv = copy_level({"n": 12, "blend": 44e6}, 1e6, None, None, 1082000, wg)
-    assert gv["why"] == "held" and abs(gv["pay"] - 0.97 * 44e6) < 1e-6 and copy_level({"n": 0}, None, None, None, 1082000, wg)["why"] == "sales"
+    gp = EF.price({"s": [[44_000_000 + 10_000 * i, f"s{i}", f"{i:010d}", b - i * HOUR] for i in range(6)], "a": [], "w": []}, None, None, b)
+    gv, go = copy_level(gp, None, b, None, 1082000, wg), copy_level(gp, None, b, None, 1082000, "[[], 0]")
+    assert gv["why"] != "held" and (gv["pay"], gv["why"]) == (go["pay"], go["why"]), (gv, go)
+    assert copy_level({"n": 0}, None, None, None, 1082000, wg)["why"] == "sales"
     assert copy_level(None)["why"] == "sales" and rule_of("Equipment")["least_from"] == SHARE_FROM and rule_of("NX")["least_from"] is None
     # the one-off glove (fair_formula.SALES_HALF_FIXED): a new line and one saved before it (level_store pickles them)
     # both take its half-life; another copy doesn't

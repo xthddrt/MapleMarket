@@ -54,6 +54,12 @@ LATE = 1797427260000
 # variants now that we are trading them if they even have 1 sale identical"). THIN_S: the seconds of it an update, the
 # rest at the next (the next update doesn't wait on this one)
 THIN_S = 300
+# Once (meta "held"): the lines of the owner's 3 held items (trade_items.held_key: the ring, the scepter, the Work Gloves copy),
+# drawn by their hold rule (buy_level.held_level, why "held") from 2026-12-19 12:09 UTC on, worked out again from their first
+# "held" point by the formula, as any item's line: the line is the formula's for every item, the held ones too (owner,
+# 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we have for all items. which is the formula.
+# so even the held items list will show that line", then "so redraw the lines for the 3 held items"). The points before
+# stay (the formula's already)
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = ("pricing.py", "equip_feed.py", "fair_formula.py", "low_offers.py", "trade_items.py", "buy_level.py")
 SCHEMA = """CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -611,6 +617,40 @@ def late(db, s, ops, items, rest, log=print):
     log(f"our ledgers' old sales at their own time: {n:,} lines of {k:,} items worked out again in {time.time() - t0:.0f} s")
 
 
+def held(db, s, ops, items, rest, log=print):
+    """The held items' lines again from their first "held" point on (meta "held": the items still to do, so a stop goes on
+    where it was)."""
+    todo = meta(s, "held")
+    if todo is None:
+        todo = sorted({i for k, i in s.execute("SELECT key, item FROM at WHERE key != ?", (FLOOR,)) if trade_items.held_key(i, k)})
+        set_meta(s, "held", todo)
+    if not todo:
+        return
+    t0, n, k, floor = time.time(), 0, len(todo), floor_of(db, s, ops, items, int(time.time() * 1000))
+    while todo:
+        t1, iid = time.time(), todo.pop()
+        s.execute("BEGIN IMMEDIATE")
+        try:
+            was = s.execute("SELECT * FROM at WHERE item = ? AND key != ?", (iid, FLOOR)).fetchall()
+            keep = {}
+            for r in was:
+                pts = points(s, r[0]) if trade_items.held_key(iid, r[0]) else None
+                first = next((p[0] for p in pts or () if p[2] == "held"), None)
+                if first is not None:
+                    keep[r[0]] = ([p for p in pts if p[0] < first], first - 1)
+            s.executemany("DELETE FROM at WHERE key = ?", [(key,) for key in keep])
+            n += make_item(db, s, ops, items, iid, int(time.time() * 1000), floor, keep=keep) if keep else 0
+            s.executemany("INSERT OR IGNORE INTO at VALUES (?, ?, ?, ?, ?, ?, ?)", was)   # (one not made again: as it was)
+            set_meta(s, "held", todo)
+            s.execute("COMMIT")
+        except Exception as e:   # noqa: BLE001  (one item's: its lines stay as they were)
+            s.execute("ROLLBACK")
+            set_meta(s, "held", todo)
+            log(f"{iid}: held lines not worked out again: {type(e).__name__}: {e}")
+        time.sleep(rest * (time.time() - t1))
+    log(f"the held items' lines by the formula: {n:,} lines of {k:,} items worked out again in {time.time() - t0:.0f} s")
+
+
 def thin(db, s, ops, items, rest, log=print, most=THIN_S):
     """THIN's lines, an item at a time (meta "thin": those still to do, so a stop goes on where it was), for at most `most`
     seconds an update."""
@@ -647,7 +687,7 @@ def make(db, s, ops, items, rest, log=print):
         ids = {i for (i,) in s.execute("SELECT DISTINCT item FROM sa")} | {int(i) for (i,) in db.execute("SELECT DISTINCT item_id FROM sales WHERE id > ?", (meta(s, "sa", 0),)) if i}
         size = dict(s.execute("SELECT item, SUM(LENGTH(b)) FROM li GROUP BY item"))
         todo = sorted((i for i in ids if not (items.get(i) or {"never": True})["never"]), key=lambda i: size.get(i, 0))
-        for k, v in (("b_li", li), ("b_sa", sa), ("b_od", last_order(ops)), ("b_ref", sale_ref(db, sa)), ("todo_all", len(todo)), ("todo", todo), ("late", []), ("thin", [])):
+        for k, v in (("b_li", li), ("b_sa", sa), ("b_od", last_order(ops)), ("b_ref", sale_ref(db, sa)), ("todo_all", len(todo)), ("todo", todo), ("late", []), ("thin", []), ("held", [])):
             set_meta(s, k, v)
         log(f"{len(todo):,} items to work out from their first sale")
     floor, n, t0 = floor_of(db, s, ops, items, int(time.time() * 1000)) if todo else None, 0, time.time()
@@ -729,6 +769,7 @@ def update(db, s, st, ops, rows, rest=0.0, log=print, again=False):
     if meta(s, "todo") is None or meta(s, "todo"):
         fill(db, s, rest, log)
         make(db, s, ops, items, rest, log)
+    held(db, s, ops, items, rest, log)   # (before the lines go on: as one made whole, then gone on with by the rules of now)
     other = not was or was[-1][1] != rules
     s.execute("BEGIN IMMEDIATE")
     try:

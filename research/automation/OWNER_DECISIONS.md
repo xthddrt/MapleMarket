@@ -3434,3 +3434,17 @@ this file behind the live code); each cites the commit that carries the owner's 
 306. **All 3 held items at 0.97 x the smoothed blend (2026-12-21, HOME-1-NA).** Owner, minutes after 305: "ok actually lets
      make it .97x for all 3 held items for now. push and deploy". pricing.HOLD_BID 0.97 (the scepter), HOLD_BIDS[1112223]
      0.97 (the ring); the Work Gloves copy was 0.97 already. The bid line from the next refresh on; the past not redrawn.
+
+307. **The green "We'd pay" line is the formula's for every item, the 3 held ones too; their 0.97 rule in words beside it
+     (2026-12-21, HOME-2-NA).** Owner, asked why the held Work Gloves copy's line wasn't smoothed (the line was 0.97 x the
+     replay's blend, which isn't smoothed, decision 303's note): "my standing rule is all visualization should fully and
+     accurately reflect live processes ... lets just keep the buy trigger line to be the generalized logic we have for all
+     items. which is the formula. so even the held items list will show that line", then, shown the choice, "The formula,
+     as any item" (not 0.97 x the smoothed blend) and "No, formula only" (the NPC trigger stays off the line), then "so
+     redraw the lines for the 3 held items. and republish the website". Replaces 303's line part: buy_level.item_level
+     and copy_level never go by held_level; the line, We'd pay now and the lists' column show the formula's bid as if the
+     item weren't held. What we really pay for a held item (pricing.held_bid, unchanged: 306's 0.97 x the smoothed blend)
+     comes in /api/buy-level's "held" (central_server.held_now) and the pages say it beside the line ("held item: we
+     really pay ..."). The 3 lines redrawn once, by the owner's word: level_store.held, from their first "held" point
+     (2026-12-19 12:09 UTC) on by the formula, the points before staying (meta "held"); every other line as drawn. The
+     buy itself is unchanged. tests/test_buy_level.py, tests/test_hold_list_buy.py, buy_level.py self-check.

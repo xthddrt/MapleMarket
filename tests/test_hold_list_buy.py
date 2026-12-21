@@ -90,15 +90,23 @@ checks.append(("... the held ring at 0.97 x the blend a buy here too, the scepte
 checks.append(("hold list: the 2 NX and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
                (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
                ([1112223, 1702048], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048])))
-# the bid line (buy_level: the Fair and Variants tabs' green line and We'd pay now) as the rule judges them: the held
-# share of the blend, no cap or buy line (OWNER_DECISIONS 303)
+# the bid line (buy_level: the Fair and Variants tabs' green line and We'd pay now): the formula's for every item, the held
+# ones too, as if they weren't held (owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we
+# have for all items. which is the formula. so even the held items list will show that line"); what we really pay for them,
+# the held share of the blend, beside it as a note (central_server.held_now)
 import buy_level  # noqa: E402
 lv = {i: buy_level.item_level(rows[i], 1_000_000.0) for i in (RING, SCEPTER)}
+plain = {i: buy_level.item_level(dict(rows[i], item_id=OTHER), 1_000_000.0) for i in (RING, SCEPTER)}
 cv = cs.buy_level_now(EQ, KEQ.split("|", 1)[1])
-checks.append(("the bid line: the ring and the scepter at 0.97 x their blend, the held copy at 0.97 x its own; the other copy the usual rule",
-               ([lv[i]["why"] for i in (RING, SCEPTER)], [round(lv[i]["pay"]) for i in (RING, SCEPTER)], cv["why"], round(cv["pay"]) == round(0.97 * bl),
-                cs.buy_level_now(EQ, KOTHER.split("|", 1)[1])["why"] != "held"),
-               (["held", "held"], [round(0.97 * P.row_blend(rows[RING])), round(0.97 * P.row_blend(rows[SCEPTER]))], "held", True, True)))
+checks.append(("the bid line: the ring, the scepter and the held copy by the formula, as any item (never \"held\")",
+               ([lv[i]["why"] == "held" for i in (RING, SCEPTER)], [(round(lv[i]["pay"]), lv[i]["why"]) for i in (RING, SCEPTER)],
+                cv["why"] == "held"),
+               ([False, False], [(round(plain[i]["pay"]), plain[i]["why"]) for i in (RING, SCEPTER)], False)))
+checks.append(("...what we really pay beside it: 0.97 x the blend, the held copy 0.97 x its own; none for another item or copy",
+               (cs.held_now(RING), cs.held_now(SCEPTER), cs.held_now(EQ, KEQ.split("|", 1)[1])[0] == round(0.97 * bl),
+                cs.held_now(OTHER), cs.held_now(EQ, KOTHER.split("|", 1)[1])),
+               ([round(0.97 * P.row_blend(rows[RING])), round(P.row_blend(rows[RING]))],
+                [round(0.97 * P.row_blend(rows[SCEPTER])), round(P.row_blend(rows[SCEPTER]))], True, None, None)))
 
 bad = 0
 for name, got, want in checks:

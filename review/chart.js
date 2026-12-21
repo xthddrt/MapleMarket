@@ -104,7 +104,8 @@ function takePay(d, got) {   // the answer into the chart's data; false: none
   if (!got || got.error) return false;
   d.pay = got.pts.filter(p => p[0] < got.live[0][0]).concat(got.live);   // (since it was asked: each live level)
   d.payNow = got.live[got.live.length - 1]; d.payRule = got.rule; d.payLabel = got.label; d.payNote = got.note;
-  d.ours = got.ours || [];   // (our own buys: drawChart's own mark)
+  d.ours = got.ours || [];   // (our own buys: drawChart's red dots, "Our buy")
+  d.payHeld = got.held || null;   // (a held item's real bid [pay, blend]: the line is the formula's, this a note beside it)
   return true;
 }
 // The level of the item shown (d: S.item) once its chart is drawn, and kept up; redraw: () => the chart drawn again
@@ -131,11 +132,15 @@ async function loadPay(d, key, pay, redraw) {
   };
   payTimer = setTimeout(tick, PAY_EVERY);
 }
+// (the 3 held items: the line and this tile the formula's, as any item's; what we really pay for them, the held share of the
+//  blend, said beside it; owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we have for
+//  all items. which is the formula. so even the held items list will show that line")
+const heldNote = d => d.payHeld ? `held item: we really pay ${each(d.payHeld[0])} (${fmt(100 * d.payHeld[0] / d.payHeld[1])}% of the fair ${each(d.payHeld[1])}), not this line` : "";
 function payTile(d) {
   const p = d.payNow, el = $("#paytile");
-  if (el && el.dataset.line) el.innerHTML = `· we'd pay now <b style="color:var(--ink)">${p[1] > 0 ? each(p[1]) : "no buy"}</b> (${payWhy(p, d.payRule)})`;
+  if (el && el.dataset.line) el.innerHTML = `· we'd pay now <b style="color:var(--ink)">${p[1] > 0 ? each(p[1]) : "no buy"}</b> (${payWhy(p, d.payRule)})${d.payHeld ? ` · ${heldNote(d)}` : ""}`;
   else if (el) el.innerHTML = `<b>We'd pay now</b><span>${p[1] > 0 ? each(p[1]) : "no buy"}</span>
-    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br><span title="${esc(d.payLabel)}">for its most-sold copy (${esc(d.payLabel.split(", ").pop())})</span>` : ""}${d.payNote ? `<br>${esc(d.payNote)}` : ""}</div>`;
+    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br><span title="${esc(d.payLabel)}">for its most-sold copy (${esc(d.payLabel.split(", ").pop())})</span>` : ""}${d.payNote ? `<br>${esc(d.payNote)}` : ""}${d.payHeld ? `<br>${heldNote(d)}` : ""}</div>`;
 }
 
 // ---------- the chart: inline SVG, redrawn on resize ----------

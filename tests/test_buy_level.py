@@ -275,6 +275,35 @@ for x in ("sales", "listings", "scans"):
     db.execute(f"DELETE FROM {x} WHERE {'id' if x == 'scans' else 'scan_id'} > ?", (LAST,))
 db.commit()
 
+
+# the owner's held items: their line the formula's, as any item's (owner, 2026-12-21: "lets just keep the buy trigger line to
+# be the generalized logic we have for all items"); one drawn by the hold rule before (buy_level.held_level, why "held"):
+# worked out again by the formula from its first "held" point on, the points before it staying, once (level_store.held)
+rules0, formula = level_store.rules_now, buy_level.item_level
+W, Wp = (level_store.open_store(os.path.join(TMP, x)) for x in ("held.db", "held_plain.db"))
+refreshed(W, 2)
+trade_items.HOLD_IDS[SCROLL] = NAME[SCROLL]
+buy_level.item_level = lambda row, low=None, at_ms=None: (buy_level.held_level(row["item_id"], pricing.row_blend(row))   # noqa: E731
+                                                          if trade_items.held_key(row.get("item_id")) else formula(row, low, at_ms))
+level_store.rules_now = lambda: "held then"
+refreshed(W, 1)
+bent = level_store.points(W, str(SCROLL))
+buy_level.item_level, level_store.rules_now = formula, rules0
+checks.append(("a held item's line as the hold rule drew it (the case to put right)", any(p[2] == "held" for p in bent), True))
+first = next(p[0] for p in bent if p[2] == "held")
+W.execute("DELETE FROM meta WHERE k = 'held'")
+log = refreshed(W, 0.9)
+got = level_store.points(W, str(SCROLL))
+refreshed(Wp, 0.9)
+checks.append(("... worked out again by the formula from its first held point on, the points before as drawn, once",
+               ([p for p in got if p[2] == "held"], [p for p in got if p[0] < first] == [p for p in bent if p[0] < first],
+                any("1 lines of 1 items" in x for x in log), level_store.meta(W, "held"), len(refreshed(W, 0.8)) < 3),
+               ([], True, True, [], True)))
+checks.append(("... from there on the same line as one the formula drew all along",
+               (same(level_store.points(Wp, str(SCROLL)), got, (NOW - first) / H), level(got, 0.9)[1:3] == level(level_store.points(Wp, str(SCROLL)), 0.9)[1:3]),
+               ([], True)))
+trade_items.HOLD_IDS.pop(SCROLL)
+
 # something we stop buying: no line from there on
 old, trade_items.buy_ids = trade_items.buy_ids, lambda d: {CHEAP}
 level_store.rules_now = lambda: "none of it"

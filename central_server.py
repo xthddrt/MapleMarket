@@ -5712,6 +5712,22 @@ def buy_level_now(iid, ck=None):
     return buy_level.item_level(row, low_offers.low_of(LOWS.lows(str(iid), now)), now)
 
 
+def held_now(iid, ck=None):
+    """What we really pay now for one of a held item (the owner's hold list, trade_items.held_key), [pay, blend], or None: not
+    held, or no blend yet. The pages' note beside the green line, which is the formula's for every item, the 3 held too
+    (buy_level.item_level, copy_level; owner, 2026-12-21: "even the held items list will show that line")."""
+    if not trade_items.held_key(iid, ck):
+        return None
+    if ck is not None:
+        g = (((_equip_table() or {}).get("items") or {}).get(str(iid)) or {}).get(ck)
+        p = g and equip_feed.price(g, None, None, int(time.time() * 1000))
+        blend = p and p.get("blend")
+    else:
+        blend = pricing.row_blend(_feed_load()["rows"].get(iid) or {})
+    v = buy_level.held_level(iid, blend) if blend else None
+    return [round(v["pay"]), round(v["on"])] if v and v["pay"] > 0 else None
+
+
 def _level_row(v):
     """A level as the pages read it, as a point of the history without its time: [pay, why, on, chance]."""
     return [round(v["pay"]), v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3)]
@@ -5789,7 +5805,7 @@ def buy_level_api(query):
         note = None if pts or not note else f"history on its way: {note}"
     return {"key": key, "ck": ck, "label": variants.label(ck) + f", {json.loads(ck)[1]} slots left" if ck and "|" not in key else None,
             "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or {})), "pts": pts or [], "until": until, "now": now, "note": note,
-            "ours": our_buys(iid, key if "|" in key else None)}
+            "ours": our_buys(iid, key if "|" in key else None), "held": held_now(iid, ck)}
 
 
 def our_buys(iid, low_key=None):
