@@ -190,6 +190,21 @@ _h2 = buyers.holdings(dict(_inv2, items=json.dumps([
 checks.append(("holdings: the held copy's paid is its own buy's (41,999,999); the other copy's its own (2,000, the newest "
                "unsold: the 1,399 one sold)",
                sorted((bool(r.get("held")), r["paid"]) for r in _h2["items"]), [(False, 2000), (True, 41999999)]))
+# a held copy bought since the stock record (owner, 2026-12-21: "why is fair for work gloves 22mil": Illusionists' second
+# copy, bought at 08:13 after its 02:36 record, was valued at the plain Work Gloves' 43,339, the row at their average): at
+# the fair its PC sent for the held copy; none sent: its order's copy now, else its buy's fair; never the plain item's
+_wg = {"where": "storage", "item_id": 1082000, "name": "Work Gloves", "units": 1, "held": True, "fair": 44443820}
+_wgb = lambda h, oid, fair: {"at": iso(T0 - h * H), "item_id": 1082000, "name": "Work Gloves", "units": 1,   # noqa: E731
+                             "price_each": 40999999, "fair": fair, "order_id": oid, "held": True}
+_wgrep = {"buys": [_wgb(100, 1, 44000000), _wgb(1, 2, 44388000)], "sales": []}
+_eqg = lambda i: "equipment"   # noqa: E731
+_wrow = lambda h: next((r["units"], r["fair"], r["worth"]) for r in h["items"] if r.get("held"))   # noqa: E731
+checks.append(("holdings: a held copy bought since the record at the held copy's fair, never the plain item's (43,339)", [
+    _wrow(buyers.holdings({"taken_at": iso(T0 - 2 * H), "items": json.dumps([_wg])}, _wgrep, lambda i: 43339, now, _eqg)),
+    _wrow(buyers.holdings({"taken_at": iso(T0 - 2 * H), "items": json.dumps([dict(_wg, fair=None)])}, _wgrep,
+                          lambda i: 43339, now, _eqg, copy_fair=lambda o: {2: 45000000}.get(o))),
+    _wrow(buyers.holdings({"taken_at": iso(T0 - 2 * H), "items": json.dumps([])}, _wgrep, lambda i: 43339, now, _eqg))],
+    [(2, 44443820, 88887640), (2, 44500000, 89000000), (1, 44388000, 44388000)]))
 _f, _ = buyers.lots_of([x for x in _b if not buyers.copy_held(x)], _reps["Brahma"][2]["sales"])
 checks.append(("flips: the other copy's sale never matched to the held buy", [x["paid"] for x in _f], [1399.0]))
 _db = sqlite3.connect(":memory:")

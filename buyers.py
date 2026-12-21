@@ -749,6 +749,23 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None):
         r["lots"] = [[n, x[2], iso(x[0]), None if listed_since is None else round(x[4] / 3600, 1)] for n, x in kept]
         if hsent:   # (their PC's fair for the units it sent one with, the item's for the rest; never listed)
             f = fair_of(r["item_id"])
+            rest = r["units"] - hsent[0]
+            if rest > 0 and r["item_id"] not in trade_items.HOLD_IDS:
+                # (a held equipment copy bought since the stock record, which no PC has sent a fair with yet: at the held
+                #  copy's fair, never the item's: the plain item's ~43k had Illusionists' two Work Gloves at 22.2M each
+                #  (owner, 2026-12-21: "why is fair for work gloves 22mil"). The one copy on the list (HOLD_COPIES): the
+                #  fair its PC sent for the others, else its own order's copy now (copy_fair), else its buy's)
+                each = hsent[1] / hsent[0] if hsent[0] else None
+                newest, left_new = [], rest
+                for n, x in reversed(kept):
+                    take = min(n, left_new)
+                    if take:
+                        newest.append((take, x))
+                        left_new -= take
+                vals = [(n, each or (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3] or f)
+                        for n, x in newest] + ([(left_new, each or f)] if left_new else [])
+                if all(v for _, v in vals):
+                    hsent = [hsent[0] + rest, hsent[1] + sum(n * v for n, v in vals)]
             worth = round(hsent[1] + (r["units"] - hsent[0]) * (f or 0)) if hsent[1] or f else None
             r.update(fair=worth / r["units"] if worth else None, worth=worth, fair_of="held", listed_h=None,
                      listed_partial=False, short=trade_items.HOLD_SHORT.get(r["item_id"]))
