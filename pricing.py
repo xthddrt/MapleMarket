@@ -555,12 +555,12 @@ def self_check():
     assert first_seen_new(None, 0) is None and first_seen_new(5, 0) is None and first_seen_new(4 * 86_400_000, 0) == 4 * 86_400_000
     # step 5
     assert over_line(880, 1_000) and not over_line(875, 1_000) and not over_line(880, None)
-    # the hold list: 0.90 x the blend (the ring, 1112223, and the scepter, 1702048: OWNER_DECISIONS 303), 0.97 x the Work
-    # Gloves copy (1082000), nothing else
+    # the hold list: 0.97 x the blend, all 3 (the ring 1112223, the scepter 1702048, the Work Gloves copy 1082000:
+    # OWNER_DECISIONS 306), nothing else
     ring = {"fair": 10_000_000, "blend": 11_000_000, "group": "NX", "n_sales": 0, "first_seen_ms": None}
-    assert units(ring, 1, 9_900_000, item_id=1112223)[:2] == (1, None) and units(ring, 1, 9_900_001, item_id=1112223)[0] == 0
-    assert units(ring, 1, 9_900_000, item_id=1702048)[:2] == (1, None) and units(ring, 1, 9_900_001, item_id=1702048)[0] == 0
-    assert [held_share(i) for i in (1112223, 1702048, 1082000)] == [0.90, 0.90, 0.97]
+    assert units(ring, 1, 10_670_000, item_id=1112223)[:2] == (1, None) and units(ring, 1, 10_670_001, item_id=1112223)[0] == 0
+    assert units(ring, 1, 10_670_000, item_id=1702048)[:2] == (1, None) and units(ring, 1, 10_670_001, item_id=1702048)[0] == 0
+    assert [held_share(i) for i in (1112223, 1702048, 1082000)] == [0.97, 0.97, 0.97]
     assert units(dict(ring, blend=None), 1, 9_000_000, item_id=1112223)[0] == 1   # (no blend in the row: its fair)
     assert units(ring, 1, 9_500_000)[0] == 0   # (the usual rule: under 5 sales known, never at 0.95 x the blend)
     # a feed row: the whole offer of a stackable, one of a piece, none under the sales needed or over the bid
