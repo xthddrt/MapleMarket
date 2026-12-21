@@ -41,6 +41,8 @@ if [ -n "$(unit claude-session.service FragmentPath)" ]; then
     if ! on claude-session.service || [ -z "$p" ]; then no "Claude without the app ($n-NA) doesn't run"
     elif grep -q '"bridgeSessionId"' "$HOME/.claude/sessions/$p.json"; then ok "Claude without the app ($n-NA) runs, reachable"
     else no "Claude without the app ($n-NA) runs, but nobody can reach it: its Remote Control isn't connected"; fi
+elif [ "$(systemctl --user is-enabled claude-remote-control.service 2>/dev/null)" = disabled ]; then
+    info "Claude without the app is switched off here (the app's session is this PC's -NA; HOME-1, owner 2026-12-21)"
 elif [ -n "$(unit claude-remote-control.service FragmentPath)" ]; then
     if on claude-remote-control.service; then ok "Claude without the app runs (reachable or not: ListAgents on another PC)"; else no "Claude without the app doesn't run"; fi
     unit claude-remote-control.service ExecStart | grep -q net_wait.sh || no "its unit is an old one, without the wait for the network: copy it again (linux/AFTER_REBOOT.md)"
