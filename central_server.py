@@ -3894,8 +3894,10 @@ def _pcs_make():
             if at >= week and machine not in PCS_RETIRED:
                 name = PC_NAMES.get(machine, machine)
                 rot = rotation_shift(machine, now)
+                # (a PC on the Minis' 16 h shifts that isn't a Mini, WORK, in their bands too: owner, 2026-12-20)
+                mini = mini_of(name) or next((pc for pc, ms in MINI_ROTATIONS.items() if machine in ms), None)
                 pcs[machine] = {"machine": machine, "name": name, "log_at": at, "room_at": None, "set": scraper_set(machine),
-                                "mini": mini_of(name), "slot": mini_slot(machine) if mini_of(name) else None,
+                                "mini": mini, "slot": mini_slot(machine) if mini else None,
                                 "rotation": rot and {"on": rot["on"], "until": rot["until"].strftime(_TS), "slot": rot["slot"]}}
         accounts = pc_accounts(db)
         for p in pcs.values():
