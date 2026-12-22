@@ -3088,7 +3088,9 @@ VPN_PLAN_LINES = 10   # lines a plan has: the PCs tab counts its connected tunne
 # accounts. one has 15 limit and one has 10 limit ... sallyliu is 15 limit and richardzhangg is 10 limit. i will increase
 # the 10 limit to 15 soon"). Fingerprints by that night's connected counts, 7 and 10 as the owner said; the PCs tab's own
 # name or limit for a plan (POST /api/vpn/plan_name) wins over these.
-VPN_PLAN_DEFAULTS = {"0326ac65": ("sallyliu", 15), "1f0ba701": ("richardzhangg", 10)}
+# 2026-12-22: the owner's new account, 15 connections ("unnamed plan · 3faab233 also this VPN has 15 limit not 10. and is
+# physics11rz"), the richardzhangg tunnels moved to it that day.
+VPN_PLAN_DEFAULTS = {"0326ac65": ("sallyliu", 15), "1f0ba701": ("richardzhangg", 10), "3faab233": ("physics11rz", 15)}
 # Who gets the connections ("the 25 limit is split between the 20 running mini-pc waylands and 5 for the two home scrapers.
 # the work pc will run without vpn ip address for now. or we can test to keep it on the 15 one so that is just
 # oversubscribed by 1"): each kind of PC's share of the connected tunnels, by its PCs-tab name (vpn_group)
