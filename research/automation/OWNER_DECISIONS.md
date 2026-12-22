@@ -3471,3 +3471,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      (central_server.held_now) is the new one. Where: the server's order check at the deploy (push_server.py,
      setup_refresh_server.py); a trader judges by its own copy until its next start (an order it places at 0.95-0.97 x the
      blend meanwhile is refused by the server). tests/test_hold_list_buy.py, pricing self-check.
+
+310. **VPN exits in Canada or the US, on every PC (2026-12-22, owner in Mini-10-NA's chat: "right now its Canada only but I
+     want it to be all Canada or USA VPNs are allowed")**: linux/vpn_netns.sh VPN_COUNTRIES "CA" -> "CA US" (Canada only
+     since 2026-12-02). A connect with no country now tries the US places of FAST_PLACES too (Oregon first among them); a
+     display's own countries (`countries N ...`) and BLOCKED_EXITS stay as they are. Where: each PC's checkout, at its next
+     pull; a tunnel already up in Canada stays up. tests/test_vpn_countries.py, tests/test_vpn_blocked.py.

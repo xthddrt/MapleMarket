@@ -11,7 +11,7 @@
 #   sudo linux/vpn_netns.sh logout N            disconnect it and remove its sign-in (then `auth N`: another account)
 #   sudo linux/vpn_netns.sh connect N [CC [city]] connect it (residential; no CC: where its newest exit IP was); prefers an exit IP this tunnel's sandbox ran under before
 #                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up);
-#                                               only in VPN_COUNTRIES (below: Canada only since 2026-12-02)
+#                                               only in VPN_COUNTRIES (below: Canada or the US since 2026-12-22)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up in one of VPN_COUNTRIES (linux/sandbox.sh); notes its exit IP in the history
 #   sudo linux/vpn_netns.sh allowed N CC [IP]   exit 0 only when country CC is one of VPN_COUNTRIES and IP isn't in BLOCKED_EXITS (linux/sandbox.sh, on the live exit)
@@ -165,8 +165,9 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # were banned 11-30 to 12-02: "lets only use vpn from Canada, nothing from USA going forward until i change it"). Every
 # connect leaves other countries out: the display's own last cities, FAST_PLACES, and a country given by hand (refused).
 # A tunnel up in another country fails `check` and is connected again (linux/sandbox.sh), and linux/sandbox.sh starts
-# no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
-VPN_COUNTRIES="CA"
+# no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29). Canada or the US again since
+# 2026-12-22 (owner: "right now its Canada only but I want it to be all Canada or USA VPNs are allowed")
+VPN_COUNTRIES="CA US"
 # One display's own countries in place of VPN_COUNTRIES: $CONF/countries, set by `countries N CC [CC ...]`, cleared by
 # `countries N -` (owner, 2026-12-20, Mini-2 :11 before its Nexon sign-up: "can you choose another ip address this time a usa
 # one and restart the wayland. i want to try to sign up again"). It stays with the display, not its sign-in (take).
@@ -383,7 +384,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # tunnels had come out on the same Calgary address): one another mm* tunnel has, connect again.
          # Fast first (owner, 2026-11-29: "the vpn doesn't have to be just canada, anything canada or usa is fine ... all i
          # care about is just fast. and you try to keep [each account] in the same city or same two three cities if
-         # possible"; since 2026-12-02 only VPN_COUNTRIES, Canada): no country given (a reconnect from linux/sandbox.sh, or `connect N`), the places tried in order are
+         # possible"; since 2026-12-02 only VPN_COUNTRIES: Canada, and the US too since 2026-12-22): no country given (a reconnect from linux/sandbox.sh, or `connect N`), the places tried in order are
          # this display's own last PLACES_OWN cities (newest first: the account stays where it was), then FAST_PLACES; a
          # country given: that place only. A place's exit is kept when unique, reaching out and fast enough: a new IP at
          # GAME_MS_MAX or under, an IP this display had before at any speed the game answers (GAME_MS_KNOWN: a new sign-in costs more).
