@@ -95,6 +95,7 @@ const n1 = v => v == null ? "–" : v.toLocaleString(undefined, {maximumFraction
 const used = (n, h) => n == null ? (h == null ? "–" : `? <span class="muted">half ${n1(h)}</span>`) : h == null ? fmt(n) : `${fmt(n)} <span class="muted">half ${n1(h)}</span>`;
 const COLS = [   // [key, label, cell, class, first-click direction]
   ["name", "Item", r => esc(r.name), "wrap", 1],
+  ["slot", "Equip slot", r => r.slot ? esc(r.slot) : "–", "", 1],   // (chart.js slotOf; owner, 2026-12-22)
   ["cls", "Class", r => r.cls ? esc(r.cls) : "–", "wrap", 1],   // (who can wear it, "All": Beginner too; owner, 2026-12-15: "a column which is by class")
   // (the level it needs to be worn, game_items' req_level; 0: none; owner, 2026-12-21: "add one more column for all items
   //  which is the level required")
@@ -132,6 +133,7 @@ function addStats(r) {   // (its key: item id | [[[stat, value], ...], slots lef
   try { r.stats = JSON.parse(r.key.slice(r.key.indexOf("|") + 1))[0] || []; } catch (e) {}
   r.stats.forEach(([n, v]) => r["st_" + n] = v);
 }
+const addSlot = r => { r.slot = slotOf(r.item); };
 const LEGEND = `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
@@ -160,7 +162,7 @@ async function embed() {
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
-  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]]))); S.items.forEach(addStats); }
+  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]]))); S.items.forEach(addStats); S.items.forEach(addSlot); }
   catch (e) {
     $("#main").innerHTML = `<div class="card"><p class="flag">Couldn't load the variants: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
     return;

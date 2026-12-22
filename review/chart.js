@@ -13,6 +13,13 @@ const pad2 = n => String(n).padStart(2, "0");
 const hm = t => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const when = t => t == null ? "–" : new Date(t).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
 const KIND = {s: "sold", p: "partial", f: "sold on first sight", pf: "partly sold on first sight"};
+// The equipment slot an item is worn in, NX included (owner, 2026-12-22: "add another column which is the equipment slot the
+// item is for. so say weapon, or cape ... and if its none, just have -"): from its id, as the game numbers its equipment, in
+// the game's own words (build_game_items.EQUIP_TYPES; every weapon type, the NX ones (170) too: "Weapon"). null: not worn
+const EQUIP_SLOTS = {100: "Hat", 101: "Face Accessory", 102: "Eye Accessory", 103: "Earrings", 104: "Top", 105: "Outfit",
+  106: "Bottom", 107: "Shoes", 108: "Gloves", 109: "Shield", 110: "Cape", 111: "Ring", 112: "Pendant", 113: "Belt",
+  114: "Medal", 180: "Pet Equipment"};
+const slotOf = id => { const k = Math.floor(Number(id) / 1e4); return (k >= 130 && k < 150) || k === 170 ? "Weapon" : EQUIP_SLOTS[k] || null; };
 const pct = v => v == null ? "–" : `${(100 * v).toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0})}%`;
 const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 60 ? `${m} min ago` : m < 2880 ? `${(m / 60).toFixed(1)} h ago` : `${Math.round(m / 1440)} days ago`; };
 

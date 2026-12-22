@@ -104,6 +104,7 @@ const COLS = [
   ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>` + (r.timed ? ` <span class="flag" title="Sales and offers of time-limited copies (they expire): another product, left out of this item's fair price and numbers">+${fmt(r.timed)} time-limited</span>` : ""), "wrap", 1],
   ["category", "Category", r => esc(r.category), "", 1],
   ["group", "Group", r => esc(r.group || r.kind), "", 1],
+  ["slot", "Equip slot", r => r.slot ? esc(r.slot) : "–", "", 1],   // (chart.js slotOf; owner, 2026-12-22)
   ["tags", "Tags", r => (r.tags || []).map(t => `<span class="flag">${esc(t)}</span>`).join(" ") || "–", "", 1],
   ["fair", "Fair", r => each(r.fair), "num", -1],
   // the most we'd pay for one now (buy_level.py; owner, 2026-12-15); equipment goes by the copy: the Variants tab
@@ -152,9 +153,10 @@ async function embed() {
   drawChart(d);
   loadPay(d, key, pay, () => { setWindow(d); drawChart(d); });
 }
+const withSlots = items => { items.forEach(r => r.slot = slotOf(r.key)); return items; };
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
-  try { const d = await getJSON(`${API}/items`); S.meta = d.meta; S.items = d.items; }
+  try { const d = await getJSON(`${API}/items`); S.meta = d.meta; S.items = withSlots(d.items); }
   catch (e) {
     $("#main").innerHTML = e.status === 404
       ? `<div class="card">No fair price data on this server yet (research/optimize/refresh_scalp.py --push writes it).</div>`
@@ -169,7 +171,7 @@ async function start() {
 }
 async function reloadItems() {
   const d = await getJSON(`${API}/items`);
-  S.meta = d.meta; S.items = d.items; S.cache = {}; S.reloaded = Date.now();
+  S.meta = d.meta; S.items = withSlots(d.items); S.cache = {}; S.reloaded = Date.now();
   render();
   loadLevels();
 }
