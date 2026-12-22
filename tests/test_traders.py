@@ -705,8 +705,8 @@ os.remove(cs.MINI_ROTATION_ON)
 checks.append(("a display's Mini from its PCs-tab name; a buyer/seller, WORK, a HOME PC: none",
                [cs.mini_of(n) for n in ("mini-1", "mini-1.2", "mini-10.1", "mini-6.1-buyer", "work-1.1", "home-1-B", None)],
                ["mini-1", "mini-1", "mini-10", None, None, None, None]))
-checks.append(("mini-1-8 is mini-1.2 on the PCs tab (in place of :7, mini-1-7, retired 2026-12-17)",
-               (cs.PC_NAMES.get("mini-1-8"), "mini-1-7" in cs.PC_NAMES, "mini-1-7" in cs.PCS_RETIRED), ("mini-1.2", False, True)))
+checks.append(("mini-1-10 is mini-1.2 on the PCs tab (in place of :8, mini-1-8, retired 2026-12-22; :7, mini-1-7, before it)",
+               (cs.PC_NAMES.get("mini-1-10"), "mini-1-8" in cs.PC_NAMES, "mini-1-8" in cs.PCS_RETIRED, "mini-1-7" in cs.PCS_RETIRED), ("mini-1.2", False, True, True)))
 req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux7", headers={"Authorization": "Bearer t0ken"})
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),
