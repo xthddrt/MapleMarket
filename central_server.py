@@ -1684,7 +1684,7 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #                     fully functionally operate 2 waylands")
     "work-1": ("richard-linux-6", "richard-linux-5", "richard-linux-7"),   # work-1.1.1, work-1.1, work-1.2 (WORK :6, :5 and :7,
     #   on the Minis' 16 h shifts from 2026-12-20, owner: "set it up so work-1 is just like mini with 3 scrapers and 16h shift")
-    "mini-1": ("Linux-A", "mini-1-9", "mini-1-10"),   # mini-1, mini-1.1, mini-1.2 (mini-1.2 is :10 since 2026-12-22, a new
+    "mini-1": ("Linux-A", "mini-1-9", "mini-1-11"),   # mini-1, mini-1.1, mini-1.2 (mini-1.2 is :11 since 2026-12-22 (:10, mini-1-10, built and deleted that day before its sign-in, owner: "completely remove and delete this Wayland create me another one"), a new
     #   display in place of :8, mini-1-8, whose account Nexon blocked 2026-12-22 13:19: owner, "delete this Wayland, :8 and make
     #   a new one"; mini-1.1 is :9 since 2026-12-22, a new display
     #   in place of :6, mini-1-6, whose account Nexon blocked 2026-12-21 18:36: owner, "please delete the entire Wayland sandbox
@@ -3588,7 +3588,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-1-9": "mini-1.1",   # (mini-1 :9, built from nothing 2026-12-22 in place of :6, below)
     #  was "mini-1-6": "mini-1.1",   # (mini-1 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
     #                           taking 12 h turns; owner: "mini-1.1")
-    "mini-1-10": "mini-1.2",   # (mini-1 :10, built from nothing 2026-12-22 in place of :8, below)
+    "mini-1-11": "mini-1.2",   # (mini-1 :11, built from nothing 2026-12-22 in place of :8, below; :10 before it, deleted unused)
     #  was "mini-1-8": "mini-1.2",   # (mini-1 :8, built from nothing 2026-12-17 in place of :7 (mini-1-7, built 2026-12-12 for mini-1's
     #                           third account, its account blocked by Nexon 2026-12-17), :7's Mysterium sign-in moved to it;
     #                           owner: "just choose a name like mini-1.x or the new one and keep the naming
@@ -3616,6 +3616,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
+               "mini-1-10",   # (mini-1's :10, built 2026-12-22 for :8's slot and deleted that day before its sign-in, on the owner's word; :11 instead)
                "mini-1-8",   # (mini-1's :8, its account blocked by Nexon 2026-12-22 13:19, deleted that day for a new display :10, mini-1-10: now mini-1.2)
                "mini-1-6",   # (mini-1's :6, its account blocked by Nexon 2026-12-21, deleted 2026-12-22 for a new display :9, mini-1-9: now mini-1.1)
                "mini-1-7",   # (mini-1's :7, its account blocked by Nexon 2026-12-17, deleted that day for a new account on :8, mini-1-8: now mini-1.2)
