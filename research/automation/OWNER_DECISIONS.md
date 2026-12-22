@@ -3471,3 +3471,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      (central_server.held_now) is the new one. Where: the server's order check at the deploy (push_server.py,
      setup_refresh_server.py); a trader judges by its own copy until its next start (an order it places at 0.95-0.97 x the
      blend meanwhile is refused by the server). tests/test_hold_list_buy.py, pricing self-check.
+
+310. **VPN exits allowed in Canada and the US again (2026-12-22, Mini-9-NA).** Owner: "right now its Canada only but I
+     want it to be all Canada or USA VPNs are allowed. please update that." linux/vpn_netns.sh VPN_COUNTRIES "CA" ->
+     "CA US" (Canada only since 2026-12-02, 11-29 before that). Every connect, `check` and `allowed` (so linux/sandbox.sh's
+     start) now takes either; FAST_PLACES' order is unchanged (its US places come first), a display's own last cities
+     still come before them, and a display's own `countries N` list still overrides. Nothing is reconnected by this: a
+     tunnel already up in Canada stays. BLOCKED_EXITS unchanged. A PC takes it at its next pull of ~/MapleMarket (sudo
+     runs that copy). tests/test_vpn_countries.py, tests/test_vpn_blocked.py.

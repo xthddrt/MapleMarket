@@ -11,7 +11,7 @@
 #   sudo linux/vpn_netns.sh logout N            disconnect it and remove its sign-in (then `auth N`: another account)
 #   sudo linux/vpn_netns.sh connect N [CC [city]] connect it (residential; no CC: where its newest exit IP was); prefers an exit IP this tunnel's sandbox ran under before
 #                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up);
-#                                               only in VPN_COUNTRIES (below: Canada only since 2026-12-02)
+#                                               only in VPN_COUNTRIES (below: Canada and the US since 2026-12-22)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up in one of VPN_COUNTRIES (linux/sandbox.sh); notes its exit IP in the history
 #   sudo linux/vpn_netns.sh allowed N CC [IP]   exit 0 only when country CC is one of VPN_COUNTRIES and IP isn't in BLOCKED_EXITS (linux/sandbox.sh, on the live exit)
@@ -161,12 +161,14 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # (the places after the display's own: the game's servers are in Oregon; measured 2026-11-29 from Regina: Quebec 82 ms,
 #  Montreal 73-78, Toronto 86-90, Ottawa 114, Calgary 112-124, Vancouver 131-175; US ones not measured yet. Only those
 #  in VPN_COUNTRIES are tried)
-# Exits only in these countries, Mysterium's codes, space-separated (owner, 2026-12-02, after three new scraper accounts
-# were banned 11-30 to 12-02: "lets only use vpn from Canada, nothing from USA going forward until i change it"). Every
-# connect leaves other countries out: the display's own last cities, FAST_PLACES, and a country given by hand (refused).
-# A tunnel up in another country fails `check` and is connected again (linux/sandbox.sh), and linux/sandbox.sh starts
-# no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
-VPN_COUNTRIES="CA"
+# Exits only in these countries, Mysterium's codes, space-separated. Canada and the US since 2026-12-22 (owner: "right now
+# its Canada only but I want it to be all Canada or USA VPNs are allowed"); Canada only 2026-12-02 to 12-22 (after three
+# new scraper accounts were banned 11-30 to 12-02: "lets only use vpn from Canada, nothing from USA going forward until i
+# change it"); Canada or the US before (owner, 2026-11-29). Every connect leaves other countries out: the display's own
+# last cities, FAST_PLACES, and a country given by hand (refused). A tunnel up in another country fails `check` and is
+# connected again (linux/sandbox.sh), and linux/sandbox.sh starts no sandbox whose live exit is elsewhere (`allowed`).
+# A display's own list (`countries N`) still overrides this.
+VPN_COUNTRIES="CA US"
 # One display's own countries in place of VPN_COUNTRIES: $CONF/countries, set by `countries N CC [CC ...]`, cleared by
 # `countries N -` (owner, 2026-12-20, Mini-2 :11 before its Nexon sign-up: "can you choose another ip address this time a usa
 # one and restart the wayland. i want to try to sign up again"). It stays with the display, not its sign-in (take).
