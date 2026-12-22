@@ -3462,3 +3462,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      the deploy (push_server.py, setup_refresh_server.py); a scraper or trader judges by its own copy until its next start.
      The crash night's replay (tests/test_low_offers.py): at 10% the line alone lets the five 17.0M Steely orders and the
      15.0M through too. tests/test_pricing.py, test_low_offers.py, test_low_line.py, test_buy_level.py; self-checks.
+
+309. **The ring and the scepter bought at 0.95 x the smoothed blend, the Work Gloves copy kept at 0.97 (2026-12-22,
+     HOME-2-NA).** Owner: "Update the server so the held item list ink name and choco scepter we buy at 0.95 instead of
+     .97 and keep work glove at .97". pricing.HOLD_BID 0.97 -> 0.95 (the Soft Chocolate Fondue Scepter, and any held item
+     not in HOLD_BIDS); pricing.HOLD_BIDS: the Ink-and-Wash Painting Name Tag Ring 1112223 0.97 -> 0.95, the Work Gloves
+     copy 1082000 stays 0.97 (298). The green line stays the formula's for all three (307); the held bid shown beside it
+     (central_server.held_now) is the new one. Where: the server's order check at the deploy (push_server.py,
+     setup_refresh_server.py); a trader judges by its own copy until its next start (an order it places at 0.95-0.97 x the
+     blend meanwhile is refused by the server). tests/test_hold_list_buy.py, pricing self-check.
