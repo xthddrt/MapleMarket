@@ -654,15 +654,15 @@ checks.append(("the plan for a PC's displays: its scraper set on, the other off,
                 ("buyer", True, "2026-12-07T09:00:00Z"), ("buyer", False, "2026-12-07T10:00:00Z"), (None, None, None)]))
 # the Minis' 16 h shifts (owner, 2026-12-12: "3 waylands ... two running at any one point in time ... 16 hours each with
 # 8h overlap between any 2"): slot j 16 h from 8 PM Regina + 8 h * j; a Mini only once named in mini_rotation_on
-M = cs.MINI_ROTATIONS["mini-1"]
-checks.append(("mini-1 not switched on (no mini_rotation_on): its displays keep their 12 h sets, the new one none",
+M = cs.MINI_ROTATIONS["mini-8"]
+checks.append(("mini-8 not switched on (no mini_rotation_on): its displays keep their 12 h sets, the new one none",
                [(d["kind"], d.get("rotation"), d.get("set")) for d in cs.shift_plan(list(M), at(7))["displays"].values()],
                [("scraper", None, 1), ("scraper", None, 2), (None, None, None)]))
 with open(cs.MINI_ROTATION_ON, "w") as f:
-    f.write("# the Minis on their 16 h shifts\nmini-1\n")
-checks.append(("switched on: every half hour of 3 days exactly two of mini-1's three displays in",
+    f.write("# the Minis on their 16 h shifts\nmini-8\n")
+checks.append(("switched on: every half hour of 3 days exactly two of mini-8's three displays in",
                {sum(cs.rotation_shift(m, at(h / 2))["on"] for m in M) for h in range(144)}, {2}))
-checks.append(("mini-1 8 PM to noon Regina, mini-1.1 4 AM to 8 PM, mini-1.2 noon to 4 AM: 16 h in, 8 h out",
+checks.append(("mini-8.1 8 PM to noon Regina, mini-8.2 4 AM to 8 PM, mini-8.3 noon to 4 AM: 16 h in, 8 h out",
                [[cs.rotation_shift(m, at(h))["on"] for m in M] for h in (0, 7.9, 8, 15.9, 16, 23.9, 24)],
                [[True, False, True], [True, False, True], [True, True, False], [True, True, False], [False, True, True],
                 [False, True, True], [True, False, True]]))
@@ -672,22 +672,21 @@ checks.append(("... until: one in, its end; one out, its next start",
 plan = cs.shift_plan(list(M) + ["linux7"], at(9))["displays"]
 checks.append(("the plan: a Mini's displays by their 16 h shifts (before their 12 h sets), another PC's by its set",
                [(d["kind"], d.get("rotation"), d.get("slot"), d["run"], d["until"]) for d in plan.values()],
-               [("scraper", "mini-1", 0, True, "2026-12-07T18:00:00Z"), ("scraper", "mini-1", 1, True, "2026-12-08T02:00:00Z"),
-                ("scraper", "mini-1", 2, False, "2026-12-07T18:00:00Z"), ("scraper", None, None, True, "2026-12-07T14:00:00Z")]))
+               [("scraper", "mini-8", 0, True, "2026-12-07T18:00:00Z"), ("scraper", "mini-8", 1, True, "2026-12-08T02:00:00Z"),
+                ("scraper", "mini-8", 2, False, "2026-12-07T18:00:00Z"), ("scraper", None, None, True, "2026-12-07T14:00:00Z")]))
 with open(cs.MINI_ROTATION_ON, "a") as f:
     f.write("mini-10\n")
-plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-10", "mini-10-6", "mini-10-11"], at(h))["displays"].values()]
+plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-10", "mini-10-6"], at(h))["displays"].values()]
 checks.append(("mini-10's third slot is :9, mini-10.2 (owner, 2026-12-13 13:45 CST: \"the mini-10 that is not in a set should be "
-               "in set 3\"; :7 there until 2026-12-17, then :9, then :11 from 2026-12-20, a new account): two of its three in at a time, as every Mini",
+               "in set 3\"; :7 there until 2026-12-17, then :9, then :11 from 2026-12-20, a new account, off 2026-12-22, defunct): its two left keep their 16 h shifts",
                (plan10(9), plan10(17), cs.mini_slot("mini-10-11")),
-               ([("scraper", 0, True), ("scraper", 1, True), ("scraper", 2, False)],
-                [("scraper", 0, False), ("scraper", 1, True), ("scraper", 2, True)], 2)))
+               ([("scraper", 0, True), ("scraper", 1, True)], [("scraper", 0, False), ("scraper", 1, True)], None)))
 checks.append(("mini-10's retired :5 (its machine \"mini-10\", the bobfamily168 account) off the PCs tab",
                "mini-10" in cs.PCS_RETIRED, True))
 checks.append(("mini-10's deleted :7 (machine mini-10-7) and :9 (mini-10-9, blocked by Nexon 2026-12-19) off the PCs tab, its "
-               "name mini-10.2 now :11's (mini-10-11, a new account, 2026-12-20)",
+               "name mini-10.2 :11's (mini-10-11, a new account, 2026-12-20) until it went defunct 2026-12-22",
                ("mini-10-7" in cs.PCS_RETIRED, "mini-10-9" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-11"), "mini-10-7" in cs.PC_NAMES,
-                "mini-10-9" in cs.PC_NAMES), (True, True, "mini-10.2", False, False)))
+                "mini-10-9" in cs.PC_NAMES), (True, True, None, False, False)))
 checks.append(("mini-10's deleted :8 (machine mini-10-8, blocked by Nexon 2026-12-17) off the PCs tab, its name mini-10.3 and "
                "(its slot went to :5, mini-10-5, then :10, mini-10-10)",
                ("mini-10-8" in cs.PCS_RETIRED, "mini-10-8" in cs.PC_NAMES, any("mini-10-8" in s for s in cs.SCRAPER_SETS)),
@@ -705,8 +704,11 @@ os.remove(cs.MINI_ROTATION_ON)
 checks.append(("a display's Mini from its PCs-tab name; a buyer/seller, WORK, a HOME PC: none",
                [cs.mini_of(n) for n in ("mini-1", "mini-1.2", "mini-10.1", "mini-6.1-buyer", "work-1.1", "home-1-B", None)],
                ["mini-1", "mini-1", "mini-10", None, None, None, None]))
-checks.append(("mini-1-11 is mini-1.2 on the PCs tab (in place of :8, mini-1-8, retired 2026-12-22; :7, mini-1-7, before it)",
-               (cs.PC_NAMES.get("mini-1-11"), "mini-1-8" in cs.PC_NAMES, "mini-1-8" in cs.PCS_RETIRED, "mini-1-7" in cs.PCS_RETIRED), ("mini-1.2", False, True, True)))
+GONE = ("richard-linux-7", "mini-1-9", "mini-1-11", "mini-2-14", "mini-2-15", "mini-5-13", "mini-3-8", "mini-7-7", "mini-10-11")
+checks.append(("work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2 and mini-10.2 off the PCs tab (defunct, owner 2026-12-22): retired, no name, "
+               "no Mini slot; mini-1-8 and mini-1-7 retired before them",
+               ([m in cs.PCS_RETIRED for m in GONE], [m in cs.PC_NAMES for m in GONE], [cs.mini_slot(m) for m in GONE[2:]],
+                "mini-1-8" in cs.PCS_RETIRED, "mini-1-7" in cs.PCS_RETIRED), ([True] * 9, [False] * 9, [None] * 7, True, True)))
 req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux7", headers={"Authorization": "Bearer t0ken"})
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),

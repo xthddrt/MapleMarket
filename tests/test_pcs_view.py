@@ -73,7 +73,7 @@ checks.append(("... the time of its last order bought", v["buy-a"]["order_at"] i
 # the shifts on the tab (owner, 2026-12-07: "clump and group the scrapers into 2 buckets ... visually i need you to split
 # them into 2 on the pc tab as well"; "i want to remove home-1 buyer, and mini-3"; home-2-A and B: "Yes, remove both")
 for machine in ("linux", "linux7", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H", "Linux-A",
-                "mini-1-11", "mini-4-9"):
+                "mini-8-8", "mini-4-9"):
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
 cs.DB.commit()
 cs.trader_beat({"account": "Brahma", "machine": "linux-home-2-H", "mesos": 1, "in_game": True})
@@ -81,7 +81,7 @@ cs._PCS[:] = [0.0, None]
 off_view = cs._pcs_make()
 open(cs.SHIFTS_ON, "w").close()   # (the shifts switched on)
 with open(cs.MINI_ROTATION_ON, "w") as f:   # (mini-1 on its 16 h shifts)
-    f.write("mini-1\n")
+    f.write("mini-1\nmini-8\n")
 cs._PCS[:] = [0.0, None]
 view = cs._pcs_make()
 os.remove(cs.SHIFTS_ON)
@@ -93,16 +93,16 @@ checks.append(("each scraper's shift set on its row (none: no set given), the se
                (2, 1, None, True, [])))   # (home-1-B set 2, home-1-D set 1 since the swap of 2026-12-10 22:09 CST)
 checks.append(("the Minis' rows (owner, 2026-12-12: \"split scraper logic tracking on pc tab\"): each one's Mini, a Mini on its "
                "16 h shifts its shift on the row and in the view, one not moved yet none; WORK/HOME rows no Mini",
-               (v["Linux-A"]["mini"], v["mini-1-11"]["name"], v["mini-1-11"]["mini"], sorted(v["Linux-A"]["rotation"]),
-                v["Linux-A"]["rotation"]["slot"], v["mini-1-11"]["rotation"]["slot"], v["mini-4-9"]["mini"],
+               (v["Linux-A"]["mini"], v["mini-8-8"]["name"], v["mini-8-8"]["mini"], sorted(v["Linux-A"]["rotation"]),
+                v["Linux-A"]["rotation"]["slot"], v["mini-8-8"]["rotation"]["slot"], v["mini-4-9"]["mini"],
                 v["mini-4-9"]["rotation"], v["mini-4-9"]["set"], v["linux"]["mini"],
                 {k: view["rotation"][k] for k in ("hours", "step_h", "on")}),
-               ("mini-1", "mini-1.2", "mini-1", ["on", "slot", "until"], 0, 2, "mini-4", None, 1, None,
-                {"hours": 16, "step_h": 8, "on": ["mini-1"]})))
+               ("mini-1", "mini-8.3", "mini-8", ["on", "slot", "until"], 0, 2, "mini-4", None, 1, None,
+                {"hours": 16, "step_h": 8, "on": ["mini-1", "mini-8"]})))
 checks.append(("the Minis' bands (owner, 2026-12-12: \"so its all one shift banded together\"): a display's 16 h set by "
                "MINI_ROTATIONS, else by its 12 h set (set 1 the first, set 2 the second); WORK/HOME none; the three sets' "
                "clock, two of them on",
-               (v["Linux-A"]["slot"], v["mini-1-11"]["slot"], v["mini-4-9"]["slot"], v["linux"]["slot"],
+               (v["Linux-A"]["slot"], v["mini-8-8"]["slot"], v["mini-4-9"]["slot"], v["linux"]["slot"],
                 [sorted(x) for x in view["rotation"]["slots"]], sum(x["on"] for x in view["rotation"]["slots"])),
                (0, 2, 0, None, [["on", "until"]] * 3, 2)))
 checks.append(("a buyer/seller's row says when its shift ends, whether it is alone, and its hours of every day (two shifts of 7 h, "
@@ -120,7 +120,7 @@ checks.append(("the buyers' and sellers' heading: 7 h on, 5 h off, one in every 
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
 o.commit()
 cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux7', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "
-              "'linux-home-2-H', 'Linux-A', 'mini-1-11', 'mini-4-9')")
+              "'linux-home-2-H', 'Linux-A', 'mini-8-8', 'mini-4-9')")
 cs.DB.commit()
 
 # (owner, 2026-12-07: "even when i shut it down it shows green. it really should show grey like everything else if down and
