@@ -236,7 +236,7 @@ Then the sign-in, one of:
   (the old display deleted first): `sudo ~/MapleMarket/linux/vpn_netns.sh take N OLD`. Its exit history stays behind, so the new
   account keeps none of the old one's IPs. One sign-in is never in two tunnels at once: that breaks both.
 
-The tunnel connects by itself (the fastest of 3 Canadian exits) when the build and the sandbox need it.
+The tunnel connects by itself (the fastest of 3 exits in Canada or the US) when the build and the sandbox need it.
 
 ### 4.3 Build it
 
