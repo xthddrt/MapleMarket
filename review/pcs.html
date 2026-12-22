@@ -281,7 +281,13 @@ function renderVpn() {
     <div style="margin-top:8px"><input data-plan="${esc(p.plan)}" placeholder="name this plan" value="${esc(p.name || "")}">
       <input data-plan-limit="${esc(p.plan)}" type="number" min="1" max="100" style="width:4.5em" title="connections the account allows at once" value="${L}">
       <button onclick="namePlan('${esc(p.plan)}')">Save</button></div></div>`; };
-  const B = vpn.budget || [], total = vpn.plans.reduce((n, p) => n + p.limit, 0);
+  // (an account being left: its limit isn't counted; owner, 2026-12-21: "we are migrating all richardzhangg VPN connections to physics11rz")
+  const moves = vpn.moves || [], leaving = new Set(moves.map(m => m.from));
+  const names = ts => ts.map(t => `<b>${esc(t.pc)}</b> <span class="muted">${esc(t.ns)}</span>`).join(" · ");
+  const moving = moves.map(m => `<div style="margin-top:6px">Moving every <b>${esc(m.from_name)}</b> connection to <b>${esc(m.to_name)}</b> (${m.to_limit} at once): ` +
+    (m.left.length ? `${m.moved.length} moved, <span class="err">${m.left.length} to move</span>: ${names(m.left)}` : `all moved`) +
+    (m.moved.length ? `<div class="muted">On ${esc(m.to_name)}: ${names(m.moved)}</div>` : "") + `</div>`).join("");
+  const B = vpn.budget || [], total = vpn.plans.reduce((n, p) => n + (leaving.has(p.plan) ? 0 : p.limit), 0);
   const split = B.filter(b => b.share || b.connected).map(b => `${esc(b.label)} <b${b.connected > b.share ? ' class="err"' : ""}>${b.connected}</b> of ${b.share}`).join(" · ");
   const minis = (vpn.minis || []).map(m => `<span${m.signins < vpn.mini_live ? ' class="err"' : ""} title="${esc(m.plans.join(", "))}">${esc(m.mini)} ${m.signins}</span>`).join(" · ");
   const on = vpn.plans.reduce((n, p) => n + p.connected, 0), fix = (vpn.todo || []).length;
@@ -289,7 +295,7 @@ function renderVpn() {
     (fix ? ` · </span><span class="err" style="font-weight:400">${fix} to fix</span>` : " · nothing to fix</span>") + `</span></div>` +
     `<div><b>Mysterium plans</b> <span class="muted">· a line is one connected tunnel · each account allows so many at once ·
     a PC reports its tunnels when a display starts and when its shift timer stops or starts one</span></div>` +
-    `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` +
+    `<div style="margin-top:6px">Split of the ${total} connections: ${split || '<span class="muted">nothing reported</span>'}</div>` + moving +
     ((vpn.own_line || []).length ? `<div style="margin-top:4px">No VPN, on their PC's own line: ${vpn.own_line.map(o => `<b>${esc(o.pc)}</b>`).join(" · ")}</div>` : "") +
     (minis ? `<div class="muted" style="margin-top:4px">Sign-ins a Mini (it needs ${vpn.mini_live}, one for each live display, best one on each account; hover for which): ${minis}</div>` : "") +
     ((vpn.todo || []).length ? `<ul class="todo" style="margin:6px 0 0 1.2em">${vpn.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="muted" style="margin-top:6px">Nothing to fix.</div>`) +

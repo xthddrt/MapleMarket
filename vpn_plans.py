@@ -1,7 +1,7 @@
 """Which Mysterium plan each VPN tunnel of this PC is signed in to, for the PCs tab (owner, 2026-12-10: "if you can't find
 from server or logs which is which, then you should build something that our server or website knows this and its in the pc
 tab"; two plans of 10 lines each, and a new display's tunnel goes on the less full one. 2026-12-12: sallyliu 15 and
-richardzhangg 10 connections at once, split 20 to the Minis, 5 to the HOME PCs, none to WORK: central_server.VPN_PLAN_DEFAULTS,
+richardzhangg 10 (being moved to physics11rz, 15, since 2026-12-21) connections at once, split 20 to the Minis, 5 to the HOME PCs, none to WORK: central_server.VPN_PLAN_DEFAULTS,
 VPN_BUDGET).
 
 A tunnel's sign-in (/root/mystvpn-mm<N>/mystvpn/credentials/access_token, root's) names its Mysterium account only by an id

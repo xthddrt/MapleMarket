@@ -3081,7 +3081,11 @@ VPN_PLAN_LINES = 10   # lines a plan has: the PCs tab counts its connected tunne
 # accounts. one has 15 limit and one has 10 limit ... sallyliu is 15 limit and richardzhangg is 10 limit. i will increase
 # the 10 limit to 15 soon"). Fingerprints by that night's connected counts, 7 and 10 as the owner said; the PCs tab's own
 # name or limit for a plan (POST /api/vpn/plan_name) wins over these.
-VPN_PLAN_DEFAULTS = {"0326ac65": ("sallyliu", 15), "1f0ba701": ("richardzhangg", 10)}
+VPN_PLAN_DEFAULTS = {"0326ac65": ("sallyliu", 15), "1f0ba701": ("richardzhangg", 10), "3faab233": ("physics11rz", 15)}
+# Accounts being left, old -> new (owner, 2026-12-21, all 10 of richardzhangg's displays refused with 429 since 17:16: "on PC tab
+# make sure you add it in that we are migrating all richardzhangg VPN connections to physics11rz and its now 15"): the PCs tab
+# says which sign-ins are still to move, and the old account's limit is out of the total. Take a line out once its move is done
+VPN_PLAN_MOVES = {"1f0ba701": "3faab233"}
 # Who gets the connections ("the 25 limit is split between the 20 running mini-pc waylands and 5 for the two home scrapers.
 # the work pc will run without vpn ip address for now. or we can test to keep it on the 15 one so that is just
 # oversubscribed by 1"): each kind of PC's share of the connected tunnels, by its PCs-tab name (vpn_group)
@@ -3230,7 +3234,15 @@ def vpn_plans_view():
     same = [f"{x['mini']} ({x['plans'][0]})" for x in minis if len(plans) > 1 and len(x["plans"]) > 1 and len(set(x["plans"])) == 1]
     if same:
         todo.append("Minis with both sign-ins on one account, one to the other account: " + ", ".join(same))
-    return {"lines": VPN_PLAN_LINES, "plans": sorted(plans.values(), key=lambda p: (-p["lines"], p["plan"])),
+    # (an old account with no sign-in left is out of `plans`: all moved)
+    moves = []
+    for old, new in VPN_PLAN_MOVES.items():
+        info = lambda k: (d["names"].get(k) or VPN_PLAN_DEFAULTS.get(k, (k,))[0], d["limits"].get(k) or VPN_PLAN_DEFAULTS.get(k, (k, VPN_PLAN_LINES))[1])   # noqa: E731
+        row = lambda r: {"pc": r["pc"], "ns": r["ns"], "at": r["at"]}   # noqa: E731
+        moves.append({"from": old, "from_name": info(old)[0], "to": new, "to_name": info(new)[0], "to_limit": info(new)[1],
+                      "left": [row(r) for r in plans.get(old, {}).get("tunnels", [])],
+                      "moved": [row(r) for r in plans.get(new, {}).get("tunnels", [])]})
+    return {"moves": moves, "lines": VPN_PLAN_LINES, "plans": sorted(plans.values(), key=lambda p: (-p["lines"], p["plan"])),
             "signed_out": sorted(signed_out, key=lambda r: (str(r["pc"]), r["ns"])), "hosts": sorted(hosts, key=lambda h: str(h["pc"])),
             "budget": budget, "minis": minis, "todo": todo, "mini_live": MINI_LIVE,
             "own_line": sorted(own_line, key=lambda r: str(r["pc"])),

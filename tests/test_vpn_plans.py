@@ -168,6 +168,19 @@ checks.append(("which share a display draws on, by its PCs-tab name",
                [cs.vpn_group(n) for n in ("mini-1.2", "mini-10", "home-2-C", "home-2.1-buyer", "work-1.1.1", "no display", None)],
                ["minis", "minis", "home", "home", "work", "other", "other"]))
 
+# an account being left (owner, 2026-12-21: "we are migrating all richardzhangg VPN connections to physics11rz and its now 15")
+N = "3faab233"
+m = cs.vpn_plans_view()["moves"]
+checks.append(("the move: old and new account by name, the new one's 15, nothing moved yet",
+               [(x["from_name"], x["to_name"], x["to_limit"], len(x["moved"]), len(x["left"]) > 0) for x in m],
+               [("richardzhangg", "physics11rz", 15, 0, True)]))
+n_left = len(m[0]["left"])
+cs.put_vpn_plans({"host": "m1", "machine": "t-m1a", "tunnels": [{"ns": "mm5", "plan": N, "connected": True, "machine": "t-m1a"},
+                                                                  {"ns": "mm6", "plan": R, "connected": True, "machine": "t-m1b"}]})
+m = cs.vpn_plans_view()["moves"][0]
+checks.append(("... a sign-in moved: off the old account's list, on the new one's",
+               (len(m["left"]), [t["ns"] for t in m["moved"]]), (n_left - 1, ["mm5"])))
+
 bad = 0
 for name, got, want in checks:
     good = got == want
