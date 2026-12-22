@@ -1689,7 +1689,8 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   associated with it, and make a new one"; mini-1.2 is :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
-    "mini-2": ("linux-B-6", "mini-2-14", None),   # mini-2, mini-2.5, the third slot empty (owner, 2026-12-22: "clean up the PC
+    "mini-2": ("linux-B-6", "mini-2-14", "mini-2-15"),   # mini-2, mini-2.5, mini-2.6 (:15, mini-2-15, a new account built
+    #   from nothing 2026-12-22 for the empty third slot; owner, via Mini-2-NA: "update PC tab to replace the right one"). (owner, 2026-12-22: "clean up the PC
     #   tab"; mini-2-14 a new account on Mini-2, in the slot of :7, linux-B-7 (mini-2.1), deleted 2026-12-21 after Nexon
     #   blocked its account; :11, :12 and :13, machines mini-2-11 to mini-2-13, deleted 2026-12-21. Before: mini-2.4 was
     #   linux-B :11, 2026-12-20, owner: "i need to
@@ -3603,7 +3604,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # each Mini's third display, for its third account (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
-    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-14": "mini-2.5", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
+    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-14": "mini-2.5", "mini-2-15": "mini-2.6", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
     "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-9-8": "mini-9.3", "mini-10-11": "mini-10.2",   # (mini-10 :11, 2026-12-20, in place of :9, mini-10-9, blocked by Nexon)
     "mini-10-10": "mini-10.3",   # (mini-10 :10 since 2026-12-20, a new account in place of :5, mini-10-5, whose account
     #                              didn't work; :5 was in place of :8, mini-10-8, blocked by Nexon: slot 0, set 1)
