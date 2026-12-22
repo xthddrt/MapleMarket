@@ -1687,7 +1687,10 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-1": ("Linux-A", "mini-1-6", "mini-1-8"),   # mini-1, mini-1.1, mini-1.2 (mini-1 :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
-    "mini-2": ("linux-B-6", "linux-B-7", "mini-2-11"),   # mini-2, mini-2.1, mini-2.4 (linux-B :11, 2026-12-20, owner: "i need to
+    "mini-2": ("linux-B-6", "mini-2-14", None),   # mini-2, mini-2.5, the third slot empty (owner, 2026-12-22: "clean up the PC
+    #   tab"; mini-2-14 a new account on Mini-2, in the slot of :7, linux-B-7 (mini-2.1), deleted 2026-12-21 after Nexon
+    #   blocked its account; :11, :12 and :13, machines mini-2-11 to mini-2-13, deleted 2026-12-21. Before: mini-2.4 was
+    #   linux-B :11, 2026-12-20, owner: "i need to
     #   add a new account to be their 3rd account"; :10 of 12-18 never signed in, its account didn't work; :9 blocked by Nexon
     #   2026-12-17 22:27, :8 2026-12-15 23:31)
     "mini-3": ("mini-3-6", "mini-3-7", "mini-3-8"),   # mini-3.1, mini-3.2, mini-3.3 (mini-3 :8; :5 deleted 12-05)
@@ -1696,7 +1699,8 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     "mini-6": ("mini-6-2", "mini-6", "mini-6-6"),   # mini-6.1 (:7), mini-6 (:5), mini-6.2 (mini-6 :6)
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-7"),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
-    "mini-9": ("mini-9-5", "mini-9-6", "mini-9-7"),   # mini-9, mini-9.1, mini-9.2 (mini-9 :7)
+    "mini-9": ("mini-9-5", "mini-9-6", "mini-9-8"),   # mini-9, mini-9.1, mini-9.3 (mini-9 :7 rebuilt 2026-12-21 on the owner's
+    #   word as machine mini-9-8, the server refusing the old name; mini-9-7, mini-9.2, retired)
     "mini-10": ("mini-10-10", "mini-10-6", "mini-10-11"),   # mini-10.3 (mini-10 :10 since 2026-12-20, a new account: :5,
     #   machine mini-10-5, built 2026-12-17 for an account that didn't work ("the gmail wont work"), deleted that day,
     #   mini-10-5 in PCS_RETIRED; before it mini-10 :5 since 2026-12-17: :8, machine mini-10-8,
@@ -3596,8 +3600,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # each Mini's third display, for its third account (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
-    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
-    "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-10-11": "mini-10.2",   # (mini-10 :11, 2026-12-20, in place of :9, mini-10-9, blocked by Nexon)
+    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-14": "mini-2.5", "mini-3-8": "mini-3.3", "mini-4-11": "mini-4.4", "mini-5-13": "mini-5.6", "mini-6-6": "mini-6.2",
+    "mini-7-7": "mini-7.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-9-8": "mini-9.3", "mini-10-11": "mini-10.2",   # (mini-10 :11, 2026-12-20, in place of :9, mini-10-9, blocked by Nexon)
     "mini-10-10": "mini-10.3",   # (mini-10 :10 since 2026-12-20, a new account in place of :5, mini-10-5, whose account
     #                              didn't work; :5 was in place of :8, mini-10-8, blocked by Nexon: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
@@ -3625,6 +3629,10 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "linux-home-2", "linux-home-2-B",
                "mini-5-10",   # (mini-5.3, crestendo168: retired 2026-12-10, :10 deleted for :12; owner: "crestendo168 lets
                #               remove that gmail ... fully deprecate all crestendo168 stuff", "and remove that row from pc tab")
+               "linux-B-7", "mini-2-11", "mini-2-12", "mini-2-13",   # (Mini-2's :7 (mini-2.1, its account blocked by Nexon
+               #   2026-12-21 18:04 CST), :11 (mini-2.4), :12 and :13, all deleted 2026-12-21; owner, 2026-12-22: "clean up
+               #   the PC tab"; mini-2-14, mini-2.5, in their place)
+               "mini-9-7",   # (mini-9.2: mini-9's :7, deleted and rebuilt 2026-12-21 as machine mini-9-8, mini-9.3)
                "mini-2-10",   # (linux-B :10, built 2026-12-18 for an account that didn't work, never signed in; :11 in its
                #                place, 2026-12-20)
                "mini-2-9",   # (mini-2.3: blocked by Nexon 2026-12-17 22:27, :9 deleted for :10; owner, 2026-12-18: "cycle out
