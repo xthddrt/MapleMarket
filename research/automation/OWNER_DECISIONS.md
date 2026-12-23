@@ -3504,3 +3504,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      sign-in goes to the one whose turn it is. No deploy needed for a new block. The list: PC, display, account, first run (its
      first shop read), blocked, ran for; 22 blocks since 11-30 to start with. Buyer/sellers are not taken out by themselves.
      SPARE_DISPLAYS: mini-1's two defunct, unblocked displays rest too. tests/test_blocked_displays.py.
+
+313. **The Whispers tab has shop chat too, marked [shop] (2026-12-22, HOME-1-NA).** Owner: "can you see in the whispers tab. if we
+     are also tracking all the messages sent to us while we are in a shop? and include those as well. and if we include them
+     just bracket shop so we know its shop communication". Not until now: only the whisper message was read. Everything said in
+     a shop a buyer/seller is in, its own store or one it visits, comes in the shop's members message (packet_numbers
+     "mini_room_member", action 2), which the recorder kept already: whispers.parse_shop, sent and stored with the whispers
+     (column shop), what our own character says left out. The first run reads the last 7 days again for it. The server first,
+     then the buyer PCs: an older server would keep such a line unmarked. tests/test_whispers.py.

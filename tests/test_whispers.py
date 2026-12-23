@@ -90,7 +90,31 @@ checks.append(("the same whispers read 40 ms later (another recording): none twi
 checks.append(("the same words to another account are another whisper",
                whispers.store(db, {"account": "Illusionists", "machine": "y", "whispers": again[:1]}), {"new": 1}))
 checks.append(("the sender's account number is kept nowhere", [r[1] for r in db.execute("PRAGMA table_info(whispers)")],
-               ["id", "at_ms", "account", "machine", "sender", "sender_id", "channel", "text"]))
+               ["id", "at_ms", "account", "machine", "sender", "sender_id", "channel", "text", "shop"]))
+
+# ---- what is said in a shop we are in (owner, 2026-12-22: "include those as well ... just bracket shop")
+import sqlite3  # noqa: E402
+shoprun = os.path.join(TMP, "shoprunner")
+os.makedirs(os.path.join(shoprun, "captures", "packets"))
+os.makedirs(os.path.join(shoprun, "logs"))
+with open(os.path.join(shoprun, whispers.STATE), "w") as f:   # (a runner of before: its whispers sent up to a minute ago)
+    json.dump({"until_ms": ms(60)}, f)
+MS = whispers.make_shop
+with open(os.path.join(shoprun, "captures", "packets", "proxy-3.jsonl"), "w") as f:
+    f.write(build(SET["name"]) + rec(5000, M("Annabel", "whispered before", cid=5)) + rec(4000, MS("Annabel", "is this ur price?", cid=5))
+            + rec(3990, MS("Brahma", "said by us")) + rec(3980, MS("Annabel", "x", action=3)) + rec(3970, MS("Us", "typed", cid=9), "client_to_server"))
+old = sqlite3.connect(":memory:")   # (the server's table as it was made before the shop column)
+old.execute("CREATE TABLE whispers (id INTEGER PRIMARY KEY, at_ms INTEGER NOT NULL, account TEXT NOT NULL, machine TEXT, "
+            "sender TEXT NOT NULL, sender_id INTEGER NOT NULL, channel INTEGER, text TEXT NOT NULL)")
+old.execute("INSERT INTO whispers (at_ms, account, sender, sender_id, channel, text) VALUES (?, 'Brahma', 'Annabel', 5, 26, 'whispered before')", (ms(5000),))
+checks.append(("the page reads a table of before the shop column", [(r["text"], r["shop"]) for r in whispers.view(old, {})["rows"]], [("whispered before", None)]))
+topost = lambda cfg, path, body, timeout=0: whispers.store(old, body)   # noqa: E731
+checks.append(("the shop chat of the last 7 days comes once, though the whispers were sent before; what we said and who left don't",
+               (whispers.send({}, shoprun, "pc-1", "Brahma", topost, NOW), whispers.send({}, shoprun, "pc-1", "Brahma", topost, NOW + 5),
+                [(r["text"], r["shop"], r["channel"]) for r in whispers.view(old, {})["rows"]]),
+               (1, 0, [("whispered before", None, 26), ("is this ur price?", 1, None)])))
+checks.append(("the recorder keeps the shop's members message", all(s["server"]["mini_room_member"] in packet_proxy.Numbers(s).keep
+                                                                   for s in packet_numbers.SETS if "mini_room_member" in s["server"]), True))
 
 # ---- over HTTP, as the page asks
 db.execute("INSERT INTO traders (account, machine, at) VALUES ('Counterfeits', 'pc-2', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), "
@@ -131,6 +155,7 @@ checks.append(("only a PC of ours can add one", (ask("/api/whispers", {"account"
                                                  ask("/api/whispers", {"account": "Brahma", "whispers": [w]}, "t0ken")), (401, {"new": 1})))
 page = ask("/whispers")
 checks.append(("the page: other players' words only as text, never as markup", ("Whispers · MapleStory Market" in page, "innerHTML" in page), (True, False)))
+checks.append(("the page brackets shop chat", "w.shop ? `[shop] ${w.text}` : w.text" in page, True))
 srv.shutdown()
 for name in ("fair", "variants", "pcs", "buyers", "market", "deviation", "equip_deviation", "spots"):
     src = open(os.path.join(ROOT, "review", name + ".html"), encoding="utf-8").read()

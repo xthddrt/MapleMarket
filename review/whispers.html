@@ -63,7 +63,7 @@
 <script>
 // What other players whispered to our buyer/sellers, every account in one list by time, the newest at the bottom like the
 // game's chat (owner, 2026-12-22: "lets make a whispers tab and shows all 3 accounts and the whispers they get in
-// chronological order that I can scroll from"). whispers.py: GET /api/whispers. All of it was typed by other players: it
+// chronological order that I can scroll from"), and what is said in a shop they are in, marked [shop]. whispers.py: GET /api/whispers. All of it was typed by other players: it
 // only ever goes onto the page as text (textContent), never as markup.
 const $ = s => document.querySelector(s), LOOK_MS = 20000, list = $("#list");
 const S = {rows: [], more: false, top: 0, account: "", q: "", accounts: [], gen: 0, older: false, unseen: 0};
@@ -86,7 +86,7 @@ function row(w) {
   t.title = new Date(w.at_ms).toLocaleString();
   to.append(dot(w.account), w.account);
   from.append(el("b", "", w.sender), el("span", "muted", w.channel ? ` ch ${w.channel}` : ""));
-  r.append(t, to, from, el("span", "txt", w.text));
+  r.append(t, to, from, el("span", "txt", w.shop ? `[shop] ${w.text}` : w.text));
   return r;
 }
 function draw() {
