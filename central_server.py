@@ -1682,9 +1682,10 @@ TURN_SELL_S = 0   # no hour of only selling after a turn since 2026-12-20 (owner
 MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one, slot 2: the new third; each Mini's own
     #                     report 2026-12-12, after the owner's "set all the mini-pcs each individually up so that they can
     #                     fully functionally operate 2 waylands")
-    "work-1": ("richard-linux-6", "richard-linux-5", None),   # work-1.1.1, work-1.1, work-1.2 (WORK :6, :5 and :7,
+    "work-1": ("richard-linux-6", "richard-linux-5", "richard-linux-7"),   # work-1.1.1, work-1.1, work-1.2 (WORK :6, :5 and :7,
     #   on the Minis' 16 h shifts from 2026-12-20, owner: "set it up so work-1 is just like mini with 3 scrapers and 16h shift")
     #   (owner, 2026-12-22: "all 3 that needs sign in and [work-1.2] please remove them as they are now defunct"; "also remove [mini-2.5]"; "[mini-5.6] also this one"; "[mini-3.3] also this one"; "[mini-7.2] also this one"; "[mini-10.2] also this one": work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2 and mini-10.2 off the tab, PCS_RETIRED)
+    #   (back the same day, 18:00: work-1.2 on a new account, assg39306; owner: "ok so this new one is assg39306 Gmail. add it to PC tab")
     "mini-1": ("Linux-A", None, None),   # mini-1, mini-1.1, mini-1.2 (mini-1.2 is :11 since 2026-12-22 (:10, mini-1-10, built and deleted that day before its sign-in, owner: "completely remove and delete this Wayland create me another one"), a new
     #   display in place of :8, mini-1-8, whose account Nexon blocked 2026-12-22 13:19: owner, "delete this Wayland, :8 and make
     #   a new one"; mini-1.1 is :9 since 2026-12-22, a new display
@@ -3553,6 +3554,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "linux-home-2-F": "home-2-C", "linux-home-2-G": "home-2-D",   # (HOME-2 :7 and :10, built 2026-12-05 for the owner's
     #   6-display plan; scrapers: "both of these accounts are scrapers so get them up and running and make sure pc tab has
     #   them logged as home-2-C and D". The old linux-home-2-C, also "home-2-C", stays hidden below)
+    "richard-linux-7": "work-1.2",   # (WORK's :7, a new account each time; since 2026-12-22 18:00 assg39306, owner: "add it to PC tab")
     "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.1",   # (WORK's :6, icbc; its :5, a new account
     #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
     #   name work-1.2.1 and the existing runner here should be work-1.1.1")
@@ -3614,7 +3616,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "mini-6-1-buyer": "mini-6.1-buyer"}   # (mini-6 :6, Illusionists' buyer/seller account, built from nothing 2026-12-04;
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
-               "richard-linux-7", "mini-1-9", "mini-1-11", "mini-2-14", "mini-2-15", "mini-5-13", "mini-3-8", "mini-7-7", "mini-10-11",   # (work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2, mini-10.2: defunct, owner 2026-12-22)
+               "mini-1-9", "mini-1-11", "mini-2-14", "mini-2-15", "mini-5-13", "mini-3-8", "mini-7-7", "mini-10-11",   # (work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2, mini-10.2: defunct, owner 2026-12-22)
                "mini-1-10",   # (mini-1's :10, built 2026-12-22 for :8's slot and deleted that day before its sign-in, on the owner's word; :11 instead)
                "mini-1-8",   # (mini-1's :8, its account blocked by Nexon 2026-12-22 13:19, deleted that day for a new display :10, mini-1-10: now mini-1.2)
                "mini-1-6",   # (mini-1's :6, its account blocked by Nexon 2026-12-21, deleted 2026-12-22 for a new display :9, mini-1-9: now mini-1.1)

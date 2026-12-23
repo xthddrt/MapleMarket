@@ -704,11 +704,14 @@ os.remove(cs.MINI_ROTATION_ON)
 checks.append(("a display's Mini from its PCs-tab name; a buyer/seller, WORK, a HOME PC: none",
                [cs.mini_of(n) for n in ("mini-1", "mini-1.2", "mini-10.1", "mini-6.1-buyer", "work-1.1", "home-1-B", None)],
                ["mini-1", "mini-1", "mini-10", None, None, None, None]))
-GONE = ("richard-linux-7", "mini-1-9", "mini-1-11", "mini-2-14", "mini-2-15", "mini-5-13", "mini-3-8", "mini-7-7", "mini-10-11")
-checks.append(("work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2 and mini-10.2 off the PCs tab (defunct, owner 2026-12-22): retired, no name, "
+GONE = ("mini-1-9", "mini-1-11", "mini-2-14", "mini-2-15", "mini-5-13", "mini-3-8", "mini-7-7", "mini-10-11")
+checks.append(("mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2 and mini-10.2 off the PCs tab (defunct, owner 2026-12-22): retired, no name, "
                "no Mini slot; mini-1-8 and mini-1-7 retired before them",
                ([m in cs.PCS_RETIRED for m in GONE], [m in cs.PC_NAMES for m in GONE], [cs.mini_slot(m) for m in GONE[2:]],
-                "mini-1-8" in cs.PCS_RETIRED, "mini-1-7" in cs.PCS_RETIRED), ([True] * 9, [False] * 9, [None] * 7, True, True)))
+                "mini-1-8" in cs.PCS_RETIRED, "mini-1-7" in cs.PCS_RETIRED), ([True] * 8, [False] * 8, [None] * 6, True, True)))
+checks.append(("work-1.2 back the same day on a new account (owner, 2026-12-22: \"add it to PC tab\"): named, not retired, work-1's slot 2",
+               (cs.PC_NAMES.get("richard-linux-7"), "richard-linux-7" in cs.PCS_RETIRED, cs.mini_slot("richard-linux-7")),
+               ("work-1.2", False, 2)))
 req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux7", headers={"Authorization": "Bearer t0ken"})
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
                (sorted(json.load(urllib.request.urlopen(req, timeout=10))["displays"]), sorted(cs.SHIFT_ASKED)),
