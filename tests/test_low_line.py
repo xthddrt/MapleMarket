@@ -296,13 +296,14 @@ import re  # noqa: E402
 files = ast.literal_eval(re.search(r"^FILES = (\[.*?\])", open(os.path.join(ROOT, "deploy", "push_server.py"),
                                                               encoding="utf-8").read(), re.S | re.M).group(1))
 missing = set()
+PC_ONLY = {("whispers.py", "packet_numbers.py"), ("whispers.py", "sync_client.py")}   # (in its parse and send, a buyer PC's)
 for f in files:
     if f.endswith(".py"):
         for node in ast.walk(ast.parse(open(os.path.join(ROOT, f), encoding="utf-8").read())):
             names = ([x.name for x in node.names] if isinstance(node, ast.Import) else
                      [node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
             missing |= {m + ".py" for m in (x.split(".")[0] for x in names)
-                        if os.path.exists(os.path.join(ROOT, m + ".py")) and m + ".py" not in files}
+                        if os.path.exists(os.path.join(ROOT, m + ".py")) and m + ".py" not in files and (f, m + ".py") not in PC_ONLY}
 checks.append(("deploy/push_server.py's file list has every module the server's code imports (low_offers, low_history)",
                sorted(missing), []))
 
