@@ -96,6 +96,8 @@ checks.append(("the timer sends both lists", bool(re.search(r'"blocked": ",".joi
 html = open(os.path.join(ROOT, "review", "pcs.html"), encoding="utf-8").read()
 checks.append(("the page has the list, at its foot", (html.count('id="blocked"'), html.index('id="blocked"') > html.index('id="rows"')), (1, True)))
 
+checks.append(("...closed until it is clicked", bool(re.search(r'<details class="card" id="blocked" hidden><summary>', html)), True))
+
 bad = [(n, got, want) for n, got, want in checks if got != want]
 for n, got, want in bad:
     print(f"FAIL {n}: got {got!r}, want {want!r}")
