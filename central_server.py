@@ -5755,7 +5755,7 @@ def _item_names():
     return _ITEM_NAMES["names"]
 
 
-_FAIR_ITEMS = {"mtime": None, "body": None, "offered": {}, "generated_ms": 0, "lock": threading.Lock()}   # "offered": item key -> its row
+_FAIR_ITEMS = {"mtime": None, "body": None, "offered": {}, "info": {}, "generated_ms": 0, "lock": threading.Lock()}   # "offered": item key -> its row
 
 
 def _lean_state():
@@ -5790,7 +5790,7 @@ def fair_items():
                 print(f"Fair tab: no items never sold: {type(e).__name__}: {e}", flush=True)
             table["items"] += offered
             _FAIR_ITEMS.update(body=gzip.compress(json.dumps(table, separators=(",", ":"), ensure_ascii=False).encode(), 5), mtime=made,
-                               offered={r["key"]: r for r in offered}, generated_ms=table["meta"].get("generated_ms") or 0)
+                               offered={r["key"]: r for r in offered}, info={r["key"]: info.get(int(r["key"])) for r in offered}, generated_ms=table["meta"].get("generated_ms") or 0)
         return _FAIR_ITEMS["body"]
 
 
@@ -5803,7 +5803,7 @@ def fair_item_offered(key):
     try:
         st = _lean_state()
         try:
-            return never_sold.item_chart(st, key, r["name"], _FAIR_ITEMS["generated_ms"])
+            return never_sold.item_chart(st, r, _FAIR_ITEMS["info"].get(key), _FAIR_ITEMS["generated_ms"])
         finally:
             st.close()
     except (sqlite3.Error, ValueError):
@@ -5811,12 +5811,16 @@ def fair_item_offered(key):
 
 
 def variants_list():
-    """The Variants tab's list (variants.index; "offered": the copies never seen sold, never_sold.variant_rows), gzipped: built again only when equip_feed.json changes (~1 s), once however
-    many ask; levels_loop asks first, at a start and after each refresh."""
+    """The Variants tab's list (variants.index; "offered": the copies never seen sold, never_sold.variant_rows), gzipped:
+    built again only when equip_feed.json changes, once however many ask; levels_loop asks first, at a start and after each
+    refresh. While it is being built whoever asks gets the one before (54 s the first time, 2026-12-23: 96,000 variants on a
+    disk just started from)."""
     table = _equip_table()
     if table is None:
         return None
-    with _VARIANTS["lock"]:
+    if not _VARIANTS["lock"].acquire(blocking=_VARIANTS["body"] is None):
+        return _VARIANTS["body"]
+    try:
         if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
             made, first, now = _EQUIP_TABLE["mtime"], {i: r.get("first_seen_ms") for i, r in _feed_load()["rows"].items()}, int(time.time() * 1000)
             kept = _quotes_kept(table)
@@ -5836,6 +5840,8 @@ def variants_list():
                 print(f"Variants: no copies never sold: {type(e).__name__}: {e}", flush=True)
             _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=made)
         return _VARIANTS["body"]
+    finally:
+        _VARIANTS["lock"].release()
 
 
 def _lifetime():

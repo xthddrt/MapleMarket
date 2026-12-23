@@ -81,8 +81,9 @@
 <script src="/chart.js"></script>
 <script src="/colfilter.js"></script>
 <script>
-// Every item sold or offered at least once (those never seen sold since 2026-12-23, never_sold.py: no fair, their chart is
-// their offers; owner: "I want to add all items with at least 1 offer and variant to be included on the tabs").
+// Every item sold or offered at least once (those never seen sold since 2026-12-23, never_sold.py: their fair by their offers
+// alone, their chart their offers; owner: "I want to add all items with at least 1 offer and variant to be included on the
+// tabs", "Make sure you have fair for these items. Which would just be based on offer median").
 // Every item's fair price (fair_v3) with its ±1σ band over its whole history, and every sale seen (no asks since 2026-12-03,
 // owner: "it no longer shows asks. it just shows sales. that way loading it should be much faster"). The data is
 // written by research/fairprice/export_fair.py (research/optimize/refresh_scalp.py runs it), served by review_server.py
@@ -129,10 +130,11 @@ const COLS = [
 ];
 const FOOT = {sales_24h: fmt, units_24h: fmt, mesos_24h: fmt, sales: fmt};
 
-// (an item never seen sold: d.fair_src null; its chart is its offers, the scale theirs)
-const unsold = d => !d.fair_src && !d.sales.length;
+// (an item never seen sold: its chart is its offers and the fair by them, the scale theirs)
+const unsold = d => d.fair_src === "offers";
 const legend = d => unsold(d) ? `<div class="legend">
-      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer${S.items.some(r => r.key === d.key && r.kind === "equipment") ? " (every copy's, whatever its stats: the Variants tab has them apart)" : ""}</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer${d.typical ? " (every copy's, whatever its stats: the Variants tab has them apart)" : ""}</span>
+      <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair from its offers alone${d.typical ? ", its typical copy's" : ""} ±1σ</span>
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows the ones below)</span>
     </div>` : `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
@@ -202,12 +204,12 @@ function render() {
         <b>Snapshot</b><span>${when(m.snapshot_ms)} <span class="muted">(${esc(tz)}; ${ago(m.snapshot_ms)})</span></span>
         <b>Last refreshed</b><span>${when(m.generated_ms)} <span class="muted">(${ago(m.generated_ms)})</span>${S.reloaded ? ` <span class="pos">· a newer export was loaded ${when(S.reloaded)}</span>` : ""}</span>
         <b>History</b><span>${when(m.first_ms)} – ${when(m.snapshot_ms)}</span>
-        <b>Model</b><span>fair ${esc(m.fair_model)} with its ±1σ band; ${fmt(m.n_priced)} of ${fmt(S.items.length)} items priced (the rest were offered but never seen sold)</span>
+        <b>Model</b><span>fair ${esc(m.fair_model)} with its ±1σ band; ${fmt(m.n_priced)} of ${fmt(S.items.length)} items seen sold (the others are priced by their offers alone)</span>
       </div>
       <details style="margin-top:8px"><summary class="muted">Definitions</summary>
         <p class="def" style="margin-top:4px">Fair: the price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). Every kind: the blend of the sales median and the quote median ÷ its premium (scrolls 1.04, Etc and Use 1.05, NX and equipment 1.10), the sales median's share N<sub>s</sub> ÷ (N<sub>s</sub> + 0.05 N<sub>q</sub>); with only one of them, that one. Each median weighs its newest points most, a point counting half as much as the one N ÷ 8 points newer (sales 2 to 10, quotes 3 to 50), over the newest 60 sales and 300 quotes; N counts each point 1 when new, halving every day (owner, 2026-12-14). Our stores list at this. What we buy on is the lower of the two medians (the quote one ÷ its premium), NX too since 2026-12-15, or the <b>credible low</b> under it (the cheapest other seller's offer over our buy limit with another within 15% over it, last 60 min; equipment copies 24 h; none for NX). Equipment: the fair of its typical copy (stats as most sold copies); a copy with better or worse stats sits above or below the line, priced on its own identical sales (its sales count in this line from 3; a copy is bought from 1 since Dec 19, 2026, at 1/2 or 3/4 of the bid with 1 or 2 since Dec 21, 1/3 or 2/3 before: the Variants tab). ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31). Refreshed every 15 minutes.</p>
         <p class="def" style="margin-top:4px"><b>We'd pay</b> (the green line): the most we'd give for one, by the rules our buyers go by. It is gone on with at every 15-minute refresh by the rules of that moment; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment (the sales, the quotes and the other sellers' offers up to then). It is not what we really paid. It is the lowest of: 80% of the careful price × the chance it sells; what leaves the minimum profit after the fee; 10% under the cheapest other offer of the last hour (12.5% before Dec 21, 2026). Hover the line to see which one set it. No line: we wouldn't have bought. “Now” is worked out again every minute from the live prices.</p>
-        <p class="def" style="margin-top:4px">The list has every item sold or offered at least once (an offer: unsold at a shop's first read). One never seen sold has no fair, so no bid either: its row has its quote median (equipment: by the copy, on the Variants tab) and its chart its offers, the last 300 (of each copy). “Only priced items” leaves those out; the filter Sales (all) ▾ at most 0 shows only them.</p>
+        <p class="def" style="margin-top:4px">The list has every item sold or offered at least once (an offer: unsold at a shop's first read). One never seen sold has its fair from its offers alone (“Fair from: quotes”): their quote median ÷ the premium, equipment by the copy offered most; no bid, which takes sales. Its chart is its offers, the last 300 (of each copy). “Only items with a sale” leaves those out; the filter Sales (all) ▾ at most 0 shows only them.</p>
         <p class="def" style="margin-top:4px">Fair 24 h: how much the fair price moved over the last 24 hours. Offers now: offers seen on each room's latest visit. Sales: every sale seen, including sold on first sight (already sold when the shop was first seen). Quantities are exact except where marked “qty assumed” (one bundle: a lower bound); sales read from the game server's own data are always exact. Time-limited copies (they expire) are another product: listed apart under each item, never in its fair price.</p></details>
     </div>
     <div class="card" id="detail"><span class="muted">Click an item below to see its chart.</span></div>
@@ -215,7 +217,7 @@ function render() {
       <input type="search" id="fq" placeholder="Search item name or id" value="${esc(S.f.q)}">
       <select id="fcat">${opt(cats, S.f.cat, "All categories")}</select>
       <select id="fkind">${opt(kinds, S.f.kind, "All groups")}</select>
-      <label><input type="checkbox" id="fpriced" ${S.f.priced ? "checked" : ""}> Only priced items</label>
+      <label><input type="checkbox" id="fpriced" ${S.f.priced ? "checked" : ""}> Only items with a sale</label>
       <span class="muted" id="count"></span>
       <span class="muted" id="cfnote"></span>
       <span class="muted">Click a column to sort, its ▾ to sort or filter; <kbd>↑</kbd> <kbd>↓</kbd> move between items.</span>
@@ -230,7 +232,7 @@ function render() {
 function filtered() {
   const q = S.f.q.trim().toLowerCase();
   const out = S.items.filter(r => colFilter.pass(r) && (!q || `${r.name} ${r.key}`.toLowerCase().includes(q))
-    && (!S.f.cat || (r.category || "?") === S.f.cat) && (!S.f.kind || (r.group || r.kind) === S.f.kind) && (!S.f.priced || r.fair != null));
+    && (!S.f.cat || (r.category || "?") === S.f.cat) && (!S.f.kind || (r.group || r.kind) === S.f.kind) && (!S.f.priced || r.sales > 0));
   const {k, dir} = S.sort;
   return out.sort((a, b) => {
     const x = a[k], y = b[k];
@@ -331,7 +333,7 @@ async function showItem(key) {
   $("#detail").innerHTML = `
     <div class="bar" style="justify-content:space-between">
       <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)} · ${esc(r.group || r.kind)}</span>${(r.tags || []).map(t => ` <span class="flag">${esc(t)}</span>`).join("")}${d.eq && d.eq.typical ? ` <span class="muted">· typical copy: ${esc(d.eq.typical)} (the fair line is its price)</span>` : ""}
-        ${d.fair_src ? "" : ` <span class="flag">${unsold(d) ? "never seen sold: no fair price" : "no fair price yet: too few sales"}</span>`}</div>
+        ${unsold(d) ? ` <span class="flag">never seen sold: fair from its offers alone</span>${d.typical ? ` <span class="muted">· the copy offered most: ${esc(d.typical)} (the fair is its price)</span>` : ""}` : d.fair_src ? "" : ' <span class="flag">no fair price yet: too few sales</span>'}</div>
       <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}
         ${d.eq ? tog("tadj", S.adj, "Stat-adjusted") : ""}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>

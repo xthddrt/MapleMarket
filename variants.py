@@ -126,6 +126,29 @@ def fair_line(sales, quotes, key=None):
     return line, before
 
 
+def offers_line(quotes, premium):
+    """The fair of a thing never seen sold after each of its offers [(t ms, log10 price)] (time order), on the offers up to
+    then: [[t, fair]]. By the formula without a sale (fair_formula.fair): the quote median over the kind's premium (owner,
+    2026-12-23: "Make sure you have fair for these items. Which would just be based on offer median"). Not smoothed: the
+    refresh keeps no fair of such a group to smooth from, its first with a sale starts at the formula's own."""
+    lps, nq, nqt, out = [], 0.0, None, []
+    for t, lp in quotes:
+        lps.append(lp)
+        nq, nqt = F.add_n(nq, nqt, t)
+        out.append([t, 10 ** F.fair(None, 0.0, F.wmedian(lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)), nq, premium)])
+    return out
+
+
+def steps(line):
+    """A line [[t, fair, ...]] as a step line: each holds until the next."""
+    out = []
+    for t, *v in line:
+        if out:
+            out.append([t, *out[-1][1:]])
+        out.append([t, *v])
+    return out
+
+
 STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
 
 
@@ -190,23 +213,25 @@ def chart(st, table, key, names, now_ms=None, hist=None):
     else:
         line, before = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
-    near = p["blend"] if p and p.get("near") else None   # (never seen sold: no fair of its own; what our store would go by,
-    p = None if near else p                              #  the nearest variant's, said apart; never_sold.py, 2026-12-23)
+    near = p["blend"] if p and p.get("near") else None   # (never seen sold: what our store would list one at, the nearest
+    p = None if near else p                              #  sold variant's, said beside its own fair; never_sold.py)
+    offers_only = bool(q) and not sales and vk not in groups   # (its fair by its offers alone: offers_line, the last the state's)
     now = time.time() * 1000 if now_ms is None else now_ms
-    if now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)
+    if offers_only:
+        premium = EF.P.KINDS[EF.K]["premium"]
+        qn = st.execute("SELECT q, n FROM quote WHERE key = ?", (key,)).fetchone()
+        p = {"blend": 10 ** F.fair(None, 0.0, qn[0], qn[1], premium)}
+        line = offers_line([(t, lp) for t, _, lp in json.loads(q[0])], premium)
+    elif now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)
         line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now)
         ts = [x[0] for x in line]
         before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
     if p and p.get("blend"):
         line.append([now, p["blend"]])
-    step = []
-    for t, f in line:   # (a step line: the fair holds until the next sale or offer moves it)
-        if step:
-            step.append([t, step[-1][1], step[-1][1], step[-1][1]])
-        step.append([t, f, f, f])
+    step = steps([[t, f, f, f] for t, f in line])   # (the fair holds until the next sale or offer moves it)
     ours = set(trade_items.OUR_SELLERS)
     return {"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk), "left": json.loads(vk)[1],
-            "now": now, "fair_now": p and p.get("blend"), "near": near, "q": [[t, price, 1] for t, price in quotes],
+            "now": now, "fair_now": p and p.get("blend"), "near": near, "offers_only": offers_only, "q": [[t, price, 1] for t, price in quotes],
             "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
                   for (t, price, seller, _, qty), fv in zip(sales, before)],
             "fair": step, "buys": [], "fills": [],

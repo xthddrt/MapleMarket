@@ -3529,9 +3529,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      items with at least 1 offer and variant to be included on the tabs". Until now both listed what had a sale (1,908 items,
      28,541 variants that morning; about half the variants this PC saw offered had none). The refresh kept the offers of the rest in its
      state already (its quote table: the unsold listings of each shop's first read, the last 300 a group); never_sold.py
-     reads them from there when the server makes the lists. Such a row has its offers, quote median and cheapest offer now,
-     no fair and no bid (both take a sale); its chart is its offers. They are in the pages alone: the feed and
+     reads them from there when the server makes the lists. Such a row has its offers, quote median and cheapest offer now;
+     its chart is its offers. Its fair (owner, minutes later: "Make sure you have fair for these items. Which would just be
+     based on offer median") is the formula's without a sale: the offer median over the kind's premium (1.04 scrolls, 1.06
+     Etc, Use and stars, 1.09 equipment, 1.10 NX), not smoothed; an equipment item's on the Fair tab its most offered copy's.
+     No bid: that still takes a sale; and a never-sold copy we hold is still listed at its nearest sold variant's fair
+     (equip_feed.price_held), which its chart says beside it. They are in the pages alone: the feed and
      equip_feed.json, which the buyers and stores price by, hold the sold ones as before. On the Variants tab they come after
      the sold ones; the filter Sales at least 1 leaves them out. Not listed: an offer whose stats weren't read, one put in a
-     shop after its first read. The ▾ filter of a long text column draws its first 300 values, the rest by its search.
+     shop after its first read. The ▾ filter of a long text column draws its first 300 values, the rest by its search. Every
+     chart's fair line starts at the chart's left end with the fair standing then (a line with no point inside was missing).
      tests/test_never_sold.py.

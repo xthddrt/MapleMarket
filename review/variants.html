@@ -102,7 +102,7 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   ["lvl", "Level req.", r => r.lvl == null ? "–" : fmt(r.lvl), "num", 1],
   ["variant", "Stats", r => esc(r.variant) || '<span class="muted">none</span>', "wrap", 1],
   ["left", "Slots left", r => fmt(r.left), "num", -1],
-  ["fair", "Fair", r => each(r.fair), "num", -1],
+  ["fair", "Fair", r => each(r.fair) + (r.sales ? "" : ' <span class="muted" title="Never seen sold: its fair is from its offers alone">offers</span>'), "num", -1],
   ["pay", "We'd pay", r => payCell(r.pay, r.pay_why), "num", -1],   // (the most we'd pay for a copy: buy_level.py; owner, 2026-12-15)
   ["low", "Cheapest offer", r => each(r.low), "num", 1],
   // the fair's numbers, as the Fair tab shows them (owner, 2026-12-12: "can you on variants tab include sales N, sales
@@ -143,9 +143,9 @@ function rowsOf(d) {
   items.forEach(r => { addStats(r); addSlot(r); addText(r); });
   return items;
 }
-// The fair now, in words: a variant never seen sold has none; what our store would go by is its nearest variant's
-const fairNow = d => d.fair_now || d.sales.length ? each(d.fair_now)
-  : `– <span class="muted" style="font-size:12px;font-weight:400"${d.near ? ' title="What our store would list one at"' : ""}>never sold${d.near ? `; nearest variant ${each(d.near)}` : ""}</span>`;
+// The fair now, in words: a variant never seen sold goes by its offers alone (owner, 2026-12-23: "Make sure you have fair for
+// these items. Which would just be based on offer median"); our store would list one at its nearest sold variant's
+const fairNow = d => each(d.fair_now) + (d.offers_only ? ` <span class="muted" style="font-size:12px;font-weight:400">from offers alone${d.near ? `; our store would list one at ${each(d.near)}, its nearest sold variant's` : ""}</span>` : "");
 const LEGEND = `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
@@ -182,7 +182,7 @@ async function start() {
   $("#main").innerHTML = `
     <div class="card">
       <h3>Equipment variants</h3>
-      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has no fair, so no bid either: its row and chart are its offers alone. Those come after the sold ones; the filter Sales ▾ at least 1 leaves them out, at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has its fair from its offers alone (marked “offers”: their median ÷ 1.09, equipment's premium), and no bid, which takes a sale; should we hold one, our store lists it at its nearest sold variant's fair. Those come after the sold ones; the filter Sales ▾ at least 1 leaves them out, at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">

@@ -203,7 +203,10 @@ function drawChart(d) {
   const av = (v, cf) => adj && cf ? v / cf : v;
   // (equipment: only copies priced from 3+ identical sales are drawn, the line's data; the totals keep every copy, owner 2026-11-21)
   const q = d.q.filter(p => inX(p[0]) && p.pr !== 0), s = d.s.filter(p => inX(p[0]) && p.pr !== 0);
-  const fair = d.fair.filter(p => p[0] >= x0 - 6e5 && p[0] <= x1);
+  // (the fair standing at the chart's left end is drawn from there: it holds until its next point, in the chart or not;
+  //  2026-12-23: a line without a point inside the days shown was missing, one with a late first point began there)
+  const inside = d.fair.filter(p => p[0] >= x0 - 6e5 && p[0] <= x1), was = d.fair.filter(p => p[0] < x0 - 6e5).pop();
+  const fair = was ? [[x0, ...was.slice(1)], [inside.length ? Math.max(x0, inside[0][0]) : w1, ...was.slice(1)], ...inside] : inside;
   const fairOf = t => { if (!fair.length || t < fair[0][0]) return null;   // the fair line's value at t
     let a = 0, b = fair.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (fair[m][0] <= t) a = m; else b = m - 1; } return fair[a][1]; };
   const copyNote = (cf, cd, price, t) => { if (!E) return "";
