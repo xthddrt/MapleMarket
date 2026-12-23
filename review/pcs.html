@@ -30,6 +30,10 @@
   th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); }
   th.l, td.l { text-align: left; }
   td.line { white-space: normal; min-width: 260px; max-width: 520px; color: var(--muted); font-size: 12px; }
+  .bl { overflow-x: auto; margin-top: 8px; } .bl table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .bl th, .bl td { position: static; text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bl th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  @media (max-width: 700px) { .bl table { font-size: 12px; } .bl .ac { display: none; } .bl th, .bl td { padding-right: 6px; } }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .scraping .dot, .store .dot, .order .dot, .fm .dot, .setup .dot { background: var(--ok); } .off .dot { background: var(--bad); }
   /* a buyer/seller (owner, 2026-12-07): amber, up but no move for 5 min; grey, closed (its beats stopped) */
@@ -63,7 +67,7 @@
     header { padding: 8px 10px; gap: 6px; } header h1 { display: none; }
     .tabs a { padding: 5px 10px; }
     main { padding: 10px 10px 60px; display: flex; flex-direction: column; }
-    #sum { order: 1; } .tbl { order: 2; } #up { order: 3; } #vpn { order: 4; } #note, .dk { display: none; }
+    #sum { order: 1; } .tbl { order: 2; } #up { order: 3; } #vpn { order: 4; } #blocked { order: 5; } #note, .dk { display: none; }
     .card { padding: 8px 10px; margin-bottom: 10px; }
     .sum { gap: 0 12px; } .sum b { font-size: 15px; }
     .fold { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; font-weight: 600; }
@@ -111,6 +115,7 @@
     <tbody id="rows"></tbody>
   </table></div>
   <p class="muted" id="note"></p>
+  <div class="card" id="blocked" hidden></div>
 </main>
 <script>
 let data = null, fetchedAt = 0;
@@ -236,6 +241,19 @@ document.addEventListener("click", e => {   // (phones: Uptime and the Mysterium
   const f = e.target.closest(".fold");
   if (f) f.parentElement.classList.toggle("open");
 });
+// The displays whose account Nexon blocked, off the list above by themselves (owner, 2026-12-22: "just shove it to the bottom
+// of the PC tab under a blocked list and log which PC it was with, the date it was blocked and when it was first initialized
+// in terms of running"). A block noted by its day alone shows the day alone.
+function blockedList() {
+  const L = data.blocked || [], box = document.getElementById("blocked");
+  const at = t => !t ? "—" : new Date(t.length === 10 ? t + "T12:00" : t).toLocaleString([], {month: "short", day: "numeric", ...(t.length === 10 ? {} : {hour: "2-digit", minute: "2-digit"})});
+  const ran = b => { if (!b.first_at) return "—";
+    const h = (Date.parse(b.at) - Date.parse(b.first_at)) / 36e5; return h < 0 ? "—" : h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(1)} days`; };
+  box.hidden = !L.length;
+  box.innerHTML = `<b>Blocked by Nexon</b> <span class="muted">${L.length} displays, the newest first · moved here by themselves, no more turns</span>
+    <div class="bl"><table><thead><tr><th>PC</th><th>Display</th><th class="ac">Account</th><th>First ran</th><th>Blocked</th><th>Ran for</th></tr></thead><tbody>${L.map(b =>
+      `<tr><td><b>${esc(b.pc)}</b></td><td>${esc(b.name)}</td><td class="ac">${esc(b.account || "—")}</td><td>${at(b.first_at)}</td><td>${at(b.at)}</td><td>${ran(b)}</td></tr>`).join("")}</tbody></table></div>`;
+}
 function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, tradersUp = data.pcs.filter(p => p.trader && !["down", "maint"].includes(p.status)).length, R = data.rooms;
@@ -254,6 +272,7 @@ function render() {
     <td>${p.trader ? "" : p.channel ?? "—"}</td><td>${p.trader ? "" : p.rooms_1h ?? 0}</td><td>${p.trader ? "" : ago(p.room_at)}</td><td>${p.trader ? (p.order_at ? `${ago(p.order_at)} ago` : "—") : ""}</td>
     <td>${p.store_since ? ago(p.store_since) : ""}</td>
     <td class="l line">${infoText(p)}</td>${phoneCells(p)}</tr>`).join("")).join("");
+  blockedList();
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
     `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game. ` +
     `Under maintenance: the game told the PC so; gone once it's back in the game. ` +

@@ -3490,3 +3490,17 @@ this file behind the live code); each cites the commit that carries the owner's 
      sender typed (the game shows bad words as ***); their account number is kept nowhere. Read only: nothing answers. Not
      read: friends', party and guild chat (S 0x1b4), scrapers' whispers. A trader sends them from its next start on.
      After a game update the number has to be placed like any other. tests/test_whispers.py.
+
+312. **A display whose account Nexon blocked leaves the turns by itself, for a Blocked list at the foot of the PCs tab
+     (2026-12-22, HOME-2-NA).** Owner: "lets also make sure all the current scrapers running on PC tab is correctly set up in
+     terms of their turn. the 16hours set"; "see if you can automate if a display is blocked that it automatically updates the
+     server and removes it"; then "instead of clearing it, can you just shove it to the bottom of the PC tab under a blocked
+     list and log which PC it was with, the date it was blocked and when it was first initialized in terms of running". Found
+     that evening: four displays shown as resting were blocked (mini-3.1, mini-9, mini-10.3 on 12-21 20:03, home-1-D on 12-22
+     05:27), still had their turns, and at 20:00 took the VPN sign-in of the one still working beside them, which then sat out
+     04:00 to noon (mini-9.1); and mini-1 and mini-2 would not have started, their sign-ins in displays taken off the turns
+     that day. Now central_server.blocked_displays (ops.db), told by the runner's last log line and by the PC's turn timer
+     (linux/shift_follow.sh sends which of its displays hold logs/account_blocked.json): such a display always rests, so its
+     sign-in goes to the one whose turn it is. No deploy needed for a new block. The list: PC, display, account, first run (its
+     first shop read), blocked, ran for; 22 blocks since 11-30 to start with. Buyer/sellers are not taken out by themselves.
+     SPARE_DISPLAYS: mini-1's two defunct, unblocked displays rest too. tests/test_blocked_displays.py.

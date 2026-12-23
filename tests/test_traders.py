@@ -19,6 +19,7 @@ os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 os.environ.pop("REVIEW_PASSWORD", None)
 import central_server as cs   # noqa: E402
+cs.BLOCKED_FIRST = ()   # (the clock's own checks, on displays some of which are blocked by now: tests/test_blocked_displays.py)
 from datetime import datetime, timedelta, timezone  # noqa: E402
 UTC = timezone.utc
 ago = lambda h: datetime.now(UTC) - timedelta(hours=h)   # noqa: E731

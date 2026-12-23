@@ -10,6 +10,7 @@ TMP = tempfile.mkdtemp()
 os.environ["MARKET_ROOT"] = TMP
 os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 import central_server as cs  # noqa: E402
+cs.BLOCKED_FIRST = ()   # (the clock's own checks, on displays some of which are blocked by now: tests/test_blocked_displays.py)
 
 checks = []
 # an account a PC's log names is kept in pc_accounts.json: still there once that line is gone and the server restarts

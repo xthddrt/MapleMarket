@@ -1734,6 +1734,113 @@ def scraper_set(machine):
     return next((k + 1 for k, s in enumerate(SCRAPER_SETS) if machine in s), None)
 
 
+# Displays whose account Nexon blocked for good: out of the turns and down to the Blocked list at the foot of the PCs tab by
+# themselves (owner, 2026-12-22: "see if you can automate if a display is blocked that it automatically updates the server and
+# removes it"; then "instead of clearing it, can you just shove it to the bottom of the PC tab under a blocked list and log
+# which PC it was with, the date it was blocked and when it was first initialized in terms of running"). Heard two ways: the
+# runner's own log line as it ends (post_pclog), and the PC's turn timer, which says at every look which of its displays
+# hold logs/account_blocked.json (/api/shift?blocked=; mini-10.2's last lines never came, 2026-12-22 13:20). In ops.db, so
+# a deploy keeps them. Such a display always rests: until then the blocked one was given its turn like any other, and at
+# 20:00 it took the VPN sign-in from the one still working beside it, which then sat out 04:00 to noon (mini-9.1,
+# 2026-12-22). Resting and down, its own sign-in goes to whoever's turn it is (linux/shift_follow.sh). A new account is a new
+# display with a name of its own; one the owner gives another account to is back in its turns as its mark goes (clean=), its
+# line on the list kept.
+BLOCKED_LINE = "=== Nexon blocked this display's account permanently at "
+BLOCKED_FIRST = (   # (the ones from before the list: machine, PCs-tab name then, when (UTC; a day alone: the time not noted))
+    ("mini-10-11", "mini-10.2", "2026-12-22T19:20:23Z"), ("mini-2-14", "mini-2.5", "2026-12-22T19:49:58Z"),
+    ("mini-1-8", "mini-1.2", "2026-12-22T19:19:00Z"), ("linux7", "home-1-D", "2026-12-22T11:27:40Z"),
+    ("mini-10-10", "mini-10.3", "2026-12-22T02:04:41Z"), ("mini-3-6", "mini-3.1", "2026-12-22T02:03:53Z"),
+    ("mini-9-5", "mini-9", "2026-12-22T02:03:24Z"), ("mini-5-13", "mini-5.6", "2026-12-22T00:37:07Z"),
+    ("mini-7-7", "mini-7.2", "2026-12-22T00:36:32Z"), ("mini-1-6", "mini-1.1", "2026-12-22T00:36:00Z"),
+    ("mini-3-8", "mini-3.3", "2026-12-22T00:30:58Z"), ("linux-B-7", "mini-2.1", "2026-12-22T00:04:00Z"),
+    ("mini-10-9", "mini-10.2", "2026-12-19T09:27:00Z"), ("mini-2-9", "mini-2.3", "2026-12-18T04:27:00Z"),
+    ("mini-10-8", "mini-10.3", "2026-12-18T02:03:00Z"), ("mini-1-7", "mini-1.2", "2026-12-17T18:03:00Z"),
+    ("mini-2-8", "mini-2.2", "2026-12-16T05:31:00Z"), ("mini-8-5", "mini-8", "2026-12-09T19:09:00Z"),
+    ("mini-5-8", "mini-5", "2026-12-05T09:29:00Z"), ("mini-4-8", "mini-4.1", "2026-12-03T19:29:00Z"),
+    ("mini-5", "mini-5", "2026-11-30"), ("mini-4", "mini-4", "2026-11-30"))
+SPARE_DISPLAYS = {"mini-1-9", "mini-1-11"}   # (not blocked, taken off by the owner 2026-12-22 as defunct, their VPN sign-ins
+#   the only ones mini-1 has: resting, so mini-1's turn can take one)
+_BLOCKED = {"m": None}
+
+
+def _blocked_read(db):
+    _BLOCKED["m"] = dict(db.execute("SELECT machine, at FROM blocked_displays WHERE back_at IS NULL ORDER BY at"))
+
+
+def blocked_displays():
+    """{machine: when (UTC)} of the displays whose account is blocked for good."""
+    if _BLOCKED["m"] is None:
+        with ops_lock:
+            db = ops()
+            new = not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'blocked_displays'").fetchone()
+            db.execute("CREATE TABLE IF NOT EXISTS blocked_displays (id INTEGER PRIMARY KEY, machine TEXT NOT NULL, name TEXT NOT NULL, "
+                       "at TEXT NOT NULL, first_at TEXT, account TEXT, back_at TEXT)")   # (back_at: another account on it since)
+            if new:
+                db.executemany("INSERT INTO blocked_displays (machine, name, at) VALUES (?, ?, ?)", BLOCKED_FIRST)
+            db.commit()
+            _blocked_read(db)
+    return _BLOCKED["m"]
+
+
+def note_blocked(machine, blocked=True, at=None):
+    """A display's account blocked for good, or (blocked False) no longer: its mark is gone. A buyer/seller's isn't taken out
+    here: its account is one of three, the owner's to decide. True when that is news."""
+    have = blocked_displays()
+    if machine in TRADE_MACHINES or (machine in have) == bool(blocked):
+        return False
+    at = at or datetime.now(timezone.utc).strftime(_TS)
+    with ops_lock:
+        db = ops()
+        if blocked:
+            db.execute("INSERT INTO blocked_displays (machine, name, at) VALUES (?, ?, ?)", (machine, PC_NAMES.get(machine, machine), at))
+        else:
+            db.execute("UPDATE blocked_displays SET back_at = ? WHERE machine = ? AND back_at IS NULL", (at, machine))
+        db.commit()
+        _blocked_read(db)
+    print(f"{machine}: " + ("its account is blocked by Nexon: on the PCs tab's Blocked list, no turns" if blocked else
+                            "no longer blocked: back in its turns"), flush=True)
+    if blocked:
+        threading.Thread(target=blocked_fill, daemon=True).start()
+    return True
+
+
+_FILL_LOCK = threading.Lock()
+
+
+def blocked_fill():
+    """What the Blocked list still lacks: each display's first shop read, when it first ran (one pass over the shop reads,
+    which are kept for good but have no order by machine: in the background, once for each display), and its account."""
+    with _FILL_LOCK:
+        blocked_displays()
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=60)
+        try:
+            odb = _ops_ro()
+            try:
+                lack = odb.execute("SELECT id, machine, first_at, account FROM blocked_displays WHERE first_at IS NULL OR account IS NULL").fetchall()
+            finally:
+                odb.close()
+            ms = sorted({m for _, m, first, _ in lack if first is None})
+            firsts = {m: datetime.fromtimestamp((j - 2440587.5) * 86400, timezone.utc).strftime(_TS) for m, j in db.execute(
+                f"SELECT machine, MIN(julianday(scanned_at)) FROM scans WHERE machine IN ({', '.join('?' * len(ms))}) GROUP BY machine", ms)
+                if j is not None} if ms else {}
+            accounts = pc_accounts(db)
+        finally:
+            db.close()
+        with ops_lock:
+            odb = ops()
+            # ("": no shop read of its ever came, so it isn't looked for again)
+            odb.executemany("UPDATE blocked_displays SET first_at = COALESCE(first_at, ?), account = COALESCE(account, ?) WHERE id = ?",
+                            [(firsts.get(m, ""), accounts.get(m), i) for i, m, _, _ in lack])
+            odb.commit()
+
+
+def blocked_list(odb):
+    """The Blocked list's rows, the newest first: {"pc", "name", "account", "first_at" (None: not known), "at", "back_at"}."""
+    rows = odb.execute("SELECT name, account, first_at, at, back_at FROM blocked_displays ORDER BY at DESC, id").fetchall()
+    return [{"pc": (re.match(r"(?:mini|home|work)-\d+", n) or [n])[0], "name": n, "account": a, "first_at": f or None, "at": at, "back_at": back}
+            for n, a, f, at, back in rows]
+
+
 def scraper_shift(now=None):
     """(the scraper set on now, when its 12 h end)."""
     k = int(((now or datetime.now(timezone.utc)) - SHIFT_ZERO).total_seconds() // (2 * SHIFT_H * 3600))
@@ -1843,10 +1950,12 @@ def shift_plan(machines, now=None):
     now = now or datetime.now(timezone.utc)
     on, until = scraper_shift(now)
     every, scrapers = os.path.exists(SHIFTS_ON), os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)
-    out = {}
+    out, blocked = {}, blocked_displays()
     for m in machines:
         rot = rotation_shift(m, now)
-        if rot:
+        if scrapers and (m in blocked or m in SPARE_DISPLAYS):   # (never its turn: it rests, its sign-in free for the others)
+            out[m] = {"kind": "scraper", "run": False, "blocked": blocked.get(m), "since": blocked.get(m), "until": None}
+        elif rot:
             out[m] = {"kind": "scraper", "rotation": rot["pc"], "slot": rot["slot"], "run": rot["on"],
                       "since": rot["since"].strftime(_TS), "until": rot["until"].strftime(_TS)}
         elif scraper_set(m) and scrapers:
@@ -3909,13 +4018,14 @@ def _pcs_make():
     waiting for the owner's sign-in; the saved uptime dots. A few small reads: no table read whole."""
     now = datetime.now(timezone.utc)
     week = (now - timedelta(days=7)).strftime(_TS)
+    blocked = blocked_displays()
     db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
     odb = _ops_ro()
     try:
         pcs = {}
         for machine, last_id in db.execute("SELECT machine, max(id) FROM pc_log GROUP BY machine").fetchall():
             at = db.execute("SELECT at FROM pc_log WHERE id = ?", (last_id,)).fetchone()[0]
-            if at >= week and machine not in PCS_RETIRED:
+            if at >= week and machine not in PCS_RETIRED and machine not in blocked:
                 name = PC_NAMES.get(machine, machine)
                 rot = rotation_shift(machine, now)
                 # (a PC on the Minis' 16 h shifts that isn't a Mini, WORK, in their bands too: owner, 2026-12-20)
@@ -3993,6 +4103,7 @@ def _pcs_make():
             m = None if _resting(p, now) else pc_maintenance(db, machine, waits_from)   # (a resting one isn't trying)
             p["maint_at"], p["maint_next"] = m if m and _secs(_utc(m[0]), now.strftime(_TS)) < PCS_MAINT_S else (None, None)
         spans = pc_dot_spans(odb)
+        gone = blocked_list(odb)
     finally:
         db.close()
         odb.close()
@@ -4006,6 +4117,7 @@ def _pcs_make():
     turn = trade_turn(now)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
+            "blocked": gone,   # (the list at the foot of the page: blocked_list)
             "shift": dict(zip(("set", "until"), (scraper_shift(now)[0], scraper_shift(now)[1].strftime(_TS))),
                           auto=os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)),
             # (the buyer/seller accounts' shifts and their next turn; owner, 2026-12-15: "set it up so the pc tab accurately
@@ -4945,6 +5057,8 @@ def post_pclog(body):
             _pc_log_cut[machine] = cut[0]
     finally:
         write_lock.release()
+    if any(str(l).startswith(BLOCKED_LINE) for l in lines):
+        note_blocked(machine)
     return {"n": len(lines)}
 
 
@@ -5421,8 +5535,12 @@ class Handler(review_server.Handler):
         if url.path == "/api/shift":   # which of a PC's displays run now (linux/shift_follow.sh; ?machines=a,b,c)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
-            ms = [m for m in (parse_qs(url.query).get("machines") or [""])[0].split(",") if m]
+            q = parse_qs(url.query)
+            ms, marked, clean = ([m for m in (q.get(k) or [""])[0].split(",") if m] for k in ("machines", "blocked", "clean"))
             SHIFT_ASKED.update(dict.fromkeys(ms, time.time()))
+            for m in ms:   # (its display's own mark, logs/account_blocked.json: there, or not; an older timer says neither)
+                if m in marked or m in clean:
+                    note_blocked(m, m in marked)
             return self.send(shift_plan(ms))
         if url.path == "/api/traders":   # the buyer/seller accounts: their beats, who's live, the buyer (traders.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -6052,6 +6170,7 @@ def main():
     lows_start()   # (before READY: no upload is taken while it reads, so no scan is counted twice)
     threading.Thread(target=lows_loop, daemon=True).start()
     threading.Thread(target=levels_loop, daemon=True).start()
+    threading.Timer(60, blocked_fill).start()   # (the Blocked list's first runs still missing, once the start is over)
     threading.Thread(target=feed_cl_loop, daemon=True).start()   # (after lows_start: the hour's offers are in)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)

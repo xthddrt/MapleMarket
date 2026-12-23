@@ -162,13 +162,18 @@ fi
 plan() {
     (cd "${CO[${NS[0]}]}" && .venv/bin/python - "$@" <<'EOF'
 import calendar, json, sys, time, urllib.parse
-import sync_client
-rows = []
+import account_block, sync_client
+rows, blocked, clean = [], [], []
 for a in sys.argv[1:]:
     n, co = a.split("=", 1)
     rows.append((n, json.load(open(co + "/config.local.json", encoding="utf-8")).get("machine") or ""))
-got = sync_client.get(sync_client.load_config(), "/api/shift?machines=" + urllib.parse.quote(",".join(m for _, m in rows if m)),
-                      timeout=20)["displays"]
+    # (the account Nexon blocked for good: the server takes the display off the PCs tab and out of the turns by itself; owner,
+    #  2026-12-22. A mark that can't be read, or a block for a time: said neither way)
+    mark = account_block.current(co)
+    if rows[-1][1] and (mark is None or mark.get("kind") == "permanently"):
+        (blocked if mark else clean).append(rows[-1][1])
+q = {"machines": ",".join(m for _, m in rows if m), "blocked": ",".join(blocked), "clean": ",".join(clean)}
+got = sync_client.get(sync_client.load_config(), "/api/shift?" + urllib.parse.urlencode(q), timeout=20)["displays"]
 ep = lambda ts: calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")) if ts else 0
 for n, m in rows:
     d = got.get(m) or {}
@@ -185,7 +190,7 @@ if [ "$MODE" = status ]; then
     while read -r n machine kind run _ until; do
         co=${CO[$n]}
         printf ':%s  %-18s %-8s %-22s runner %s, keeper %s, sandbox %s, sign-in %s%s\n' "$n" "$machine" "$kind" \
-            "$(case "$run" in 1) echo "runs until $(date -d "@$until" +%H:%M)" ;; 0) echo "rests until $(date -d "@$until" +%H:%M)" ;; *) echo "no shift (left alone)" ;; esac)" \
+            "$(case "$run" in 1) echo "runs until $(date -d "@$until" +%H:%M)" ;; 0) [ "$until" = 0 ] && echo "no turns (blocked)" || echo "rests until $(date -d "@$until" +%H:%M)" ;; *) echo "no shift (left alone)" ;; esac)" \
             "$(runner_in "$co" && echo up || echo off)" "$( [ -n "$(keeper_in "$co")" ] && echo up || echo off)" \
             "$(sandbox_up "$n" && echo up || echo off)" "$(vpn signed_in "$n" 2>/dev/null || echo "?")" \
             "$( [ -e "$co/shift_hold.txt" ] && echo ", HELD (shift_hold.txt)")"
