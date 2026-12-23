@@ -87,7 +87,7 @@
 // central_server.py (/api/variants, /api/variants/chart?key=...), made by variants.py. Times unix ms, prices mesos.
 const RANGES = [["7 days", 7], ["30 days", 30], ["All", null]];
 const PAGE = 500;   // rows a page (27k variants): Prev / Next for the rest (owner, 2026-12-15: "an option to see more pages")
-const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", view: [], sel: null, page: 0,
+const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", sold: true, view: [], sel: null, page: 0,
            ctx: false, log: false, robust: true, adj: false, rings: false, noEdge: true, range: null, cache: {}, item: null,
            quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
 KIND.s = "sold"; KIND.ours = "our sale";
@@ -182,11 +182,12 @@ async function start() {
   $("#main").innerHTML = `
     <div class="card">
       <h3>Equipment variants</h3>
-      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has its fair from its offers alone (marked “offers”: their median ÷ 1.09, equipment's premium), and no bid, which takes a sale; should we hold one, our store lists it at its nearest sold variant's fair. Those come after the sold ones; the filter Sales ▾ at least 1 leaves them out, at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has its fair from its offers alone (marked “offers”: their median ÷ 1.09, equipment's premium), and no bid, which takes a sale; should we hold one, our store lists it at its nearest sold variant's fair. Those are hidden until you untick “Only variants with a sale”; then they come after the sold ones, and the filter Sales ▾ at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">
       <input type="search" id="fq" placeholder="Search item or stats (e.g. Icarus INT 12, WATK)">
+      <label><input type="checkbox" id="fsold" checked> Only variants with a sale</label>
       <span class="muted" id="count"></span><span class="muted" id="cfnote"></span>
       <span class="muted">Click a column to sort, its ▾ to sort or filter (a stat: e.g. WATK at least 30); <kbd>↑</kbd> <kbd>↓</kbd> move between variants.</span>
       <span class="bar pager" style="margin:0"></span>
@@ -194,14 +195,19 @@ async function start() {
     <div class="tbl" id="tbl"></div>
     <div class="bar pager" style="margin-top:8px"></div>`;
   $("#fq").oninput = e => { S.q = e.target.value; S.page = 0; drawTable(); };
+  $("#fsold").onchange = e => { S.sold = e.target.checked; S.page = 0; drawTable(); };
   drawTable();
   const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
   if (want && S.items.some(r => r.key === want)) select(want);
 }
+// (the never sold are hidden until the box is unticked; owner, 2026-12-23: "by default just have them hidden in item and
+//  variant tab and only bring them if I unclick a radiobox"; S.pool: the rows the box leaves, the ▾ lists' too)
+S.pool = () => S.sold ? S.items.filter(r => r.sales > 0) : S.items;
 function drawTable() {
   const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name + stats)
   const {k, dir} = S.sort;
-  const all = S.items.filter(r => colFilter.pass(r) && words.every(w => r.text.includes(w)))
+  const found = S.items.filter(r => colFilter.pass(r) && words.every(w => r.text.includes(w)));
+  const all = (S.sold ? found.filter(r => r.sales > 0) : found)
     .sort((a, b) => { const x = a[k], y = b[k];
       return (x == null || y == null ? (x == null) - (y == null) : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir)
         || (b.last_sale || 0) - (a.last_sale || 0); });
@@ -214,7 +220,8 @@ function drawTable() {
   const n = all.length, pages = Math.max(1, Math.ceil(n / PAGE));
   S.page = Math.max(0, Math.min(S.page, pages - 1));
   const rows = S.view = all.slice(S.page * PAGE, (S.page + 1) * PAGE);
-  $("#count").textContent = `${n.toLocaleString()} of ${S.items.length.toLocaleString()} variants`
+  $("#count").textContent = `${n.toLocaleString()} of ${S.pool().length.toLocaleString()} variants`
+    + (found.length > n ? ` · ${(found.length - n).toLocaleString()} never sold hidden` : "")
     + (pages > 1 ? ` · ${(S.page * PAGE + 1).toLocaleString()}–${(S.page * PAGE + rows.length).toLocaleString()} shown` : "");
   document.querySelectorAll(".pager").forEach(p => {
     p.innerHTML = pages < 2 ? "" : `<button class="btn" data-p="-1" ${S.page ? "" : "disabled"}>‹ Prev</button>

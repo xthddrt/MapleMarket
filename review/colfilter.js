@@ -54,7 +54,7 @@ const colFilter = (() => {
   function close() { if (pop) { pop.remove(); pop = null; } }
   function open(k, anchor) {
     close();
-    const c = cols.find(x => x[0] === k), others = state.items.filter(r => pass(r, k));
+    const c = cols.find(x => x[0] === k), others = (state.pool ? state.pool() : state.items).filter(r => pass(r, k));   // (pool: the rows a page's tick box leaves)
     pop = document.createElement("div");
     pop.id = "cfpop";
     const sortBtns = `<div class="row"><button data-s="1">Sort ${isNumCol(k) ? "smallest first" : "A → Z"}</button>

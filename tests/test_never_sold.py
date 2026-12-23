@@ -190,7 +190,12 @@ review_server.PASSWORD = ""
 read = lambda p: open(os.path.join(ROOT, p), encoding="utf-8").read()   # noqa: E731
 checks.append(("the Variants page puts them after the sold ones", "...(o ? from(o.cols, o.rows, o.all) : [])" in read("review/variants.html"), True))
 checks.append(("the Fair page draws their offers", "S.quotesInRange = unsold(d)" in read("review/fair.html"), True))
+checks.append(("both pages hide them until the box is unticked (owner, 2026-12-23)",
+               ('kind: "", priced: true}' in read("review/fair.html"), "S.f.priced ? all.filter(r => r.sales > 0) : all" in read("review/fair.html"),
+                "sold: true," in read("review/variants.html"), 'id="fsold" checked' in read("review/variants.html"),
+                "S.sold ? found.filter(r => r.sales > 0) : found" in read("review/variants.html")), (True,) * 5))
 js = read("review/colfilter.js")
+checks.append(("... and the ▾ lists", "state.pool ? state.pool() : state.items" in js, True))
 checks.append(("a filter's list draws a part of a long column (100,000 variants), and takes no Math.min of all of it",
                ("found.slice(0, MOST)" in js, "Math.min(...vals)" in js), (True, False)))
 checks.append(("the new file goes with a deploy", '"never_sold.py"' in read("deploy/push_server.py"), True))

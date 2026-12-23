@@ -3536,7 +3536,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      No bid: that still takes a sale; and a never-sold copy we hold is still listed at its nearest sold variant's fair
      (equip_feed.price_held), which its chart says beside it. They are in the pages alone: the feed and
      equip_feed.json, which the buyers and stores price by, hold the sold ones as before. On the Variants tab they come after
-     the sold ones; the filter Sales at least 1 leaves them out. Not listed: an offer whose stats weren't read, one put in a
+     the sold ones. Hidden on both tabs until the box “Only items with a sale” / “Only variants with a sale” is unticked
+     (owner, the same day: "by default just have them hidden in item and variant tab and only bring them if I unclick a
+     radiobox"); the line over the table says how many are hidden. Not listed: an offer whose stats weren't read, one put in a
      shop after its first read. The ▾ filter of a long text column draws its first 300 values, the rest by its search. Every
      chart's fair line starts at the chart's left end with the fair standing then (a line with no point inside was missing).
      tests/test_never_sold.py.
