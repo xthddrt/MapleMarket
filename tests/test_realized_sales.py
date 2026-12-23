@@ -54,7 +54,7 @@ os.makedirs(TMP, exist_ok=True)
 db = sqlite3.connect(os.environ["MARKET_DB"])
 db.executescript("CREATE TABLE game_items (item_id INTEGER, category TEXT, is_cash INTEGER);"
                  "CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT);"
-                 "CREATE TABLE listings (id INTEGER PRIMARY KEY, scan_id INTEGER, item_id INTEGER, serial TEXT, stats TEXT);")
+                 "CREATE TABLE listings (id INTEGER PRIMARY KEY, scan_id INTEGER, item_id INTEGER, serial TEXT, stats TEXT, upgrades INTEGER);")
 db.executemany("INSERT INTO game_items VALUES (?, ?, 0)", [(GLOVE, "Equip"), (SCROLL, "Use")])
 # (reads, some in another zone: B read as we sold it, then scrolled by its buyer, under an earlier row number too; C only
 #  after its sale)

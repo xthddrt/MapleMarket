@@ -493,7 +493,7 @@ function flipsTable(W) {
     flipsTable(W); trades(W);   // (one row open at a time, in either table)
   });
   const x = f.find(x => fid(x) === openRow);
-  if (x) drawChart({id: fid(x), name: x.name, url: `item=${x.item_id}&serial=${encodeURIComponent(x.serial || "")}`});
+  if (x) drawChart({id: fid(x), name: x.name, url: `item=${x.item_id}&serial=${encodeURIComponent(x.serial || "")}&at=${encodeURIComponent(x.sold_at || "")}`});
 }
 
 // A refresh that fails keeps what the page shows, says so in its "updated" line and tries again in 5 s, then 10 s, 20 s,

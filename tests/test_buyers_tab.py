@@ -627,7 +627,7 @@ import pricing  # noqa: E402
 sk = lambda c=None, t=None, **k: buyers.rule_skips(dict({"kind": "equipment", "item_id": 1302000, "fair": 200_000,  # noqa: E731
                                                           "each": 50_000, "serial": None, "seller": "S"}, **k), c, t)
 cc = sqlite3.connect(":memory:")
-cc.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT)")
+cc.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT, upgrades INTEGER, item_id INTEGER DEFAULT 1302000)")
 cc.execute("INSERT INTO listings (serial, stats) VALUES ('abc', ?)",
            (json.dumps({"Weapon Def.": {"value": 47}, "Remaining Enhancements": {"value": 7}}),))
 gk = json.dumps([[["WDEF", 47]], 7])
@@ -680,16 +680,57 @@ checks.append(("... over the low line while it was off: not refused, left out as
 # a trade's chart: an equipment buy's own copy, by its order's low key, also when its serial's stats aren't in the listings
 # (owner, 2026-12-19: "make sure the graph showing on buyer tab is always the right one for that exact buy"; order 6437)
 co = sqlite3.connect(":memory:")
-co.execute("CREATE TABLE buy_orders (id INTEGER, item_id INTEGER, item_name TEXT, serial TEXT, seller TEXT, low_key TEXT)")
+co.execute("CREATE TABLE buy_orders (id INTEGER, item_id INTEGER, item_name TEXT, serial TEXT, seller TEXT, low_key TEXT, "
+           "created_at TEXT DEFAULT '2026-12-18T00:00:00Z')")
 cc = sqlite3.connect(":memory:")
-cc.execute("CREATE TABLE listings (id INTEGER, serial TEXT, stats TEXT, upgrades INTEGER)")
+cc.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, scan_id INTEGER, item_id INTEGER, serial TEXT, stats TEXT, upgrades INTEGER)")
+cc.execute("CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at TEXT)")
 LK = '1002146|[[["INT", 5], ["MDEF", 22], ["WDEF", 19]], 7]'
-co.executemany("INSERT INTO buy_orders VALUES (?, ?, ?, ?, ?, ?)", [(6437, 1002146, "Brown Guiltian", "ce0d", "P", LK),
+co.executemany("INSERT INTO buy_orders (id, item_id, item_name, serial, seller, low_key) VALUES (?, ?, ?, ?, ?, ?)", [(6437, 1002146, "Brown Guiltian", "ce0d", "P", LK),
                                                                    (6438, 1002146, "Brown Guiltian", "ce0e", "P", None)])
 c1, c2 = (buyers.chart(co, cc, {}, o, lambda i: True) for o in (6437, 6438))
 checks.append(("chart: the order's own copy (its low key), no \"weren't read\"; no key and no stats: the item's chart",
                [c1["chart"], "copy" in c1, c1["note"], c2["chart"], c2["copy"]],
                [["variants", LK], False, None, ["fair", "1002146"], None]))
+
+# ... and a row about the past shows the copy as it was then, plot and stats line alike, whatever a later owner has made of
+# it under the same serial (owner, 2026-12-23: "I want this to extend to all items"; Black Napoleon 04eb925f36: sold at
+# 07:57:31 as LUK 3 with 5 slots left, put up by its buyer at 08:16:23 as LUK 13 with none left). Here bought back after
+cc.execute("CREATE TABLE game_items (item_id INTEGER, upgrade_slots INTEGER, "
+           + ", ".join(f"{c} INTEGER" for c in sorted({c for _, _, c in buyers.COPY_STATS})) + ")")
+cc.execute("INSERT INTO game_items (item_id, upgrade_slots, luk) VALUES (1102008, 5, 3)")
+SER, NAP = "04eb925f36f9c512", lambda luk, left: f'1102008|[[["LUK", {luk}]], {left}]'  # noqa: E731
+for sid, at_, luk, left, up in ((1, "2026-12-23T05:28:23.498000+00:00", 3, 5, 0), (2, "2026-12-23T07:57:31Z", 3, 5, 0),
+                                (3, "2026-12-23T02:16:23-06:00", 13, 0, 5)):
+    cc.execute("INSERT INTO scans VALUES (?, ?)", (sid, at_))
+    cc.execute("INSERT INTO listings (scan_id, item_id, serial, stats, upgrades) VALUES (?, 1102008, ?, ?, ?)",
+               (sid, SER, json.dumps({"LUK": {"value": luk}, "Remaining Enhancements": {"value": left}}), up))
+co.executemany("INSERT INTO buy_orders VALUES (?, 1102008, 'Black Napoleon', ?, 'P', ?, ?)",
+               [(1, SER, NAP(3, 5), "2026-12-23T05:28:23Z"), (2, SER, None, "2026-12-23T05:28:23Z"),
+                (3, SER, NAP(13, 0), "2026-12-23T08:16:23Z"), (4, SER, None, "2026-12-23T08:16:23Z")])
+seen = lambda c: (c["chart"][1], c["copy"] and (c["copy"]["stats"][0][1], c["copy"]["left"], c["copy"]["upgrades"]))  # noqa: E731
+eqc = lambda order=None, **k: seen(buyers.chart(co, cc, {}, order, lambda i: True, **k))  # noqa: E731
+plain, scrolled = (NAP(3, 5), (3, 5, 0)), (NAP(13, 0), (13, 0, 5))
+sold_ = lambda at=None: eqc(item=1102008, serial=SER[:10], at=at)  # noqa: E731
+checks.append(("chart: the copy as it was at the row's time, plot and stats the same copy's: sold plain (its buyer scrolled it "
+               "since), sold again scrolled; no time (an older page): the newest of both",
+               (sold_("2026-12-23T07:57:31Z"), sold_("2026-12-23T09:00:00Z"), sold_()), (plain, scrolled, scrolled)))
+checks.append(("... an order's by its own time, with and without its low key (its time in whole seconds, the read's not)",
+               [eqc(o) for o in (1, 2, 3, 4)], [plain, plain, scrolled, scrolled]))
+oe = sqlite3.connect(":memory:")
+oe.executescript(buyers.EDGE_SCHEMA)
+for who, at_ in (("P", "2026-12-23T05:28:23Z"), ("D", "2026-12-23T08:16:23Z"), ("E", "2026-12-23T05:00:00Z")):
+    oe.execute("INSERT INTO offers (key, item_id, name, seller, first_seen) VALUES (?, 1102008, 'Black Napoleon', ?, ?)",
+               (buyers.offer_key(who, 1102008, 1.0, SER), who, at_))
+checks.append(("... a no-order listing's by when it was first seen; not read by then: the item's chart, no stats",
+               [eqc(edge=oe, offer=buyers.offer_key(w, 1102008, 1.0, SER)) for w in "PDE"], [plain, scrolled, ("1102008", None)]))
+co.execute("DELETE FROM buy_orders WHERE item_id = 1102008")
+checks.append(("... a sold copy with no order on record: its last read by the sale", sold_("2026-12-23T07:57:31Z"), plain))
+many = {"items": {"1102008": {NAP(3, 5).split("|", 1)[1]: {"s": [[350_000, f"o{i}", f"s{i}"] for i in range(5)], "a": []}}}}
+left_out = [sk(cc, many, item_id=1102008, fair=350_000, each=100_000, serial=SER, **t)
+            for t in ({"created_at": "2026-12-23T05:28:23Z"}, {"at": "2026-12-23T05:28:23Z"}, {"at": "2026-12-23T08:16:23Z"})]
+checks.append(("rule_skips: a missed plain copy stays on Trades after its buyer scrolled it (judged as it was, not on the "
+               "scrolled one's no sales)", left_out, [False, False, True]))
 
 bad = 0
 for name, got, want in checks:

@@ -6064,7 +6064,7 @@ def keep_realized(body):
 
 
 def buyers_api(url):
-    """GET /api/buyers?hours= (the tab, with the market's edge) and /api/buyers/chart?order= (or ?offer=, ?item=&serial=:
+    """GET /api/buyers?hours= (the tab, with the market's edge) and /api/buyers/chart?order= (or ?offer=, ?item=&serial=&at=:
     which chart a row opens, buyers.chart)."""
     q = parse_qs(url.query)
     db = _ops_ro()
@@ -6083,7 +6083,7 @@ def buyers_api(url):
                     return out or {"error": "no such listing"}
                 if "item" in q:   # (a Realized profit row: its item and the sold copy's serial key)
                     return buyers.chart(db, central, table, None, lambda i: i in _equip_ids(), item=int(q["item"][0]),
-                                        serial=q.get("serial", [None])[0]) or {"error": "no such item"}
+                                        serial=q.get("serial", [None])[0], at=q.get("at", [None])[0]) or {"error": "no such item"}
                 oid = int(q.get("order", ["0"])[0])
                 out = buyers.chart(db, central, table, oid, lambda i: i in _equip_ids())
                 if out is None:

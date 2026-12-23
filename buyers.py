@@ -355,17 +355,44 @@ def realized_rows(ops, central, account, body, is_equip, again=False):
     return out
 
 
+READ_SLACK_S = 30   # a shop read this long after a time still tells the copy as it was then (an order's time is its read's, in whole
+#                     seconds; nobody buys a copy, scrolls it and opens a store with it in half a minute)
+
+
+def copy_read(central, item_id, serial, at=None, key=None):
+    """(stats dict, scrolls taken) of an equipment copy as last read in a shop by a time (at: ISO; None: its newest read),
+    or None. serial: whole, or its first 10 digits (_skey). key: only a read of these stats (equip_feed.copy_key).
+    A row about the past names its time: a buyer scrolls the copy and puts it up again under the same serial (owner,
+    2026-12-23, four Black Napoleons sold as LUK 3 with 5 slots left, one of them shown as the LUK 13 with none left its
+    buyer had made of it 19 minutes later: "I want this to extend to all items"; 48 of the last 300 copies sold)."""
+    import equip_feed
+    if not serial:
+        return None
+    hi = serial if len(serial) > 10 else serial + "g"
+    # (CROSS JOIN and the +: always by the serial's own few reads, never the item's million)
+    rows = central.execute("SELECT stats, upgrades FROM listings WHERE serial >= ? AND serial <= ? AND +item_id = ? AND stats IS NOT "
+                           "NULL ORDER BY +id DESC", (serial, hi, item_id)) if at is None else central.execute(
+        "SELECT l.stats, l.upgrades FROM listings l CROSS JOIN scans s ON s.id = l.scan_id WHERE l.serial >= ? AND l.serial <= ? "
+        "AND +l.item_id = ? AND l.stats IS NOT NULL AND julianday(s.scanned_at) <= julianday(?) + ? / 86400.0 "
+        "ORDER BY julianday(s.scanned_at) DESC, +l.id DESC", (serial, hi, item_id, at, READ_SLACK_S))
+    for text, upgrades in rows:
+        try:
+            st = json.loads(text)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(st, dict) and (key is None or equip_feed.copy_key(st) == key):
+            return st, upgrades
+    return None
+
+
 def sold_variant(central, item_id, sk, sold_at):
     """The Variants tab's key of an equipment copy as we sold it: its stats as last read in a shop by then, or None. Not
-    the newest read: a buyer scrolls the copy and puts it up again under the same serial (Arc Staff 1c49c7926a, sold
-    2026-12-10 with 7 slots left, read at 1 slot and 8 more magic attack 40 min later; 109 of 546 sales were saved as
-    what the copy became, on the table's first day). Against our own set-ups' keys: 22 of 22 the same."""
+    the newest read (Arc Staff 1c49c7926a, sold 2026-12-10 with 7 slots left, read at 1 slot and 8 more magic attack
+    40 min later; 109 of 546 sales were saved as what the copy became, on the table's first day). Against our own
+    set-ups' keys: 22 of 22 the same."""
     import equip_feed
-    # (CROSS JOIN and the +: always by the serial's own few reads, never the item's million)
-    r = central.execute("SELECT l.stats FROM listings l CROSS JOIN scans s ON s.id = l.scan_id WHERE l.serial >= ? AND l.serial < ? "
-                        "AND +l.item_id = ? AND l.stats IS NOT NULL AND julianday(s.scanned_at) <= julianday(?) "
-                        "ORDER BY julianday(s.scanned_at) DESC, l.id DESC LIMIT 1", (sk, sk + "g", item_id, sold_at)).fetchone() if sk else None
-    key = equip_feed.copy_key(json.loads(r[0])) if r else None
+    r = copy_read(central, item_id, sk, sold_at)
+    key = equip_feed.copy_key(r[0]) if r else None
     return f"{item_id}|{key}" if key else None
 
 
@@ -1001,7 +1028,8 @@ def rule_skips(r, central=None, table=None):
     list price r["fair"] (pricing.KINDS), or an equipment copy whose identical copies have under equip_feed.BUY_MIN
     sales by other sellers on the buyers' table (central, table: its stats by its serial; not known: kept): none since
     OWNER_DECISIONS 302 (2026-12-19; 3 before, IDENT_MIN: 1 and 2 are bought at 1/3 and 2/3 of the bid).
-    r: kind (group_of's), item_id, fair, each, serial, seller.
+    r: kind (group_of's), item_id, fair, each, serial, seller, at (or created_at: when the shop was read; the copy's stats
+    are those of then, not what a buyer has made of it since: copy_read).
     shortcut: the table and minimums as of now, not the row's time: a group that reaches BUY_MIN shows its rows again."""
     import equip_feed
     import pricing
@@ -1011,9 +1039,8 @@ def rule_skips(r, central=None, table=None):
         return True
     if kind != "equipment" or not table or central is None or not r.get("serial"):
         return False
-    stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC LIMIT 1",
-                            (r["serial"],)).fetchone()
-    key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
+    read = copy_read(central, r["item_id"], r["serial"], r.get("at") or r.get("created_at"))
+    key = equip_feed.copy_key(read[0]) if read else None
     if key is None:
         return False
     group = ((table.get("items") or {}).get(str(r["item_id"])) or {}).get(key)
@@ -1081,7 +1108,7 @@ def edge_view(edge, ops, hours, group_of, now=None, untradable=(), skips=None):
         if refused and why == "sold before we read it":
             continue   # (no real offer to refuse: owner, 2026-12-21, "it should never show trades that was not a real quote")
         if not refused and skips and skips({"kind": kind, "item_id": iid, "fair": fair, "each": each, "serial": serial,
-                                            "seller": seller}):
+                                            "seller": seller, "at": first}):
             continue   # (one the buy rule as it stands wouldn't take: rule_skips; one refused then: the Refused table's)
         u = units or 1
         if isinstance(lows, dict) and lows.get("list"):   # (the price our store would have listed it at: central_server._rule)
@@ -1133,15 +1160,15 @@ def room_last_read(central, rows, cache=None, back=6 * 3600, ident=lambda r: r["
 
 # ---------- an order's chart ----------
 
-def copy_now(central, table, item_id, serial, seller):
+def copy_now(central, table, item_id, serial, seller, at=None):
     """An equipment copy's identical-copies key and what our store would list it at to begin with now (equip_feed.price's
-    blend on the buyers' table), by its stats as last read under its serial: (key, sell); None for what isn't known.
+    blend on the buyers' table), by its stats as last read under its serial (by at, a time in the past: copy_read; a copy we
+    hold: the newest): (key, sell); None for what isn't known.
     shortcut: our other held copies count as other sellers' offers here (store.equip_fair leaves them out); pass them
     if the tab's worth and our store's price ever need to agree to the meso."""
     import equip_feed
-    stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
-                            "LIMIT 1", (serial,)).fetchone() if serial else None
-    key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
+    read = copy_read(central, item_id, serial, at)
+    key = equip_feed.copy_key(read[0]) if read else None
     groups = ((table or {}).get("items") or {}).get(str(item_id)) if key else None
     p = equip_feed.price_held(groups, key, seller, serial) if groups else None   # (as our store prices it: from 1
     return key, (p["blend"] if p else None)                                     #  sale, else the nearest stats)
@@ -1158,24 +1185,16 @@ COPY_STATS = [("STR", "STR", "str"), ("DEX", "DEX", "dex"), ("INT", "INT", "int"
               ("Critical Rate", "CR", "critical_rate"), ("Critical Damage", "CD", "critical_damage")]
 
 
-def copy_detail(central, item_id, serial):
-    """An equipment copy's stats as last read under its serial: {"stats": [[short name, value, base]], "left": slots
+def copy_detail(central, item_id, serial, at=None, key=None):
+    """An equipment copy's stats as last read under its serial by a time (at, key: copy_read's): {"stats": [[short name, value, base]], "left": slots
     left, "slots": the item's own slots, "upgrades": scrolls taken (None: not read)}, or None (no stats read). A stat
     is stored with its "base" only when it differs from the game's (packet_shop.listing, shop_reader); without one the
     base is the game's (0 where the game has none). A stat the game has and the copy doesn't rolled down to 0 (the game
     doesn't show a 0 stat: shop_reader.MISSING_STAT_MAX)."""
-    if not serial:
+    row = copy_read(central, item_id, serial, at, key)
+    if row is None:
         return None
-    row = central.execute("SELECT stats, upgrades FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
-                          "LIMIT 1", (serial,)).fetchone()
-    if not row:
-        return None
-    try:
-        st = json.loads(row[0])
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(st, dict):
-        return None
+    st = row[0]
     cols = sorted({c for _, _, c in COPY_STATS})
     g = central.execute(f"SELECT {', '.join(cols)}, upgrade_slots FROM game_items WHERE item_id = ?", (item_id,)).fetchone()
     game = dict(zip(cols, g[:-1])) if g else {}
@@ -1205,40 +1224,43 @@ def order_copy_fair(ops, central, table, order_id):
         return None
 
 
-def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=None, serial=None):
+def chart(ops, central, table, order_id, is_equip, edge=None, offer=None, item=None, serial=None, at=None):
     """GET /api/buyers/chart?order= (or ?offer=, a listing with no order: the trades table's "no order" rows; or ?item=
-    &serial=, a Realized profit row: its item and the sold copy's serial key): the chart a row opens, the Fair tab's 7
+    &serial=&at=, a Realized profit row: its item, the sold copy's serial key and when it sold): the chart a row opens, the Fair tab's 7
     days of its item or the Variants tab's of an equipment copy's variant, drawn by those tabs themselves (owner,
     2026-12-15: "i want it to just be the actual fair plot or variant plot for the 7 days ... you can retire the existing
     visualization"). {name, chart: ["fair", item key] or ["variants", variant key], note}; an equipment copy also
-    "copy": its stats, base and slots left (copy_detail; None: not read). None: no such order or listing."""
+    "copy": its stats, base and slots left (copy_detail; None: not read). An equipment copy is shown as it was at the
+    row's own time (the order's, the listing's first read, the sale's), its chart and its stats line always the same copy's
+    (copy_read). None: no such order or listing."""
     seller, low_key = None, None   # (low_key: an order's "item|copy key", the copy the server judged the buy on)
     if offer is not None:
-        r = edge.execute("SELECT item_id, name, key, seller FROM offers WHERE key = ?", (offer,)).fetchone()
+        r = edge.execute("SELECT item_id, name, key, seller, first_seen FROM offers WHERE key = ?", (offer,)).fetchone()
         if r is None:
             return None
-        iid, name, serial, seller = r[0], r[1], r[2].rsplit("|", 1)[1], r[3]   # (its serial: the key's last part)
-    elif item is not None:   # (a copy we sold: its full serial from the order we bought it by, if one was sent)
-        iid, name = int(item), None
-        sk, serial = _skey(serial), None
-        for s, nm, lk in ops.execute("SELECT serial, item_name, low_key FROM buy_orders WHERE item_id = ? AND serial IS NOT "
-                                     "NULL", (iid,)):
-            if sk and _skey(s) == sk:
+        iid, name, serial, seller, at = r[0], r[1], r[2].rsplit("|", 1)[1], r[3], r[4]   # (its serial: the key's last part)
+    elif item is not None:   # (a copy we sold: its full serial from the order we bought it by, if one was sent: the last
+        iid, name = int(item), None   # by the sale; one after it is on what the buyer made of it)
+        sk, serial, by = _skey(serial), None, utc(at) if at else None
+        for s, nm, lk, made in ops.execute("SELECT serial, item_name, low_key, created_at FROM buy_orders WHERE item_id = ? AND "
+                                           "serial IS NOT NULL ORDER BY id", (iid,)):
+            if sk and _skey(s) == sk and (by is None or (utc(made) or 0) <= by):
                 serial, name, low_key = s, nm, lk
+        serial = serial or sk
     else:
-        r = ops.execute("SELECT item_id, item_name, serial, seller, low_key FROM buy_orders WHERE id = ?",
+        r = ops.execute("SELECT item_id, item_name, serial, seller, low_key, created_at FROM buy_orders WHERE id = ?",
                         (int(order_id),)).fetchone()
         if r is None:
             return None
-        iid, name, serial, seller, low_key = r
+        iid, name, serial, seller, low_key, at = r
     out = {"name": name, "chart": ["fair", str(iid)], "note": None}
     if is_equip(iid):
-        out["copy"] = copy_detail(central, iid, serial)
         # (the order's own copy key first: the exact copy the buy was judged on (owner, 2026-12-19: "make sure the graph
         #  showing on buyer tab is always the right one for that exact buy"; order 6437, its serial not yet in the
         #  listings, drew every Brown Guiltian's chart for an INT 5 copy); else the stats last read under its serial)
         own = low_key.split("|", 1)[1] if isinstance(low_key, str) and low_key.startswith(f"{iid}|") else None
-        key = own or copy_now(central, table, iid, serial, seller)[0]
+        key = own or copy_now(central, table, iid, serial, seller, at)[0]
+        out["copy"] = copy_detail(central, iid, serial, at, own)
         if own and out["copy"] is None:
             out.pop("copy")   # (its stats are in the key, not read under its serial: no "weren't read" line)
         if key is None:
@@ -1359,7 +1381,7 @@ def selfcheck():
     # a copy's stats: base from the stored "base", else the game's (0 where it has none); a game stat the copy lacks
     # rolled to 0; slots left of the item's own; the newest read of its serial
     db = sqlite3.connect(":memory:")
-    db.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT, upgrades INTEGER)")
+    db.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, serial TEXT, stats TEXT, upgrades INTEGER, item_id INTEGER DEFAULT 1332016)")
     db.execute("CREATE TABLE game_items (item_id INTEGER, upgrade_slots INTEGER, "
                + ", ".join(f"{c} INTEGER" for c in sorted({c for _, _, c in COPY_STATS})) + ")")
     db.execute("INSERT INTO game_items (item_id, upgrade_slots, weapon_attack, str, luk) VALUES (1332016, 7, 67, 2, 3)")
