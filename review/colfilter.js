@@ -6,6 +6,8 @@
 // over the rows shown. A page uses it as: colFilter.head(k) in each header cell, colFilter.pass(r) in its filter,
 // colFilter.wire(COLS, S, drawTable) after drawing the table, and an element #cfnote for "N column filters · clear".
 const colFilter = (() => {
+  const MOST = 300;   // the values a text column's list draws at once: the rest by its search (the Variants tab's Stats has
+  //                     ~100,000 since the never-sold ones, 2026-12-23: a tick-box each took over 1 GB); the ticks are kept for all
   const F = {};   // column key -> {min, max} (numbers / times) | {vals: Set of the values kept, as text}
   let cols = [], state = null, redraw = null, pop = null;
   const css = document.createElement("style");
@@ -57,11 +59,12 @@ const colFilter = (() => {
     pop.id = "cfpop";
     const sortBtns = `<div class="row"><button data-s="1">Sort ${isNumCol(k) ? "smallest first" : "A → Z"}</button>
       <button data-s="-1">${isNumCol(k) ? "Largest first" : "Z → A"}</button></div><hr>`;
-    let body;
+    let body, ticks = null, vals = [], counts = null;   // (ticks: a text column's values ticked, drawn or not)
     if (isNumCol(k)) {
       const vals = others.map(r => raw(r, k)).filter(v => typeof v === "number" && isFinite(v));
       const time = isTime(vals), f = F[k] || {};
-      const lo = vals.length ? Math.min(...vals) : null, hi = vals.length ? Math.max(...vals) : null;
+      let lo = null, hi = null;   // (one by one: Safari takes no more than 65,536 values in one Math.min(...))
+      for (const v of vals) { if (lo == null || v < lo) lo = v; if (hi == null || v > hi) hi = v; }
       const inp = (id, v) => time ? `<input type="datetime-local" id="${id}" value="${v == null ? "" : local(v)}">`
         : `<input type="text" id="${id}" value="${v == null ? "" : v}" placeholder="any">`;
       body = `<div class="row"><span>At least</span>${inp("cfmin", f.min)}</div>
@@ -70,14 +73,12 @@ const colFilter = (() => {
           : `${short(lo)} to ${short(hi)}`}` : "No numbers in this column"}${time ? "" : " · 1.5k, 2m work"}. Blanks are hidden while a number filter is on.</div>`;
       pop.dataset.time = time ? "1" : "";
     } else {
-      const counts = new Map();
+      counts = new Map();
       others.forEach(r => { const t = asText(raw(r, k)); counts.set(t, (counts.get(t) || 0) + 1); });
-      const vals = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
-      const kept = F[k] ? F[k].vals : null;
+      vals = [...counts.keys()].sort(new Intl.Collator(undefined, {numeric: true}).compare);
+      ticks = new Set(F[k] ? vals.filter(v => F[k].vals.has(v)) : vals);
       body = `<input type="search" id="cfq" placeholder="Search values" style="width:100%">
-        <div class="list" id="cflist"><label><input type="checkbox" id="cfall"> <b>(Select all shown)</b></label>
-        ${vals.map(v => `<label data-v="${encodeURIComponent(v)}"><input type="checkbox" ${!kept || kept.has(v) ? "checked" : ""}>
-          <span>${escH(v)}</span> <span class="hint">${counts.get(v)}</span></label>`).join("")}</div>`;
+        <div class="list"><label><input type="checkbox" id="cfall"> <b>(Select all <span id="cffound"></span>)</b></label><div id="cflist"></div></div>`;
     }
     pop.innerHTML = `${sortBtns}${body}<div class="row" style="justify-content:flex-end;margin-top:6px">
       <button id="cfclear">Clear filter</button><button class="pri" id="cfok">OK</button></div>`;
@@ -87,17 +88,21 @@ const colFilter = (() => {
     pop.style.left = `${Math.max(8, Math.min(window.scrollX + b.left - 120, window.scrollX + document.documentElement.clientWidth - 266))}px`;
     pop.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { state.sort = {k, dir: +x.dataset.s}; close(); redraw(); });
     if (!isNumCol(k)) {
-      const boxes = () => [...pop.querySelectorAll("#cflist label[data-v]")].filter(l => l.style.display !== "none");
-      const syncAll = () => { const s = boxes(); pop.querySelector("#cfall").checked = s.length && s.every(l => l.querySelector("input").checked); };
-      pop.querySelector("#cfq").oninput = e => {
-        const q = e.target.value.trim().toLowerCase();
-        pop.querySelectorAll("#cflist label[data-v]").forEach(l =>
-          l.style.display = !q || decodeURIComponent(l.dataset.v).toLowerCase().includes(q) ? "" : "none");
+      let found = vals;   // (the values the search leaves: "Select all" is all of them, drawn or not)
+      const syncAll = () => { pop.querySelector("#cfall").checked = found.length > 0 && found.every(v => ticks.has(v)); };
+      const list = () => {
+        const q = pop.querySelector("#cfq").value.trim().toLowerCase(), el = pop.querySelector("#cflist");
+        found = q ? vals.filter(v => v.toLowerCase().includes(q)) : vals;
+        pop.querySelector("#cffound").textContent = found.length > MOST ? `${found.length.toLocaleString()} found` : "shown";
+        el.innerHTML = found.slice(0, MOST).map((v, i) => `<label><input type="checkbox" data-i="${i}" ${ticks.has(v) ? "checked" : ""}>
+          <span>${escH(v)}</span> <span class="hint">${counts.get(v)}</span></label>`).join("")
+          + (found.length > MOST ? `<div class="hint">${(found.length - MOST).toLocaleString()} more: search to see them</div>` : "");
+        el.querySelectorAll("input").forEach(x => x.onchange = () => { const v = found[+x.dataset.i]; if (x.checked) ticks.add(v); else ticks.delete(v); syncAll(); });
         syncAll();
       };
-      pop.querySelector("#cfall").onchange = e => boxes().forEach(l => l.querySelector("input").checked = e.target.checked);
-      pop.querySelectorAll("#cflist label[data-v] input").forEach(x => x.onchange = syncAll);
-      syncAll();
+      pop.querySelector("#cfq").oninput = list;
+      pop.querySelector("#cfall").onchange = e => { for (const v of found) if (e.target.checked) ticks.add(v); else ticks.delete(v); list(); };
+      list();
       pop.querySelector("#cfq").focus();
     }
     pop.querySelector("#cfclear").onclick = () => { delete F[k]; close(); redraw(); };
@@ -109,10 +114,8 @@ const colFilter = (() => {
         if (Number.isNaN(mn) || Number.isNaN(mx)) { pop.querySelector(".hint").textContent = "Type a number, e.g. 1500, 1.5k or 2m."; return; }
         if (mn == null && mx == null) delete F[k]; else F[k] = {min: mn, max: mx};
       } else {
-        const all = [...pop.querySelectorAll("#cflist label[data-v]")];
-        const keep = new Set(all.filter(l => l.querySelector("input").checked).map(l => decodeURIComponent(l.dataset.v)));
         // every value ticked: no filter (values that later appear stay in, as in Excel's "select all")
-        if (keep.size === all.length) delete F[k]; else F[k] = {vals: keep};
+        if (ticks.size === vals.length) delete F[k]; else F[k] = {vals: ticks};
       }
       close();
       redraw();

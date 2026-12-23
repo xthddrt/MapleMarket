@@ -190,6 +190,8 @@ def chart(st, table, key, names, now_ms=None, hist=None):
     else:
         line, before = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
+    near = p["blend"] if p and p.get("near") else None   # (never seen sold: no fair of its own; what our store would go by,
+    p = None if near else p                              #  the nearest variant's, said apart; never_sold.py, 2026-12-23)
     now = time.time() * 1000 if now_ms is None else now_ms
     if now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)
         line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now)
@@ -204,7 +206,7 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         step.append([t, f, f, f])
     ours = set(trade_items.OUR_SELLERS)
     return {"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk), "left": json.loads(vk)[1],
-            "now": now, "fair_now": p and p.get("blend"), "q": [[t, price, 1] for t, price in quotes],
+            "now": now, "fair_now": p and p.get("blend"), "near": near, "q": [[t, price, 1] for t, price in quotes],
             "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
                   for (t, price, seller, _, qty), fv in zip(sales, before)],
             "fair": step, "buys": [], "fills": [],
@@ -244,6 +246,7 @@ def selfcheck():
     st = sqlite3.connect(":memory:")
     st.executescript("CREATE TABLE grp (key TEXT, g TEXT); CREATE TABLE quote (key TEXT, pts TEXT);")
     k = '1002128|[[["INT", 3]], 7]'
+    T = F.SMOOTH_FROM_MS - 1   # (the saved line's own numbers: before the smoothing)
     st.execute("INSERT INTO grp VALUES (?, ?)", (k, json.dumps({"s": [[T - 1e8, math.log10(5000), 1, "b", "y"]]})))
     hs = [(T - 4e8, 4000.0, "a", "w"), (T - 3e8, 4200.0, "c", "x"), (T - 1e8, 5000.0, "b", "y")]
     pts = [[T - 5e8, 0, "sales", None, None, None], [T - 4e8, 0, "sales", None, None, 4000], [T - 3e8, 0, "sales", None, None, 4100], [T - 1e8, 3000, "cap", 4500, 0.9, 4500]]

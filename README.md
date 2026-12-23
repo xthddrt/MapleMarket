@@ -352,6 +352,7 @@ before the window being tested. Each 12 h window is its own run, scored only on 
 | `review/backtest.html`, `review/scalp.html`, `review/chart.js` | the Backtest and Scalp tabs (routes in review_server.py) |
 | `buy_level.py` | our buy level, the most we'd pay for one, on the Fair and Variants tabs: now, and the replay of its past (OWNER_DECISIONS 238); `/api/buy-level?key=` |
 | `level_store.py` | that line's whole history, saved (`buy_level.db` beside central.db) and gone on with after every 15-minute refresh by a low-priority process of the server; a new buy rule is in it from then on, the past stays as drawn (`--again`: all of it again, on the owner's word; OWNER_DECISIONS 241) |
+| `never_sold.py` | the items and equipment variants offered but never seen sold, on the Fair and Variants tabs (OWNER_DECISIONS 315): read from the refresh's state, in none of the files the buyers price by |
 | `research/fairprice/export_fair.py`, `review/fair.html` | the Fair price tab: every item's fair price and ±1σ band over its whole history, every sale and offer |
 | `research/equip_scrolled/model.py`, `research/optimize/export_equip_deviation.py`, `review/equip_deviation.html` | the equipment fair model on the website (owner, 2026-11-17; not used by buying) and the Equipment deviation tab, below |
 

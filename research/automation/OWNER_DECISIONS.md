@@ -3524,3 +3524,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      sacks, scrolls, Etc) is unchanged. Illusionists' one-off of 2026-12-08 ("nx_first_while_deco") is gone from the code:
      no display had it set any more. Traders take it at their runner's next start. tests/test_store_plan.py,
      tests/test_storage.py.
+
+315. **The Fair price and Variants tabs list what was only ever offered too (2026-12-23, HOME-2-NA).** Owner: "I want to add all
+     items with at least 1 offer and variant to be included on the tabs". Until now both listed what had a sale (1,908 items,
+     28,541 variants that morning; about half the variants this PC saw offered had none). The refresh kept the offers of the rest in its
+     state already (its quote table: the unsold listings of each shop's first read, the last 300 a group); never_sold.py
+     reads them from there when the server makes the lists. Such a row has its offers, quote median and cheapest offer now,
+     no fair and no bid (both take a sale); its chart is its offers. They are in the pages alone: the feed and
+     equip_feed.json, which the buyers and stores price by, hold the sold ones as before. On the Variants tab they come after
+     the sold ones; the filter Sales at least 1 leaves them out. Not listed: an offer whose stats weren't read, one put in a
+     shop after its first read. The ▾ filter of a long text column draws its first 300 values, the rest by its search.
+     tests/test_never_sold.py.

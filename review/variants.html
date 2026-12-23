@@ -134,6 +134,18 @@ function addStats(r) {   // (its key: item id | [[[stat, value], ...], slots lef
   r.stats.forEach(([n, v]) => r["st_" + n] = v);
 }
 const addSlot = r => { r.slot = slotOf(r.item); };
+const addText = r => { r.text = `${r.name} ${r.variant} ${r.item} ${r.cls || ""}`.toLowerCase(); };   // (what the search reads)
+// The list's rows: the variants with a sale, then those offered but never seen sold, the one offered last first (d.offered:
+// never_sold.py; owner, 2026-12-23: "I want to add all items with at least 1 offer and variant to be included on the tabs")
+function rowsOf(d) {
+  const from = (cols, rows, all) => rows.map(r => { const o = {...all}; cols.forEach((c, i) => o[c] = r[i]); return o; });
+  const o = d.offered, items = [...from(d.cols, d.rows, {}), ...(o ? from(o.cols, o.rows, o.all) : [])];
+  items.forEach(r => { addStats(r); addSlot(r); addText(r); });
+  return items;
+}
+// The fair now, in words: a variant never seen sold has none; what our store would go by is its nearest variant's
+const fairNow = d => d.fair_now || d.sales.length ? each(d.fair_now)
+  : `– <span class="muted" style="font-size:12px;font-weight:400"${d.near ? ' title="What our store would list one at"' : ""}>never sold${d.near ? `; nearest variant ${each(d.near)}` : ""}</span>`;
 const LEGEND = `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
@@ -155,14 +167,14 @@ async function embed() {
   const first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), d.now - 36e5);
   S.meta.window_ms = [Math.max(first, d.now - 7 * 864e5), d.now];
   S.meta.context_ms = S.meta.window_ms[0];
-  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · fair now</span> <b>${each(d.fair_now)}</b> <span class="muted">· 7 days</span>${PAY_LINE}
+  $("#main").innerHTML = `<div class="ehead"><b>${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · fair now</span> <b>${fairNow(d)}</b> <span class="muted">· 7 days</span>${PAY_LINE}
     <a href="/variants#key=${encodeURIComponent(key)}" target="_blank">open in Variants ↗</a></div><div class="chartwrap" id="chart"></div>${LEGEND}`;
   drawChart(d);
   loadPay(d, key, pay, () => { S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });
 }
 async function start() {
   if (new URLSearchParams(location.search).has("embed")) return embed();
-  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]]))); S.items.forEach(addStats); S.items.forEach(addSlot); }
+  try { const d = await getJSON("/api/variants"); S.generated = d.generated_ms; S.items = rowsOf(d); }
   catch (e) {
     $("#main").innerHTML = `<div class="card"><p class="flag">Couldn't load the variants: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
     return;
@@ -170,7 +182,7 @@ async function start() {
   $("#main").innerHTML = `
     <div class="card">
       <h3>Equipment variants</h3>
-      <p class="def">Each row is one variant: an item's copies with the same stats and slots left. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has no fair, so no bid either: its row and chart are its offers alone. Those come after the sold ones; the filter Sales ▾ at least 1 leaves them out, at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; what came before Dec 15, 2026 was worked out that day by that day's rules on what was known at each moment. It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">
@@ -189,11 +201,12 @@ async function start() {
 function drawTable() {
   const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);   // (every word somewhere in name + stats)
   const {k, dir} = S.sort;
-  const all = S.items.filter(r => { const t = `${r.name} ${r.variant} ${r.item} ${r.cls || ""}`.toLowerCase(); return colFilter.pass(r) && words.every(w => t.includes(w)); })
+  const all = S.items.filter(r => colFilter.pass(r) && words.every(w => r.text.includes(w)))
     .sort((a, b) => { const x = a[k], y = b[k];
       return (x == null || y == null ? (x == null) - (y == null) : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir)
         || (b.last_sale || 0) - (a.last_sale || 0); });
-  const have = new Set(all.flatMap(r => r.stats.map(s => s[0])));
+  const have = new Set();
+  for (const r of all) for (const s of r.stats) have.add(s[0]);
   const names = [...STAT_ORDER.filter(n => have.has(n)), ...[...have].filter(n => !STAT_ORDER.includes(n)).sort()];
   // (the Stats summary where it was, the stat columns at the right end: owner, 2026-12-15, "move all those columns to the
   //  very right end side. and still have that 1 column that is the summary of all stats together where it used to be")
@@ -257,7 +270,7 @@ async function showItem(key) {
       <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>
     <div class="stats">
-      ${st("Fair now", each(d.fair_now))}${PAY_TILE}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
+      ${st("Fair now", fairNow(d))}${PAY_TILE}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
       ${st("Sales", `${fmt(d.sales.length)}${ours ? ` · ${fmt(ours)} ours` : ""}`)}${st("Offers", fmt(d.q.length))}
       ${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}
     </div>

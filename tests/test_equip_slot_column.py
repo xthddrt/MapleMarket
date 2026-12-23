@@ -21,7 +21,7 @@ weapon = lambda k: lo <= k < hi or k == nx  # noqa: E731
 checks.append(("every weapon type is a Weapon, the NX ones (170) too", [k for k in [*B.WEAPON_TYPES, 170] if not weapon(k)], []))
 checks.append(("no other equipment is a Weapon", [k for k in B.EQUIP_TYPES if weapon(k)], []))
 
-for page, fill in (("fair.html", "withSlots(d.items)"), ("variants.html", "S.items.forEach(addSlot)")):
+for page, fill in (("fair.html", "withSlots(d.items)"), ("variants.html", "addStats(r); addSlot(r); addText(r);")):
     src = read(page)
     checks.append((f"{page}: one Equip slot column, a dash without a slot",
                    src.count('["slot", "Equip slot", r => r.slot ? esc(r.slot) : "–", "", 1]'), 1))
