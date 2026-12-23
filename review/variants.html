@@ -87,7 +87,9 @@
 // central_server.py (/api/variants, /api/variants/chart?key=...), made by variants.py. Times unix ms, prices mesos.
 const RANGES = [["7 days", 7], ["30 days", 30], ["All", null]];
 const PAGE = 500;   // rows a page (27k variants): Prev / Next for the rest (owner, 2026-12-15: "an option to see more pages")
-const S = {items: [], meta: {}, sort: {k: "last_sale", dir: -1}, q: "", sold: true, view: [], sel: null, page: 0,
+// (the order at the start: the most mesos sold in 7 days first; owner, 2026-12-23: "make variants tab default order be by 7
+//  day total meso volume highest to lowest"; none in 7 days: the newest sale first)
+const S = {items: [], meta: {}, sort: {k: "m7", dir: -1}, q: "", sold: true, view: [], sel: null, page: 0,
            ctx: false, log: false, robust: true, adj: false, rings: false, noEdge: true, range: null, cache: {}, item: null,
            quotesInRange: true};   // (chart.js: the scale takes in the offers too, not only the sales)
 KIND.s = "sold"; KIND.ours = "our sale";

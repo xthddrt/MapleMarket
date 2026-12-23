@@ -3538,7 +3538,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      equip_feed.json, which the buyers and stores price by, hold the sold ones as before. On the Variants tab they come after
      the sold ones. Hidden on both tabs until the box “Only items with a sale” / “Only variants with a sale” is unticked
      (owner, the same day: "by default just have them hidden in item and variant tab and only bring them if I unclick a
-     radiobox"); the line over the table says how many are hidden. Not listed: an offer whose stats weren't read, one put in a
+     radiobox"); the line over the table says how many are hidden. The Variants list starts with the most mesos sold in
+     7 days (owner, the same day; it was the newest sale). Not listed: an offer whose stats weren't read, one put in a
      shop after its first read. The ▾ filter of a long text column draws its first 300 values, the rest by its search. Every
      chart's fair line starts at the chart's left end with the fair standing then (a line with no point inside was missing).
      tests/test_never_sold.py.

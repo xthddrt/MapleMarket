@@ -194,6 +194,7 @@ checks.append(("both pages hide them until the box is unticked (owner, 2026-12-2
                ('kind: "", priced: true}' in read("review/fair.html"), "S.f.priced ? all.filter(r => r.sales > 0) : all" in read("review/fair.html"),
                 "sold: true," in read("review/variants.html"), 'id="fsold" checked' in read("review/variants.html"),
                 "S.sold ? found.filter(r => r.sales > 0) : found" in read("review/variants.html")), (True,) * 5))
+checks.append(("the Variants page starts with the most mesos sold in 7 days (owner, 2026-12-23)", 'sort: {k: "m7", dir: -1}' in read("review/variants.html"), True))
 js = read("review/colfilter.js")
 checks.append(("... and the ▾ lists", "state.pool ? state.pool() : state.items" in js, True))
 checks.append(("a filter's list draws a part of a long column (100,000 variants), and takes no Math.min of all of it",
