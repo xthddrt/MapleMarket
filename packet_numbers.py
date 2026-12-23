@@ -79,7 +79,11 @@ SETS = [
                 #  with each copy's own record; then a short answer to each buy or sale. Illusionists :9 in Henesys's
                 #  Weapon Store, 2026-12-10 19:33-19:36, client-server's full recording: one opening, 5 buys back,
                 #  tests/test_npc_buyback.py)
-                "npc_shop": 0x553, "npc_shop_result": 0x554},
+                "npc_shop": 0x553, "npc_shop_result": 0x554,
+                # (another player's whisper to us, whispers.parse, and the answer to one of ours: 356 and 12 of them in
+                #  client-server's full recordings of :8 :9 :11, 2026-12-15 to 12-22, tests/test_whispers.py; the website's
+                #  Whispers tab. S 0x1b4 beside it: the friends', party's and guild's chat, not read)
+                "whisper": 0x1B6},
                 # (not placed yet: quest (11-24 0x2dc): no quest message in that recording; between runs of -2 and -8)
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x17C,
                 "storage_request": 0xF7,   # (ours to the Storage Keeper: 5 put a slot in, 4 take out, 8 close; the same 52)

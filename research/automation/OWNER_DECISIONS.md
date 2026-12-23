@@ -3479,3 +3479,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      still come before them, and a display's own `countries N` list still overrides. Nothing is reconnected by this: a
      tunnel already up in Canada stays. BLOCKED_EXITS unchanged. A PC takes it at its next pull of ~/MapleMarket (sudo
      runs that copy). tests/test_vpn_countries.py, tests/test_vpn_blocked.py.
+
+311. **A Whispers tab: what other players whisper to our buyer/sellers (2026-12-22, HOME-2-NA).** Owner: "can you see if from
+     the packet data we have we can save other people's whispers to us", then "ok lets make a whispers tab and shows all 3
+     accounts and the whispers they get in chronological order that I can scroll from"; on locking the tab with a link of its
+     own: "no lock or private just make it all public". The game server's whisper message (packet_numbers "whisper", S 0x1b6
+     on the 2026-12-09 numbers) is kept by packet_proxy, read by whispers.py and sent by buyer_report.py every 2 minutes;
+     kept for good in the server's ops database; the page is review/whispers.html: every account in one list by time, the
+     newest at the bottom, older ones as it is scrolled up, one account or a word picked above it. The text is the one the
+     sender typed (the game shows bad words as ***); their account number is kept nowhere. Read only: nothing answers. Not
+     read: friends', party and guild chat (S 0x1b4), scrapers' whispers. A trader sends them from its next start on.
+     After a game update the number has to be placed like any other. tests/test_whispers.py.

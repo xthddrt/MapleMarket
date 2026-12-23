@@ -68,6 +68,7 @@ import buyers          # noqa: E402  (the Buyers tab)
 import buy_level       # noqa: E402  (our buy level, the Fair and Variants tabs' line; feed_cl's step 2)
 import level_store     # noqa: E402  (... its history, saved)
 import variants        # noqa: E402  (the Variants tab)
+import whispers        # noqa: E402  (the Whispers tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
 import pricing         # noqa: E402  (the five steps every item is priced by: feed_cl's step 2, _rule's steps 3 and 4)
@@ -5067,7 +5068,7 @@ READY.set()   # (set when imported: tests and tools that serve the Handler thems
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/closed", "/api/orders/pending",
          "/api/orders/cancelled", "/api/channels/claim",
          "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders/spot", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
-         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage")
+         "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage", "/whispers", "/api/whispers")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
 #  /api/feed while the big database opened: 2026-12-05 07:31 and the night of 12-05/06)
@@ -5116,7 +5117,7 @@ class Handler(review_server.Handler):
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/traders/spot", "/api/buyers/report",
-                        "/api/lows", "/api/storage", "/api/vpn/plans"):
+                        "/api/lows", "/api/storage", "/api/vpn/plans", "/api/whispers"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -5196,6 +5197,10 @@ class Handler(review_server.Handler):
             elif path == "/api/storage":   # (storage.report: what an account has in storage, its steps; the Buyers tab)
                 with ops_lock:
                     self.send(buyers.post_storage(ops(), json.loads(data)))
+            elif path == "/api/whispers":   # (whispers.py: what other players whispered to a buyer/seller; the Whispers tab)
+                body = json.loads(data)
+                with ops_lock:
+                    self.send(whispers.store(ops(), body))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -5534,6 +5539,20 @@ class Handler(review_server.Handler):
                 return self.send(buyers_api(url))
             except (ValueError, KeyError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+        if url.path in ("/whispers", "/api/whispers"):   # the Whispers tab (whispers.py; owner, 2026-12-22)
+            if not self.authorized():
+                return None
+            if url.path == "/whispers":
+                return self.send(open(WHISPERS_PAGE, "rb").read(), "text/html; charset=utf-8")
+            db = _ops_ro()
+            try:
+                now3 = (datetime.now(timezone.utc) - timedelta(days=3)).strftime(_TS)   # (the accounts in use, none left out)
+                accounts = [a for a, in db.execute("SELECT account FROM traders WHERE julianday(at) >= julianday(?)", (now3,))]
+                return self.send(whispers.view(db, {k: v[0] for k, v in parse_qs(url.query).items()}, accounts))
+            except (ValueError, sqlite3.Error) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+            finally:
+                db.close()
         if url.path in ("/variants", "/api/variants", "/api/variants/chart"):   # the Variants tab (variants.py)
             if not self.authorized():
                 return None
@@ -5588,6 +5607,7 @@ class Handler(review_server.Handler):
 # ---------- the Buyers tab (buyers.py) ----------
 
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
+WHISPERS_PAGE = os.path.join(review_server.CODE, "review", "whispers.html")
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
 _VARIANTS = {"mtime": None, "body": None, "quotes": {}, "life": {}, "lock": threading.Lock()}   # "quotes": key -> (its quote median, N and time, how many were kept then)
 _ITEM_NAMES = {"names": None, "jobs": None, "levels": None, "at": 0.0}

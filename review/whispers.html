@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whispers · MapleStory Market</title>
+<style>
+  /* the look of buyers.html */
+  :root {
+    --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835; --bad: #e66767; --on-ink: #121212;
+    --a0: #3987e5; --a1: #d95926; --a2: #199e70; --a3: #9085e9; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; height: 100dvh; }
+  header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: var(--panel);
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .tabs a, .ctl button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                 border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .ctl button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .tabs a { display: inline-block; text-decoration: none; } .tabs a[hidden] { display: none; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 1100px; margin: 0 auto; padding: 12px 16px; }
+  .ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .ctl input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+               color: var(--ink); width: 220px; max-width: 100%; }
+  .ctl .n { opacity: .7; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); } .err { color: var(--bad); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  /* the list: its own scroll, the newest at the bottom, older ones loaded as it is scrolled up */
+  .wrap { position: relative; flex: 1; min-height: 0; }
+  #list { height: 100%; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0 14px 10px;
+          overflow-anchor: none; -webkit-overflow-scrolling: touch; }
+  .day { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; padding: 8px 0 6px;
+         border-bottom: 1px solid var(--line); }
+  .w { display: grid; grid-template-columns: 74px 128px 180px 1fr; gap: 0 12px; padding: 6px 0; border-bottom: 1px solid #262624; }
+  .w time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .w .to { white-space: nowrap; } .w .from { overflow-wrap: anywhere; } .w .from b { font-weight: 600; }
+  .w .txt { overflow-wrap: anywhere; }
+  .head { padding: 10px 0; text-align: center; color: var(--muted); font-size: 12px; }
+  #new { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); border: 0; border-radius: 16px; padding: 7px 14px;
+         background: var(--ink); color: var(--on-ink); font: inherit; cursor: pointer; } #new[hidden] { display: none; }
+  @media (max-width: 700px) {
+    header { padding: 8px 10px; gap: 6px; } header h1 { display: none; } .tabs button, .tabs a { padding: 5px 10px; }
+    main { padding: 8px 10px; } .ctl button { padding: 5px 9px; } .ctl input { width: 100%; font-size: 16px; }   /* (16: no zoom on iPhones) */
+    #list { padding: 0 10px 8px; }
+    .w { grid-template-columns: auto auto 1fr; gap: 0 10px; font-size: 13px; } .w .from { order: -1; } .w .to { order: 0; }
+    .w time { order: 1; text-align: right; } .w .txt { order: 2; grid-column: 1 / -1; font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><a data-lists hidden href="/sales">Sales</a><a data-lists hidden href="/sales#quotes">Quotes</a><a href="/fair">Fair price</a><a href="/variants">Variants</a><a data-retired hidden href="/deviation">Deviation</a><a data-retired hidden href="/equip-deviation">Equipment</a><a href="/pcs">PCs</a><a href="/buyers">Buyers</a><button class="on">Whispers</button></div>
+</header>
+<main>
+  <div class="ctl"><span id="accts"></span><input type="search" id="q" placeholder="Search a word or a name"><span class="muted" id="state"></span></div>
+  <div class="wrap"><div id="list" tabindex="0"><div class="head">Loading…</div></div><button id="new" hidden></button></div>
+</main>
+<script>
+// What other players whispered to our buyer/sellers, every account in one list by time, the newest at the bottom like the
+// game's chat (owner, 2026-12-22: "lets make a whispers tab and shows all 3 accounts and the whispers they get in
+// chronological order that I can scroll from"). whispers.py: GET /api/whispers. All of it was typed by other players: it
+// only ever goes onto the page as text (textContent), never as markup.
+const $ = s => document.querySelector(s), LOOK_MS = 20000, list = $("#list");
+const S = {rows: [], more: false, top: 0, account: "", q: "", accounts: [], gen: 0, older: false, unseen: 0};
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const api = async p => {
+  const q = new URLSearchParams(Object.entries({account: S.account, q: S.q, ...p}).filter(([, v]) => v !== "" && v != null));
+  const r = await fetch("/api/whispers?" + q, {cache: "no-store"});
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+};
+const day = ms => new Date(ms).toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"});
+const hm = ms => new Date(ms).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const colour = a => `var(--a${Math.max(0, S.accounts.findIndex(x => x.account === a)) % 4})`;
+const atEnd = () => list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+const toEnd = () => { list.scrollTop = list.scrollHeight; S.unseen = 0; $("#new").hidden = true; };
+const dot = a => { const d = el("span", "dot"); d.style.background = colour(a); return d; };
+
+function row(w) {
+  const r = el("div", "w"), t = el("time", "", hm(w.at_ms)), to = el("span", "to"), from = el("span", "from");
+  t.title = new Date(w.at_ms).toLocaleString();
+  to.append(dot(w.account), w.account);
+  from.append(el("b", "", w.sender), el("span", "muted", w.channel ? ` ch ${w.channel}` : ""));
+  r.append(t, to, from, el("span", "txt", w.text));
+  return r;
+}
+function draw() {
+  const f = document.createDocumentFragment();
+  f.append(el("div", "head", !S.rows.length ? (S.q ? "No whisper with that." : "No whispers yet.")
+    : S.more ? "Scroll up for older ones" : "That's the first one saved"));
+  let last = null;
+  for (const w of S.rows) {
+    const d = day(w.at_ms);
+    if (d !== last) f.append(el("div", "day", last = d));
+    f.append(row(w));
+  }
+  list.replaceChildren(f);
+}
+function drawAccounts() {
+  const all = {account: "", n: S.accounts.reduce((a, x) => a + x.n, 0)};
+  $("#accts").replaceChildren(...[all, ...S.accounts].flatMap(a => {
+    const b = el("button", a.account === S.account ? "on" : "");
+    if (a.account) b.append(dot(a.account));
+    b.append(a.account || "All accounts", el("span", "n", ` ${a.n.toLocaleString()}`));
+    b.onclick = () => { S.account = a.account; load(); };
+    return [b, " "];
+  }));
+}
+const took = d => { S.accounts = d.accounts; S.top = Math.max(S.top, d.top); drawAccounts(); };
+const stamp = () => { $("#state").className = "muted"; $("#state").textContent = `updated ${hm(Date.now())}`; };
+const failed = e => { $("#state").className = "err"; $("#state").textContent = `couldn't load: ${e.message}`; };
+
+async function load() {   // (the newest page of the account and words chosen)
+  const gen = ++S.gen;
+  drawAccounts();
+  try {
+    const d = await api({});
+    if (gen !== S.gen) return;
+    S.rows = d.rows; S.more = d.more; S.older = false; took(d); draw(); toEnd(); stamp();
+  } catch (e) { if (gen === S.gen) failed(e); }
+}
+async function older() {   // (scrolled near the top: the page before, the rows on the screen staying where they are)
+  if (S.older || !S.more || !S.rows.length) return;
+  const gen = S.gen, first = S.rows[0];
+  S.older = true;
+  try {
+    const d = await api({before: `${first.at_ms},${first.id}`});
+    if (gen !== S.gen) return;
+    const from = list.scrollHeight - list.scrollTop;
+    S.rows = d.rows.concat(S.rows); S.more = d.more; draw();
+    list.scrollTop = list.scrollHeight - from;
+  } catch (e) { if (gen === S.gen) failed(e); }
+  finally { if (gen === S.gen) S.older = false; }
+}
+async function look() {   // (what came in since; one that reached the server late goes to its own time in the list)
+  if (document.visibilityState !== "visible" || S.older) return;
+  const gen = S.gen;
+  try {
+    const d = await api({after: S.top, limit: 1000});
+    if (gen !== S.gen || S.older) return;
+    const have = new Set(S.rows.map(w => w.id)), first = S.rows[0];
+    const fresh = d.rows.filter(w => !have.has(w.id) && (!S.more || !first || w.at_ms >= first.at_ms));
+    took(d); stamp();
+    if (!fresh.length) return;
+    const end = atEnd(), top = list.scrollTop;
+    S.rows = S.rows.concat(fresh).sort((a, b) => a.at_ms - b.at_ms || a.id - b.id);
+    draw();
+    if (end) return toEnd();
+    list.scrollTop = top;
+    S.unseen += fresh.length;
+    $("#new").textContent = `${S.unseen} new ↓`; $("#new").hidden = false;
+  } catch (e) { if (gen === S.gen) failed(e); }
+}
+list.addEventListener("scroll", () => { if (list.scrollTop < 300) older(); if (atEnd()) { S.unseen = 0; $("#new").hidden = true; } });
+$("#new").onclick = toEnd;
+let typing = null;
+$("#q").oninput = e => { clearTimeout(typing); typing = setTimeout(() => { S.q = e.target.value.trim(); load(); }, 300); };
+document.addEventListener("visibilitychange", look);
+setInterval(look, LOOK_MS);
+load();
+</script>
+</body>
+</html>

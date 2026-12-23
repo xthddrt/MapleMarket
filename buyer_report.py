@@ -598,6 +598,13 @@ def main():
         return
     got = sync_client.post(cfg, "/api/buyers/report", body, timeout=60)
     print(f"{time.strftime('%H:%M:%S')} posted {len(verdicts)} verdicts: {got}")
+    try:   # (the whispers our account got, for the Whispers tab: never in the way of the report)
+        import whispers
+        new = whispers.send(cfg, a.root, machine, account)
+        if new:
+            print(f"{time.strftime('%H:%M:%S')} {new} new whispers sent")
+    except Exception as e:
+        print(f"{time.strftime('%H:%M:%S')} whispers not sent, again next time: {e!r}")
 
 
 def selfcheck():
