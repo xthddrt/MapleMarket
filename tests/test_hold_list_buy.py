@@ -1,5 +1,5 @@
-"""The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its 3 items (trade_items.HOLD_IDS, HOLD_COPIES) are bought at
-a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291, 296, 298 and 300: 0.95 x for the ring and the scepter,
+"""The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its items (trade_items.HOLD_IDS, HOLD_COPIES; 4 since 2026-12-23, 316) are bought at
+a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291, 296, 298 and 300: 0.95 x for the ring, the scepter and GFA 60%,
 0.97 x for the Work Gloves copy (OWNER_DECISIONS 309); pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
 rule (cap, minimum profit, chance, sales count, the 12.5% buy line), by the server (_rule, _judge_order), the
 equipment rule (equip_feed.decide_key) and the buyer's own check (buyer.order_units); every other item as before.
@@ -24,9 +24,10 @@ import trade_items  # noqa: E402
 
 checks = []
 NOW = int(time.time() * 1000)
-RING, SCEPTER, OTHER, EQ = 1112223, 1702048, 5000000, 1302000
+RING, SCEPTER, GFA, OTHER, EQ = 1112223, 1702048, 2040801, 5000000, 1302000
 rows = {RING: {"item_id": RING, "kind": "NX piece", "group": "NX", "fair": 10_000_000.0, "blend": 10_500_000.0, "n_sales": 50},
         SCEPTER: {"item_id": SCEPTER, "kind": "NX piece", "group": "NX", "fair": 20_000_000.0, "blend": 25_000_000.0, "n_sales": 50},
+        GFA: {"item_id": GFA, "kind": "stackable", "group": "Scroll", "fair": 2_000_000.0, "blend": 2_200_000.0, "n_sales": 50},
         OTHER: {"item_id": OTHER, "kind": "NX piece", "group": "NX", "fair": 10_000_000.0, "blend": 10_500_000.0, "n_sales": 50},
         EQ: {"item_id": EQ, "kind": "equip piece", "group": "Equipment", "fair": 5_000_000.0, "n_sales": 50}}
 cs._feed_load = lambda: {"rows": rows, "fair": {}, "snapshot_ms": None}
@@ -55,6 +56,9 @@ checks.append(("held ring: a buy at 0.95 x the blend (9.975M, under fair here), 
                 rule(OTHER, 7_000_000)), (None, True, True, None)))
 checks.append(("held scepter: a buy at 0.95 x the blend (23.75M; OWNER_DECISIONS 309, 0.97 from 306), not a mesos over",
                (rule(SCEPTER, 23_750_000), rule(SCEPTER, 23_750_001) is not None), (None, True)))
+checks.append(("held GFA 60%: a buy at 0.95 x the blend (2.09M; OWNER_DECISIONS 316), not a mesos over; a stack of 3 bought whole",
+               (rule(GFA, 2_090_000), rule(GFA, 2_090_001) is not None,
+                P.units(rows[GFA], 3, 2_090_000, item_id=GFA)[0]), (None, True, 3)))
 p0 = EF.price(HELD, "Dave", None, NOW)
 ff, bl = p0["fair_formula"], p0["blend"]
 held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
@@ -87,9 +91,9 @@ checks.append(("... the held ring at 0.95 x the blend a buy here too, the scepte
                 buyer.order_units({"item_id": SCEPTER, "price": 23_750_000, "bundle_size": 1, "units": 1})[0],
                 buyer.order_units({"item_id": SCEPTER, "price": 23_750_001, "bundle_size": 1, "units": 1})[0],
                 buyer.order_units({"item_id": OTHER, "price": 10_185_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0, 0)))
-checks.append(("hold list: the 2 NX and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
+checks.append(("hold list: the 2 NX, GFA 60% and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
                (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
-               ([1112223, 1702048], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048])))
+               ([1112223, 1702048, 2040801], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048, 2040801])))
 # the bid line (buy_level: the Fair and Variants tabs' green line and We'd pay now): the formula's for every item, the held
 # ones too, as if they weren't held (owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we
 # have for all items. which is the formula. so even the held items list will show that line"); what we really pay for them,

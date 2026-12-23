@@ -690,6 +690,8 @@ checks.append(("held: the ring stored though Equip holds 2; none with storage fu
                 sp.to_store({"equip": {1: [_ring, 1]}}, gfair, free=0),
                 ids(sp.to_store(_heq, gfair))[0], len(sp.to_store(_heq, gfair))),
                ([_ring], [], _ring, 13)))
+checks.append(("held: GFA 60% stored as soon as it's bought, alone in the Use tab; another scroll stays (OWNER_DECISIONS 316)",
+               ids(sp.to_store({"use": {1: [2040801, 1], 2: [2040800, 1]}}, gfair)), [2040801]))
 import trade_items as _ti
 _ti.HOLD_IDS[2040500] = "a held scroll (test)"
 try:

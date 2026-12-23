@@ -3540,3 +3540,14 @@ this file behind the live code); each cites the commit that carries the owner's 
      shop after its first read. The ▾ filter of a long text column draws its first 300 values, the rest by its search. Every
      chart's fair line starts at the chart's left end with the fair standing then (a line with no point inside was missing).
      tests/test_never_sold.py.
+
+316. **GFA 60% on the hold list, 4 items now (2026-12-23, HOME-1-NA).** Owner, after its comparison with the 3 held: "Ok add it to our
+     kept list. And add GFA 60% in that list. And make it at .95x and put it in storage whenever you get it like work gloves. And
+     update buyer tab so it shows all 4 ar kept and held. And the inventory we have that is currently set to resell also just keep
+     it held". Gloves Attack Scroll: Intermediate (2040801) in trade_items.HOLD_IDS and central_server.HOLD_IDS, "GFA" on the Buyers
+     tab, pricing.HOLD_BIDS 0.95 x the smoothed blend: never listed, stored at the next storage trip and never taken out, a whole
+     stack bought when one is a buy, whatever we hold of it already too. No limit on how many, as for the other three (told the
+     owner: ~10 offers a day at 0.95 x or less, up to ~24M a day). The 0.80 cap, buy line and chance no longer apply to it.
+     Where: the server's order check and the Buyers tab at the deploy; a scraper's orders, a trader's own check, store and storage
+     at its next start onto this code (until then a trader still lists the ones it has). tests/test_hold_list_buy.py,
+     test_buyers_tab.py, test_storage.py, test_list_rule.py, pricing self-check.

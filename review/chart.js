@@ -141,7 +141,7 @@ async function loadPay(d, key, pay, redraw) {
   };
   payTimer = setTimeout(tick, PAY_EVERY);
 }
-// (the 3 held items: the line and this tile the formula's, as any item's; what we really pay for them, the held share of the
+// (the held items: the line and this tile the formula's, as any item's; what we really pay for them, the held share of the
 //  blend, said beside it; owner, 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we have for
 //  all items. which is the formula. so even the held items list will show that line")
 const heldNote = d => d.payHeld ? `held item: we really pay ${each(d.payHeld[0])} (${fmt(100 * d.payHeld[0] / d.payHeld[1])}% of the fair ${each(d.payHeld[1])}), not this line` : "";

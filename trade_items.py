@@ -65,16 +65,18 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 #  White Label Ring ids, the crate's 1112222 and 1112100, share the name; 2026-11-19 the list was emptied)
 # (owner, 2026-12-16: "for my held list, i want to remove everything on that list and only have 3 items": the two NX
 #  below and one Work Gloves variant, HOLD_COPIES; the 20 before, crate pieces and NX at a fair of 1M+, are sold again)
+# (owner, 2026-12-23: "add GFA 60% in that list", the ones we had to resell too; OWNER_DECISIONS 316)
 HOLD_IDS = {
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702048: 'Soft Chocolate Fondue Scepter',
+            2040801: 'Gloves Attack Scroll: Intermediate',
 }
 # Equipment held by the copy, not the item (equip_feed.copy_key: stats and slots left): Work Gloves WATK 10, WDEF 6, CR 2,
 # 0 slots (owner, 2026-12-16); every other Work Gloves is sold as usual.
 HOLD_COPIES = {1082000: {'[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'}}
-# Their short names on the Buyers tab (owner, 2026-12-17: "WG, IN, CS for the 3 items and the count"). Held ones always go
+# Their short names on the Buyers tab (owner, 2026-12-17: "WG, IN, CS for the 3 items and the count"; GFA since 12-23). Held ones always go
 # into storage and never come out (storage_policy).
-HOLD_SHORT = {1082000: "WG", 1112223: "IN", 1702048: "CS"}
+HOLD_SHORT = {1082000: "WG", 1112223: "IN", 1702048: "CS", 2040801: "GFA"}
 
 
 def held_key(item_id, key=None):

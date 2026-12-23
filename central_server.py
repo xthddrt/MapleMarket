@@ -4435,8 +4435,8 @@ def money_swap(body):
 STORE_SLOTS = 18   # a store's listing slots
 SWAP_NX = True     # NX pieces among the shop's items again (owner, 2026-10-16: "we buy and sell nx and stat scrolls";
                    # 2026-10-15 for a day: scrolls only) ...
-HOLD_IDS = {1112223, 1702048}   # ... but never these:
-                   # held, never sold (owner, 2026-12-16: only these two NX; the same ids as trade_items.HOLD_IDS,
+HOLD_IDS = {1112223, 1702048, 2040801}   # ... but never these:
+                   # held, never sold (owner, 2026-12-16: the two NX; 12-23: GFA 60%; the same ids as trade_items.HOLD_IDS,
                    # which has the names; its Work Gloves variant, HOLD_COPIES, is held by the copy, not here)
 SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops
                    # rotate every hour now; 2026-10-14 briefly 20: "so relisting is easily done without another swap")
