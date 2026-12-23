@@ -1153,47 +1153,6 @@ def is_nx_listing(tab, item_id):
     return tab in ("deco", "cash") or item_id in trade_items.NX_LIKE
 
 
-NX_FIRST_KEY = "nx_first_while_deco"   # config.local.json: a one-off, Illusionists' NX first while its Deco tab is full
-
-
-def nx_first_now(inventory):
-    """A one-off for Illusionists (owner, 2026-12-08: "until the decorations tab inventory is lower than 15, you will
-    list all nx items first", then "i don't want this to be a recurring logic. it really is just a one off logic for
-    illusionist account"): with config.local.json's "nx_first_while_deco": N, the Deco tab's item count while it holds
-    N or more (its NX listed first), else 0. The first time the tab is read under N the setting is taken out of the
-    config for good (_end_nx_first): it never comes back on, however full the tab gets again."""
-    try:
-        at = int(_local_cfg().get(NX_FIRST_KEY) or 0)
-    except (TypeError, ValueError):
-        return 0
-    deco = (inventory or {}).get("deco")
-    if at <= 0 or deco is None:   # (no setting; or the Deco tab not read: the usual order, the setting kept)
-        return 0
-    if len(deco) >= at:
-        return len(deco)
-    _end_nx_first(len(deco), at)
-    return 0
-
-
-def _end_nx_first(held, at):
-    """The one-off over: "nx_first_while_deco" out of config.local.json (every other setting kept as it is)."""
-    try:
-        import sync_client
-        with open(sync_client.CONFIG, encoding="utf-8") as f:
-            cfg = json.load(f)
-        if cfg.pop(NX_FIRST_KEY, None) is None:
-            return
-        tmp = sync_client.CONFIG + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-        os.replace(tmp, sync_client.CONFIG)
-        print(f"   the Deco tab holds {held} items, under {at}: the NX-first one-off is over "
-              f"({NX_FIRST_KEY} taken out of config.local.json)", flush=True)
-    except (OSError, ValueError) as e:
-        print(f"   the NX-first one-off is over (the Deco tab holds {held}), but the config couldn't be changed: {e}",
-              flush=True)
-
-
 def plan(inventory, feed, buys, listed=(), spares=None):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
@@ -1213,7 +1172,6 @@ def plan(inventory, feed, buys, listed=(), spares=None):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
-    nx_first = nx_first_now(inventory)   # (Illusionists' one-off: its NX ahead of everything while its Deco tab is full)
     nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
@@ -1364,11 +1322,10 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                         "kind": kind, "npc": npc, "key": listing_key(tab, iid, s), "serial": (s.get("copy") or {}).get("serial"),
                         "rule": rule, "listed_h": round(stood[-1], 2)})
     # (the order the slots are given in, list_order; a copy of an item already taken: the cheapest kept)
-    nx_tier = -1 if nx_first else 3
     for e in out:   # (an NX piece's copies held here: list_order puts the most held first)
         if e["kind"] == "NX" and not is_gear(e):   # (not star and bullet sets, kind "NX" too)
             e["held"] = sum(x["count"] for x in out if x["item_id"] == e["item_id"])
-    out.sort(key=lambda e: list_order(e, nx_tier))
+    out.sort(key=list_order)
     slots = SLOTS - len(listed)
     # (one of each non-stackable item per store (e["one"]), counting what's already listed; owner, 2026-10-15, NX: "if we
     # have multiple of nx items even if they would each individually fall into the top 18, we can only list 1 per shop. i
@@ -1386,27 +1343,20 @@ def plan(inventory, feed, buys, listed=(), spares=None):
         if e["one"] is not None:
             taken.add(e["one"])
         cands.append(e)
-    # (which get the slots, list_order: equipment, stars and bullets; then the Use tab's (the sacks, the stat scrolls,
-    #  the rest); then the Etc items; the NX last; each the cheapest by fair first. Owner, 2026-12-09 22:20, storage on:
-    #  "shop listing priority is always now: 1. all the equipments (all 18 if you can) pull from storage to get to 18 if
-    #  you need. AND any non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we try to list the
-    #  cheapest items first. so we store the most expensive ones". Last, what was bought to sell to an NPC, only in the
-    #  slots nothing else needs (and only if it nets more here than there, above), and sold to the NPC when it gets
-    #  none (owner, 2026-11-29: "you would never list it if you can list anything else"). The orders before: git.)
-    #  A one-off for Illusionists (nx_first_now; owner, 2026-12-08: "until the decorations tab inventory is lower
-    #  than 15, you will list all nx items first"): while its Deco tab is that full the NX go ahead of everything.
+    # (which get the slots, list_order: the NX; then equipment, stars and bullets; then the Use tab's (the sacks, the stat
+    #  scrolls, the rest); then the Etc items; each the cheapest by fair first, the NX by the copies held first. Owner,
+    #  2026-12-23: "the priority of what gets listed is nx now first. Then eq and stars then scrolls and etc" (the NX last
+    #  since 2026-12-09); "we try to list the cheapest items first. so we store the most expensive ones". Last, what was
+    #  bought to sell to an NPC, only in the slots nothing else needs (and only if it nets more here than there, above),
+    #  and sold to the NPC when it gets none (owner, 2026-11-29: "you would never list it if you can list anything else").
+    #  The orders before: git.)
     npc_ = [e for e in cands if e["npc"]]
-    rest = sorted((e for e in cands if not e["npc"]), key=lambda e: list_order(e, nx_tier))
-    if nx_first:
-        notes.append(f"the Deco tab holds {nx_first} items ({NX_FIRST_KEY} {_local_cfg().get(NX_FIRST_KEY)}): "
-                     f"the NX get the slots first, the cheapest first")
+    rest = sorted((e for e in cands if not e["npc"]), key=list_order)
     chosen = rest[:slots]
     left = slots - len(chosen)
     chosen += npc_[:left]
     for e in rest[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} slots"
-                     + (" (the NX first while the Deco tab is full)" if nx_first and e["kind"] != "NX" else
-                        " (by kind: equipment and stars, Use, Etc, NX; the cheapest first)"))
+        notes.append(f"{e['name']}: not in the {SLOTS} slots (by kind: NX, equipment and stars, Use, Etc; the cheapest first)")
     for e in npc_[left:]:
         notes.append(f"{e['name']}: not listed (bought to sell to an NPC: only in slots nothing else needs): sold to the NPC")
     if spares is not None:   # (the next for a slot left free: the same order the slots were filled in)
@@ -1451,22 +1401,22 @@ def top_up(todo, spares, free, dropped_ids=(), no_nx=False):
     return added
 
 
-def list_order(e, nx_tier=3):
-    """A listing's place for the store's slots (plan): equipment, stars and bullets (0), the Use tab's other items, the
-    scrolls and the rest (1), the Etc and Set-up items (2), the NX (nx_tier: 3, or -1 for Illusionists' NX-first
-    one-off); within each the cheapest by the unit's fair first (owner, 2026-12-09: "we try to list the cheapest items
-    first. so we store the most expensive ones"; storage_policy stores the dearest), then the most mesos back. Owner,
-    2026-12-11: "for all trader accounts the priority is equipments tab, use tab, then etc tab, then NX for sales. And it
-    goes equips + stars then scrolls and all other use tabs stuff then etc then nx" (was: only the stat scrolls in 1, the
-    Use tab's other items with the Etc). In the Use tab the summoning sacks first (trade_items.is_sack; owner,
-    2026-12-11: "i want to have the logic the sacks like stumpy or whatever sacks go above scrolls. not under it")."""
+def list_order(e):
+    """A listing's place for the store's slots (plan): the NX (0), equipment, stars and bullets (1), the Use tab's other
+    items, the scrolls and the rest (2), the Etc and Set-up items (3); within each the cheapest by the unit's fair first
+    (owner, 2026-12-09: "we try to list the cheapest items first. so we store the most expensive ones"; storage_policy
+    stores the dearest), then the most mesos back. Owner, 2026-12-23: "the priority of what gets listed is nx now first.
+    Then eq and stars then scrolls and etc" (OWNER_DECISIONS 314; the NX were last from 2026-12-09, the rest as since
+    2026-12-11: "equips + stars then scrolls and all other use tabs stuff then etc"). In the Use tab the summoning sacks
+    first (trade_items.is_sack; owner, 2026-12-11: "i want to have the logic the sacks like stumpy or whatever sacks go
+    above scrolls. not under it"). storage_policy.to_take takes out by the same order."""
     use = e.get("tab") == "use" or e["item_id"] // 1_000_000 == 2
-    kind = 0 if is_gear(e) else nx_tier if e["kind"] == "NX" else 1 if use else 2
-    sack = kind == 1 and trade_items.is_sack(e["item_id"])
+    kind = 1 if is_gear(e) else 0 if e["kind"] == "NX" else 2 if use else 3
+    sack = kind == 2 and trade_items.is_sack(e["item_id"])
     # (NX: the piece we hold the most copies of first, then the cheapest; owner, 2026-12-17: "you should do most quantity.
     #  like if there is 4 of one and only 3 of 2 and only 1 spot you list the 4 one of them first. then if all things tied
     #  you think of cheapest to most expensive"; OWNER_DECISIONS 288)
-    most = -e.get("held", 1) if kind == nx_tier else 0
+    most = -e.get("held", 1) if kind == 0 else 0
     return kind, not sack, most, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
 
 

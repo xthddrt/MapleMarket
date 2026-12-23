@@ -3512,3 +3512,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      "mini_room_member", action 2), which the recorder kept already: whispers.parse_shop, sent and stored with the whispers
      (column shop), what our own character says left out. The first run reads the last 7 days again for it. The server first,
      then the buyer PCs: an older server would keep such a line unmarked. tests/test_whispers.py.
+
+314. **The store's slots: the NX first (2026-12-23, HOME-2-NA).** Owner: "I want to add logic where the priority of what gets
+     listed is nx now first. Then eq and stars then scrolls and etc". store.list_order, every trader's store: the NX (one
+     of each piece, the ones held in the most copies first, then the cheapest: 288), then equipment, star and bullet sets,
+     then the Use tab's (sacks, scrolls, the rest), then Etc and Set-up; within each the cheapest by fair first. The NX were
+     last from 2026-12-09 (142, 189). Storage follows it (storage_policy.nx_slots, to_take): each NX piece our store would
+     list takes a slot, in the bag or in the standing store, and only what fills the rest comes out of storage, so a store
+     18 NX fill makes no trip for equipment. Storing is unchanged (a seller about to list still keeps 18 pieces of
+     equipment: the NX sell and the next store needs them). The order a store shows its list in (store_order: equipment, NX,
+     sacks, scrolls, Etc) is unchanged. Illusionists' one-off of 2026-12-08 ("nx_first_while_deco") is gone from the code:
+     no display had it set any more. Traders take it at their runner's next start. tests/test_store_plan.py,
+     tests/test_storage.py.

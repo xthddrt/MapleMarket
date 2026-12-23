@@ -208,7 +208,7 @@ try:
         #  non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first")
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         ids_ = [e["item_id"] for e in got]
-        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, Use, Etc, NX; the cheapest first)" in n)
+        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: NX, equipment and stars, Use, Etc; the cheapest first)" in n)
         check("equipment and stars first, then scrolls, then Etc, each the cheapest first (owner, 2026-12-09 22:20): the stars "
               "and the 17 cheapest scrolls take the 18 slots; the dearest scroll and the Mushmom Spore (Etc, though more back "
               "than any) left out, saying why; the NPC buy none",
