@@ -3636,3 +3636,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        copy key; buyers.by_copy); Held has "Others" under the list's four, counted on the account's card and in "held" worth.
      Where: the page at the server's deploy; a trader's store and storage at its next start onto this code.
      tests/test_store_plan.py, test_buyers_tab.py, test_hold_list_buy.py.
+
+325. **The ring, the scepter and GFA 60% bought at 0.90 x the smoothed blend (2026-12-24, HOME-2-NA).** Owner, some hours after 323:
+     "also reduce bid from gfa ink name and choco scepter from .925 to .9". pricing.HOLD_BID and HOLD_BIDS; the Work Gloves copy
+     1082000 stays 0.97 (298). Where and how as 323. tests/test_hold_list_buy.py, pricing self-check.
