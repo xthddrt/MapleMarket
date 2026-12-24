@@ -24,6 +24,7 @@ new-to-fm/data/templates/tag_*.png
 stop_after_pass.txt
 calm_off.txt
 store_drops.json
+sell_ok.json
 
 # Local copies of the central data (website work)
 central/

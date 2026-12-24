@@ -77,6 +77,12 @@ HOLD_COPIES = {1082000: {'[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'}}
 # Their short names on the Buyers tab (owner, 2026-12-17: "WG, IN, CS for the 3 items and the count"; GFA since 12-23). Held ones always go
 # into storage and never come out (storage_policy).
 HOLD_SHORT = {1082000: "WG", 1112223: "IN", 1702048: "CS", 2040801: "GFA"}
+# Anything else got at a fair of this much a unit or more is sold only with the owner's OK (owner, 2026-12-24: "all items that
+# are 5mil fair or higher require my explicit approval to sell. So just group them in held list and under others"; "The only
+# check is if at time of got item it was 5m+"; OWNER_DECISIONS 324): held like the list above until then (sell_ok.waits; the
+# Buyers tab's Held, Others). Bought as usual. SELL_OK_FROM: items told apart by their id alone (not equipment), got since then.
+SELL_OK_FAIR = 5_000_000
+SELL_OK_FROM = 1_798_092_000   # 2026-12-24 00:00 CST (epoch s)
 
 
 def held_key(item_id, key=None):

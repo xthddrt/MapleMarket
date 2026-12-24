@@ -702,6 +702,15 @@ def is_equip(item_id):
     return sr.ITEM_CATEGORIES.get(item_id) == "Equip" and not sr.ITEM_IS_CASH.get(item_id)
 
 
+def order_blend(order):
+    """The page's fair of an order's item as the server judged it (its "lows", JSON: "blend"), or None (an older server's)."""
+    try:
+        lows = order.get("lows")
+        return (json.loads(lows) if isinstance(lows, str) else lows or {}).get("blend")
+    except (ValueError, AttributeError):
+        return None
+
+
 def is_test_order(order):
     return str(order.get("machine") or "").endswith(TEST_TAG)
 
@@ -990,7 +999,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False, after=
            "held_before": stock_held(order["item_id"]) if live else None, "units": units, "cost": round(units * each),
            "expected_profit": round((order.get("expected_profit") or 0) * units / max(1, int(order.get("units") or 1))),
            "mesos_before": LAST_MESOS[0], "skipped": None, "order_id": order["id"], "order_machine": order.get("machine"),
-           "rule": "order (bought as sent)", "purpose": order.get("purpose"), "serial": order.get("serial")}
+           "rule": "order (bought as sent)", "purpose": order.get("purpose"), "serial": order.get("serial"),
+           "blend": order_blend(order)}   # (the page's fair then: 5M or more waits for the owner's OK, sell_ok.py)
     if test:
         rec.update(kind="test order", test_order=order["id"])
     if test and not accepts_test_orders():

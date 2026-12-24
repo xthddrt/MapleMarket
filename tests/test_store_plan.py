@@ -200,6 +200,56 @@ checks.append(("the hold list's Work Gloves variant (WATK 10, WDEF 6, CR 2, 0 sl
                ([e["slot"] for e in chosen if e["name"] == "Work Gloves"], sum(n.startswith("Work Gloves: held") for n in notes),
                 store.on_hold(1082000, _wg(0, 10)["copy"]), store.on_hold(1082000), store.on_hold(1112223),
                 store.on_hold(1007077)), ([1], 1, True, False, True, False)))
+# Got at a fair of 5M or more: sold only with the owner's OK (owner, 2026-12-24; OWNER_DECISIONS 324). The check is the fair at
+# the buy, not the fair now: slot 0 got at 13.7M waits, slot 1 got at 2.5M is listed (both at 3M now, then at 19M), slot 2 judged
+# at 4.9M with the page's fair at 5.2M waits, slot 3 has no buy on record
+import json as _json, tempfile as _tf  # noqa: E401
+import sell_ok, store_policy as _sp  # noqa: E401
+_okd = _tf.mkdtemp(prefix="mm_ok_")
+_bl, _pth = _sp.BUY_LOG, sell_ok.PATH
+_sp.BUY_LOG, sell_ok.PATH = os.path.join(_okd, "buys.jsonl"), os.path.join(_okd, "sell_ok.json")
+_rows5 = [("aaaaaaaaaa01", 13_656_566.0, None), ("bbbbbbbbbb01", 2_499_605.0, 2_501_471), ("cccccccccc01", 4_900_000.0, 5_200_000)]
+def _log5(more=()):  # noqa: E302
+    with open(_sp.BUY_LOG, "w") as _f:
+        for _r in [{"at": "2026-12-24T13:46:10-06:00", "outcome": "bought", "item_id": 1102008, "units": 1, "cost": 1, "fair": f, "blend": b,
+                    "serial": s} for s, f, b in _rows5] + list(more):
+            _f.write(_json.dumps(_r) + "\n")
+    os.utime(_sp.BUY_LOG, (len(more) + 1, len(more) + 1))
+_log5()
+_np = lambda k, serial: {"slot": k, "name": "Black Napoleon", "count": 1, "item_id": 1102008, "why": "ok",   # noqa: E731
+                         "copy": {"serial": serial, "st": {"Remaining Enhancements": {"value": k}}}}
+_nps = {"equip": [_np(0, "aaaaaaaaaa01"), _np(1, "bbbbbbbbbb01"), _np(2, "cccccccccc01"), _np(3, "dddddddddd01")]}
+def _listed5(now):  # noqa: E302
+    store.equip_fair = lambda item_id, copy, *_: now
+    c, n = store.plan(_nps, feed, buys)
+    return [e["slot"] for e in c if e["name"] == "Black Napoleon"], sum("5M or more when bought" in x for x in n)
+_first = [_listed5(3_000_000.0), _listed5(19_000_000.0)]
+sell_ok.write([{"item_id": 1102008, "serial": "aaaaaaaaaa", "at": 1, "why": "test"}])
+_first += [_listed5(3_000_000.0), sell_ok.okd(1102008, "aaaaaaaaaa01"), sell_ok.okd(1102008, "cccccccccc01")]
+checks.append(("got at 5M or more by either fair of the buy: not listed whatever it's worth now; one got under it is, at 19M too; "
+               "the owner's OK on one copy lists that one alone", _first, [([1, 3], 2), ([1, 3], 2), ([0, 1, 3], 1), True, False]))
+_cat = {"at": "2026-12-24T07:27:04-06:00", "outcome": "bought", "item_id": 1702326, "units": 1, "cost": 1, "fair": 5_454_545.0, "serial": "ee"}
+_old = dict(_cat, item_id=1702327, at="2026-12-20T07:27:04-06:00")
+_log5([_cat, _old])
+_w = [sell_ok.waits(1702326), sell_ok.waits(1702327), sell_ok.waits(1702328)]
+sell_ok.write([{"item_id": 1702326, "serial": None, "at": 1_798_200_000, "why": "test"}])
+_w.append(sell_ok.waits(1702326))
+_log5([_cat, _old, dict(_cat, at="2027-01-20T07:27:04-06:00")])
+_w.append(sell_ok.waits(1702326))
+checks.append(("an NX item (told by its id): waits when got at 5M or more since the rule began; its OK is for the units held then",
+               _w, [True, False, False, False, True]))
+_log5()
+sell_ok.write([])
+import storage_policy as _stp  # noqa: E402
+_f5 = lambda i, r=None: 3_000_000.0   # noqa: E731
+_rec = lambda s: {"serial": s}   # noqa: E731
+checks.append(("... stored as the hold list's: put in at once, never taken out to fill the store, not listable",
+               ([(x[1]) for x in _stp.to_store({"equip": {1: [1102008, 1, _rec("aaaaaaaaaa01")], 2: [1102008, 1, _rec("bbbbbbbbbb01")]}}, _f5)],
+                [x[1] for x in _stp.to_take({}, {"equip": [{"item_id": 1102008, "record": _rec("aaaaaaaaaa01")},
+                                                           {"item_id": 1102008, "record": _rec("bbbbbbbbbb01")}]}, _f5)],
+                _stp.listable(1102008, _rec("aaaaaaaaaa01"), _f5), _stp.listable(1102008, _rec("bbbbbbbbbb01"), _f5)),
+               ([1], [1], False, True)))
+_sp.BUY_LOG, sell_ok.PATH = _bl, _pth
 _ps2.copy_stats, store.equip_fair = _st2, _ef2
 # One of each NX item per store (owner, 2026-10-15: "if we have multiple of nx items even if they would each
 # individually fall into the top 18, we can only list 1 per shop")

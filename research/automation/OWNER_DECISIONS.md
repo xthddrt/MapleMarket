@@ -3618,3 +3618,21 @@ this file behind the live code); each cites the commit that carries the owner's 
      copy 1082000 stays 0.97 (298). The green line stays the formula's (307), the held bid beside it follows. Where: the
      server's order check and pages at the deploy; a scraper's orders and a trader's own check in the shop at its next
      start onto this code. tests/test_hold_list_buy.py, pricing self-check.
+
+324. **What we got at a fair of 5M or more is sold only with the owner's OK, under Held, Others; Stock a row for each different
+     copy (2026-12-24, HOME-2-NA).** Owner: "all items that are 5mil fair or higher require my explicit approval to sell. So just
+     group them in held list and under others"; "once they enter others they stay there. The only check is if at time of got item
+     it was 5m+"; "we have two black napolean cap but in stock it groups them together even though I think they are a separate
+     variant. So please correctly have them labeled in stock".
+     - The check (sell_ok.waits, trade_items.SELL_OK_FAIR): once, on the buy's own record: the higher of the page's fair then
+       (the smoothed blend, kept with every order from now on: its lows "blend", the buy log's "blend") and the careful fair the
+       buy was judged on (all there is for a buy from before). What it's worth later changes nothing. Equipment by the copy's
+       serial; anything else by the item, got since 2026-12-24 00:00 CST (its units can't be told apart: all of them wait).
+     - Held as the hold list's (store.on_hold): never listed, stored at the next storage trip, never taken out (Deco items stay
+       in the bag). Bought by the usual rule, as before.
+     - The OK: tools/ok_to_sell.py DISPLAY --ok SERIAL|ITEM --why "the owner's words", only on the owner's word for that very thing;
+       an item's OK is for the units held then. Listed from the next store set-up, in Stock again.
+     - The Buyers tab: Stock's equipment a row for each different copy, its stats and slots left under the name (its buy order's
+       copy key; buyers.by_copy); Held has "Others" under the list's four, counted on the account's card and in "held" worth.
+     Where: the page at the server's deploy; a trader's store and storage at its next start onto this code.
+     tests/test_store_plan.py, test_buyers_tab.py, test_hold_list_buy.py.

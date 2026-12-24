@@ -195,7 +195,7 @@ def _rank(fair, item_id, record=None):
 
 
 def _held(item_id, record=None):
-    """On the owner's hold list (store.on_hold): always stored, whatever the tab holds, and never taken out (owner,
+    """On the owner's hold list, or waiting for the owner's OK to be sold (store.on_hold): always stored, whatever the tab holds, and never taken out (owner,
     2026-12-17: "you always put them in the storage box after purchase or if they are just in inventory. you never take
     them out of the storage box"). The Deco tab's (the IN ring, the CS scepter) stay in the bag: the Storage Keeper's window
     has no Deco tab (TABS; looked at on Counterfeits 2026-12-17 06:47; owner: "storage can't store deco items")."""

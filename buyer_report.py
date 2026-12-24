@@ -353,7 +353,7 @@ def active_spans(since, folder=os.path.join(ROOT, "logs")):
     return spans_from_seconds(sorted(secs))
 
 
-BUY_KEYS = ("at", "item_id", "name", "units", "price_each", "fair", "order_id", "serial")
+BUY_KEYS = ("at", "item_id", "name", "units", "price_each", "fair", "order_id", "serial", "blend")
 SALE_KEYS = ("at", "item_id", "name", "units", "paid", "net", "serial")   # (serial: the copy that sold; buyers.lots_of)
 LOG_DAYS = 14   # buys and store sales sent: the last this many days (the tab's flips and held items)
 

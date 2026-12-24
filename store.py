@@ -649,7 +649,16 @@ def bought_for():
 
 
 def on_hold(item_id, copy=None):
-    """On the owner's hold list (trade_items.held_key; never listed or sold to an NPC): an item, or an equipment copy by
+    """Never listed or sold to an NPC, stored and never taken out: on the owner's hold list (hold_list), or got at a fair of
+    5M or more and waiting for the owner's OK (sell_ok.waits; OWNER_DECISIONS 324). copy: an equipment copy's record."""
+    if item_id is None:
+        return False
+    import sell_ok
+    return hold_list(item_id, copy) or sell_ok.waits(item_id, (copy or {}).get("serial"))
+
+
+def hold_list(item_id, copy=None):
+    """On the owner's hold list (trade_items.held_key): an item, or an equipment copy by
     its record (an inventory's or a shop's, as packet_shop.copy_stats reads it). Here, not in trade_items: the server
     loads that module and has no packet_shop."""
     if item_id is None:
@@ -926,7 +935,8 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     names = traded_names()
     items = [{"where": tab, "slot": s["slot"], "name": s["name"],
               "item_id": s.get("item_id") or (names.get(s["name"]) if s["name"] else None),   # (the server's data has it)
-              "units": s["count"], "read": s["why"]} for tab, slots in inventory.items() for s in slots]
+              "units": s["count"], "read": s["why"],
+              **({"serial": s["copy"]["serial"]} if (s.get("copy") or {}).get("serial") else {})} for tab, slots in inventory.items() for s in slots]
     for i in items:   # (a star or bullet set: one item, whatever charge its icon shows; owner 2026-11-19)
         if i["item_id"] is not None and i["item_id"] // 10000 in trade_items.RECHARGE:
             i["units"] = 1
@@ -935,6 +945,13 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     try:   # (what's in storage is still ours to sell: storage.py, the Buyers tab's holdings keep it)
         import storage
         items += storage.record_items()
+    except Exception:   # noqa: BLE001
+        pass
+    try:   # (what the owner OK'd selling at 5M or more: in the Buyers tab's Stock again, not under Held, Others)
+        import sell_ok
+        for i in items:
+            if i["item_id"] is not None and sell_ok.okd(i["item_id"], i.get("serial")):
+                i["ok"] = True
     except Exception:   # noqa: BLE001
         pass
     cfg = sync_client.load_config()
@@ -1245,7 +1262,8 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                              f"{datetime.fromtimestamp(nx_until):%m-%d %H:%M} (its first NX charge's wait): not listed")
                 continue
             if on_hold(iid, s.get("copy")):   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
-                notes.append(f"{s['name']}: held, not sold (the owner's hold list)")
+                notes.append(f"{s['name']}: held, not sold (" + ("the owner's hold list)" if hold_list(iid, s.get("copy")) else
+                                                                "5M or more when bought: only with the owner's OK, tools/ok_to_sell.py)"))
                 continue
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
                 import equip_feed

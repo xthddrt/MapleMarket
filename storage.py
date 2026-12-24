@@ -344,12 +344,14 @@ def record_items():
     import trade_items   # (a star or bullet set: one item, whatever its charge; the stock record's own rule)
     rows = stored()
     out = [{"where": "storage", "tab": it["tab"], "name": it.get("name"), "item_id": it["item_id"],
-            "units": 1 if it["item_id"] // 10000 in trade_items.RECHARGE else it.get("units") or 1} for it in rows]
+            "units": 1 if it["item_id"] // 10000 in trade_items.RECHARGE else it.get("units") or 1,
+            **({"serial": it["record"]["serial"]} if (it.get("record") or {}).get("serial") else {})} for it in rows]
     try:   # (the hold list's, with their fair: the Buyers tab counts and values them apart; owner, 2026-12-17)
         import storage_policy
+        import store
         fair = None
         for row, it in zip(out, rows):
-            if storage_policy._held(it["item_id"], it.get("record")):
+            if store.hold_list(it["item_id"], it.get("record")):   # (not what waits for an OK: the server's Others)
                 fair = fair or storage_policy.fair_of()
                 row.update(held=True, fair=fair(it["item_id"], it.get("record")))
     except Exception:   # noqa: BLE001  (unmarked: the server still knows the held items by id)

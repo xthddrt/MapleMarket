@@ -161,6 +161,27 @@ def _units(item_id, units):
     return int(units or 1)
 
 
+def place(rows, stor, group_of=None):
+    """Each holdings row's "stored": how many of its units are in storage, as the account last said (storage_of). An item
+    of several rows (by_copy): the copies whose serials are stored; from a PC that doesn't send them, the ones held longest."""
+    left = {}
+    for r in sorted(rows, key=lambda r: -(r.get("held_h") or 0)):
+        iid = r["item_id"]
+        h = (stor.get("held_units") or {}).get(iid, 0)   # (a held row's own; the rest the item's other rows')
+        if r.get("held") and not r.get("others"):
+            r["stored"] = min(r["units"], h)
+            continue
+        sent, mine = (stor.get("serials") or {}).get(iid), r.pop("serials", None)
+        if sent and mine:
+            r["stored"] = sum(1 for k in mine if k in sent)
+        else:
+            free = left.setdefault(iid, stor["units"].get(iid, 0) - h)
+            r["stored"] = max(0, min(r["units"], free))
+            left[iid] = free - r["stored"]
+        if r.get("where") == "storage" and r["stored"] < r["units"]:   # (taken out since the stock record: the tab it's in)
+            r["where"] = _tab(iid, group_of) or r["where"]
+
+
 def storage_of(ops, account, group_of=None):
     """An account's storage as it last said: {at, slots, used, tabs: {tab: slots}, units: {item_id: units}, from, held:
     {short name: units} (the hold list's, is_held), held_units: {item_id: units}}, or None: never told. tabs: the Storage
@@ -174,7 +195,7 @@ def storage_of(ops, account, group_of=None):
         return None
     import trade_items
     items = json.loads(r[3] or "[]")
-    tabs, units, held_units = {}, {}, {}
+    tabs, units, held_units, serials = {}, {}, {}, {}
     held = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)   # (the hold list's by short name; owner, 2026-12-17)
     for it in items:
         tab = it.get("tab") or (it.get("item_id") is not None and _tab(int(it["item_id"]), group_of)) or "?"
@@ -182,12 +203,14 @@ def storage_of(ops, account, group_of=None):
         if it.get("item_id") is not None:
             iid, n = int(it["item_id"]), _units(it["item_id"], it.get("units"))
             units[iid] = units.get(iid, 0) + n
+            if it.get("serial"):
+                serials.setdefault(iid, set()).add(_skey(it["serial"]))
             if is_held(it):
                 k = trade_items.HOLD_SHORT.get(iid) or it.get("name") or str(iid)
                 held[k] = held.get(k, 0) + n
                 held_units[iid] = held_units.get(iid, 0) + n
     return {"at": r[0], "slots": r[1], "from": r[2], "used": len(items), "tabs": tabs, "units": units, "held": held,
-            "held_units": held_units}
+            "held_units": held_units, "serials": serials}
 
 
 def is_held(it):
@@ -230,15 +253,19 @@ def held_counts(hold, stor):
     """{short name: units} of the hold list's an account has, wherever they are (owner, 2026-12-17: "storage can't store
     deco items ... automatically have it in held updated correctly. so it still shows how many we have"): the holdings'
     held rows (its tabs and storage), or what it last said is stored when that's more (a Work Gloves copy stored since the
-    last stock record). Every short name shown, 0 too."""
+    last stock record). Every short name shown, 0 too. "Others", last: what waits for the owner's OK to be sold (got at a
+    fair of trade_items.SELL_OK_FAIR or more; owner, 2026-12-24)."""
     import trade_items
     out = dict.fromkeys(trade_items.HOLD_SHORT.values(), 0)
     out.update((stor or {}).get("held") or {})
+    others = 0
     for r in (hold or {}).get("items") or []:
-        if r.get("held"):
+        if r.get("others"):
+            others += r["units"]
+        elif r.get("held"):
             k = trade_items.HOLD_SHORT.get(r["item_id"]) or r.get("name") or str(r["item_id"])
             out[k] = max(out.get(k, 0), r["units"])
-    return out
+    return dict(out, Others=others)
 
 
 def report(db, body):
@@ -649,18 +676,46 @@ def listed_in(rep):
                                          for a, b in by_id.get(iid, []) + by_name.get(name, []))
 
 
-def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None):
+def by_copy(r, kept, left, key_of, waits):
+    """An equipment item's row as one for each different copy held (owner, 2026-12-24: "we have two black napolean cap but
+    in stock it groups them together even though I think they are a separate variant"): [(row, its buys of kept, its units
+    with no buy on record, whether it waits for the owner's OK)]. kept: [(units, lots_of's lot)]; key_of(lot): the copy's key
+    of its buy order ("item id|copy key"; None: not known); waits(lot): sell_ok.py's rule. The rows carry "variant" and "left"
+    (the Variants tab's words for its stats, its slots left) and "serials". Units with no buy on record: a row of their own
+    ("rest")."""
+    import variants
+    groups = {}
+    for n, x in kept:
+        groups.setdefault((key_of(x) or f"? {x[6]}", waits(x)), []).append((n, x))
+    out = []
+    for (key, wait), mine in groups.items():
+        n = sum(k for k, _ in mine)
+        row = dict(r, units=n, slots=n if len(groups) > 1 or left else r["slots"], serials=[x[6] for _, x in mine])
+        if "|" in key:
+            vkey = key.split("|", 1)[1]
+            row.update(variant=variants.label(vkey), left=json.loads(vkey)[1])
+        out.append((row, mine, 0, wait))
+    if left:
+        out.append((dict(r, units=left, slots=left, rest=True, serials=[]), [], left, False))
+    return out
+
+
+def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, order_of=None):
     """What an account holds, by inventory slot (owner, 2026-12-02: "instead of units, it should first say slots. so
     stackables that are all in one stack is a slot"): its latest inventory record (taken as its store opens, before
     listing: everything back in its tabs) less its store's sales since and plus its buys since. Each item's slots,
     units, worth at fair, how long its oldest unsold unit has been held; each tab's slots used (an item not identified
-    still takes one) against SLOT_LIMIT."""
+    still takes one) against SLOT_LIMIT. order_of(order id): (the copy key it was bought as, the page's fair then):
+    equipment then a row for each different copy (by_copy)."""
     if not inv:
         return None
     import trade_items
     taken = utc(inv["taken_at"])
     items, other = {}, {}
-    for it in json.loads(inv["items"] or "[]"):
+    record = json.loads(inv["items"] or "[]")
+    # (what the owner OK'd selling, by its PC (sell_ok.okd): equipment by the copy's serial key, the rest by the item)
+    oks = {_skey(it.get("serial")) or it.get("item_id") for it in record if it.get("ok")}
+    for it in record:
         where = it.get("where") or "?"
         if it.get("item_id") is None:
             other[where] = other.get(where, 0) + 1
@@ -731,9 +786,6 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None):
         # (their buys, what was paid: every buy of a held item; a held equipment copy's, its own buys by their order's
         #  copy key (mark_held_buys; owner, 2026-12-18: "add the purchased price for the work gloves"))
         lot = (held_lots if r.get("held") and r["item_id"] not in trade_items.HOLD_IDS else lots).get(r["item_id"])
-        fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
-        worth = round(fair * r["units"]) if fair else None
-        r["fair_of"] = "item"
         # the units held, each by its own buy: the newest lots (the oldest are sold first), as many as are held
         kept, left = [], r["units"]
         for x in reversed(lot or []):
@@ -741,62 +793,77 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None):
             if take:
                 kept.insert(0, (take, x))
                 left -= take
-        if group_of is not None and group_of(r["item_id"]) == "equipment" and lot:
-            # (each copy at its own stats' value: the equipment rule's fair for them now, copy_fair on its order's copy
-            #  (owner, 2026-12-07, after the switch to the one-formula fair: "everything should go from new fair,
-            #  including all tabs and values"), else the one logged at its buy. Owner, 2026-12-02: the tab had Serpent's
-            #  Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy a over priced
-            #  equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was valued 482,744 by
-            #  20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
-            have = [(n, (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3]) for n, x in kept]
-            if all(f for _, f in have):
-                worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
-                if not left or fair:
-                    fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
-        # Paid each and Listed: each unit's own, the row their average over the units held (owner, 2026-12-09: "listing
-        # time and price paid should reflect the number of units and per unit what it was ... while grouping the items
-        # by one item group"; it was the oldest unit's price and the item's hours in the store since that unit's buy,
-        # other units' hours with them). "lots": each buy's [units, paid each, bought at, listed h], for the row's hover.
-        n_rec = sum(n for n, _ in kept)
-        avg = lambda k: sum(n * x[k] for n, x in kept) / n_rec   # noqa: E731
-        held = kept[0][1][0] if kept else None
-        paid = avg(2) if kept else None
-        r.update(fair=fair, worth=worth, paid=paid if paid is None else round(paid, 1) if paid < 1000 else round(paid),
-                 held_h=round((now - held) / 3600, 1) if held else None)
-        # (owner, 2026-12-02: "not just oldest held but also a metric of listed hours. so it logs the length of time the
-        #  item is actually listed for": buyer_report's listed spans, lots_of. A unit held from before the first opening
-        #  logged: from that opening; units without a buy on record: the item's hours in the store since it: listed_partial)
-        if listed_since is None:
-            r.update(listed_h=None, listed_partial=False)
-        elif not kept:
-            secs = listed_secs(r["item_id"], r["name"], listed_since, now)
-            r.update(listed_h=round(secs / 3600, 1), listed_partial=True)
-        else:
-            r.update(listed_h=round(avg(4) / 3600, 1), listed_partial=left > 0 or held < listed_since)
-        r["lots"] = [[n, x[2], iso(x[0]), None if listed_since is None else round(x[4] / 3600, 1)] for n, x in kept]
-        if hsent:   # (their PC's fair for the units it sent one with, the item's for the rest; never listed)
-            f = fair_of(r["item_id"])
-            rest = r["units"] - hsent[0]
-            if rest > 0 and r["item_id"] not in trade_items.HOLD_IDS:
-                # (a held equipment copy bought since the stock record, which no PC has sent a fair with yet: at the held
-                #  copy's fair, never the item's: the plain item's ~43k had Illusionists' two Work Gloves at 22.2M each
-                #  (owner, 2026-12-21: "why is fair for work gloves 22mil"). The one copy on the list (HOLD_COPIES): the
-                #  fair its PC sent for the others, else its own order's copy now (copy_fair), else its buy's)
-                each = hsent[1] / hsent[0] if hsent[0] else None
-                newest, left_new = [], rest
-                for n, x in reversed(kept):
-                    take = min(n, left_new)
-                    if take:
-                        newest.append((take, x))
-                        left_new -= take
-                vals = [(n, each or (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3] or f)
-                        for n, x in newest] + ([(left_new, each or f)] if left_new else [])
-                if all(v for _, v in vals):
-                    hsent = [hsent[0] + rest, hsent[1] + sum(n * v for n, v in vals)]
-            worth = round(hsent[1] + (r["units"] - hsent[0]) * (f or 0)) if hsent[1] or f else None
-            r.update(fair=worth / r["units"] if worth else None, worth=worth, fair_of="held", listed_h=None,
-                     listed_partial=False, short=trade_items.HOLD_SHORT.get(r["item_id"]))
-        out.append(r)
+        equip = group_of is not None and group_of(r["item_id"]) == "equipment"
+        order = lambda x, i: (order_of and order_of(order_at.get((r["item_id"], x[0]))) or (None, None))[i]   # noqa: E731
+        # (got at a fair of 5M a unit or more: sold only with the owner's OK, so under Held, Others, not in Stock, whatever
+        #  it's worth now; sell_ok.waits, on the same buys. Owner, 2026-12-24: "once they enter others they stay there")
+        waits = lambda x: (max(x[3] or 0, order(x, 1) or 0) >= trade_items.SELL_OK_FAIR and x[6] not in oks   # noqa: E731
+                           and r["item_id"] not in oks and (equip or x[0] >= trade_items.SELL_OK_FROM))
+        parts = by_copy(r, kept, left, lambda x: order(x, 0), waits) \
+            if equip and order_of and kept and not r.get("held") else [(r, kept, left, any(waits(x) for _, x in kept))]
+        base = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
+        for r, kept, left, wait in parts:   # (equipment: a row for each different copy)
+            fair = base
+            worth = round(fair * r["units"]) if fair else None
+            r["fair_of"] = "item"
+            if equip and lot:
+                # (each copy at its own stats' value: the equipment rule's fair for them now, copy_fair on its order's copy
+                #  (owner, 2026-12-07, after the switch to the one-formula fair: "everything should go from new fair,
+                #  including all tabs and values"), else the one logged at its buy. Owner, 2026-12-02: the tab had Serpent's
+                #  Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy a over priced
+                #  equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was valued 482,744 by
+                #  20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
+                have = [(n, (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3]) for n, x in kept]
+                if all(f for _, f in have):
+                    worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
+                    if not left or fair:
+                        fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
+            # Paid each and Listed: each unit's own, the row their average over the units held (owner, 2026-12-09: "listing
+            # time and price paid should reflect the number of units and per unit what it was ... while grouping the items
+            # by one item group"; it was the oldest unit's price and the item's hours in the store since that unit's buy,
+            # other units' hours with them). "lots": each buy's [units, paid each, bought at, listed h], for the row's hover.
+            n_rec = sum(n for n, _ in kept)
+            avg = lambda k: sum(n * x[k] for n, x in kept) / n_rec   # noqa: E731
+            held = kept[0][1][0] if kept else None
+            paid = avg(2) if kept else None
+            r.update(fair=fair, worth=worth, paid=paid if paid is None else round(paid, 1) if paid < 1000 else round(paid),
+                     held_h=round((now - held) / 3600, 1) if held else None)
+            # (owner, 2026-12-02: "not just oldest held but also a metric of listed hours. so it logs the length of time the
+            #  item is actually listed for": buyer_report's listed spans, lots_of. A unit held from before the first opening
+            #  logged: from that opening; units without a buy on record: the item's hours in the store since it: listed_partial)
+            if listed_since is None:
+                r.update(listed_h=None, listed_partial=False)
+            elif not kept:
+                secs = listed_secs(r["item_id"], r["name"], listed_since, now)
+                r.update(listed_h=round(secs / 3600, 1), listed_partial=True)
+            else:
+                r.update(listed_h=round(avg(4) / 3600, 1), listed_partial=left > 0 or held < listed_since)
+            r["lots"] = [[n, x[2], iso(x[0]), None if listed_since is None else round(x[4] / 3600, 1)] for n, x in kept]
+            if hsent:   # (their PC's fair for the units it sent one with, the item's for the rest; never listed)
+                f = fair_of(r["item_id"])
+                rest = r["units"] - hsent[0]
+                if rest > 0 and r["item_id"] not in trade_items.HOLD_IDS:
+                    # (a held equipment copy bought since the stock record, which no PC has sent a fair with yet: at the held
+                    #  copy's fair, never the item's: the plain item's ~43k had Illusionists' two Work Gloves at 22.2M each
+                    #  (owner, 2026-12-21: "why is fair for work gloves 22mil"). The one copy on the list (HOLD_COPIES): the
+                    #  fair its PC sent for the others, else its own order's copy now (copy_fair), else its buy's)
+                    each = hsent[1] / hsent[0] if hsent[0] else None
+                    newest, left_new = [], rest
+                    for n, x in reversed(kept):
+                        take = min(n, left_new)
+                        if take:
+                            newest.append((take, x))
+                            left_new -= take
+                    vals = [(n, each or (copy_fair(order_at.get((r["item_id"], x[0]))) if copy_fair else None) or x[3] or f)
+                            for n, x in newest] + ([(left_new, each or f)] if left_new else [])
+                    if all(v for _, v in vals):
+                        hsent = [hsent[0] + rest, hsent[1] + sum(n * v for n, v in vals)]
+                worth = round(hsent[1] + (r["units"] - hsent[0]) * (f or 0)) if hsent[1] or f else None
+                r.update(fair=worth / r["units"] if worth else None, worth=worth, fair_of="held", listed_h=None,
+                         listed_partial=False, short=trade_items.HOLD_SHORT.get(r["item_id"]))
+            if wait and not r.get("held"):
+                r.update(held=True, others=True)
+            out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
     return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out if not r.get("held")),
             "held_worth": sum(r["worth"] or 0 for r in out if r.get("held")),
@@ -887,6 +954,14 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
     reports = apply_transfers(reports)   # (items handed between our accounts: TRANSFERS)
     mark_held_buys(ops, reports)   # (a held equipment copy's buys, by their order's copy key: its row's paid)
+
+    def order_of(order_id):   # (which copy of an item an order was for: a Stock row each, by_copy; the page's fair then)
+        try:
+            row = order_id and ops.execute("SELECT low_key, lows FROM buy_orders WHERE id = ?", (int(order_id),)).fetchone()
+        except sqlite3.OperationalError:   # (an ops.db from before low_key)
+            return None
+        return (row[0], json.loads(row[1] or "{}").get("blend")) if row else None
+
     # (purpose: "npc" a lot bought to sell to an NPC, "shop" an offer at half the minimum in a shop whose offers bring
     #  a set total together, owner 2026-12-10 decision 165, off since decision 201; an older table has no column)
     have = {r[1] for r in ops.execute("PRAGMA table_info(buy_orders)")}
@@ -967,7 +1042,7 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         sold = lots_of([b for b in rep.get("buys") or [] if not copy_held(b)], rep.get("sales") or [],
                        rep.get("outs") or [], opens_of(rep) if since is not None else None)
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of, copy_fair,
-                        sold=sold)
+                        sold=sold, order_of=order_of)
         now_tabs = beat_tabs(t, rep, rep_at, up, inv[0]) if inv else None
         if hold and now_tabs:   # (the slots used now, by its beat; Set-up, Deco and Cash still by the record)
             hold["tabs"].update(now_tabs)
@@ -976,9 +1051,10 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
                 hold["store_slots"] = store_listed(rep, rep_at) or 0
         stor = storage_of(ops, t["account"], group_of)
         if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
-            for r in hold["items"]:
-                h = (stor.get("held_units") or {}).get(r["item_id"], 0)   # (a held row's own; the rest the item's other row's)
-                r["stored"] = min(r["units"], h if r.get("held") else stor["units"].get(r["item_id"], 0) - h)
+            place(hold["items"], stor, group_of)
+            stor.pop("serials")
+        for r in hold["items"] if hold else ():
+            r.pop("serials", None)
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
         #  the unit's own, lots_of; None: no store opening logged on the account; from the first logged when bought before it)
         f = [dict({k: v for k, v in x.items() if k not in ("listed_s", "n", "fair")}, account=t["account"],

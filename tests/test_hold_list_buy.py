@@ -80,6 +80,11 @@ _, refused = cs._judge_order(order)
 _, refused_other = cs._judge_order(dict(order, item_id=OTHER, seller="Eve", seller_id=13))
 checks.append(("_judge_order with the line on: the held ring at 9.4M (over 1.125 x an 8M offer) bought; another NX refused",
                (refused, (refused_other or "").startswith("skipped: over the line")), (None, True)))
+_lows, _ = cs._judge_order(dict(order, item_id=OTHER, price=7_000_000, seller="Fay", seller_id=14))
+_lowe, _ = cs._judge_order(dict(order, item_id=EQ, price=1, low_key=KOTHER, seller="Fay", seller_id=14))
+checks.append(("an order keeps the page's fair of then (lows \"blend\"; an item, a copy), read by the buyer for its log (OWNER_DECISIONS 324)",
+               (_lows["blend"], _lowe["blend"] == round(bl), buyer.order_blend({"lows": '{"blend": 5200000}'}), buyer.order_blend({})),
+               (10_500_000, True, 5_200_000, None)))
 # the buyer's own check: the held copy's order goes by the server's word, the other copy by the usual cap
 buyer.feed = lambda: rows
 eqo = {"item_id": EQ, "price": round(0.97 * bl), "bundle_size": 1, "units": 1, "fair": ff, "low_key": KEQ}

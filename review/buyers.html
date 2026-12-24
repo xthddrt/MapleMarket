@@ -38,6 +38,8 @@
   th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); position: sticky; top: 0; }
   th.l, td.l { text-align: left; }
   .tight th, .tight td { padding: 6px 6px; } td.nm { white-space: normal; min-width: 150px; max-width: 250px; }
+  td .var { display: block; color: var(--muted); font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+  tr.grp td { color: var(--muted); font-size: 12px; font-weight: 600; }
   td.wrap { white-space: normal; min-width: 220px; max-width: 420px; color: var(--muted); font-size: 12px; }
   th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
   tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
@@ -150,7 +152,7 @@
   <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Sold at each</th><th title="how far under its full price it sold, and in brackets how many timed cuts that took; — : sold before the timed cuts began (Dec 15)">Cut</th><th>Net each (after fee)</th><th>Profit</th><th title="hours it stood in our store from its buy to its sale">Listed</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <details class="sec" data-sec="holds"><summary>Stock <span class="hint">what we bought to sell</span></summary>
   <div id="holds"></div></details>
-  <details class="sec" data-sec="held"><summary>Held <span class="hint">the hold list's: never sold; WG and GFA in storage, IN and CS in the Deco tab (storage takes no Deco items)</span></summary>
+  <details class="sec" data-sec="held"><summary>Held <span class="hint">the hold list's: never sold; WG and GFA in storage, IN and CS in the Deco tab (storage takes no Deco items). Others: anything worth 5,000,000 or more when we got it, sold only with the owner's OK</span></summary>
   <div id="held"></div></details>
   <details class="sec" data-sec="low"><summary>Refused <span class="hint">what our own rules said no to, in no total above: over 87.5% of the lowest other offer of the last 60 min, not a buy once our list price is cut under a lower one, or refused by the buy rule (too few sales, over our bid, under the minimum profit); hover an outcome for why, click a column to sort, a row for its item's 7 days</span></summary>
   <div class="tbl"><table class="tight"><thead><tr id="lowHead"></tr></thead><tbody id="lowRows"></tbody></table></div></details>
@@ -235,7 +237,11 @@ function storageLine(st) {
     + ` <span class="muted">(${when(st.at)}${st.from === "packets" ? "" : ", by its steps"})</span>`;
 }
 // what we bought to sell: a fair and a buy record (not the character's own pet or chair); the Holdings table and Wealth
-const sellable = h => h.items.filter(r => r.paid != null && r.fair != null && !r.held);
+// (rest: the units of an equipment item with no buy on record, beside its copies' own rows)
+const sellable = h => h.items.filter(r => (r.paid != null || r.rest) && r.fair != null && !r.held);
+// (an equipment copy's stats and slots left under its name: a row for each different copy; owner, 2026-12-24: "we have two
+//  black napolean cap but in stock it groups them together even though I think they are a separate variant")
+const nameCell = r => esc(r.name || r.item_id) + (r.variant != null ? `<span class="var">${esc(r.variant || "no stats")} · ${r.left} slot${r.left === 1 ? "" : "s"} left</span>` : "");
 // (the owner's hold list, never sold: by short name and count, wherever they are (buyers.held_counts), and their worth apart from the holdings;
 //  owner, 2026-12-17: "you show what item (Short name and count you have) so WG, IN, CS", "split out of inventory for held")
 const heldLine = held => held ? Object.entries(held).map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : `<span class="muted">—</span>`;
@@ -314,7 +320,7 @@ function render() {
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
     return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th class="l" title="where its units are now: its tab, or the Storage Keeper's (as the account last said)">Where</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
-      items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
+      items.map(r => `<tr><td class="l">${nameCell(r)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
         <td${lotsTitle(r)}>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
       `<tr><td class="l"><b>Total</b></td><td></td><td class="l muted">${sum("stored") ? `${fmt(sum("stored"))} units stored` : ""}</td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
@@ -323,8 +329,11 @@ function render() {
   $("held").innerHTML = data.accounts.map(a => {
     const items = a.holdings ? a.holdings.items.filter(r => r.held) : [], sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     if (!items.length) return "";
+    const big = items.filter(r => r.others);   // (owner, 2026-12-24: "just group them in held list and under others")
+    const row = r => `<tr><td class="l">${r.short ? `<b>${esc(r.short)}</b> · ` : ""}${nameCell(r)}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.units)}</td><td>${fmt(r.paid)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td></tr>`;
     return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)}</th><th class="l">Where</th><th>Units</th><th>Paid each</th><th>Fair</th><th>Worth</th><th title="since its oldest unit was bought">Held</th></tr></thead><tbody>` +
-      items.map(r => `<tr><td class="l">${r.short ? `<b>${esc(r.short)}</b> · ` : ""}${esc(r.name || r.item_id)}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.units)}</td><td>${fmt(r.paid)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td></tr>`).join("") +
+      items.filter(r => !r.others).map(row).join("") +
+      (big.length ? `<tr class="grp"><td class="l" colspan="7">Others: worth 5,000,000 or more when bought, sold only with your OK</td></tr>` + big.map(row).join("") : "") +
       `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("units"))}</b></td><td></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td></tr></tbody></table></div>`;
   }).join("") || `<p class="muted">Nothing held.</p>`;
   const f = data.flips;

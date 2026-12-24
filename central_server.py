@@ -1265,7 +1265,7 @@ def _rule(row, key, each, lows, now):
     equip_feed.decide_key for a copy on the buyers' table), with what only the server holds, the lowest other offer of
     every PC's last 60 minutes (step 3's cut). Returns (why it refuses or None, the list price it judged on or None:
     nothing to judge by, no feed row or no group for it, the sending PC's decision stands). lows["list"]: the list price
-    when the cut lowered it; lows["cut"]: whether the rule refused."""
+    when the cut lowered it; lows["cut"]: whether the rule refused; lows["blend"]: the page's fair then (sell_ok.py's check)."""
     low, iid = low_offers.low_of(lows), int(row["item_id"])
     frow = _feed_load()["rows"].get(iid)
     if "|" in key:
@@ -1274,12 +1274,13 @@ def _rule(row, key, each, lows, now):
                                             low=low)
         if p is None:
             return None, None
-        lf, lp = p["sell"], p["list"]
+        lf, lp, lows["blend"] = p["sell"], p["list"], round(p["blend"])
     else:
         if frow is None or not frow.get("fair") or pricing.kind_of(frow) == "Equipment":
             return None, None
         n, why, p = pricing.units(frow, int(row.get("units") or row.get("bundle_size") or 1), each, low, now, item_id=iid)
         ok, lf, lp = n > 0, pricing.row_list_fair(frow), p["list"]
+        lows["blend"] = round(pricing.store_fair(frow) or 0) or None
     if lp and lf and lp < lf:
         lows["list"] = round(lp, 1)
     lows["cut"] = not ok

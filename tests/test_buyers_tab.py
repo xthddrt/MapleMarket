@@ -220,7 +220,7 @@ checks.append(("storage_of: the hold list's by short name (a copy as its PC mark
 # still shows how many we have"): 4 rings in the bag and none stored (Brahma that morning); a copy stored since the last
 # stock record by what storage said; the stored ones never counted twice; no record or no storage yet: what's known
 _bag = {"items": [{"item_id": 1112223, "held": True, "units": 4}, {"item_id": 1082000, "units": 3}]}
-_no = {"WG": 0, "IN": 0, "CS": 0, "GFA": 0}
+_no = {"WG": 0, "IN": 0, "CS": 0, "GFA": 0, "Others": 0}
 checks.append(("held_counts: the bag's and the stored, each once", [
     buyers.held_counts(_bag, {"held": dict(_no)}), buyers.held_counts(_bag, {"held": dict(_no, WG=1)}),
     buyers.held_counts(_h, {"held": dict(_no, WG=1)}), buyers.held_counts(None, {"held": dict(_no, WG=1)}),
@@ -329,6 +329,34 @@ rep3 = {"buys": [{"at": iso(T0 - H), "item_id": 1302000, "name": "Sword", "units
 r3 = buyers.holdings(inv3, rep3, fairs, T0 + H, kinds)["items"][0]
 checks.append(("...a unit without a buy record: at the item's fair beside the copy's",
                (r3["units"], r3["worth"], r3["fair"], r3["fair_of"]), (2, 800, 400.0, "copies and item")))
+# a row for each different copy (owner, 2026-12-24: "we have two black napolean cap but in stock it groups them together even
+# though I think they are a separate variant"), and what was got at 5M or more under Held, Others whatever it's worth now
+_BN = 1102008
+_k = lambda luk, left: f'{_BN}|[[["ACC", 4], ["LUK", {luk}], ["WDEF", 22]], {left}]'   # noqa: E731
+_ord = {1: (_k(4, 5), 2_501_471), 2: (_k(14, 0), None), 3: (_k(4, 5), 5_100_000), 4: (_k(4, 5), 2_400_000)}
+_bnb = lambda oid, h, paid, fair: {"at": iso(T0 - h * H), "item_id": _BN, "name": "Black Napoleon", "units": 1, "price_each": paid,   # noqa: E731
+                                  "fair": fair, "order_id": oid, "serial": f"{oid}" * 12}
+_bni = lambda n, **kw: {"taken_at": iso(T0), "items": json.dumps([dict({"item_id": _BN, "name": "Black Napoleon", "units": 1, "where": "storage",   # noqa: E731
+                                                                       "serial": f"{k + 1}" * 12}, **(kw if k == 1 else {})) for k in range(n)])}
+_bnr = {"buys": [_bnb(1, 40, 50_000, 2_499_605), _bnb(2, 3, 299_999, 13_656_566)], "sales": []}
+_now5 = {1: 1_440_098, 2: 4_000_000, 3: 1_440_098, 4: 1_440_098}.get
+def _bn(inv, rep, **kw):  # noqa: E302
+    h = buyers.holdings(inv, rep, lambda i: 300_000, T0 + H, lambda i: "equipment", copy_fair=_now5, order_of=_ord.get, **kw)
+    return h, [(r.get("variant"), r.get("left"), r["units"], r["fair"], r["paid"], bool(r.get("others")), bool(r.get("held"))) for r in h["items"]]
+_b1, _b1r = _bn(_bni(2), _bnr)
+checks.append(("holdings: two different copies of one cap, a row each with its stats; the one got at 13.7M under Others though 4M now",
+               (_b1r, _b1["worth"], _b1["held_worth"], buyers.held_counts(_b1, None)["Others"]),
+               ([("LUK 14, WDEF 22, ACC 4", 0, 1, 4_000_000, 299_999, True, True), ("LUK 4, WDEF 22, ACC 4", 5, 1, 1_440_098, 50_000, False, False)],
+                1_440_098, 4_000_000, 1)))
+checks.append(("... with the owner's OK by its PC's record: in Stock again", [r[5:] for r in _bn(_bni(2, ok=True), _bnr)[1]], [(False, False)] * 2))
+_b3 = _bn(_bni(4), {"buys": _bnr["buys"] + [_bnb(3, 2, 10, 4_900_000), _bnb(4, 1, 30, 2_000_000)], "sales": []})[1]
+checks.append(("... two of the same copy: one row; the third, the page's fair 5.1M at its buy, apart under Others",
+               [(r[0][:6], r[2], r[4], r[5]) for r in _b3], [("LUK 14", 1, 299_999, True), ("LUK 4,", 2, 25_015, False), ("LUK 4,", 1, 10, True)]))
+for _ser, _want in (({_BN: {"2" * 10}}, [("LUK 14", 1, "storage"), ("LUK 4,", 0, "equip")]), ({}, [("LUK 14", 0, "equip"), ("LUK 4,", 1, "storage")])):
+    _b4 = _bn(_bni(2), _bnr)[0]["items"]
+    buyers.place(_b4, {"units": {_BN: 1}, "held_units": {}, "serials": _ser}, lambda i: "equipment")
+    checks.append((f"place: one of the two stored, {'by its serial' if _ser else 'no serials sent: the one held longest'}; the other in its tab",
+                   [(r["variant"][:6], r["stored"], r["where"]) for r in _b4], _want))
 r4 = buyers.holdings(inv3, {"buys": [dict(rep3["buys"][0], fair=None)], "sales": []}, fairs, T0 + H, kinds)["items"][0]
 checks.append(("...a buy without its fair: the item's fair, as before", (r4["fair"], r4["worth"], r4["fair_of"]),
                (100, 200, "item")))
