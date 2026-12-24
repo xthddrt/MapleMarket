@@ -73,7 +73,7 @@ checks.append(("... the time of its last order bought", v["buy-a"]["order_at"] i
 
 # the shifts on the tab (owner, 2026-12-07: "clump and group the scrapers into 2 buckets ... visually i need you to split
 # them into 2 on the pc tab as well"; "i want to remove home-1 buyer, and mini-3"; home-2-A and B: "Yes, remove both")
-for machine in ("linux", "linux7", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H", "Linux-A",
+for machine in ("linux", "linux-D", "linux4", "mini-3-5", "linux-home-2", "linux-home-2-B", "linux-home-2-H", "Linux-A",
                 "mini-8-8", "mini-4-9"):
     cs.DB.execute("INSERT INTO pc_log (machine, at, line) VALUES (?, ?, 'x')", (machine, ts_(1)))
 cs.DB.commit()
@@ -89,7 +89,7 @@ os.remove(cs.SHIFTS_ON)
 os.remove(cs.MINI_ROTATION_ON)
 v = {p["machine"]: p for p in view["pcs"]}
 checks.append(("each scraper's shift set on its row (none: no set given), the set on now in the view; the four old rows gone",
-               (v["linux"]["set"], v["linux7"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
+               (v["linux"]["set"], v["linux-D"]["set"], v["scr-on"]["set"], view["shift"]["set"] == cs.scraper_shift()[0],
                 sorted(m for m in ("linux4", "mini-3-5", "linux-home-2", "linux-home-2-B") if m in v)),
                (2, 1, None, True, [])))   # (home-1-B set 2, home-1-D set 1 since the swap of 2026-12-10 22:09 CST)
 checks.append(("the Minis' rows (owner, 2026-12-12: \"split scraper logic tracking on pc tab\"): each one's Mini, a Mini on its "
@@ -120,7 +120,7 @@ checks.append(("the buyers' and sellers' heading: 7 h on, 5 h off, one in every 
                 T["in"] != T["out"], off_view["trade"]), (7, 5, 4, 1, True, True, True, True, None)))
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
 o.commit()
-cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux7', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "
+cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux-D', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "
               "'linux-home-2-H', 'Linux-A', 'mini-8-8', 'mini-4-9')")
 cs.DB.commit()
 

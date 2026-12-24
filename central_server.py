@@ -1622,11 +1622,11 @@ SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina
 SHIFT_H = 6
 SCRAPER_SETS = (
     {"Linux-A", "linux-B-6", "mini-3-6", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-5", "mini-10-10",
-     "richard-linux-6", "linux-home-2-G", "linux7", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
+     "richard-linux-6", "linux-home-2-G", "linux-D", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
     #   mini-3.1, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10.3, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
     #   which hasn't been run yet so set 1")
-    {"mini-1-9", "linux-B-7", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
+    {"mini-1-9", "mini-2-17", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9", "linux-home-2-K"})   # set 2: mini-1.1,
 #       mini-2.1, mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B,
 #       home-1-C, home-1-E; home-2-F (HOME-2 :13, a new account built 2026-12-11, the other half of :12's home-2-E: owner,
@@ -1695,7 +1695,9 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   associated with it, and make a new one"; mini-1.2 is :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
-    "mini-2": ("linux-B-6", None, None),   # mini-2, mini-2.5, mini-2.6 (:15, mini-2-15, a new account built
+    "mini-2": ("linux-B-6", "mini-2-17", None),   # mini-2 (blocked by Nexon 2026-12-22, resting for good), mini-2.7 (:17, mini-2-17,
+    #   a new account built from nothing 2026-12-24; owner, via Mini-2-NA: "I have signed in to :17 so when download done, get
+    #   it to PC tab and scraper"). Before: mini-2.5, mini-2.6 (:15, mini-2-15, a new account built
     #   from nothing 2026-12-22 for the empty third slot; owner, via Mini-2-NA: "update PC tab to replace the right one"). (owner, 2026-12-22: "clean up the PC
     #   tab"; mini-2-14 a new account on Mini-2, in the slot of :7, linux-B-7 (mini-2.1), deleted 2026-12-21 after Nexon
     #   blocked its account; :11, :12 and :13, machines mini-2-11 to mini-2-13, deleted 2026-12-21. Before: mini-2.4 was
@@ -3651,6 +3653,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #   2026-12-05, "home-1.1-buyer and home-2.1-buyer and home-2.2-buyer instead of home-1-A"; Brahma, Counterfeits, Illusionists)
     "linux9": "home-1-E",   # (:9, built from nothing 2026-12-05 for a new account; owner: "set me up another wayland called
     #                         home-1-E on this pc")
+    "linux-D": "home-1-D",   # (:7 again since 2026-12-24: built from nothing for a new account after linux7's was blocked by Nexon 2026-12-22 and
+    #                          its display deleted; owner: "make me a new one"; set 1 and the pair of :5, as linux7 was; linux7 is
+    #                          on the Blocked list, kept below for its name there)
     "linux7": "home-1-D",   # (:7, built from nothing 2026-12-04 for a new account in Brahma's place; owner: "the pc tab name
     #                         it should have is home-1-D". linux3, the old home-1-D, stays retired)
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
@@ -3720,7 +3725,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # each Mini's third display, for its third account (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
-    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2",
+    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-17": "mini-2.7", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2",
     "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-9-8": "mini-9.3",   # (mini-10 :11, 2026-12-20, in place of :9, mini-10-9, blocked by Nexon)
     "mini-10-10": "mini-10.3",   # (mini-10 :10 since 2026-12-20, a new account in place of :5, mini-10-5, whose account
     #                              didn't work; :5 was in place of :8, mini-10-8, blocked by Nexon: slot 0, set 1)

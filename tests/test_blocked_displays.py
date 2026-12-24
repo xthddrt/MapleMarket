@@ -41,7 +41,9 @@ checks.append(("20:00: mini-1 and mini-2 have their turn, the finished ones besi
                run(["Linux-A", "mini-1-9", "mini-1-11", "linux-B-6", "mini-2-14"], EVE),
                {"Linux-A": True, "mini-1-9": False, "mini-1-11": False, "linux-B-6": True, "mini-2-14": False}))
 checks.append(("one off the list the owner is signing in on: left alone, not stopped", run(["mini-2-15"], EVE), {"mini-2-15": None}))
-checks.append(("a 12 h set's too (home-1-D)", run(["linux7", "linux-F"], EVE), {"linux7": False, "linux-F": True}))
+cs.blocked_displays()["linux-D"] = "2026-12-23T00:00:00Z"   # (marked in memory only: the list below stays as it was)
+checks.append(("a 12 h set's too (home-1-D)", run(["linux-D", "linux-F"], EVE), {"linux-D": False, "linux-F": True}))
+cs.blocked_displays().pop("linux-D")
 
 # ---- heard from the runner's last log lines
 name = lambda: {p["machine"] for p in cs._pcs_make()["pcs"]}   # noqa: E731
