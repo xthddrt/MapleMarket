@@ -270,7 +270,7 @@ def held_counts(hold, stor):
 
 def report(db, body):
     """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
-    listed_since, listed_units, listed_rows} (listed: the holdings' listed hours, buyer_report.listed_spans;
+    listed_since, listed_units, listed_rows, sell_ok: [[item_id, serial key or None, when]]} (listed: the holdings' listed hours, buyer_report.listed_spans;
     listed_units: each span's units in the store as it opened; listed_rows: the store's slots it fills)."""
     machine, account = str(body.get("machine") or ""), str(body.get("account") or "")
     if not machine or not account:
@@ -290,7 +290,7 @@ def report(db, body):
         db.execute("INSERT OR REPLACE INTO order_verdicts (order_id, machine, verdict, detail, entered_at, bought_at, "
                    "others, sold_after_s, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", row)
     keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales", "listed", "listed_since",
-                                     "listed_units", "listed_rows")}
+                                     "listed_units", "listed_rows", "sell_ok")}
     db.execute("INSERT OR REPLACE INTO buyer_reports (account, machine, at, body) VALUES (?, ?, ?, ?)",
                (account, machine, now, json.dumps(keep, separators=(",", ":"))))
     db.commit()
@@ -713,8 +713,10 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
     taken = utc(inv["taken_at"])
     items, other = {}, {}
     record = json.loads(inv["items"] or "[]")
-    # (what the owner OK'd selling, by its PC (sell_ok.okd): equipment by the copy's serial key, the rest by the item)
-    oks = {_skey(it.get("serial")) or it.get("item_id") for it in record if it.get("ok")}
+    # (what the owner OK'd selling at 5M or more, as the account's report has it (sell_ok.py): a copy by its serial key, else
+    #  the item's units got by then; owner, 2026-12-24: "when I remove an item from held to stock it shows on the buyer tab")
+    oks = [(int(i), sk, at or 0) for i, sk, at in (rep or {}).get("sell_ok") or [] if i is not None]
+    okd = lambda iid, x, equip: any(i == iid and (sk == x[6] if equip else not sk and at >= x[0]) for i, sk, at in oks)   # noqa: E731
     for it in record:
         where = it.get("where") or "?"
         if it.get("item_id") is None:
@@ -797,8 +799,8 @@ def holdings(inv, rep, fair_of, now, group_of=None, copy_fair=None, sold=None, o
         order = lambda x, i: (order_of and order_of(order_at.get((r["item_id"], x[0]))) or (None, None))[i]   # noqa: E731
         # (got at a fair of 5M a unit or more: sold only with the owner's OK, so under Held, Others, not in Stock, whatever
         #  it's worth now; sell_ok.waits, on the same buys. Owner, 2026-12-24: "once they enter others they stay there")
-        waits = lambda x: (max(x[3] or 0, order(x, 1) or 0) >= trade_items.SELL_OK_FAIR and x[6] not in oks   # noqa: E731
-                           and r["item_id"] not in oks and (equip or x[0] >= trade_items.SELL_OK_FROM))
+        waits = lambda x: (max(x[3] or 0, order(x, 1) or 0) >= trade_items.SELL_OK_FAIR   # noqa: E731
+                           and (equip or x[0] >= trade_items.SELL_OK_FROM) and not okd(r["item_id"], x, equip))
         parts = by_copy(r, kept, left, lambda x: order(x, 0), waits) \
             if equip and order_of and kept and not r.get("held") else [(r, kept, left, any(waits(x) for _, x in kept))]
         base = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)

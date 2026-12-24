@@ -3631,7 +3631,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      - Held as the hold list's (store.on_hold): never listed, stored at the next storage trip, never taken out (Deco items stay
        in the bag). Bought by the usual rule, as before.
      - The OK: tools/ok_to_sell.py DISPLAY --ok SERIAL|ITEM --why "the owner's words", only on the owner's word for that very thing;
-       an item's OK is for the units held then. Listed from the next store set-up, in Stock again.
+       an item's OK is for the units held then. Listed from the next store set-up. In the Buyers tab's Stock within seconds
+       (owner, the same afternoon: "I want to make sure when I remove an item from held to stock it shows on the buyer tab as
+       well"): the account's report carries the OKs ("sell_ok"), sent at once by the tool and every 2 minutes.
      - The Buyers tab: Stock's equipment a row for each different copy, its stats and slots left under the name (its buy order's
        copy key; buyers.by_copy); Held has "Others" under the list's four, counted on the account's card and in "held" worth.
      Where: the page at the server's deploy; a trader's store and storage at its next start onto this code.

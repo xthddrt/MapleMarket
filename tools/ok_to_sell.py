@@ -7,7 +7,8 @@ for that very thing (owner, 2026-12-24: "all items that are 5mil fair or higher 
     .venv/bin/python tools/ok_to_sell.py 11 --undo d57a01000c        held again
 
 The list is the server's Buyers tab (Held, Others), serials from the account's own buys. An OK is taken at the store's next
-set-up: out of storage and listed as anything else, by the usual price; no relist is asked for (tools/relist.py does)."""
+set-up: out of storage and listed as anything else, by the usual price; no relist is asked for (tools/relist.py does). The
+account's report is sent at once, so the Buyers tab has it in Stock (or under Others again, --undo) within seconds."""
 import argparse
 import json
 import os
@@ -64,6 +65,18 @@ def _utc(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
 
 
+def tell(co):
+    """The checkout's report to the server started now (its 2-minute timer sends it anyway)."""
+    import subprocess
+    import buyer_report
+    try:
+        unit = buyer_report.report_unit(co)
+        done = unit and subprocess.run(["systemctl", "--user", "start", unit], capture_output=True, timeout=90).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        done = False
+    print("the Buyers tab told" if done else "the Buyers tab has it with the account's next report (2 minutes)")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="the owner's OK to sell something got at 5M or more")
     ap.add_argument("display")
@@ -82,6 +95,7 @@ def main(argv):
         keep = [r for r in rows if a.undo not in (r.get("serial"), str(r["item_id"])) and equip_feed.serial_key(a.undo) != r.get("serial")]
         sell_ok.write(keep, path)
         print(f"{a.display}: {len(rows) - len(keep)} OK(s) taken back")
+        tell(co)
     elif a.ok:
         import equip_feed
         if not a.why:
@@ -96,6 +110,7 @@ def main(argv):
                "at": time.time(), "why": a.why}
         sell_ok.write([x for x in rows if (x["item_id"], x.get("serial")) != (row["item_id"], row["serial"])] + [row], path)
         print(f"{a.display}: OK to sell {row['name']} ({row['serial'] or 'the units held now'}), from its next store set-up on")
+        tell(co)
     else:
         for r in rows:
             print(f"  OK'd {time.strftime('%m-%d %H:%M', time.localtime(r['at']))}: {r['name']} {r.get('serial') or ''} ({r.get('why')})")

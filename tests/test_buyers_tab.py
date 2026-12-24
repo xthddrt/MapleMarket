@@ -336,8 +336,8 @@ _k = lambda luk, left: f'{_BN}|[[["ACC", 4], ["LUK", {luk}], ["WDEF", 22]], {lef
 _ord = {1: (_k(4, 5), 2_501_471), 2: (_k(14, 0), None), 3: (_k(4, 5), 5_100_000), 4: (_k(4, 5), 2_400_000)}
 _bnb = lambda oid, h, paid, fair: {"at": iso(T0 - h * H), "item_id": _BN, "name": "Black Napoleon", "units": 1, "price_each": paid,   # noqa: E731
                                   "fair": fair, "order_id": oid, "serial": f"{oid}" * 12}
-_bni = lambda n, **kw: {"taken_at": iso(T0), "items": json.dumps([dict({"item_id": _BN, "name": "Black Napoleon", "units": 1, "where": "storage",   # noqa: E731
-                                                                       "serial": f"{k + 1}" * 12}, **(kw if k == 1 else {})) for k in range(n)])}
+_bni = lambda n: {"taken_at": iso(T0), "items": json.dumps([dict({"item_id": _BN, "name": "Black Napoleon", "units": 1, "where": "storage",   # noqa: E731
+                                                                       "serial": f"{k + 1}" * 12}) for k in range(n)])}
 _bnr = {"buys": [_bnb(1, 40, 50_000, 2_499_605), _bnb(2, 3, 299_999, 13_656_566)], "sales": []}
 _now5 = {1: 1_440_098, 2: 4_000_000, 3: 1_440_098, 4: 1_440_098}.get
 def _bn(inv, rep, **kw):  # noqa: E302
@@ -348,7 +348,15 @@ checks.append(("holdings: two different copies of one cap, a row each with its s
                (_b1r, _b1["worth"], _b1["held_worth"], buyers.held_counts(_b1, None)["Others"]),
                ([("LUK 14, WDEF 22, ACC 4", 0, 1, 4_000_000, 299_999, True, True), ("LUK 4, WDEF 22, ACC 4", 5, 1, 1_440_098, 50_000, False, False)],
                 1_440_098, 4_000_000, 1)))
-checks.append(("... with the owner's OK by its PC's record: in Stock again", [r[5:] for r in _bn(_bni(2, ok=True), _bnr)[1]], [(False, False)] * 2))
+_oks = lambda *rows: [r[5:] for r in _bn(_bni(2), dict(_bnr, sell_ok=list(rows)))[1]]   # noqa: E731
+checks.append(("... with the owner's OK in the account's report: in Stock again; an OK on another copy or on the bare item doesn't",
+               [_oks([_BN, "2" * 10, T0]), _oks([_BN, "1" * 10, T0]), _oks([_BN, None, T0])], [[(False, False)] * 2] + [[(True, True), (False, False)]] * 2))
+_CS, _S = 1702326, __import__("trade_items").SELL_OK_FROM
+_csh = lambda ok: buyers.holdings({"taken_at": iso(_S), "items": "[]"}, {"sales": [], "sell_ok": ok, "buys": [   # noqa: E731
+    {"at": iso(_S + 60), "item_id": _CS, "name": "Cat Soul", "units": 1, "price_each": 888_888, "fair": 5_454_545}]}, lambda i: 5e6,
+    _S + H, lambda i: "NX", order_of=_ord.get)["items"][0].get("others")
+checks.append(("... an NX item: under Others, in Stock with an OK given after its buy, not by one from before it",
+               [_csh([]), _csh([[_CS, None, _S + 90]]), _csh([[_CS, None, _S + 30]])], [True, None, True]))
 _b3 = _bn(_bni(4), {"buys": _bnr["buys"] + [_bnb(3, 2, 10, 4_900_000), _bnb(4, 1, 30, 2_000_000)], "sales": []})[1]
 checks.append(("... two of the same copy: one row; the third, the page's fair 5.1M at its buy, apart under Others",
                [(r[0][:6], r[2], r[4], r[5]) for r in _b3], [("LUK 14", 1, 299_999, True), ("LUK 4,", 2, 25_015, False), ("LUK 4,", 1, 10, True)]))

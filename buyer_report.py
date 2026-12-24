@@ -583,6 +583,8 @@ def main():
             "sales": with_cuts(with_serials(log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS + ("row",)),
                                              a.root), a.root),
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
+    import sell_ok   # (what the owner OK'd selling at 5M or more: in Stock, not under Held, Others; owner, 2026-12-24)
+    body["sell_ok"] = [[r.get("item_id"), r.get("serial"), r.get("at")] for r in sell_ok.read(os.path.join(a.root, "sell_ok.json"))]
     sp, body["listed_since"] = listed_spans(a.root, units=True)
     # (the units beside the spans, not in them: a server before them reads each span as four numbers and drops the key)
     body["listed"], body["listed_units"], body["listed_rows"] = [s[:4] for s in sp], [s[4] for s in sp], [s[5] for s in sp]

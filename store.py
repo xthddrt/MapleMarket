@@ -947,13 +947,6 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
         items += storage.record_items()
     except Exception:   # noqa: BLE001
         pass
-    try:   # (what the owner OK'd selling at 5M or more: in the Buyers tab's Stock again, not under Held, Others)
-        import sell_ok
-        for i in items:
-            if i["item_id"] is not None and sell_ok.okd(i["item_id"], i.get("serial")):
-                i["ok"] = True
-    except Exception:   # noqa: BLE001
-        pass
     cfg = sync_client.load_config()
     rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
            "reason": reason, "mesos": None, "items": items}

@@ -225,9 +225,9 @@ def _listed5(now):  # noqa: E302
     return [e["slot"] for e in c if e["name"] == "Black Napoleon"], sum("5M or more when bought" in x for x in n)
 _first = [_listed5(3_000_000.0), _listed5(19_000_000.0)]
 sell_ok.write([{"item_id": 1102008, "serial": "aaaaaaaaaa", "at": 1, "why": "test"}])
-_first += [_listed5(3_000_000.0), sell_ok.okd(1102008, "aaaaaaaaaa01"), sell_ok.okd(1102008, "cccccccccc01")]
+_first += [_listed5(3_000_000.0), sell_ok.waits(1102008, "aaaaaaaaaa01"), sell_ok.waits(1102008, "cccccccccc01")]
 checks.append(("got at 5M or more by either fair of the buy: not listed whatever it's worth now; one got under it is, at 19M too; "
-               "the owner's OK on one copy lists that one alone", _first, [([1, 3], 2), ([1, 3], 2), ([0, 1, 3], 1), True, False]))
+               "the owner's OK on one copy lists that one alone", _first, [([1, 3], 2), ([1, 3], 2), ([0, 1, 3], 1), False, True]))
 _cat = {"at": "2026-12-24T07:27:04-06:00", "outcome": "bought", "item_id": 1702326, "units": 1, "cost": 1, "fair": 5_454_545.0, "serial": "ee"}
 _old = dict(_cat, item_id=1702327, at="2026-12-20T07:27:04-06:00")
 _log5([_cat, _old])

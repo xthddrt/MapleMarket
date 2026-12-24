@@ -10,7 +10,8 @@ apart: one got at 5M or more since SELL_OK_FROM and all the item's units wait. N
 
 A runner checkout's sell_ok.json (written by tools/ok_to_sell.py, ONLY ON THE OWNER'S WORD, never by hand) holds the OKs:
     {"item_id": 1102008, "serial": "d57a01000c" or None, "name": ..., "at": epoch s, "why": "the owner's words"}
-An item's OK is for the units held then: one got at 5M or more after it waits again. A file that can't be read is no OK."""
+An item's OK is for the units held then: one got at 5M or more after it waits again. A file that can't be read is no OK.
+The account's report (buyer_report.py, every 2 minutes and at once after an OK) carries them: the Buyers tab moves it to Stock."""
 import json
 import os
 from datetime import datetime
@@ -73,8 +74,3 @@ def waits(item_id, serial=None):
         return (iid, key) in big["copies"] and not any(r.get("item_id") == iid and r.get("serial") == key for r in read())
     at = big["items"].get(iid)
     return at is not None and not any(r.get("item_id") == iid and not r.get("serial") and (r.get("at") or 0) >= at for r in read())
-
-
-def okd(item_id, serial=None):
-    """True when there is an OK for it and it doesn't wait: the stock record's "ok" (the Buyers tab: in Stock, not Others)."""
-    return any(r.get("item_id") == int(item_id) for r in read()) and not waits(item_id, serial)
