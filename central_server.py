@@ -1466,8 +1466,8 @@ def _account_machine(account):
 # after each trip): its mesos (the game server's number), whether it can take an order now, its store's slots, how many
 # items it holds, its fullest inventory tab and whether its store is open. Live: a beat within TRADER_LIVE_S saying it
 # can take orders. No live account, or one: orders go to whoever claims them (one account is buyer and seller at once).
-# Two or more (owner, 2026-12-05: "lets do this"; the seller takes no orders at all, HOT_PROFIT rooms neither, while its shop is
-# full: _assess, 2026-12-24):
+# Two or more (owner, 2026-12-05: "lets do this"; from a new one's login the seller takes no orders at all, HOT_PROFIT rooms
+# neither, until a relist finds its shop not full: _assess, 2026-12-24):
 #   ONE BUYER, chosen here (no store, waiting in the Free Market); every other live account is a seller (keeps its store,
 #   buys too). The buyer stays it until it is full (FULL_AT slots used in a tab) or can't afford an order a seller can;
 #   then a seller with room (ROOM_AT or fewer) becomes the buyer and the old one sells (_swap_if_full, _swap_for_mesos;
@@ -1555,17 +1555,23 @@ def _live_traders(db):
 
 
 def _sellers_only(live):
-    """The live accounts that only sell now: with two or more live and one buyer, each other one whose shop is full (_full_shop).
-    Not one with its PC's own role (role_set), nor with dual sellers (_dual)."""
+    """The live accounts that only sell now: with two or more live, the one that was in as the new one logged in (_staying), not
+    the buyer, while its shop is full (_full_shop). Not one with its PC's own role (role_set), nor with dual sellers (_dual)."""
     buyer = _buyer(live)
     if buyer is None or _dual(live):
         return set()
-    return {t["account"] for t in live if t["account"] != buyer and not t["role_set"] and _full_shop(t)}
+    return {t["account"] for t in live if t["account"] != buyer and not t["role_set"] and _staying(t["account"]) and _full_shop(t)}
+
+
+def _staying(account):
+    """In its shift past its first TRADE_STEP_H: the one that was in already when the new one's login came."""
+    s = trade_shift(account)
+    return bool(s and s["on"] and not s["new"])
 
 
 def _full_shop(t):
     """Whether the account has a full shop to list: as looked at when its store was last set up (full_shop: _assess), before
-    its first one as the seller by its stock now."""
+    its first one since the new one's login by its stock now."""
     return bool(t["full_shop"]) if t.get("full_shop") is not None else _fills(t) == _slots(t)
 
 
@@ -1576,21 +1582,25 @@ def _slots(t):
 ASSESS_S = 75   # (a runner counts its stock anew every 60 s, traders.STOCK_EVERY_S: the count after a set-up is in by then)
 
 
-def _assess(db, account, was, role, now=None):
-    """SELLER ONLY WHILE ITS SHOP IS FULL, looked at again at each relist (owner, 2026-12-24: "the other accounts is seller only,
+def _assess(db, account, was, buyer, now=None):
+    """SELLER ONLY FROM THE NEW ONE'S LOGIN WHILE ITS SHOP IS FULL, looked at again at each relist (owner, 2026-12-24: "the other accounts is seller only,
     only if they have 18+ items to list or more. so a full shop. so effectively they will re-assess if they should stay seller
-    only when they are assessing a relist. if they don't they they turn into seller buyer"; OWNER_DECISIONS 320). At this beat of
-    `account`: its store just set up (a relist's too) starts a look at its stock; as many as its store has slots: full, at once;
-    fewer still ASSESS_S on: not full; between two set-ups nothing changes it, whatever sells. The buyer has none: the next time
-    it is the seller it starts anew. was: (setup, store_open, full_shop, assess_at) before this beat; role: its role now.
-    Returns True when its answer changed."""
+    only when they are assessing a relist. if they don't they they turn into seller buyer", then "only ... applicable on the
+    existing account on login from the new account ... its not in every single shop list you just decide to be seller only";
+    OWNER_DECISIONS 320). At this beat of `account`, the one staying (_staying): its store just set up (a relist's too) starts a
+    look at its stock; as many as its store has slots: full, at once; fewer still ASSESS_S on: not full, and that is it until
+    the next login, as when a swap makes it the buyer. Between two set-ups nothing changes it, whatever sells. The one that
+    came in: none. was: (setup, store_open, full_shop, assess_at) before this beat; buyer: the buyer of the two now (None: one
+    live). Returns True when its answer changed."""
     now = time.time() if now is None else now
     setup, was_open, full, at = was or (0, 0, None, None)
     t = dict(zip(("setup", "store_open", "stock", "slots"), db.execute(
         "SELECT setup, store_open, stock, slots FROM traders WHERE account = ?", (account,)).fetchone()))
     new = full
-    if role == "buyer":
+    if not _staying(account):
         new, at = None, None
+    elif full == 0 or buyer == account:
+        new, at = 0, None
     else:
         if t["store_open"] and not t["setup"] and (setup or not was_open):
             at = now
@@ -1695,8 +1705,8 @@ TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", 
 # new is buyer. you know the drill"; then: "the swaped in account becomes buyer and the existing stay in account is made
 # seller buyer (not seller only) when the swap first happens ... new account is buyer then when they become 8h in they
 # become seller ... and of course whatever swap in between is needed they do"): the one leaving closes at once, the one
-# coming in is the buyer (_shift_buyer), the one staying the seller: only selling while its shop is full, looked at at each
-# relist (_assess, since 2026-12-24; for the first hour after a turn from 2026-12-15 to 12-20), else it takes orders too. (Before: 12 h shifts 6 h apart, the one
+# coming in is the buyer (_shift_buyer), the one staying the seller: only selling until a relist finds its shop not full
+# (_assess, since 2026-12-24; for the first hour after a turn from 2026-12-15 to 12-20), else it takes orders too. (Before: 12 h shifts 6 h apart, the one
 # leaving a seller from 2 h before its logout and our store only from 1 h before.)
 SHIFTS_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "shifts_on")   # the switch, by hand on the server:
 #   the shifts run only while this file is there. Without it every PC's timer leaves its displays as they are and no
@@ -2379,7 +2389,7 @@ def trader_beat(body):
         live = _live_traders(db)
         stay = [t for t in live if not _stage(t["account"])]   # (one past its logout is never made the buyer)
         swapped = (_shift_buyer(db, live) or _swap_if_full(db, stay) or _swap_if_short(db, stay) or _pc_buyer_made(db, live))
-        looked = _assess(db, account, old and (old[3], old[2], old[7], old[8]), trader_state(db, account)["you"])
+        looked = _assess(db, account, old and (old[3], old[2], old[7], old[8]), _buyer(_live_traders(db)))
         db.commit()
         state = trader_state(db, account)
     if (stale or swapped or looked or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))

@@ -805,7 +805,7 @@ checks.append(("after the hour the one staying is a seller that takes orders too
                "the buyer", (buyer(), pending(I), pending(B), cs.trader_state(db, I)["sells_only"]), (B, 1, 2, [])))
 # seller only while its shop is full, looked at again at each relist (owner, 2026-12-24: "seller only, only if they have 18+
 # items to list or more. so a full shop ... they will re-assess if they should stay seller only when they are assessing a
-# relist. if they don't they they turn into seller buyer"; OWNER_DECISIONS 320). Brahma the buyer, Illusionists the seller
+# relist. if they don't they they turn into seller buyer"; from the new one's login only; OWNER_DECISIONS 320). Brahma the buyer, Illusionists the seller
 only = lambda: cs.trader_state(db)["sells_only"]   # noqa: E731
 sell = lambda **k: beat(I, 60_000_000, fullest=3, **k)   # noqa: E731
 
@@ -816,6 +816,8 @@ def later(s):
     db.commit()
 
 
+db.execute("UPDATE traders SET full_shop = NULL, assess_at = NULL")   # (Illusionists was the buyer in a check above: as at a login)
+db.commit()
 sell(stock=25)
 checks.append(("as the new one comes in, before its first store: 25 to list, seller only: no order for it, the hot room neither",
                (only(), pending(I), pending(B)), ([I], 0, 2)))
@@ -851,17 +853,38 @@ sell(stock=19, store_open=True)
 checks.append(("... 19 again by its buys: not before a relist", only(), []))
 sell(stock=19, setup=True)
 sell(stock=19, store_open=True)
-checks.append(("... at the relist: seller only again", (only(), pending(I)), ([I], 0)))
+checks.append(("... nor at a relist: once it buys too it does until the next login (owner: \"its not in every single shop list\")",
+               (only(), pending(I)), ([], 1)))
+
+
+def login_again():
+    """As Brahma's login just came: Illusionists staying, nothing looked at yet."""
+    db.execute("UPDATE traders SET full_shop = NULL, assess_at = NULL")
+    db.commit()
+    sell(stock=19, setup=True)
+    sell(stock=19, store_open=True)
+
+
+login_again()
 beat(B, 60_000_000, fullest=10, stock=30)
 checks.append(("the buyer itself is never seller only, however much it holds", (only(), pending(B)), ([I], 2)))
 sell(stock=19, store_open=True, role_set="buyer_only")
-checks.append(("its PC's own role goes before it: the buyer by its config, the other the seller with the full shop", only(), [B]))
-sell(stock=19, store_open=True)
+checks.append(("the one staying the buyer by its PC's config: the one that came in is a seller that buys too, full shop or not", only(), []))
+login_again()
 beat(B, 60_000_000, fullest=cs.FULL_AT, stock=30)
-checks.append(("the buyer's tab full: the swap stands, the seller only one is the buyer and takes orders; the other starts anew, by its stock",
-               (buyer(), pending(I), only()), (I, 2, [B])))
+checks.append(("the buyer's tab full: the swap stands, the seller only one is the buyer and takes orders; the one that came in, the "
+               "seller now, buys too", (buyer(), pending(I), only()), (I, 2, [])))
 sell(stock=19)
-checks.append(("... what was looked at as the seller is gone with it", db.execute("SELECT full_shop, assess_at FROM traders WHERE account = ?", (I,)).fetchone(), (None, None)))
+cs._make_buyer(db, B, "test"); db.commit()
+beat(B, 60_000_000, fullest=10, stock=30)
+sell(stock=19, setup=True)
+sell(stock=19, store_open=True)
+checks.append(("... swapped back, a full shop: it buys too, until the next login", (buyer(), only(), pending(I)), (B, [], 1)))
+zero, cs.SHIFT_ZERO = cs.SHIFT_ZERO, ago(1)   # (Illusionists the one that came in, an hour ago)
+sell(stock=19, store_open=True)
+checks.append(("its next shift, as the one that comes in: nothing kept of the last one",
+               db.execute("SELECT full_shop, assess_at FROM traders WHERE account = ?", (I,)).fetchone(), (None, None)))
+cs.SHIFT_ZERO = zero
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z', live_at = NULL WHERE account = ?", (I,))
 db.commit()
 st = beat(B, 60_000_000, fullest=10, stock=30)

@@ -3582,18 +3582,20 @@ this file behind the live code); each cites the commit that carries the owner's 
      (buy_level.Group). No trader ran on 318. Before it the owner had a cap on the offers' weight in the blend backtested:
      worse at every size (903,457 sales 11-10 to 12-18: 9.79% without, 9.91% at half, 10.46% on sales alone).
 
-320. **The seller only sells while it has a full shop to list, looked at again at each relist (2026-12-24, HOME-2-NA).** Owner:
+320. **From a login on, the one staying only sells while it has a full shop to list (2026-12-24, HOME-2-NA).** Owner:
      "I want to bring seller only logic back. and this time I want to make it dynamic. before it was when a new trader logs
      in, the other accounts was seller only for 1H. what I want is the other accounts is seller only, only if they have 18+
      items to list or more. so a full shop. so effectively they will re-assess if they should stay seller only when they are
      assessing a relist. if they don't they they turn into seller buyer. so it could be short or long". 304 had taken the hour
      of 229 out; its code (TURN_SELL_S) is gone.
-     - Two accounts in: the one that isn't the buyer, with as many items to list as its store has slots (18), takes no order at
+     - From the new account's login: the one that was in, with as many items to list as its store has slots (18), takes no order at
        all, a room worth 250k+ neither ("seller only means it doesn't go for orders 250k+ correct?": yes).
      - The look (central_server._assess): each time its store has been set up, a relist's too, by its own count of what it would
        list (the beat's "stock": the store's rows and what it holds beside them, after storage's take-outs). 18+: seller only
-       until the next one; fewer: seller and buyer until the next one. What sells or is bought in between changes nothing. As
-       the other logs in, before its first store: by its count of then.
+       until the next one; fewer: seller and buyer, and so until the next login (owner, before the deploy was an hour old: "only
+       ... applicable on the existing account on login from the new account ... its not in every single shop list you just decide to
+       be seller only"). What sells or is bought in between changes nothing. As the other logs in, before its first store: by its
+       count of then. The one that came in is never seller only, nor one a swap made the buyer since the login.
      - The swaps: the buyer full (29 in a tab) still hands over to it; the short-stock swap waits for the relist that finds it
        short. An order the buyer can't afford waits for one that can: a seller only one doesn't take it.
      - Alone, or the buyer: never. The Buyers tab says "seller only (full shop, ...)". The server alone: no change in the
