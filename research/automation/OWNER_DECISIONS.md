@@ -3554,3 +3554,11 @@ this file behind the live code); each cites the commit that carries the owner's 
      Where: the server's order check and the Buyers tab at the deploy; a scraper's orders, a trader's own check, store and storage
      at its next start onto this code (until then a trader still lists the ones it has). tests/test_hold_list_buy.py,
      test_buyers_tab.py, test_storage.py, test_list_rule.py, pricing self-check.
+
+317. **The store's slots: the NX last again (2026-12-23 22:52 CST, HOME-2-NA).** Owner: "Ok let's update the sell logic again, let's
+     do equip and stars then scrolls and etc and then nx". 314 (that morning, the NX first) is taken back: store.list_order,
+     every trader's store: equipment, star and bullet sets, then the Use tab's (sacks, scrolls, the rest), then Etc and
+     Set-up, then the NX (the ones held in the most copies first: 288); within each the cheapest by fair first. Storage as
+     before 314 too: up to 18 pieces of equipment and star sets taken out whatever NX are held, then the Use tab's, then Etc,
+     then NX, a kind while it and those before it are short of 18. The order shown in the store is as it was. Runs on each
+     trader from its next start. tests/test_store_plan.py, tests/test_storage.py.

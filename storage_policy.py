@@ -12,18 +12,18 @@
   while it waits in the Entrance with no order, the seller as it sets its store up (before it), never closing a store
   to do it, "just make sure you can always be interrupted by a buy order"; Equip, Use, Set-up and Etc only.
 
-  The store's slots (owner, 2026-12-23, store.list_order): "the priority of what gets listed is nx now first. Then eq and
-  stars then scrolls and etc"; (2026-12-09) "all the equipments (all 18 if you can) pull from storage to get to 18 if you
-  need"; "we try to list the cheapest items first. so we store the most expensive ones"; "1. the cheapest" (out of storage
-  too).
+  The store's slots (owner, 2026-12-23 night, store.list_order): "equip and stars then scrolls and etc and then nx", as from
+  2026-12-09 (the NX first on 2026-12-23 alone, OWNER_DECISIONS 314, 317): "1. all the equipments (all 18 if you can) pull from
+  storage to get to 18 if you need. AND any non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we
+  try to list the cheapest items first. so we store the most expensive ones"; "1. the cheapest" (out of storage too).
 
 So, for each of those tabs of this character, counted in slots by the game server's data (packet_shop's inventory):
   - store when it holds over OVER (21 or more: under 10 free of a tab's 30): down to DOWN_TO in that tab, the stackables (scrolls, Etc) first, then
     equipment and star and bullet sets, each the highest unit fair first (an equipment copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
     of its equipment and star and bullet sets (the dearest stored, so the cheapest stay to be listed);
-  - take out only before listing our store, what fills the slots the NX leave (nx_slots: each NX item our store would list
-    takes one, and they are never in storage): the stored equipment and star and bullet sets, the cheapest first, then
-    the Use tab's, then the Etc, a kind while it and those before it are short of 18 (to_take).
+  - take out only before listing our store: holding under GEAR_MIN equipment and star and bullet sets, those stored,
+    the cheapest first, up to GEAR_MIN; then, holding under LIST_MIN in the four tabs together with something stored,
+    each tab back up to UP_TO, the lowest unit fair first.
 A relist the runner does by itself (30 minutes up, or 5 sold) goes this way too when the take-outs above would add
 anything to the store (short(); owner, 2026-12-15), else it's closed and opened again on the spot with what the bag holds.
 Items the game won't store (storage.refused) are skipped; a fair not known goes last either way. Every step can be cut
@@ -42,7 +42,7 @@ FULL_CLOSE_S = 1800   # our standing store closed for storage at most this often
 DOWN_TO = 15
 LIST_MIN = 18      # under this many in the four tabs, before listing: take out (and storing leaves a seller this many)
 UP_TO = 25
-GEAR_MIN = 18      # equipment and star and bullet sets a seller about to list keeps when it stores: the store's pick after the NX (store.list_order)
+GEAR_MIN = 18      # equipment and star and bullet sets a seller about to list holds: the store's first pick (store.list_order)
 TABS = ("equip", "use", "setup", "etc")
 DOING = "doing storage"   # the heartbeat's note meanwhile (the Buyers tab's status line)
 RETRY_S = 600             # a trip that failed (no window, no walk; not a buy order's cut) isn't tried again for this long
@@ -69,22 +69,6 @@ def listable(item_id, record, fair):
     if not is_gear(item_id) or store.on_hold(item_id, record):
         return False
     return fair(item_id, record) is not None
-
-
-def nx_slots(inv, fair, nx=()):
-    """The NX items (a set of their ids) that get our store's slots before anything else (owner, 2026-12-23: "nx now
-    first"; store.list_order), one slot each however many copies are held (store.plan): the bag's Deco and Cash tabs' and
-    trade_items.NX_LIKE's, and nx, our standing store's NX rows. Not what store.plan leaves out: no price, held, can't be
-    traded, not traded, or any of them during the game's first-NX-charge wait."""
-    import nx_trade
-    import store
-    import trade_items
-    if store.nx_waiting():
-        return set()
-    ids = {int(i) for i in nx} | {int(v[0]) for tab, rows in (inv or {}).items() for v in (rows or {}).values()
-                                  if v[0] is not None and store.is_nx_listing(tab, v[0]) and take_kind(v[0], tab) == "NX"}
-    return {i for i in ids if not store.on_hold(i) and not trade_items.not_traded(i) and fair(i) is not None
-            and nx_trade.untradable(i) is not True}
 
 
 def gear_count(inv, fair=None):
@@ -201,9 +185,8 @@ def _store_first(item_id, f, ok=True):
     first pick (owner, 2026-12-09 23:30: "store the most valuable single item fair value stackable first. so you earlier
     store steelies. don't do that. just store the scrolls before stars. as again you are looking to list stars and equips
     before scrolls"; Brahma's first trip stored its Steely, Kumbi and Wooden Top sets); of those, the ones our store
-    wouldn't list (ok False: not listable, decision 172) before the rest; each the highest unit fair first. An NX item in
-    these tabs (trade_items.NX_LIKE) last of all: listed before the rest (owner, 2026-12-23)."""
-    return ({"NX": 2, "gear": 1}.get(take_kind(item_id), 0), bool(ok) or not is_gear(item_id)) + _priciest(f)
+    wouldn't list (ok False: not listable, decision 172) before the rest; each the highest unit fair first."""
+    return (is_gear(item_id), bool(ok) or not is_gear(item_id)) + _priciest(f)
 
 
 def _rank(fair, item_id, record=None):
@@ -265,36 +248,32 @@ def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     return held + out
 
 
-TAKE_ORDER = ("use", "other")   # after the NX and the equipment and star sets, what's taken out to fill the store, in turn:
-#                                 the Use tab's items (the scrolls and the rest), then Etc and Set-up (store.list_order)
+TAKE_ORDER = ("use", "other", "NX")   # after equipment and star sets, what's taken out to fill the store, in turn: the Use
+#                                       tab's items (the scrolls and the rest), then Etc and Set-up, then NX (store.list_order)
 
 
-def take_kind(item_id, tab=None):
-    """"gear" (equipment, star and bullet sets), "NX" (trade_items.NX_LIKE; with its tab given, the Deco and Cash tabs' too,
-    whose ids look like equipment's), "use" (the Use tab's other items: the scrolls and the rest) or "other" (Etc and
-    Set-up): the store's kinds and to_take's."""
+def take_kind(item_id):
+    """"gear" (equipment, star and bullet sets), "NX" (trade_items.NX_LIKE), "use" (the Use tab's other items: the scrolls
+    and the rest) or "other" (Etc and Set-up): the store's order (owner, 2026-12-11: "for all trader accounts the priority
+    is equipments tab, use tab, then etc tab, then NX for sales"; was: the stat scrolls, then the Use tab's other items
+    with the Etc) and to_take's."""
     import trade_items
-    if int(item_id) // 10000 in trade_items.RECHARGE:
-        return "gear"
-    if tab in ("deco", "cash") or item_id in trade_items.NX_LIKE:
-        return "NX"
     if is_gear(item_id):
         return "gear"
+    if item_id in trade_items.NX_LIKE:
+        return "NX"
     return "use" if int(item_id) // 1_000_000 == 2 else "other"
 
 
-def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=(), nx=()):
+def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()):
     """[(tab, index, item_id, units, fair, why)] to take out before listing, in order (index: in that tab's stored list as
-    it stands; why: "rest", "gear" or "tabs", the rule; "room": not a take but a put, index the held slot): what fills the
-    LIST_MIN slots the NX leave (nx_slots: the bag's and our standing store's rows, nx; owner, 2026-12-23: "nx now first.
-    Then eq and stars then scrolls and etc"; until then 18 pieces of equipment came out whatever NX there were). A stored
-    NX item (trade_items.NX_LIKE) first. Then, while the equipment and star and bullet sets held that our store would list
-    (listable: no NPC copy, no copy without a price, none on the hold list; decision 172) are fewer than those slots, the
-    stored listable ones, the cheapest first (owner, 2026-12-09: "all the equipments (all 18 if you can) pull from storage
-    to get to 18 if you need"), and where the tab is at OVER already, a held one our store wouldn't list stored first to
-    make room ("room"; free: storage's free slots, None: not known; skip: what the game won't store). Then the Use tab's
-    items (the scrolls and the rest), then the Etc and Set-up items, each the cheapest first, a kind while what's held of
-    it and of the kinds before it is under LIST_MIN (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until
+    it stands; why: "rest", "gear" or "tabs", the rule; "room": not a take but a put, index the held slot): holding under
+    GEAR_MIN equipment and star and bullet sets our store would list (listable: no NPC copy, no copy without a price, none
+    on the hold list; decision 172), the stored listable ones, the cheapest first, up to it (owner, 2026-12-09: "all the
+    equipments (all 18 if you can) pull from storage to get to 18 if you need"), and where the tab is at OVER already, a
+    held one our store wouldn't list stored first to make room ("room"; free: storage's free slots, None: not known;
+    skip: what the game won't store); then the Use tab's items (the scrolls and the rest), then the Etc and Set-up items,
+    then the NX, each the cheapest first, a kind while what's held of it and of the kinds before it is under LIST_MIN (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until
     you have enough or even a full scrolls 18. then etc then nx"; 2026-12-11: "if theres any items in the higher priority
     tab you should list them first. so brahma i see is listing etc items while it can list scrolls": until then a kind was
     taken while the four tabs held under LIST_MIN of anything, so Brahma's 8 equipment, 7 scrolls and 4 Etc items kept its
@@ -317,18 +296,7 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
                     and not _held(it["item_id"], it.get("record")):   # (the hold list's never come out; gear: listable)
                 out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"], it.get("record")), "rest"))
                 picked.add((tab, i))
-    # (the NX first: a slot each, what's held or listed of them, then what's stored)
-    first = nx_slots(inv, fair, nx)
-    for tab, i, it in sorted(((tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
-                              if (tab, i) not in picked and take_kind(it["item_id"]) == "NX"),
-                             key=lambda x: _cheapest(fair(x[2]["item_id"])) + (x[1],)):
-        if len(first) < LIST_MIN and mine[tab] < OVER and it["item_id"] not in first \
-                and it["item_id"] in nx_slots({}, fair, [it["item_id"]]):
-            out.append((tab, i, it["item_id"], it.get("units") or 1, fair(it["item_id"]), "tabs"))
-            picked.add((tab, i))
-            mine[tab] += 1
-            first.add(it["item_id"])
-    need = LIST_MIN - len(first) - gear_count(inv, fair) - sum(1 for iid in listed if is_gear(iid))   # (our store listed them)
+    need = GEAR_MIN - gear_count(inv, fair) - sum(1 for iid in listed if is_gear(iid))   # (our store listed them)
     if need > 0:
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
                 if is_gear(it["item_id"]) and listable(it["item_id"], it.get("record"), fair)]
@@ -355,7 +323,7 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
             mine[tab] += 1
             need -= 1
     # (ahead: the store's slots the kinds so far fill: what's held of them (any slot, as before) and what's taken out)
-    ahead = len(first) + gear_count(inv, fair) + sum(1 for iid in listed if is_gear(iid)) + sum(1 for x in out if x[5] == "gear")
+    ahead = gear_count(inv, fair) + sum(1 for iid in listed if is_gear(iid)) + sum(1 for x in out if x[5] == "gear")
     held_kind = dict.fromkeys(TAKE_ORDER, 0)
     for tab in TABS:
         for v in ((inv or {}).get(tab) or {}).values():
@@ -436,9 +404,9 @@ def misplaced(inv, stored_tabs, skip=()):
             and any(not is_gear(v[0]) and v[0] not in skip for v in (inv.get(t) or {}).values())]
 
 
-def plan(listing, inv=None, fair=None, d=None, listed=(), nx=()):
+def plan(listing, inv=None, fair=None, d=None, listed=()):
     """("store" | "take" | "swap", [steps]) for now, or (None, []): see to_store / to_take / to_swap (listing: our store
-    is set up next; listed, nx: our standing store's rows, standing, the NX ones apart)."""
+    is set up next; listed: our standing store's rows, standing)."""
     import storage
     inv = storage._inventory() if inv is None else inv
     if inv is None:
@@ -451,7 +419,7 @@ def plan(listing, inv=None, fair=None, d=None, listed=(), nx=()):
     if puts:
         return "store", puts
     if listing and storage.used(d):
-        takes = to_take(inv, d["tabs"], fair, free=free, skip=storage.refused(), listed=listed, nx=nx)
+        takes = to_take(inv, d["tabs"], fair, free=free, skip=storage.refused(), listed=listed)
         if takes:
             return "take", takes
     if storage.used(d) and misplaced(inv, d["tabs"], storage.refused()):
@@ -475,10 +443,10 @@ def short(hwnd):
         listed = standing(hwnd)
         if listed is None or listed == "?":
             return 0
-        nx = nx_ids()   # (its NX rows no equipment: counted apart)
+        nx = nx_ids()   # (its NX rows no equipment)
         free = None if not d.get("slots") else d["slots"] - storage.used(d)
         steps = to_take(inv, d["tabs"], fair_of(), free=free, skip=storage.refused(),
-                        listed=[i for i in listed if int(i) not in nx], nx=[i for i in listed if int(i) in nx])
+                        listed=[i for i in listed if int(i) not in nx])
         return sum(1 for st in steps if st[5] in ("gear", "tabs"))
     except Exception:   # noqa: BLE001  (never in the way of a relist)
         return 0
@@ -532,7 +500,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
     if time.time() < _RETRY_AT[0]:
         return None
     kind, steps = plan(listing)
-    listed, nx = (), ()
+    listed = ()
     if kind == "take":   # (our store standing from before this runner: its rows counted, no trip for nothing)
         listed = standing(hwnd)
         if listed == "?":
@@ -540,17 +508,16 @@ def tick(hwnd, log=print, listing=False, stop=None):
             return None   # (the runner takes the standing store over next, store.open_own; no tick while it stands)
         listed = listed or ()
         if listed:
-            nx = nx_ids()   # (its NX rows no equipment: nx_ids; counted apart)
-            nx = [i for i in listed if int(i) in nx]
+            nx = nx_ids()   # (its NX rows no equipment: nx_ids)
             listed = [i for i in listed if int(i) not in nx]
-            kind, steps = plan(listing, listed=listed, nx=nx)
+        if listed:
+            kind, steps = plan(listing, listed=listed)
     if not kind:
         return None
     inv0 = storage._inventory()
     fair = fair_of()
     mine, gear = tab_counts(inv0), gear_count(inv0, fair) + sum(1 for iid in listed if is_gear(iid))
     room = sum(1 for st in steps if st[5] == "room") if kind == "take" else 0
-    n_nx = len(nx_slots(inv0, fair, nx)) if kind == "take" else 0
     fill = kind == "take" and any(st[5] == "tabs" for st in steps)   # (the four tabs' rule, each back to UP_TO)
     why = (f"{', '.join(misplaced(inv0, storage.contents()['tabs'], storage.refused()))}: equipment or star sets stored "
            f"while stackables are held: swapped") if kind == "swap" else \
@@ -559,12 +526,12 @@ def tick(hwnd, log=print, listing=False, stop=None):
         if kind == "store" else \
         "; ".join(([f"the rest of {len([st for st in steps if st[5] == 'rest'])} stacks we list"]
                    if any(st[5] == "rest" for st in steps) else [])
-                  + ([f"{gear} equipment and stars" + (f" and {n_nx} NX" if n_nx else "") + " held that our store would list"
+                  + ([f"{gear} equipment and stars held that our store would list"
                       + (f" ({sum(1 for iid in listed if is_gear(iid))} in our standing store)" if listed else "")
-                      + f" (under {LIST_MIN}): the cheapest stored out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
+                      + f" (under {GEAR_MIN}): the cheapest stored out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
                    if any(st[5] == "gear" for st in steps) else [])
-                  + ([f"{sum(mine.values())} items in the four tabs, {storage.used()} stored: the Use tab, then Etc "
-                      f"out, each while it and the kinds before it (the NX first; held and in our store) are short of {LIST_MIN}, "
+                  + ([f"{sum(mine.values())} items in the four tabs, {storage.used()} stored: the Use tab, then Etc, then "
+                      f"NX out, each while it and the kinds before it (held and in our store) are short of {LIST_MIN}, "
                       f"the cheapest first"] if fill else []))
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
@@ -626,7 +593,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
             put = bool(storage.put_slot(hwnd, *more[0][:2], log))
             done += put if kind == "store" else 0
             down += put
-        # (a seller about to list that came to store: what it holds short of 18 NX, equipment and star sets taken out
+        # (a seller about to list that came to store: what it holds short of GEAR_MIN equipment and star sets taken out
         # in the same trip, so its store opens with them (owner, 2026-12-10: "if you are going to list a shop and you can
         # have 18 equipment items but some are in your storage, you are going to the storage then getting them right to
         # list"); a trip of its own did only this before, the next time the store was set up)
@@ -679,7 +646,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
             pass
     log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}"
         + (f", {down} stored to bring a tab down to {DOWN_TO} while there" if down and kind != "store" else "")
-        + (f", {took} taken out (for our store, up to {LIST_MIN} with the NX)" if took else "")
+        + (f", {took} taken out (equipment and star sets for our store, up to {GEAR_MIN})" if took else "")
         + (f", {swapped} swapped (the dearest stackables in, equipment and star sets out)" if swapped else "")
         + f"; {storage.used()} of {storage.contents().get('slots') or '?'} slots used")
     time.sleep(0.2)
