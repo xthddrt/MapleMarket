@@ -3655,3 +3655,14 @@ this file behind the live code); each cites the commit that carries the owner's 
        cheapest held (best_stored): the dearest had all been stored until now.
      - The order the store shows its list in was the dearest first already (store_order). Held things (the hold list, 324's
        Others) stay out of it all. Each trader takes it at its next start. tests/test_store_plan.py, tests/test_storage.py.
+
+327. **Two trader schedules, switched with one command (2026-12-24, HOME-2-NA).** Owner: "I want you to have two options for me in
+     terms of trader schedule. I want two sets of times one is what we have now with 1 hour one trader option and second is old
+     set of full over lap 2 trader at any one point in time. So we can easily switch between them".
+     - "solo": as 304, 7 h in, 5 h out, one alone and only buying the hour before each login. In force until the owner switches.
+     - "overlap": as 248, 8 h in, 4 h out, two in at any time (Illusionists 8 PM to 4 AM and 8 AM to 4 PM Regina, Brahma midnight to
+       8 AM and noon to 8 PM, Counterfeits 4 AM to noon and 4 PM to midnight). Without 229's hour of only selling: 304 took that
+       out by itself, and 320's came and went (321).
+     - tools/trader_schedule.py solo | overlap (nothing: which is on), only on the owner's word: POST /api/shift/trade, kept on the
+       server (central_server.TRADE_SCHEDULE_FILE), at once, no deploy, no restart. The logins are the same in both. The PCs
+       tab's heading names the schedule. No button there: the page is open to anyone. tests/test_traders.py, test_pcs_view.py.

@@ -1640,15 +1640,21 @@ SCRAPER_SETS = (
 #       they ran in, 12-10.)
 TRADE_SHIFTS = ("Illusionists", "Brahma", "Counterfeits")   # (their login order, one in every TRADE_STEP_H from 8 PM Regina)
 TRADE_STEP_H = 4   # (one account comes in every 4 h, in TRADE_SHIFTS' order)
-TRADE_SHIFT_H = 7  # an account's shift (owner, 2026-12-20; OWNER_DECISIONS 304): in 7 h, out 5. Each shift's hour 3 to 4 it is
-#   alone (the one before it logged off, the next not in yet): buy only, no store, every order its own (_stays_buyer); 6 h
-#   a day with one account in, 18 with two. Was 2 * TRADE_STEP_H (8 h, two always in) from 2026-12-15 (248) to 304
+# The two schedules, an account's shift in hours; the logins are the same in both (owner, 2026-12-24: "i want two sets of times
+# one is what we have now with 1 hour one trader option and second is old set of full over lap 2 trader at any one point in
+# time. So we can easily switch between them"; OWNER_DECISIONS 327):
+#   "solo"     in 7 h, out 5 (304). Each shift's hour 3 to 4 it is alone (the one before it logged off, the next not in yet): buy
+#              only, no store, every order its own (_stays_buyer); 6 h a day with one account in, 18 with two
+#   "overlap"  in 8 h, out 4, two in at any time (248, 2026-12-15 to 304): one logs out as the next logs in
+# Switched by tools/trader_schedule.py (POST /api/shift/trade), on the owner's word; kept in TRADE_SCHEDULE_FILE.
+TRADE_SCHEDULES = {"solo": 7, "overlap": 8}
+TRADE_SCHEDULE_FILE = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "trade_schedule")   # (its name; none: "solo")
 TRADE_MACHINES = {"linux-home-2-E": "Illusionists", "linux-home-2-H": "Brahma", "linux-home-2-D": "Counterfeits"}
-# 7 h shifts since 2026-12-20 (owner: "build it with specs of 1hour alone per account per shift", OWNER_DECISIONS 304): one
-# account in every TRADE_STEP_H, in TRADE_SHIFTS' order, TRADE_SHIFT_H in, 5 h out, the same hours every day (Regina):
+# "solo", 7 h shifts (since 2026-12-20, owner: "build it with specs of 1hour alone per account per shift", OWNER_DECISIONS 304): one
+# account in every TRADE_STEP_H, in TRADE_SHIFTS' order, 7 h in, 5 h out, the same hours every day (Regina):
 # Illusionists 8 PM to 3 AM and 8 AM to 3 PM, Brahma midnight to 7 AM and noon to 7 PM, Counterfeits 4 AM to 11 AM and 4 PM
 # to 11 PM; 14 h a day each, one of them alone the hour before each login (11 PM, 3 AM, 7 AM, 11 AM, 3 PM, 7 PM).
-# Before, from 2026-12-15 (248): 8 h shifts (owner: "instead of a 16 hour shift with 8 overlap. a 8 hour shift with 4
+# "overlap", from 2026-12-15 (248): 8 h shifts (owner: "instead of a 16 hour shift with 8 overlap. a 8 hour shift with 4
 # overlap for the trade accounts"), 8 h in, 4 h out, two in at a time; 16 h a day each (the Minis stay on their own 16 h
 # clock, ROTATION_H).
 # Before, from 2026-12-13 (owner: "build a similar 16 hour transition for the 3 trader accounts in home-2 so they take 16
@@ -1898,28 +1904,58 @@ def mini_slot(machine):
     return k - 1 if k else None
 
 
+def trade_schedule():
+    """The buyer/seller accounts' schedule in force: a name of TRADE_SCHEDULES ("solo" with no file, or one that names none)."""
+    try:
+        with open(TRADE_SCHEDULE_FILE, encoding="utf-8") as f:
+            name = f.read().strip()
+    except OSError:
+        name = ""
+    return name if name in TRADE_SCHEDULES else "solo"
+
+
+def set_trade_schedule(body):
+    """POST /api/shift/trade {"schedule": a name of TRADE_SCHEDULES} (none: only told): the schedule from now on -> {"schedule",
+    "was", "hours", "accounts": {account: {"on", "until"}}, "next_in", "at"}. It counts at once: to "overlap", the one in longest
+    stays an hour more; to "solo" in the hour before a login, the one past its 7 hours is logged out at its PC's next look."""
+    was, want = trade_schedule(), body.get("schedule")
+    if want is not None:
+        if want not in TRADE_SCHEDULES:
+            raise ValueError(f"schedule: one of {', '.join(TRADE_SCHEDULES)}")
+        with open(TRADE_SCHEDULE_FILE + ".tmp", "w", encoding="utf-8") as f:
+            f.write(want + "\n")
+        os.replace(TRADE_SCHEDULE_FILE + ".tmp", TRADE_SCHEDULE_FILE)
+        _PCS[:] = [0.0, None]   # (the PCs tab made anew)
+        if want != was:
+            print(f"buyers/sellers' schedule: {was} -> {want}", flush=True)
+    every, turn = {a: trade_shift(a) for a in TRADE_SHIFTS}, trade_turn()
+    return {"schedule": trade_schedule(), "was": was, "hours": TRADE_SCHEDULES[trade_schedule()],
+            "accounts": {a: s and {"on": s["on"], "until": s["until"].strftime(_TS)} for a, s in every.items()},
+            "next_in": turn and turn["in"], "at": turn and turn["at"].strftime(_TS)}
+
+
 def trade_shift(account, now=None):
     """A buyer/seller account's shift by the clock: {"on", "since" (its login when on, its logout when off), "until" (its
     logout when on, its next login when off), "new" (in the first TRADE_STEP_H of its shift: the buyer, _shift_buyer),
     "alone" (the hour of its shift with no other account in: buy only, _stays_buyer), "stage"}; stage None, or "off" (past
     its logout: a runner still up turns itself off at once, traders.sell_only_over). None: not one of TRADE_SHIFTS, or the
-    shifts are not switched on (SHIFTS_ON). Logins every TRADE_STEP_H from SHIFT_ZERO in TRADE_SHIFTS' order, each shift
-    TRADE_SHIFT_H long."""
+    shifts are not switched on (SHIFTS_ON). Logins every TRADE_STEP_H from SHIFT_ZERO in TRADE_SHIFTS' order, each shift as
+    long as the schedule in force has it (trade_schedule; "overlap": nobody ever alone)."""
     if account not in TRADE_SHIFTS or not os.path.exists(SHIFTS_ON):
         return None
     now = now or datetime.now(timezone.utc)
-    step, n = TRADE_STEP_H * 3600, len(TRADE_SHIFTS)
+    step, n, hours = TRADE_STEP_H * 3600, len(TRADE_SHIFTS), TRADE_SCHEDULES[trade_schedule()]
     k = int((now - SHIFT_ZERO).total_seconds() // step)
     k -= (k - TRADE_SHIFTS.index(account)) % n   # (its last login at or before now)
     login = SHIFT_ZERO + timedelta(seconds=k * step)
-    logout = login + timedelta(hours=TRADE_SHIFT_H)
+    logout = login + timedelta(hours=hours)
     if now >= logout:
         return {"on": False, "since": logout, "until": login + timedelta(seconds=n * step), "new": False, "alone": False,
                 "stage": "off"}
     into = (now - login).total_seconds()
-    # (alone: the one in before it gone, at its login + TRADE_SHIFT_H - TRADE_STEP_H, the next not in yet, TRADE_STEP_H)
+    # (alone: the one in before it gone, at its login + hours - TRADE_STEP_H, the next not in yet, TRADE_STEP_H)
     return {"on": True, "since": login, "until": logout, "new": into < step,
-            "alone": (TRADE_SHIFT_H - TRADE_STEP_H) * 3600 <= into < step, "stage": None}
+            "alone": (hours - TRADE_STEP_H) * 3600 <= into < step, "stage": None}
 
 
 def trade_hours(account, now=None):
@@ -1928,13 +1964,13 @@ def trade_hours(account, now=None):
     s = trade_shift(account, now)
     if not s:
         return []
-    round_h, first = 3 * TRADE_STEP_H, s["since"] if s["on"] else s["until"]
-    return [(first + timedelta(hours=h), first + timedelta(hours=h + TRADE_SHIFT_H)) for h in range(0, 24, round_h)]
+    round_h, first, hours = 3 * TRADE_STEP_H, s["since"] if s["on"] else s["until"], TRADE_SCHEDULES[trade_schedule()]
+    return [(first + timedelta(hours=h), first + timedelta(hours=h + hours)) for h in range(0, 24, round_h)]
 
 
 def trade_turn(now=None):
     """The accounts' next login and logout: {"at": the next login, "in": the one that logs in then, "out": the next one to
-    log out, "out_at": when}; the logout an hour before the login since the 7 h shifts (TRADE_SHIFT_H; at once before).
+    log out, "out_at": when}; the logout an hour before the login on the "solo" schedule, at the same moment on "overlap".
     None: the shifts off."""
     every = {a: trade_shift(a, now) for a in TRADE_SHIFTS}
     if not all(every.values()):
@@ -1984,7 +2020,7 @@ def _shift_buyer(db, live):
     for t in live:
         s = trade_shift(t["account"])
         if s and s["new"] and (t.get("chosen_at") or "") < s["since"].strftime("%Y-%m-%dT%H:%M:%S.000Z"):
-            _make_buyer(db, t["account"], f"{t['account']}'s {TRADE_SHIFT_H} h shift began {s['since'].strftime('%H:%M')} UTC: the buyer, "
+            _make_buyer(db, t["account"], f"{t['account']}'s {TRADE_SCHEDULES[trade_schedule()]} h shift began {s['since'].strftime('%H:%M')} UTC: the buyer, "
                                           "the one staying a seller")
             return t["account"]
     return None
@@ -4131,7 +4167,8 @@ def _pcs_make():
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
     order = {"code": 0, "signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
              "maint": 2, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
-    turn = trade_turn(now)
+    turn, sched = trade_turn(now), trade_schedule()
+    trade_h = TRADE_SCHEDULES[sched]
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,
             "dots_every_s": PCS_DOTS_EVERY_S, "rooms": rooms,
             "blocked": gone,   # (the list at the foot of the page: blocked_list)
@@ -4139,8 +4176,8 @@ def _pcs_make():
                           auto=os.path.exists(SHIFTS_ON) or os.path.exists(SCRAPER_SHIFTS_ON)),
             # (the buyer/seller accounts' shifts and their next turn; owner, 2026-12-15: "set it up so the pc tab accurately
             #  reflects it too")
-            "trade": turn and {"hours": TRADE_SHIFT_H, "rest_h": 3 * TRADE_STEP_H - TRADE_SHIFT_H, "every_h": TRADE_STEP_H,
-                               "alone_h": 2 * TRADE_STEP_H - TRADE_SHIFT_H, "at": turn["at"].strftime(_TS),
+            "trade": turn and {"schedule": sched, "hours": trade_h, "rest_h": 3 * TRADE_STEP_H - trade_h, "every_h": TRADE_STEP_H,
+                               "alone_h": 2 * TRADE_STEP_H - trade_h, "at": turn["at"].strftime(_TS),
                                "in": turn["in"], "out": turn["out"], "out_at": turn["out_at"].strftime(_TS)},
             "rotation": {"hours": 2 * ROTATION_H, "step_h": ROTATION_H, "on": sorted(mini_rotations_on() & set(MINI_ROTATIONS)),
                          "slots": [{"on": s["on"], "until": s["until"].strftime(_TS)}   # (each 16 h set by the clock)
@@ -5198,7 +5235,7 @@ READY = threading.Event()   # cleared by main() until it has opened the big data
 READY.set()   # (set when imported: tests and tools that serve the Handler themselves)
 EARLY = ("/api/orders", "/api/orders/claim", "/api/orders/result", "/api/orders/closed", "/api/orders/pending",
          "/api/orders/cancelled", "/api/channels/claim",
-         "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders/spot", "/api/traders", "/api/shift", "/api/feed", "/api/equip-feed", "/api/inventory",
+         "/api/patrol/buyer", "/api/rooms/spots", "/api/traders/beat", "/api/traders/spot", "/api/traders", "/api/shift", "/api/shift/trade", "/api/feed", "/api/equip-feed", "/api/inventory",
          "/api/vpn/exits", "/api/buyers/report", "/api/buyers/todo", "/api/lows", "/api/storage", "/whispers", "/api/whispers")
 # (no central.db: ops.db or a file only. Buy orders, claims, beats; the price feed and the equipment table (files);
 #  stock records, VPN exits, the buyer reports (ops.db). A store opened or relisted during a deploy timed out on
@@ -5248,7 +5285,7 @@ class Handler(review_server.Handler):
                         "/api/patrol/buyer", "/api/rooms/spots", "/api/vpn/exits",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/traders/spot", "/api/buyers/report",
-                        "/api/lows", "/api/storage", "/api/vpn/plans", "/api/whispers"):
+                        "/api/lows", "/api/storage", "/api/vpn/plans", "/api/whispers", "/api/shift/trade"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -5290,6 +5327,8 @@ class Handler(review_server.Handler):
                 self.send(put_vpn_exits(json.loads(data)))
             elif path == "/api/vpn/plans":
                 self.send(put_vpn_plans(json.loads(data)))
+            elif path == "/api/shift/trade":
+                self.send(set_trade_schedule(json.loads(data)))
             elif path == "/api/money/beat":
                 self.send(money_beat(json.loads(data)))
             elif path == "/api/money/swap":

@@ -84,6 +84,9 @@ open(cs.SHIFTS_ON, "w").close()   # (the shifts switched on)
 with open(cs.MINI_ROTATION_ON, "w") as f:   # (mini-1 on its 16 h shifts)
     f.write("mini-1\nmini-8\n")
 cs._PCS[:] = [0.0, None]
+cs.set_trade_schedule({"schedule": "overlap"})
+over_view = cs._pcs_make()
+cs.set_trade_schedule({"schedule": "solo"})
 view = cs._pcs_make()
 os.remove(cs.SHIFTS_ON)
 os.remove(cs.MINI_ROTATION_ON)
@@ -118,6 +121,9 @@ checks.append(("the buyers' and sellers' heading: 7 h on, 5 h off, one in every 
                (T["hours"], T["rest_h"], T["every_h"], T["alone_h"], 0 < cs._secs(view["now"], T["at"]) <= 4 * 3600,
                 cs._secs(T["out_at"], T["at"]) in (3600, 3600 - 4 * 3600), {T["in"], T["out"]} < set(cs.TRADE_SHIFTS),
                 T["in"] != T["out"], off_view["trade"]), (7, 5, 4, 1, True, True, True, True, None)))
+checks.append(("... on the solo schedule, and on the overlap one (OWNER_DECISIONS 327): 8 h on, 4 h off, nobody alone",
+               (T["schedule"], [over_view["trade"][k] for k in ("schedule", "hours", "rest_h", "every_h", "alone_h")],
+                over_view["trade"]["at"] == over_view["trade"]["out_at"]), ("solo", ["overlap", 8, 4, 4, 0], True)))
 o.execute("DELETE FROM traders WHERE account = 'Brahma'")
 o.commit()
 cs.DB.execute("DELETE FROM pc_log WHERE machine IN ('linux', 'linux-D', 'linux4', 'mini-3-5', 'linux-home-2', 'linux-home-2-B', "

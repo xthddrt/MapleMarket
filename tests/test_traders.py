@@ -648,6 +648,30 @@ checks.append(("the same hours every day: each one's two shifts, from the one it
 checks.append(("the next login and the next logout (an hour before it; in a lone hour, the one alone after the login)",
                [tuple(cs.trade_turn(at(h)).values()) for h in (1, 3.5, 4, 9)],
                [(at(4), B, C, at(3)), (at(4), B, I, at(7)), (at(8), C, I, at(7)), (at(12), I, B, at(11))]))
+# the other schedule, two in at any time (owner, 2026-12-24: "two sets of times one is what we have now with 1 hour one trader
+# option and second is old set of full over lap 2 trader at any one point in time. So we can easily switch"; OWNER_DECISIONS 327)
+_solo = [[cs.trade_shift(a, at(h / 2)) for a in cs.TRADE_SHIFTS] for h in range(144)]
+_sw = cs.set_trade_schedule({"schedule": "overlap"})
+checks.append(("switched to overlap: at any half hour of 3 days two in, nobody alone, 16 of 24 hours each, the same logins as solo",
+               ((_sw["was"], _sw["schedule"], _sw["hours"]),
+                {sum(cs.trade_shift(a, at(h / 2))["on"] for a in cs.TRADE_SHIFTS) for h in range(144)},
+                any(cs.trade_shift(a, at(h / 2))["alone"] for a in cs.TRADE_SHIFTS for h in range(144)),
+                {sum(cs.trade_shift(a, at(h / 2 + k / 2))["on"] for k in range(48)) / 2 for a in cs.TRADE_SHIFTS for h in range(96)},
+                all(cs.trade_shift(a, at(h / 2))["since"] == s["since"] for h in range(144) for a, s in zip(cs.TRADE_SHIFTS, _solo[h]) if s["on"])),
+               (("solo", "overlap", 8), {2}, False, {16.0}, True)))
+checks.append(("... Illusionists 8 PM to 4 AM and 8 AM to 4 PM Regina; Brahma in as Counterfeits goes out, at one moment",
+               (cs.trade_hours(I, at(1)), tuple(cs.trade_turn(at(1)).values()), cs.shift_plan(["linux-home-2-E"], at(7.5))["displays"]["linux-home-2-E"]["run"]),
+               ([(at(0), at(8)), (at(12), at(20))], (at(4), B, C, at(4)), True)))
+try:
+    _bad = cs.set_trade_schedule({"schedule": "both"})
+except ValueError as e:
+    _bad = str(e)
+_told = cs.set_trade_schedule({})
+_back = cs.set_trade_schedule({"schedule": "solo"})
+checks.append(("... a name it doesn't know refused, none given only told; back to solo: as before",
+               (_bad, _told["schedule"], _back["was"], _back["schedule"],
+                [[cs.trade_shift(a, at(h / 2)) for a in cs.TRADE_SHIFTS] for h in range(144)] == _solo),
+               ("schedule: one of solo, overlap", "overlap", "overlap", "solo", True)))
 plan = cs.shift_plan(["linux-D", "linux2", "linux-home-2-E", "linux-home-2-D", "new-pc"], at(6))
 checks.append(("the plan for a PC's displays: its scraper set on, the other off, the accounts by their shifts, an unknown one left",
                ([plan["set"], plan["set_until"]] + [(d["kind"], d["run"], d.get("until")) for d in plan["displays"].values()]),

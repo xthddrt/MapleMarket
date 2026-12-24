@@ -161,7 +161,10 @@ const hoursText = p => p.shift && (p.shift.hours || []).length ? "every day " + 
 function tradeLabel() {
   const t = data.trade;
   // (owner, 2026-12-20, OWNER_DECISIONS 304: 7 h shifts, one in every 4 h, alone and buying only the hour before each login)
-  if (t && t.out_at) return "Buyers / sellers · " + `${t.hours} h on, ${t.rest_h} h off, one in every ${t.every_h} h, the one in alone ` +
+  // (the other schedule, "overlap": 8 h on, two in at any time; owner, 2026-12-24, OWNER_DECISIONS 327)
+  if (t && t.out_at && !t.alone_h) return `Buyers / sellers · full overlap: ${t.hours} h on, ${t.rest_h} h off, two in at any time · ` +
+    `next swap ${clock(t.at)}: ${esc(t.in)} in, ${esc(t.out)} out (your time)`;
+  if (t && t.out_at) return "Buyers / sellers · 1-hour solo: " + `${t.hours} h on, ${t.rest_h} h off, one in every ${t.every_h} h, the one in alone ` +
     `and buying only for ${t.alone_h} h before each login · next out ${clock(t.out_at)}: ${esc(t.out)} · next in ${clock(t.at)}: ${esc(t.in)} (your time)`;
   return "Buyers / sellers · " + (t ? `${t.hours} h on, ${t.rest_h} h off, two in at a time · next swap ${clock(t.at)} (your time): ${esc(t.in)} in, ${esc(t.out)} out`
     : "no shifts on, started and stopped by hand");
