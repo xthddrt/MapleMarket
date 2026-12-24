@@ -106,13 +106,13 @@ def wmedian(v, w):
 
 
 def value(sales, now_ms=None):
-    """(value, N) of identical sales [(price, t ms or None, how many it counts as)]: the weighted median, each sale weighing
-    0.5 ^ (its age in days / HALF_D) (one without its time: 1), N those weights summed; None for none."""
+    """(value, N) of identical sales [(price, t ms or None)]: the weighted median, each sale weighing 0.5 ^ (its age in days
+    / HALF_D) (one without its time: 1), N those weights summed; None for none."""
     if not sales:
         return None
     now = time.time() * 1000 if now_ms is None else now_ms
-    w = [c * 0.5 ** (max(0.0, now - t) / (HALF_D * 86_400_000)) if t is not None else float(c) for _, t, c in sales]
-    return wmedian([p for p, *_ in sales], w), sum(w)
+    w = [0.5 ** (max(0.0, now - t) / (HALF_D * 86_400_000)) if t is not None else 1.0 for _, t in sales]
+    return wmedian([p for p, _ in sales], w), sum(w)
 
 
 def serial_key(serial):
@@ -143,30 +143,27 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     on sell, never over fair_formula (OWNER_DECISIONS 220). base: what the bid is on x chance."""
     skip = (set(ours) | {serial_key(serial)}) - {None}   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     other = lambda s, c: s != seller and serial_key(c) not in skip   # noqa: E731
-    now = time.time() * 1000 if now_ms is None else now_ms
-    two = F.our_count(now)   # (a sale of our own stores counts as two, OWNER_DECISIONS 318; n, the sales there are, as one)
-    count = lambda s: two if F.ours(s) else 1   # noqa: E731
-    used = [(p, t, count(s)) for p, s, c, *t in group["s"] if other(s, c)]
-    sales = [p for p, *_ in used]
+    used = [(p, t) for p, s, c, *t in group["s"] if other(s, c)]
+    sales = [p for p, _ in used]
     n = len(sales)
     if n < max(1, min_n):
         return None
-    v, N = value([(p, t[0] if t else None, k) for p, t, k in used], now)
+    now = time.time() * 1000 if now_ms is None else now_ms
+    v, N = value([(p, t[0] if t else None) for p, t in used], now)
     # the formula's sales side: N of the sales counted here, and of the group's sales older than the table's rows
     ns = N
     if group.get("ns") is not None:
-        ns += max(0.0, F.n_at(group["ns"], group["nt"], now) - value([(r[0], r[3] if len(r) > 3 else None, count(r[1])) for r in group["s"]], now)[1])
+        ns += max(0.0, F.n_at(group["ns"], group["nt"], now) - value([(r[0], r[3] if len(r) > 3 else None) for r in group["s"]], now)[1])
     # (the median's window: at a high N the formula asks for more than the table's last 20, its "s0" rows before them)
-    older = [(math.log10(p), count(s)) for p, s, c, *_ in group.get("s0", ()) if other(s, c)]
+    older = [math.log10(p) for p, s, c, *_ in group.get("s0", ()) if other(s, c)]
     # (its half-life from N as of the group's newest sale, as the server and the research take it: a quiet group's
     #  median stays where its last sale left it; faded to now it shrank the window: 1,000,000 to 400,000 in 8 quiet days)
     nt = group.get("nt")
     if nt is None:
-        nt = max((t[0] for _, t, _ in used if t), default=None)
+        nt = max((t[0] for _, t in used if t), default=None)
     n_new = ns if nt is None else ns * 2 ** (max(0.0, now - nt) / F.HALF_MS)
     s_half = group.get("sh") or F.half_n(n_new, F.SALES)   # ("sh": a one-off group's, fair_formula.SALES_HALF_FIXED)
-    points = (older + [(math.log10(p), k) for p, _, k in used])[-F.keep(F.SALES):]
-    s_med = F.wmedian([x for x, _ in points], s_half, [k for _, k in points] if any(k > 1 for _, k in points) else None)
+    s_med = F.wmedian((older + [math.log10(p) for p in sales])[-F.keep(F.SALES):], s_half)
     s_used = min(len(older) + n, F.keep(F.SALES))   # (the sales the median read: the newest 60 since 2026-12-14, the
     #                                                  server's kept; the Variants tab shows them, owner 2026-12-12)
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)

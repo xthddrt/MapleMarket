@@ -33,9 +33,7 @@ import zlib
 
 import buy_level as B
 import equip_feed as EF
-import fair_formula as F
 import low_offers
-import own_sales
 import pricing as P
 import trade_items
 
@@ -299,9 +297,9 @@ def offers_of(packed, iid, ck, perm, after=0):
                     other.append((t, sk))
                 continue
             pe = low_offers.price_each(item, price, bundle)
-            _, _, _, who, first = e["sc"][sc]
+            _, _, _, _, first = e["sc"][sc]
             if first and not f & 1 and pe is not None:
-                out.append((t, 1, "quote", rid, math.log10(pe), sk, pe, int(F.ours(who))))
+                out.append((t, 1, "quote", rid, math.log10(pe), sk, pe))
             if item == iid:   # (the hour's offers go by the id; the two medians by the item)
                 reads.setdefault(sc, []).append({"item_id": iid, "price": price, "bundle_size": bundle, "sold": f & 1, "stats": e["st"][c][1] if ck is not None else None,
                                                  "expires_at": 1 if f & 2 else None, "listed_quantity": 1 if f & 4 else None, "pe": pe, "sk": sk})
@@ -311,7 +309,7 @@ def offers_of(packed, iid, ck, perm, after=0):
 
 def history(db, s, perm, iid, ck):
     """One equipment copy's whole past for the Variants tab (owner, 2026-12-15: "when i try to click full history or 30
-    days the window doesn't actually widen"): ([(t, price each, seller, serial key)] its sales, [(t, price each, ours)] the
+    days the window doesn't actually widen"): ([(t, price each, seller, serial key)] its sales, [(t, price each)] the
     quotes), from the packed rows and the newest of the database; None: no such item."""
     got = same_ids(db, iid)
     if got is None:
@@ -320,7 +318,7 @@ def history(db, s, perm, iid, ck):
     sales, _ = sales_of(rows_of(db, s, "sa", name, ids, 0, top[1]), ck, perm)
     quotes, _ = offers_of(rows_of(db, s, "li", name, ids, 0, top[0]), iid, ck, perm)
     return (sorted(((t, pe, seller, sk) for t, _, _, pe, seller, sk, _ in sales), key=lambda r: r[:2]),   # (a serial or seller may be None)
-            sorted((e[0], e[6], e[7]) for e in quotes if e[2] == "quote"))
+            sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
 
 
 def lifetime(db, s, perm, was=None, step=20_000):
@@ -410,14 +408,7 @@ class Items:
             self.buy -= {int(i) for i, u in db.execute("SELECT item_id, MAX(untradable) FROM nx_trade_reads GROUP BY item_id") if u}
         except sqlite3.Error:
             pass
-        self._own = None
         self.perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0])) if st else set()
-
-    def own(self):
-        """The listings that are our own stores' offers, asked once: for the lines saved before a quote said so."""
-        if self._own is None:
-            self._own = {rid for rid, _, _ in own_sales.offers(self.db, F.OURS)}
-        return self._own
 
     def get(self, iid):
         """{"iid", "equip", "never" (we don't buy it), "kind", "info" (buy_level.Item's), "name", "ids", "piece" (an NX piece
@@ -485,8 +476,6 @@ def further(db, s, ops, items, key, t, ck, until, floor, new, rules=False):
         return whole(db, s, ops, items, t, ck, until, floor, rows_of(db, s, "sa", t["name"], t["ids"], 0, new.sa),
                      rows_of(db, s, "li", t["name"], t["ids"], 0, new.li), (new.li, new.sa), (points(s, key), made))
     (m, at), kept = pickle.loads(zlib.decompress(state)), json.loads(kept)
-    if m.g.two == 1 and m.g.q and F.our_count(until) > 1:   # (its quotes kept so far: which are ours; they count twice from here on)
-        m.g.mark(items.own())
     ev, other = sales_of([(i, new.sales[i]) for i in t["ids"] if i in new.sales], ck, items.perm, sa)   # (after: one made after the batch before it ended)
     o, other2 = offers_of([(i, new.offers[i]) for i in t["ids"] if i in new.offers], t["iid"], ck, items.perm, li)
     ours, od = orders_of(ops, t["iid"], od) if t["iid"] in new.ordered else ([], max(od, new.od))

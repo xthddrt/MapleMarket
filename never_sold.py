@@ -74,7 +74,7 @@ def item_rows(st, sold, info, recs, now_ms):
 def _line(st, key, kind):
     """The fair of one group after each of its offers kept (variants.offers_line)."""
     (pts,) = st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
-    return variants.offers_line([(t, lp, *own) for t, _, lp, *own in json.loads(pts)], P.KINDS[kind]["premium"])
+    return variants.offers_line([(t, lp) for t, _, lp, *_ in json.loads(pts)], P.KINDS[kind]["premium"])
 
 
 def item_chart(st, row, info, generated_ms):

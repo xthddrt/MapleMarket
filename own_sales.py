@@ -49,15 +49,6 @@ def keyed(account, sales):
     return out
 
 
-def offers(db, sellers, since=None):
-    """(listing id, item id, stats) of every unsold listing read in a store of these sellers (ours), since then (ms; None:
-    all): the kept quotes that are ours (OWNER_DECISIONS 318; the points kept before it don't say whose they were)."""
-    for who in sorted({s.lower() for s in sellers}):
-        yield from db.execute("SELECT l.id, l.item_id, l.stats FROM scans s CROSS JOIN listings l ON l.scan_id = s.id WHERE s.seller = ? "
-                              "COLLATE NOCASE AND julianday(s.scanned_at) >= ? AND l.sold = 0 AND l.price > 0",
-                              (who, (since or 0) / 86_400_000 + 2440587.5))
-
-
 STATS_DAYS = 3   # (our store's read: a copy up this long before it sold)
 
 

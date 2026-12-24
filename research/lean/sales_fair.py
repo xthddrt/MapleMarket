@@ -103,8 +103,7 @@ FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w)
               "N / 8 points, 2-10 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
               "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15); the blend shown smoothed (owner "
               "2026-12-18): each refresh moves it n / (n + n before + 1) of the way to the formula's, n the sales and quotes / 20 "
-              "read since the refresh before, never under the lower of the two; a sale or an offer of our own stores counts "
-              "as two in all of it (owner 2026-12-24); "
+              "read since the refresh before, never under the lower of the two; "
               "sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
 SCHEMA = """
@@ -122,7 +121,7 @@ FROM listings l CROSS JOIN scans c ON c.id = l.scan_id
 WHERE l.id > ? AND l.id <= ? AND l.sold = 0 AND l.price > 0 AND l.serial IS NOT NULL AND l.stats IS NOT NULL AND l.item_id IS NOT NULL"""
 NEW_SCANS = "SELECT id, seller_id, shop_id, julianday(scanned_at), seller FROM scans WHERE id > ? AND id <= ? ORDER BY id"
 NEW_QUOTES = """
-SELECT l.id, l.item_id, l.price, l.bundle_size, f.t, l.stats, l.expires_at, f.own
+SELECT l.id, l.item_id, l.price, l.bundle_size, f.t, l.stats, l.expires_at
 FROM temp.fs f CROSS JOIN listings l ON l.scan_id = f.id WHERE l.sold = 0 AND l.price > 0"""
 NEW_SALES = """
 SELECT x.id, x.item_id, x.unit_price, x.bundle_size, x.quantity, x.quantity_assumed, julianday(x.seen_at),
@@ -219,36 +218,28 @@ def smooth(g, raw, n, floor, fresh=False):
     return f
 
 
-def sales_median(g, half=None, two=1):
-    """The group's sales median (log) on its newest KEEP_MIN sales, one of ours counting as two of them. half: add_sale's."""
-    rows = g["s"][-KEEP_MIN:]
-    own = [F.ours(r[3]) for r in rows] if two > 1 else ()
-    return F.wmedian([r[1] for r in rows], half or F.half_n(g["N"], F.SALES), [two if x else 1 for x in own] if any(own) else None)
-
-
-def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None, half=None, two=1):
+def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None, half=None):
     """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem, kind:
-    fair_at's. half: the group's fair_formula.SALES_HALF_FIXED (its sales median's H; None: the formula's). two: how many
-    sales one of our own stores' counts as in the median and in N (fair_formula.our_count; OWNER_DECISIONS 318)."""
+    fair_at's. half: the group's fair_formula.SALES_HALF_FIXED (its sales median's H; None: the formula's)."""
     before = fair_at(g, q, prem, t, kind)
     s = g["s"]
     if slot is not None:   # (the same slot read again: this read's sale replaces the kept one)
         for i in range(len(s) - 1, -1, -1):
             if s[i][5] == slot:
-                g["N"] = max(0.0, g["N"] - (two if F.ours(s[i][3]) else 1) * F.left(g["Nt"] - s[i][0]))
+                g["N"] = max(0.0, g["N"] - 0.5 ** (max(0.0, g["Nt"] - s[i][0]) / F.HALF_MS))
                 del s[i]
                 g["n"] -= 1
                 break
     i = len(s) if not s or t >= s[-1][0] else bisect.bisect_right([r[0] for r in s], t)   # (mostly in time order)
     s.insert(i, [t, lp, qty, seller, serial, slot, None])
     g["n"] += 1
-    g["N"], g["Nt"] = F.add_n(g["N"], g["Nt"], t, two if F.ours(seller) else 1)
+    g["N"], g["Nt"] = F.add_n(g["N"], g["Nt"], t)
     if before is not None:
         g["m"] = (g["m"] + [lp - before])[-MISS_N:]
     k, n24, cut = len(s), 0, s[-1][0] - DAY
     while n24 < k and s[k - 1 - n24][0] > cut:
         n24 += 1
-    g["S"] = sales_median(g, half, two)
+    g["S"] = F.wmedian([r[1] for r in s[-KEEP_MIN:]], half or F.half_n(g["N"], F.SALES))
     g["f"] = fair_at(g, q, prem, g["Nt"], kind)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes its part of them)
@@ -314,31 +305,14 @@ def once(db, fair_out, groups, one, side, log):
 
 class Quotes:
     """Every group's quote side, in the state's quote table: num[key] = [median (log), N, N's time] for all of them, a
-    group's points ([t, the listing's id, log price], one of our own stores' and a 1 after it; oldest first) only while it gets
-    new ones. two: how many quotes one of ours counts as (fair_formula.our_count; OWNER_DECISIONS 318)."""
+    group's points ([t, the listing's id, log price], oldest first) only while it gets new ones."""
 
-    def __init__(self, st, two=1):
-        self.st, self.two = st, two
+    def __init__(self, st):
+        self.st = st
         self.num = {k: [q, n, nt] for k, q, n, nt in st.execute("SELECT key, q, n, nt FROM quote")}
         self.pts = {}
 
-    def mark(self, key, rids, now):
-        """The group's quotes among these listings are ours, and count twice: its N brought up to it. Returns how much that
-        added, as of now (0: none of them kept)."""
-        num, p = self.num.get(key), self.pts.get(key)
-        if p is None:
-            r = self.st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
-            p = [tuple(x) for x in json.loads(r[0])] if r else []
-        got = [x[0] for x in p if len(x) == 3 and x[1] in rids]
-        if not got:
-            return 0.0
-        if len(self.pts) >= QUOTES_HELD:
-            self.flush(QUOTES_HELD // 2)
-        self.pts[key] = [(*x, 1) if len(x) == 3 and x[1] in rids else x for x in p]
-        num[0], num[1] = None, num[1] + (self.two - 1) * sum(F.left(num[2] - t) for t in got)
-        return (self.two - 1) * sum(F.left(now - t) for t in got)
-
-    def add(self, key, t, rid, lp, own=0):
+    def add(self, key, t, rid, lp):
         p = self.pts.pop(key, None)   # (taken out and put back last: the dict's order is by latest use)
         if p is None:
             if len(self.pts) >= QUOTES_HELD:
@@ -346,18 +320,16 @@ class Quotes:
             r = self.st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
             p = [tuple(x) for x in json.loads(r[0])] if r else []
         self.pts[key] = p
-        bisect.insort(p, (t, rid, lp, 1) if own else (t, rid, lp))
+        bisect.insort(p, (t, rid, lp))
         del p[:-KEEP_Q]   # (the oldest: never among the newest KEEP_Q again, whatever comes later)
         num = self.num.get(key) or self.num.setdefault(key, [None, 0.0, None])
-        num[1], num[2] = F.add_n(num[1], num[2], t, self.two if own else 1)
+        num[1], num[2] = F.add_n(num[1], num[2], t)
         num[0] = None     # (its median: worked out when asked for)
 
     def get(self, key):
         num = self.num.get(key)
         if num is not None and num[0] is None:
-            p = self.pts[key]
-            own = self.two > 1 and any(len(x) > 3 for x in p)
-            num[0] = F.wmedian([x[2] for x in p], F.half_n(num[1], F.QUOTES), [self.two if len(x) > 3 else 1 for x in p] if own else None)
+            num[0] = F.wmedian([x[2] for x in self.pts[key]], F.half_n(num[1], F.QUOTES))
         return num
 
     def drop(self, key, rid, until):
@@ -380,7 +352,7 @@ class Quotes:
             self.st.execute("DELETE FROM quote WHERE key = ?", (key,))
             return True
         self.pts[key] = p
-        num[0], num[1] = None, max(0.0, num[1] - (self.two if len(gone) > 3 else 1) * F.left(num[2] - gone[0]))
+        num[0], num[1] = None, max(0.0, num[1] - 0.5 ** (max(0.0, num[2] - gone[0]) / F.HALF_MS))
         return True
 
     def flush(self, n=None):
@@ -394,25 +366,25 @@ class Quotes:
 
 
 def new_quotes(db, st, gi, perm, last_scan, max_scan, one=None):
-    """(key, t ms, listing id, log price, 1 for one of our own stores') of every quote of the scans in (last_scan, max_scan], in scan order: the unsold
+    """(key, t ms, listing id, log price) of every quote of the scans in (last_scan, max_scan], in scan order: the unsold
     listings of the first read of each shop, ours as anyone's (OWNER_DECISIONS 251). A shop: one opening, the game's
     seller id and shop id (the state's shop table: those read before; a scan without them: a shop of its own). Not
     scans.session_id: every scan is its own session since sales.py's cc1056a (2026-12-05), and before it the two named the same first reads
     (54,511 of 54,520 on 12-04)."""
     # shortcut: the shop table keeps every shop ever read (~50,000 a day, ~1.5 MB); drop those older than a month if it
     # ever weighs on the state.
-    db.execute("CREATE TEMP TABLE IF NOT EXISTS fs (id INTEGER PRIMARY KEY, t INTEGER, own INTEGER)")
+    db.execute("CREATE TEMP TABLE IF NOT EXISTS fs (id INTEGER PRIMARY KEY, t INTEGER)")
     db.execute("DELETE FROM temp.fs")
     first = []
-    for sid, seller_id, shop_id, jd, seller in db.execute(NEW_SCANS, (last_scan, max_scan)):
+    for sid, seller_id, shop_id, jd, _ in db.execute(NEW_SCANS, (last_scan, max_scan)):
         new = (seller_id is None or shop_id is None or
                st.execute("INSERT OR IGNORE INTO shop VALUES (?)", (f"{seller_id}|{shop_id}",)).rowcount == 1)
         if new and jd is not None:
-            first.append((sid, jd_ms(jd), int(F.ours(seller))))
-    db.executemany("INSERT INTO temp.fs VALUES (?, ?, ?)", first)
+            first.append((sid, jd_ms(jd)))
+    db.executemany("INSERT INTO temp.fs VALUES (?, ?)", first)
     del first
     key_of = {}
-    for rid, item, price, bundle, t, stats, exp, own in db.execute(NEW_QUOTES):
+    for rid, item, price, bundle, t, stats, exp in db.execute(NEW_QUOTES):
         if item is None or (exp is not None and item in perm):
             continue
         pe = float(price) if item // 10000 in RECHARGE else price / (bundle or 1)
@@ -426,50 +398,39 @@ def new_quotes(db, st, gi, perm, last_scan, max_scan, one=None):
                 key_of[stats] = EF.copy_key(stats) if stats else None
             if key_of[stats] is None:
                 continue
-            yield f"{item}|{key_of[stats]}", t, rid, math.log10(pe), own
+            yield f"{item}|{key_of[stats]}", t, rid, math.log10(pe)
         else:
-            yield str((one or {}).get(item, item)), t, rid, math.log10(pe), own
+            yield str((one or {}).get(item, item)), t, rid, math.log10(pe)
 
 
-OWN_QUOTES_MS = 1797387600000   # 2026-12-16 02:20 UTC, the deploy of OWNER_DECISIONS 251: no quote of ours was kept before
-
-
-def ours_twice(db, gi, groups, quotes, one, fresh, now, log):
-    """One time (owner, 2026-12-24: "make them 2x the quantity"; OWNER_DECISIONS 318): the sales and offers of our own stores
-    kept already count twice too, in the medians and N's as add_sale and Quotes.add have them from now on. The copies come
-    in now, so what they still weigh counts as this run's news (fresh: smooth). Returns the groups changed."""
-    changed, more, n = set(), quotes.two - 1, 0
+def ours_once(groups, quotes, fresh, now, log):
+    """One time: our own stores' sales and offers count as one again (owner, 2026-12-24: "let's revert the last change we made in
+    terms of our sales and quotes being worth 2x"; OWNER_DECISIONS 319). From 07:37 CST that day the kept N's and medians had
+    each of ours twice, its quote points marked by a 4th field: the N's less the second one, the medians again, the marks gone.
+    What goes out counts as this run's news (fresh: smooth), as it did coming in. Returns the groups changed."""
+    left, changed, n = lambda t, u: 0.5 ** (max(0.0, u - t) / F.HALF_MS), set(), 0   # noqa: E731
     for k, g in groups.items():
-        t = [r[0] for r in g["s"] if F.ours(r[3])]
+        t = [r[0] for r in g["s"] if (r[3] or "").lower() in OURS_LOWER]
         if not t:
             continue
-        g["N"] += more * sum(F.left(g["Nt"] - x) for x in t)
-        g["S"] = sales_median(g, F.SALES_HALF_FIXED.get(k), quotes.two)
-        if "|" in k:   # (a copy's "f" is its sales median, add_sale's without a quote side)
+        g["N"] = max(0.0, g["N"] - sum(left(x, g["Nt"]) for x in t))
+        g["S"] = F.wmedian([r[1] for r in g["s"][-KEEP_MIN:]], F.SALES_HALF_FIXED.get(k) or F.half_n(g["N"], F.SALES))
+        if "|" in k:   # (a copy's "f" is its sales median)
             g["f"] = fair_at(g, None, 1.0, g["Nt"])
-        fresh[k] += more * sum(F.left(now - x) for x in t)
+        fresh[k] += sum(left(x, now) for x in t)
         changed.add(k)
-        n += len(t)
-    ids, key_of = collections.defaultdict(set), {}
-    for rid, item, stats in own_sales.offers(db, F.OURS, OWN_QUOTES_MS - DAY):
-        cat, cash = gi.get(item, (None, None, None))[1:]
-        if item is None:
+    for k in [k for k, in quotes.st.execute("SELECT key FROM quote WHERE pts LIKE '%,1]%'")]:
+        p = json.loads(quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()[0])
+        t, num = [x[0] for x in p if len(x) > 3], quotes.num[k]
+        if not t:
             continue
-        if cat == "Equip" and cash != 1:
-            if stats not in key_of:
-                key_of[stats] = EF.copy_key(stats) if stats else None
-            if key_of[stats] is not None:
-                ids[f"{item}|{key_of[stats]}"].add(rid)
-        else:
-            ids[str(one.get(item, item))].add(rid)
-    m = 0
-    for k, rids in ids.items():
-        new = quotes.mark(k, rids, now)
-        if new:
-            fresh[k] += F.Q_SAY * new
-            m += 1
-    log(f"sales fair: our own sales and offers count twice from here on: {n:,} kept sales in {len(changed):,} groups, the offers of "
-        f"{m:,} groups")
+        if len(quotes.pts) >= QUOTES_HELD:
+            quotes.flush(QUOTES_HELD // 2)
+        quotes.pts[k] = [tuple(x[:3]) for x in p]
+        num[0], num[1] = None, max(0.0, num[1] - sum(left(x, num[2]) for x in t))
+        fresh[k] += F.Q_SAY * sum(left(x, now) for x in t)
+        n += 1
+    log(f"sales fair: our own sales and offers count once again: the sales of {len(changed):,} groups, the offers of {n:,}")
     return changed
 
 
@@ -558,10 +519,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     perm |= {r[0] for r in db.execute("SELECT DISTINCT item_id FROM listings WHERE id > ? AND id <= ? AND listed_quantity IS NOT NULL "
                                       "AND expires_at IS NULL AND item_id IS NOT NULL", (meta(st, "last_listing", 0), last_listing))}
     # the state's writes of this run are one transaction: the quote points written as it goes, the groups at its end
-    # (our own stores' points count as two: once from fair_formula.OUR_FROM_MS on, and then for good; OWNER_DECISIONS 318)
-    at = _newest_scan(db, max_scan) or 0
-    two = F.OUR_COUNT if meta(st, "ours") else F.our_count(at)
-    quotes = Quotes(st, two)
+    quotes = Quotes(st)
     st.execute("BEGIN")
     qit = new_quotes(db, st, gi, perm, last_scan, max_scan, one)
     nq, pending = 0, next(qit, None)
@@ -571,7 +529,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         nonlocal nq, pending
         while pending is not None and (t is None or pending[1] < t):
             quotes.add(*pending)
-            fresh[pending[0]] += F.Q_SAY * (two if pending[4] else 1)
+            fresh[pending[0]] += F.Q_SAY
             nq += 1
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
@@ -582,10 +540,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             changed |= once(db, fair_out, groups, one, lambda k: (None, 1.0, None) if "|" in k else (
                 quotes.get(k), premium(int(k)), fkind(int(k))), log)
         set_meta(st, "once", 2)
-    if two > 1 and not meta(st, "ours"):
-        if not first:
-            changed |= ours_twice(db, gi, groups, quotes, one, fresh, at, log)
-        set_meta(st, "ours", 1)
+    if meta(st, "ours"):   # (kept while each of ours counted twice: OWNER_DECISIONS 318)
+        changed |= ours_once(groups, quotes, fresh, _newest_scan(db, max_scan) or 0, log)
+        st.execute("DELETE FROM meta WHERE k = 'ours'")
     gen = int(time.time() * 1000)
 
     def write_lines():
@@ -633,9 +590,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             gc = groups.get(f"{item}|{ck}") or groups.setdefault(f"{item}|{ck}", new_group(t))
             gn = gc if ck == top[0] else groups[f"{item}|{top[0]}"]
             adj = (0.0 if gc is gn else gn["f"] - gc["f"] if gc["n"] >= EF.IDENT_MIN and gn["f"] is not None else None)
-            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False, half=F.SALES_HALF_FIXED.get(f"{item}|{ck}"), two=two)
+            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False, half=F.SALES_HALF_FIXED.get(f"{item}|{ck}"))
             changed.add(f"{item}|{ck}")
-            fresh[f"{item}|{ck}"] += two if F.ours(seller) else 1
+            fresh[f"{item}|{ck}"] += 1
             if gc["n"] > top[1] or ck == top[0]:
                 top[:] = [ck, gc["n"]]
             if adj is None:
@@ -643,9 +600,9 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             lp, pe = lp + adj, pe * 10 ** adj
         g["first"] = min(g["first"], t)
         shown = None if first else g.get("sf")   # (the fair that stood when it sold: the last run's, smoothed)
-        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item), kind=fkind(item), two=two)
+        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item), kind=fkind(item))
         changed.add(k)
-        fresh[k] += two if F.ours(seller) else 1
+        fresh[k] += 1
         ln = lines.setdefault(k, {"f": [], "s": []})
         if first:   # (a run from the first sale: the line sale by sale, unsmoothed, as before)
             f, sg = g["f"], sigma(g)

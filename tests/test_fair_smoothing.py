@@ -150,7 +150,7 @@ checks.append(("...its bid as before (on the lower)", (p["bid"], p["fair_formula
 # the Variants tab's line from SMOOTH_FROM_MS on: each 15 minutes the blend standing then, smoothed on that quarter's sales
 T0 = 1_797_609_600_000
 line = [[T0 - 60_000, 100.0], [T0 + 20 * 60_000, 200.0]]
-got = variants.smoothed(line, [(T0 + 20 * 60_000, 1)], [], T0 + 60 * 60_000, start=T0)
+got = variants.smoothed(line, [T0 + 20 * 60_000], [], T0 + 60 * 60_000, start=T0)
 checks.append(("the Variants line: before the start as drawn, then the 15-minute smoothed fair",
                [[t, round(v, 3)] for t, v in got], [[T0 - 60_000, 100.0], [T0 + 15 * 60_000, 100.0], [T0 + 30 * 60_000, round(10 ** 2.150515, 3)]]))
 

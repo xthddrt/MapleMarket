@@ -318,6 +318,18 @@ checks.append(("...the chance's N (pricing.chance, every kind: OWNER_DECISIONS 2
                "newest sale and quote (never under the table's N as of now)",
                (abs(row["chance_n"] - 4.20) < 5e-3, row["chance_n"] >= row["s_n"] + F.Q_SAY * row["q_n"] - 1e-4),
                (True, True)))
+# a state kept while our own points counted twice (2026-12-24 07:37 CST on; OWNER_DECISIONS 318, taken back by 319: our quote
+# marked by a 4th field and twice in N, the median by it): the next run counts it once again
+nums5 = lambda: {x: next(r for r in json.load(open(os.path.join(o5, "fair_web", "items.json")))["items"] if r["key"] == "4000000")[x]   # noqa: E731
+                 for x in ("s_med", "s_n", "q_med", "q_n", "s_w", "chance_n")}
+pts5, qn5, qt5 = st5.execute("SELECT pts, n, nt FROM quote WHERE key = '4000000'").fetchone()
+once5, pts5 = nums5(), json.loads(pts5)
+st5.execute("UPDATE quote SET pts = ?, q = ?, n = ? WHERE key = '4000000'", (json.dumps([p + [1] if p[2] == pts5[-1][2] else p for p in pts5], separators=(",", ":")),
+            pts5[-1][2], qn5 + 0.5 ** ((qt5 - pts5[-1][0]) / F.HALF_MS)))
+SF.set_meta(st5, "ours", 1)
+SF.run(db5, st5, o5, log=lambda m: None)
+checks.append(("a state that had our own offer twice: once again, its mark and the switch gone",
+               (nums5(), {len(p) for p in json.loads(st5.execute("SELECT pts FROM quote WHERE key = '4000000'").fetchone()[0])}, SF.meta(st5, "ours")), (once5, {3}, None)))
 # no ask cap (owner, 2026-12-16; OWNER_DECISIONS 265): every quote counts in Q and Nq, whatever its price beside the sales
 dbk = make_db(os.path.join(TMP, "cap.db"))
 listing(dbk, 1, 4000000, 999, "early", None, None, shop=9)

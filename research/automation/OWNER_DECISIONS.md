@@ -3574,3 +3574,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      before it stay. The points kept already count twice too: the first refresh after it finds which are ours
      (sales_fair.ours_twice) and takes them as that run's news, so the smoothed fair moves then. Traders price their own
      equipment by it from their next start; the rest is the server's. tests/test_own_points_twice.py, test_buy_level.py.
+
+319. **Our own stores' sales and offers count once again (2026-12-24, HOME-2-NA).** Owner, the same morning: "let's revert the
+     last change we made in terms of our sales and quotes being worth 2x". 318 is taken back whole: ours count as any shop's
+     (251). It was live from 07:27 CST to this deploy; the lines drawn in between stay. The first refresh after it takes the
+     second copies out of the kept N's and medians (sales_fair.ours_once), a saved buy level line when it is next read
+     (buy_level.Group). No trader ran on 318. Before it the owner had a cap on the offers' weight in the blend backtested:
+     worse at every size (903,457 sales 11-10 to 12-18: 9.79% without, 9.91% at half, 10.46% on sales alone).

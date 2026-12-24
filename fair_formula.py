@@ -21,8 +21,6 @@ our stores list at (pricing.store_fair) and what step 2 takes when the other sel
   premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, fitted with the
            3x ask cap of then; every quote counts, whatever its price, since 2026-12-16: OWNER_DECISIONS 265)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)
-  ours     a sale by one of our own stores and an offer of one count as two, in the medians and in Ns and Nq (OUR_COUNT,
-           since 2026-12-24; OWNER_DECISIONS 318)
 Backtest (research/bt/half_life_grid.py on the market tape, tools/market_tape.py: every sale of a traded item 11-10 to
 12-14, the mesos-weighted miss of the next sale): the fair before 10.58% -> 10.14%; C and the premiums fitted on the
 first half of the days, scored on the second, 11.06 -> 10.68%. The quote side was at its best already (11.11-11.16% for
@@ -53,8 +51,6 @@ The one place the rule lives: the server's refresh (research/lean/sales_fair.py:
 """
 import math
 
-import trade_items   # (OUR_SELLERS)
-
 HALF_D = 1.0                                # (4 until 2026-12-14)
 HALF_MS = HALF_D * 86_400_000
 N_PER = 8.0                                 # half every N / 8 points ...
@@ -78,14 +74,6 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
 SMOOTH_K = 1.0                              # the smoothing's k (owner, 2026-12-18: k = 1; OWNER_DECISIONS 290)
 SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines smoothed from here on
-# OUR OWN POINTS COUNT TWICE (owner, 2026-12-24: "when sales and quotes data are used in sales median and quotes median
-# calculations to have our offer and sales points be worth 2x the weight. so functionally make them 2x the quantity", "do it
-# now"; OWNER_DECISIONS 318): a sale by one of our stores is two sales at its price, one right after the other, and an offer
-# of one two offers, in the medians, their N's and the smoothing's n. A count of sales (the 3 identical ones a whole bid
-# takes, the sales on the pages) stays the real one. Before OUR_FROM_MS each counted once: a replay of the past goes by that.
-OUR_COUNT = 2
-OUR_FROM_MS = 1798118820000                 # 2026-12-24 07:27 CST, its deploy
-OURS = frozenset(x.lower() for x in trade_items.OUR_SELLERS)
 
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "fair = lower of today's and the credible low"; pricing.list_fair): the cheapest
@@ -130,29 +118,11 @@ def half_fixed(key):
     return {"sh": SALES_HALF_FIXED[key]} if key in SALES_HALF_FIXED else {}
 
 
-def ours(seller):
-    """One of our own stores (trade_items.OUR_SELLERS, in any case)."""
-    return (seller or "").lower() in OURS
-
-
-def our_count(t=None):
-    """How many points one of ours counts as at t (ms; None: now): OUR_COUNT from OUR_FROM_MS on, 1 before."""
-    return OUR_COUNT if t is None or t >= OUR_FROM_MS else 1
-
-
-def wmedian(lps, half, counts=None):
+def wmedian(lps, half):
     """The weighted median of the log prices (all of them, oldest first), each counting half as much as the one `half`
-    newer: the value where the weights, the values sorted, first reach half. counts: how many points each one is (ours:
-    our_count; None: all 1), as if it stood there that many times."""
+    newer: the value where the weights, the values sorted, first reach half."""
     n = len(lps)
-    if counts is None:
-        pairs = sorted((x, 0.5 ** ((n - 1 - i) / half)) for i, x in enumerate(lps))
-    else:
-        pairs, back = [], 0   # (back: the points newer than this one)
-        for x, c in zip(reversed(lps), reversed(counts)):
-            pairs.append((x, sum(0.5 ** ((back + j) / half) for j in range(c))))
-            back += c
-        pairs.sort()
+    pairs = sorted((x, 0.5 ** ((n - 1 - i) / half)) for i, x in enumerate(lps))
     mid, c = sum(w for _, w in pairs) / 2, 0.0
     for x, w in pairs:
         c += w
@@ -166,16 +136,11 @@ def n_at(n, n_t, now):
     return 0.0 if n_t is None or not n else n * 0.5 ** (max(0.0, now - n_t) / HALF_MS)
 
 
-def add_n(n, n_t, t, count=1):
-    """(N, its time) after a point at t; one uploaded late counts as of the newest. count: how many points it is."""
+def add_n(n, n_t, t):
+    """(N, its time) after a point at t; one uploaded late counts as of the newest."""
     if n_t is None or t >= n_t:
-        return n_at(n, n_t, t) + count, t
-    return n + count * left(n_t - t), n_t
-
-
-def left(age_ms):
-    """What a point this old still counts for in N."""
-    return 0.5 ** (max(0.0, age_ms) / HALF_MS)
+        return n_at(n, n_t, t) + 1.0, t
+    return n + 0.5 ** ((n_t - t) / HALF_MS), n_t
 
 
 def weight(ns, nq):
@@ -237,13 +202,6 @@ def self_check():
     assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (the 9s 20+ points back weigh 1% of the rest: the newest decide)
     assert wmedian([9.0] * 3 + [1.0] * 2, 1.0) == 1.0 and wmedian([9.0] * 3 + [1.0] * 2, 9.0) == 9.0
     day = 86_400_000
-    # (one that counts twice: as if it stood there twice)
-    lp, h = [1.0, 5.0, 2.0, 4.0, 3.0, 9.0], 2.0
-    for own in ((), (1,), (5,), (0, 2, 5), range(6)):
-        assert wmedian(lp, h, [2 if i in own else 1 for i in range(6)]) == wmedian([x for i, x in enumerate(lp) for _ in range(2 if i in own else 1)], h)
-    assert ours(trade_items.OUR_SELLERS[0].upper()) and not ours("somebody") and not ours(None)
-    assert our_count(OUR_FROM_MS - 1) == 1 and our_count(OUR_FROM_MS) == our_count() == OUR_COUNT
-    assert add_n(*add_n(0.0, None, 0, 2), 86_400_000) == (2.0, 86_400_000)
     n, t = add_n(0.0, None, 0)
     n, t = add_n(n, t, day)                # (the first one a day old: half)
     assert (n, t) == (1.5, day) and n_at(n, t, 2 * day) == 0.75 and n_at(n, t, 0) == 1.5

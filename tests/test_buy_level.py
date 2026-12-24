@@ -19,7 +19,6 @@ os.environ.pop("REVIEW_PASSWORD", None)
 import buy_level  # noqa: E402
 import central_server as cs  # noqa: E402
 import equip_feed  # noqa: E402
-import fair_formula  # noqa: E402
 import level_store  # noqa: E402
 import low_offers  # noqa: E402
 import pricing  # noqa: E402
@@ -120,10 +119,8 @@ checks.append(("another seller's offer: the buy line under it for the hour", (go
 checks.append(("... and gone after it", level(h, 18.5)[2], "cap"))
 checks.append(("an offer today's rules buy is ours at once: no line under the rest", (level(h, 9.8)[2], level(h, 9.8)[1] > 500_000), ("cap", True)))
 checks.append(("points in time order, from the first sale on", ([p[0] for p in h] == sorted(p[0] for p in h), 0 <= h[0][0] - at(40) <= buy_level.STEP), (True, True)))
-# the same past with the two cheapest offers in a shop of ours: the same line (OWNER_DECISIONS 251: our offers as anyone's;
-# each counts twice in the medians only from fair_formula.OUR_FROM_MS on, 318: here not yet), but that we never buy from it:
-# the one bargain stays another's here
-real_from, fair_formula.OUR_FROM_MS = fair_formula.OUR_FROM_MS, NOW + H
+# the same past with the two cheapest offers in a shop of ours: the same line (OWNER_DECISIONS 251: our offers as anyone's),
+# but that we never buy from it: the one bargain stays another's here
 twin = sqlite3.connect(os.path.join(TMP, "twin.db"))
 db.backup(twin)
 twin.execute("UPDATE scans SET seller = ? WHERE seller IN ('Low', 'Dear')", (trade_items.OUR_SELLERS[0],))
@@ -134,25 +131,6 @@ level_store.update(twin, S2, None, None, {}, 0.0, lambda m: None, False)
 keys = [k for k, in S.execute("SELECT key FROM at ORDER BY key")]
 checks.append(("an offer in our own store moves the line as another's does, every item and copy",
                [(k, level_store.points(S2, k) == level_store.points(S, k)) for k in keys], [(k, True) for k in keys]))
-# ... and the update after the switch (the rules are other files then: every line looked at): lines saved by the code before,
-# whose quotes didn't say whose they were, take ours twice from there on; what was drawn stays
-state = lambda s, k: level_store.pickle.loads(level_store.zlib.decompress(s.execute("SELECT state FROM lv WHERE key = ?", (k,)).fetchone()[0]))   # noqa: E731
-drawn, own = {k: level_store.points(S2, k) for k in keys}, {}
-for k in keys:
-    m, look = state(S2, k)
-    own[k] = (sum(len(q) > 3 for q in m.g.q), m.g.nq, m.g.nqt)
-    m.g.q = [q[:3] for q in m.g.q]
-    S2.execute("UPDATE lv SET state = ? WHERE key = ?", (level_store.zlib.compress(level_store.pickle.dumps((m, look))), k))
-rules, level_store.rules_now, fair_formula.OUR_FROM_MS = level_store.rules_now, lambda: "318", NOW + 60_000
-level_store.time.h = -0.1
-level_store.update(twin, S2, None, None, {}, 0.0, lambda m: None, False)
-after = {k: state(S2, k)[0].g for k in keys}
-checks.append(("a saved line after our points count twice: which kept quotes are ours found again, the N up by them",
-               [(k, sum(len(q) > 3 for q in after[k].q) == own[k][0], after[k].two, after[k].nq > own[k][1] if own[k][0] else after[k].nq == own[k][1]) for k in keys],
-               [(k, True, 2, True) for k in keys]))
-checks.append(("... at least one of them had some, and the line so far is as it was drawn",
-               (any(n for n, _, _ in own.values()), [level_store.points(S2, k)[:len(drawn[k])] == drawn[k] for k in keys]), (True, [True] * len(keys))))
-level_store.rules_now, fair_formula.OUR_FROM_MS, level_store.time.h = rules, real_from, 0
 rule = buy_level.rule_of("Scroll")
 checks.append(("the rule's numbers for the page's words", (rule["cap"], rule["min_profit"], rule["line"]), (K["cap"], K["min_profit"], pricing.BUY_LINE)))
 checks.append(("too cheap to bring the minimum profit: no line, its sales counted", (level_store.points(S, str(CHEAP)),

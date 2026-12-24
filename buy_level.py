@@ -136,35 +136,27 @@ class Group:
 
     def __init__(self):
         self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot]
-        self.q, self.nq, self.nqt = [], 0.0, None    # [t, listing id, log price], one of our own stores': and a 1
+        self.q, self.nq, self.nqt = [], 0.0, None    # [t, listing id, log price]
         self._s = self._q = None
         self.n = self.v = 0   # (v: another number after every change)
 
-    two = 1   # (how many points one of ours counts as: at() makes it fair_formula.OUR_COUNT; a line saved before it: 1)
-
-    def at(self, t):
-        """The points as they count at t: ours as two from fair_formula.OUR_FROM_MS on, those kept already too
-        (OWNER_DECISIONS 318). True: just now."""
-        more = F.our_count(t) - self.two
-        if more <= 0:
-            return False
-        self.two += more
-        self.ns += more * sum(F.left(self.nt - r[4]) for r in self.s if F.ours(r[2]))
-        self.nq += more * sum(F.left(self.nqt - r[0]) for r in self.q if len(r) > 3)
-        self._s = self._q = None
-        self.v += 1
-        return True
-
-    def mark(self, rids):
-        """The quotes among these listings are ours (a line saved before they said so)."""
-        self.q = [[*r[:3], 1] if r[1] in rids else r for r in self.q]
-        self._q = None
+    def __setstate__(self, d):
+        """A line saved while our own stores' points counted twice (2026-12-24 07:27 CST on, "two"; OWNER_DECISIONS 318, taken back
+        by 319): each once again, the quotes' mark of ours gone."""
+        two = d.pop("two", 1)
+        self.__dict__.update(d)
+        if two > 1:
+            left = lambda t, u: 0.5 ** (max(0.0, u - t) / F.HALF_MS)   # noqa: E731
+            self.ns = max(0.0, self.ns - sum(left(r[4], self.nt) for r in self.s if (r[2] or "").lower() in OURS))
+            self.nq = max(0.0, self.nq - sum(left(r[0], self.nqt) for r in self.q if len(r) > 3))
+            self.q = [r[:3] for r in self.q]
+            self._s = self._q = None
 
     def sale(self, t, price, seller, serial, slot=None):
         """slot: the shop's slot it sold from: a later read's sale of it replaces the kept one (sales_fair.add_sale)."""
         for i in range(len(self.s) - 1, -1, -1) if slot is not None else ():
             if self.s[i][5] == slot:
-                self.ns = max(0.0, self.ns - self._count(self.s[i][2]) * F.left(self.nt - self.s[i][4]))
+                self.ns = max(0.0, self.ns - 0.5 ** (max(0.0, self.nt - self.s[i][4]) / F.HALF_MS))
                 del self.s[i]
                 self.n -= 1
                 break
@@ -175,44 +167,38 @@ class Group:
         del self.s[:-F.keep(F.SALES)]
         self.n += 1
         self.v += 1
-        self.ns, self.nt = F.add_n(self.ns, self.nt, t, self._count(seller))
+        self.ns, self.nt = F.add_n(self.ns, self.nt, t)
         self._s = None
 
-    def _count(self, seller):
-        return self.two if F.ours(seller) else 1
-
-    def quote(self, t, rid, lp, own=0):
+    def quote(self, t, rid, lp):
         self.v += 1
         i = len(self.q)
         while i and self.q[i - 1][0] > t:
             i -= 1
-        self.q.insert(i, [t, rid, lp, 1] if own else [t, rid, lp])
+        self.q.insert(i, [t, rid, lp])
         del self.q[:-F.keep(F.QUOTES)]
-        self.nq, self.nqt = F.add_n(self.nq, self.nqt, t, self.two if own else 1)
+        self.nq, self.nqt = F.add_n(self.nq, self.nqt, t)
         self._q = None
 
     def drop(self, rid):
         """A quote out again: an offer we took is no seller's price any more (sales_fair.Quotes.drop)."""
-        for i, (t, r, _, *own) in enumerate(self.q):
+        for i, (t, r, _) in enumerate(self.q):
             if r == rid:
                 del self.q[i]
                 self.v += 1
-                self.nq = max(0.0, self.nq - (self.two if own else 1) * F.left(self.nqt - t)) if self.q else 0.0
+                self.nq = max(0.0, self.nq - 0.5 ** (max(0.0, self.nqt - t) / F.HALF_MS)) if self.q else 0.0
                 self.nqt, self._q = self.nqt if self.q else None, None
                 return
 
     def S(self):
         if self._s is None and self.s:
-            self._s = F.wmedian([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES), self._counts([F.ours(r[2]) for r in self.s]))
+            self._s = F.wmedian([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES))
         return self._s
 
     def Q(self):
         if self._q is None and self.q:
-            self._q = F.wmedian([r[2] for r in self.q], F.half_n(self.nq, F.QUOTES), self._counts([len(r) > 3 for r in self.q]))
+            self._q = F.wmedian([r[2] for r in self.q], F.half_n(self.nq, F.QUOTES))
         return self._q
-
-    def _counts(self, own):
-        return [self.two if x else 1 for x in own] if self.two > 1 and any(own) else None
 
 
 class Lows(low_offers.Store):
@@ -242,8 +228,8 @@ class Item:
         self.g.sale(t, price, seller, serial, slot)
         self._top = None
 
-    def quote(self, t, rid, lp, own=0):
-        self.g.quote(t, rid, lp, own)
+    def quote(self, t, rid, lp):
+        self.g.quote(t, rid, lp)
         self._top = None
 
     def row(self, t):
@@ -320,12 +306,12 @@ class Copy(Item):
         if serial in self.asks and self.asks[serial][0] <= t:
             del self.asks[serial]
 
-    def quote(self, t, rid, lp, sk=None, price=None, own=0):
-        super().quote(t, rid, lp, own)
+    def quote(self, t, rid, lp, sk=None, price=None):
+        super().quote(t, rid, lp)
         if sk:
             self.quoted.setdefault((sk, price), []).append((t, rid))
             if len(self.quoted) > 2 * F.keep(F.QUOTES):   # (those the median still holds: the others are out of it anyway)
-                held = {r[1] for r in self.g.q}
+                held = {r for _, r, _ in self.g.q}
                 self.quoted = {k: v for k, v in self.quoted.items() if any(r in held for _, r in v)}
 
     def _offers(self, t):
@@ -417,8 +403,6 @@ def replay(m, events, until, pts=None, at=None):
     def look(to):
         nonlocal at
         while at is not None and at < to:
-            if m.g.at(at):
-                m._top = None
             v, q = m.level(at), at - m.last
             pay, was, f = round(v["pay"]), pts[-1] if pts else None, v.get("fair") and round(v["fair"])
             wf = was[5] if was and len(was) > 5 else None
@@ -441,12 +425,10 @@ def replay(m, events, until, pts=None, at=None):
         if at is None:
             at = -(-t // STEP) * STEP
         m.last = max(t, getattr(m, "last", t))
-        if m.g.at(t):
-            m._top = None
         if what == "sale":
             m.sale(t, *e[3:])
         elif what == "quote":
-            m.quote(t, *(e[3:] if isinstance(m, Copy) else (*e[3:5], *e[7:8])))   # (rid, log price, serial, price, ours)
+            m.quote(t, *(e[3:] if isinstance(m, Copy) else e[3:5]))
         elif what == "read":
             m.read(t, *e[3:])
         elif what == "moved":
