@@ -74,7 +74,7 @@ def item_rows(st, sold, info, recs, now_ms):
 def _line(st, key, kind):
     """The fair of one group after each of its offers kept (variants.offers_line)."""
     (pts,) = st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
-    return variants.offers_line([(t, lp) for t, _, lp in json.loads(pts)], P.KINDS[kind]["premium"])
+    return variants.offers_line([(t, lp, *own) for t, _, lp, *own in json.loads(pts)], P.KINDS[kind]["premium"])
 
 
 def item_chart(st, row, info, generated_ms):
@@ -93,7 +93,7 @@ def item_chart(st, row, info, generated_ms):
     lo, hi = 10 ** -SIGMA, 10 ** SIGMA
     return {"generated_ms": generated_ms, "key": key, "name": row["name"], "fair_src": "offers",
             "typical": f"{variants.label(ck) or 'no stats'}, {json.loads(ck)[1]} slots left" if ck else None,
-            "q": sorted([t, round(10 ** lp, 6), 1] for _, p, _ in pts for t, _, lp in p),
+            "q": sorted([t, round(10 ** lp, 6), 1] for _, p, _ in pts for t, _, lp, *_ in p),
             "fair": variants.steps([[t, round(f, 6), round(f * lo, 6), round(f * hi, 6)] for t, f in line]),
             "buys": [], "fills": [], "sales": [], "quotes": [], "timed": []}
 

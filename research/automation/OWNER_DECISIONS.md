@@ -3562,3 +3562,15 @@ this file behind the live code); each cites the commit that carries the owner's 
      before 314 too: up to 18 pieces of equipment and star sets taken out whatever NX are held, then the Use tab's, then Etc,
      then NX, a kind while it and those before it are short of 18. The order shown in the store is as it was. Runs on each
      trader from its next start. tests/test_store_plan.py, tests/test_storage.py.
+
+318. **Our own stores' sales and offers count twice (2026-12-24, HOME-2-NA).** Owner: "when sales and quotes data are used in
+     sales median and quotes median calculations to have our offer and sales points be worth 2x the weight. so functionally
+     make them 2x the quantity for the easiest way of implementation", then, told that doubling the offers lets our own price
+     cuts pull a slow item's fair down and offered a backtest first: "do it now". Every item. A sale by one of our stores is
+     two sales at its price, one right after the other, an offer of one (each opening of our store, as before: 251) two
+     offers: in both medians, in Ns and Nq (so the sales' share, the half-lives and the chance too) and in the smoothing's n.
+     Not doubled: the 3 identical sales a whole equipment bid takes, the sales counted on the pages, the credible low, the
+     buy line's lowest offer. What we buy is still no sale. fair_formula.OUR_COUNT (2), from OUR_FROM_MS on: the lines drawn
+     before it stay. The points kept already count twice too: the first refresh after it finds which are ours
+     (sales_fair.ours_twice) and takes them as that run's news, so the smoothed fair moves then. Traders price their own
+     equipment by it from their next start; the rest is the server's. tests/test_own_points_twice.py, test_buy_level.py.

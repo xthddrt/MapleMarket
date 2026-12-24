@@ -94,20 +94,43 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
     return rows
 
 
+class Quotes:
+    """The offers of one thing as known so far, in time order: their median and N at t, one of our own stores' as two from
+    fair_formula.OUR_FROM_MS on (OWNER_DECISIONS 318)."""
+
+    def __init__(self):
+        self.lps, self.own, self.n, self.more, self.nt = [], [], 0.0, 0.0, None   # (more: what N is over when ours are two)
+
+    def add(self, t, lp, own=0):
+        self.lps.append(lp)
+        self.own.append(own)
+        self.more = F.n_at(self.more, self.nt, t) + (F.OUR_COUNT - 1 if own else 0)
+        self.n, self.nt = F.add_n(self.n, self.nt, t)
+
+    def at(self, t):
+        """(their median (log10; None: none yet), N, N's time)"""
+        if not self.lps:
+            return None, 0.0, None
+        two, keep = F.our_count(t), F.keep(F.QUOTES)
+        n, own = self.n + (self.more if two > 1 else 0.0), self.own[-keep:]
+        return F.wmedian(self.lps[-keep:], F.half_n(n, F.QUOTES), [two if x else 1 for x in own] if two > 1 and any(own) else None), n, self.nt
+
+
 def fair_line(sales, quotes, key=None):
     """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
-    ([[t, fair]], each sale's fair just before it). sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in
-    time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
-    ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
-    known, q_lps, line, before = [], [], [], [None] * len(sales)
-    ns = nt = nqt = None
-    nq = 0.0
+    ([[t, fair]], each sale's fair just before it). sales [(t ms, price, seller, serial)], quotes [(t ms, price, 1 for one
+    of our own stores')], each in time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
+    ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, *_) in enumerate(quotes)])
+    known, qs, line, before = [], Quotes(), [], [None] * len(sales)
+    ns = nt = None
+    more = 0.0   # (what the sales N is over when ours count as two)
 
     def now(t):
         if not known:
             return None
-        q = 10 ** F.wmedian(q_lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if q_lps else None
-        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt, **F.half_fixed(key)}
+        q, nq, nqt = qs.at(t)
+        g = {"s": known, "a": [], "w": [], "ns": ns + (more if F.our_count(t) > 1 else 0.0), "nt": nt, "q": None if q is None else 10 ** q, "nq": nq,
+             "nqt": nqt, **F.half_fixed(key)}
         p = EF.price(g, None, None, t, (), min_n=1)
         return p and p.get("blend")
 
@@ -116,10 +139,10 @@ def fair_line(sales, quotes, key=None):
             before[i] = now(t)
             _, price, seller, serial = sales[i]
             known.append([price, seller, serial, t])
+            more = F.n_at(more, nt, t) + (F.OUR_COUNT - 1 if F.ours(seller) else 0)
             ns, nt = F.add_n(ns or 0.0, nt, t)
         else:
-            q_lps.append(math.log10(quotes[i][1]))
-            nq, nqt = F.add_n(nq, nqt, t)
+            qs.add(t, math.log10(quotes[i][1]), *quotes[i][2:])
         f = now(t)
         if f is not None:
             line.append([t, f])
@@ -127,15 +150,15 @@ def fair_line(sales, quotes, key=None):
 
 
 def offers_line(quotes, premium):
-    """The fair of a thing never seen sold after each of its offers [(t ms, log10 price)] (time order), on the offers up to
+    """The fair of a thing never seen sold after each of its offers [(t ms, log10 price, 1 for ours)] (time order), on the offers up to
     then: [[t, fair]]. By the formula without a sale (fair_formula.fair): the quote median over the kind's premium (owner,
     2026-12-23: "Make sure you have fair for these items. Which would just be based on offer median"). Not smoothed: the
     refresh keeps no fair of such a group to smooth from, its first with a sale starts at the formula's own."""
-    lps, nq, nqt, out = [], 0.0, None, []
-    for t, lp in quotes:
-        lps.append(lp)
-        nq, nqt = F.add_n(nq, nqt, t)
-        out.append([t, 10 ** F.fair(None, 0.0, F.wmedian(lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)), nq, premium)])
+    qs, out = Quotes(), []
+    for t, lp, *own in quotes:
+        qs.add(t, lp, *own)
+        q, nq, _ = qs.at(t)
+        out.append([t, 10 ** F.fair(None, 0.0, q, nq, premium)])
     return out
 
 
@@ -152,16 +175,24 @@ def steps(line):
 STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
 
 
+def news(points):
+    """[(t, how many points)] of [(t, ours)] for smoothed(): ours two from fair_formula.OUR_FROM_MS on; those before it come
+    in once more there, at what they still weigh, as the refresh took them (sales_fair.ours_twice)."""
+    at = F.OUR_FROM_MS
+    return [(t, F.our_count(t) if own else 1) for t, own in points] + [
+        (at, (F.OUR_COUNT - 1) * F.left(at - t)) for t, own in points if own and t < at]
+
+
 def smoothed(line, sales_t, quotes_t, now, start=None):
     """The fair line [[t, fair]] (time order) from start (fair_formula.SMOOTH_FROM_MS) on as the server's refresh shows it:
     at every 15 minutes the blend standing then (the line's last point before it) smoothed by fair_formula.smooth on the sales
-    (sales_t) and offers (quotes_t) of each quarter hour; before start as it is. No floor: the line holds no lower median
+    (sales_t) and offers (quotes_t) of each quarter hour, each [(t, how many points: news())]; before start as it is. No floor: the line holds no lower median
     (the server's own fair, the last point, has it)."""
     start = F.SMOOTH_FROM_MS if start is None else start
     if not line or now <= start:
         return line
     out, ts = [p for p in line if p[0] < start], [p[0] for p in line]
-    ev = sorted([(t, 1.0) for t in sales_t if t >= start] + [(t, F.Q_SAY) for t in quotes_t if t >= start])
+    ev = sorted([(t, n) for t, n in sales_t if t >= start] + [(t, F.Q_SAY * n) for t, n in quotes_t if t >= start])
     sf, before, j, T = None, 0.0, 0, (start // STEP + 1) * STEP
     while T <= now:
         n = 0.0
@@ -204,11 +235,11 @@ def chart(st, table, key, names, now_ms=None, hist=None):
     if not r and not q and vk not in groups:
         return None
     sales = [(t, round(10 ** lp), seller, serial, qty) for t, lp, qty, seller, serial, *_ in (json.loads(r[0])["s"] if r else [])]
-    quotes = [(t, round(10 ** lp)) for t, _, lp in (json.loads(q[0]) if q else [])]
+    quotes = [(t, round(10 ** lp), *own) for t, _, lp, *own in (json.loads(q[0]) if q else [])]
     saved = hist and hist.get("sales") and saved_line(hist.get("pts"), hist["sales"])
     if saved:
         sales = [(t, round(pe), seller, serial, 1) for t, pe, seller, serial in hist["sales"]]
-        quotes = [(t, round(pe)) for t, pe in hist["quotes"]]
+        quotes = [(t, round(pe), *own) for t, pe, *own in hist["quotes"]]
         line, before = saved
     else:
         line, before = fair_line([s[:4] for s in sales], quotes, key)
@@ -221,9 +252,9 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         premium = EF.P.KINDS[EF.K]["premium"]
         qn = st.execute("SELECT q, n FROM quote WHERE key = ?", (key,)).fetchone()
         p = {"blend": 10 ** F.fair(None, 0.0, qn[0], qn[1], premium)}
-        line = offers_line([(t, lp) for t, _, lp in json.loads(q[0])], premium)
+        line = offers_line([(t, lp, *own) for t, _, lp, *own in json.loads(q[0])], premium)
     elif now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)
-        line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now)
+        line = smoothed(line, news([(x[0], F.ours(x[2])) for x in sales]), news([(x[0], any(x[2:])) for x in quotes]), now)
         ts = [x[0] for x in line]
         before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
     if p and p.get("blend"):
@@ -231,7 +262,7 @@ def chart(st, table, key, names, now_ms=None, hist=None):
     step = steps([[t, f, f, f] for t, f in line])   # (the fair holds until the next sale or offer moves it)
     ours = set(trade_items.OUR_SELLERS)
     return {"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "variant": label(vk), "left": json.loads(vk)[1],
-            "now": now, "fair_now": p and p.get("blend"), "near": near, "offers_only": offers_only, "q": [[t, price, 1] for t, price in quotes],
+            "now": now, "fair_now": p and p.get("blend"), "near": near, "offers_only": offers_only, "q": [[t, price, 1] for t, price, *_ in quotes],
             "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
                   for (t, price, seller, _, qty), fv in zip(sales, before)],
             "fair": step, "buys": [], "fills": [],
