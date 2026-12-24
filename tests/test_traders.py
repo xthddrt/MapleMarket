@@ -49,13 +49,13 @@ def order(price, room=5, profit=20_000, units=1, bundle=1, **kw):
     return i
 
 
-def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None, stock=None, slots=18, role_set=None):
+def beat(account, mesos, fullest=0, available=True, store_open=False, tabs=None, stock=None, slots=18, role_set=None, setup=False):
     """A beat; its slots used by tab: `tabs`, else `fullest` in Use and none in the others. stock: the store rows its
     stock would fill (None: a runner from before 2026-12-06)."""
     tabs = tabs or {"equip": 0, "use": fullest, "etc": 0}
     return cs.trader_beat({"account": account, "machine": MACHINE[account], "mesos": mesos, "held": sum(tabs.values()),
                            "tabs": tabs, "available": available, "in_game": True, "slots": slots,
-                           "store_open": store_open, "store_setup": False, "channel": None, "stock": stock,
+                           "store_open": store_open, "store_setup": setup, "channel": None, "stock": stock,
                            "role_set": role_set})
 
 
@@ -741,7 +741,7 @@ hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
 dear = order(70_000_000, room=9)
 checks.append(("half an hour after the turn the one staying is a seller that takes orders: the hot room raced to both, the "
                "other to the buyer, none only selling",
-               (pending(I), pending(B), cs.trader_state(db, B)["sells_until"]), (1, 2, {})))
+               (pending(I), pending(B), cs.trader_state(db, B)["sells_only"]), (1, 2, [])))
 beat(B, 60_000_000, fullest=cs.FULL_AT)
 beat(I, 60_000_000, fullest=3)
 checks.append(("... and the swaps go on from the turn: the new one full, the one staying with room is the buyer",
@@ -752,7 +752,7 @@ beat(B, 60_000_000, fullest=10)
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (B,))   # (the new one gone: no beat)
 db.commit()
 checks.append(("... the new one not up (the swap didn't come off): the one staying buys and sells",
-               (beat(I, 80_000_000, fullest=3)["you"], pending(I), cs.trader_state(db, I)["sells_until"]), ("both", 3, {})))
+               (beat(I, 80_000_000, fullest=3)["you"], pending(I), cs.trader_state(db, I)["sells_only"]), ("both", 3, [])))
 beat(B, 60_000_000, fullest=10)
 beat(I, 60_000_000, fullest=3, role_set="buyer_only")
 checks.append(("... its PC's own role goes before it: buyer only by its config, it takes orders", pending(I) > 0, True))
@@ -802,7 +802,82 @@ beat(I, 60_000_000, fullest=3)
 o = order(400_000)
 hot = order(900_000, room=7, profit=cs.HOT_PROFIT)
 checks.append(("after the hour the one staying is a seller that takes orders too: a hot order raced to both, the other to "
-               "the buyer", (buyer(), pending(I), pending(B), cs.trader_state(db, I)["sells_until"]), (B, 1, 2, {})))
+               "the buyer", (buyer(), pending(I), pending(B), cs.trader_state(db, I)["sells_only"]), (B, 1, 2, [])))
+# seller only while its shop is full, looked at again at each relist (owner, 2026-12-24: "seller only, only if they have 18+
+# items to list or more. so a full shop ... they will re-assess if they should stay seller only when they are assessing a
+# relist. if they don't they they turn into seller buyer"; OWNER_DECISIONS 320). Brahma the buyer, Illusionists the seller
+only = lambda: cs.trader_state(db)["sells_only"]   # noqa: E731
+sell = lambda **k: beat(I, 60_000_000, fullest=3, **k)   # noqa: E731
+
+
+def later(s):
+    """The look at Illusionists' last set-up began s seconds earlier."""
+    db.execute("UPDATE traders SET assess_at = assess_at - ? WHERE account = ?", (s, I))
+    db.commit()
+
+
+sell(stock=25)
+checks.append(("as the new one comes in, before its first store: 25 to list, seller only: no order for it, the hot room neither",
+               (only(), pending(I), pending(B)), ([I], 0, 2)))
+sell(stock=17)
+checks.append(("... 17 to list, one short of a full shop: seller and buyer, the hot room raced to both", (only(), pending(I), pending(B)), ([], 1, 2)))
+sell(stock=None)
+checks.append(("... its stock not known: seller and buyer", only(), []))
+sell(stock=17, setup=True)
+sell(stock=18, store_open=True)
+checks.append(("its store set up with exactly 18 to list: seller only", (only(), pending(I)), ([I], 0)))
+later(cs.ASSESS_S + 600)
+sell(stock=9, store_open=True)
+checks.append(("half of it sold: still seller only, it looks again only at a relist", (only(), pending(I)), ([I], 0)))
+gap, cs.SHORT_GAP_S = cs.SHORT_GAP_S, 0
+sell(stock=9, store_open=True)
+beat(B, 60_000_000, fullest=10, stock=30)
+checks.append(("... nor does the short-stock swap make it the buyer before then", buyer(), B))
+cs.SHORT_GAP_S = gap
+sell(stock=9, store_open=True, setup=True)   # (a quick relist: its runner never says the store closed)
+checks.append(("a relist going on: as it was until it is up", only(), [I]))
+sell(stock=9, store_open=True)
+checks.append(("... up, its stock perhaps counted before it (every 60 s): not told yet", only(), [I]))
+sell(stock=20, store_open=True)
+later(cs.ASSESS_S + 5)
+sell(stock=12, store_open=True)
+checks.append(("... counted anew, 20 (taken out of storage): seller only for this store too", only(), [I]))
+sell(stock=12, setup=True)
+sell(stock=12, store_open=True)
+later(cs.ASSESS_S + 5)
+st = sell(stock=12, store_open=True)
+checks.append(("the next relist with 12: seller and buyer from then, the hot room raced to both", (st["sells_only"], st["you"], pending(I), pending(B)), ([], "seller", 1, 2)))
+sell(stock=19, store_open=True)
+checks.append(("... 19 again by its buys: not before a relist", only(), []))
+sell(stock=19, setup=True)
+sell(stock=19, store_open=True)
+checks.append(("... at the relist: seller only again", (only(), pending(I)), ([I], 0)))
+beat(B, 60_000_000, fullest=10, stock=30)
+checks.append(("the buyer itself is never seller only, however much it holds", (only(), pending(B)), ([I], 2)))
+sell(stock=19, store_open=True, role_set="buyer_only")
+checks.append(("its PC's own role goes before it: the buyer by its config, the other the seller with the full shop", only(), [B]))
+sell(stock=19, store_open=True)
+beat(B, 60_000_000, fullest=cs.FULL_AT, stock=30)
+checks.append(("the buyer's tab full: the swap stands, the seller only one is the buyer and takes orders; the other starts anew, by its stock",
+               (buyer(), pending(I), only()), (I, 2, [B])))
+sell(stock=19)
+checks.append(("... what was looked at as the seller is gone with it", db.execute("SELECT full_shop, assess_at FROM traders WHERE account = ?", (I,)).fetchone(), (None, None)))
+db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z', live_at = NULL WHERE account = ?", (I,))
+db.commit()
+st = beat(B, 60_000_000, fullest=10, stock=30)
+checks.append(("alone: never seller only, it buys and sells", (st["you"], st["sells_only"], pending(B)), ("both", [], 2)))
+os.remove(cs.SHIFTS_ON)
+cs._make_buyer(db, B, "test"); db.commit()
+sell(stock=30)
+beat(B, 60_000_000, fullest=10, stock=30)
+checks.append(("dual sellers (the shifts off): both take orders as before", (cs.trader_state(db)["dual"], only()), (True, [])))
+open(cs.SHIFTS_ON, "w").close()
+clear()
+db.execute("DELETE FROM traders")
+db.commit()
+beat(I, 60_000_000, fullest=3)
+beat(B, 60_000_000, fullest=10)
+beat(I, 60_000_000, fullest=3)
 orders_off()
 # the other one gone for a few minutes (a restart, an NPC trip by hand): the buyer stays the buyer for BUYER_HOLD_S (owner,
 # 2026-12-15: "i see brahma listing a shop??? thats not what we agreed to", "Yes, fix it")
