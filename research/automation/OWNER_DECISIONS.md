@@ -3640,3 +3640,16 @@ this file behind the live code); each cites the commit that carries the owner's 
 325. **The ring, the scepter and GFA 60% bought at 0.90 x the smoothed blend (2026-12-24, HOME-2-NA).** Owner, some hours after 323:
      "also reduce bid from gfa ink name and choco scepter from .925 to .9". pricing.HOLD_BID and HOLD_BIDS; the Work Gloves copy
      1082000 stays 0.97 (298). Where and how as 323. tests/test_hold_list_buy.py, pricing self-check.
+
+326. **The store lists the dearest first, storage keeps the cheapest (2026-12-24, HOME-2-NA).** Owner: "I want to edit the logic now
+     instead we should list most expensive first rather than cheapest. This applies to all items catogories. Still in the
+     category order. And nx you list duplicates first. Implement". The cheapest had gone first since 2026-12-09.
+     - store.list_order (who gets the 18 slots): the kinds in the order of 317 (equipment, star and bullet sets; the Use tab's,
+       the sacks before the scrolls; Etc and Set-up; NX), in each the highest unit fair first. The NX: the piece held in the
+       most copies first (288, one of each a store as before), then the dearest.
+     - Storage the same way round (storage_policy): a tab is stored down the cheapest first (still the stackables before
+       equipment and stars), taken out and swapped the dearest first.
+     - New, before our store is set up: when something of the next 18 lies in storage though 18 are held, a trip to swap it for the
+       cheapest held (best_stored): the dearest had all been stored until now.
+     - The order the store shows its list in was the dearest first already (store_order). Held things (the hold list, 324's
+       Others) stay out of it all. Each trader takes it at its next start. tests/test_store_plan.py, tests/test_storage.py.

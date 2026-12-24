@@ -15,15 +15,18 @@
   The store's slots (owner, 2026-12-23 night, store.list_order): "equip and stars then scrolls and etc and then nx", as from
   2026-12-09 (the NX first on 2026-12-23 alone, OWNER_DECISIONS 314, 317): "1. all the equipments (all 18 if you can) pull from
   storage to get to 18 if you need. AND any non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we
-  try to list the cheapest items first. so we store the most expensive ones"; "1. the cheapest" (out of storage too).
+  try to list the cheapest items first. so we store the most expensive ones": THE OTHER WAY ROUND since 2026-12-24: "we
+  should list most expensive first rather than cheapest. This applies to all items catogories" (OWNER_DECISIONS 326): the
+  cheapest are stored, the dearest taken out, and the words above about the most expensive stored first are history.
 
 So, for each of those tabs of this character, counted in slots by the game server's data (packet_shop's inventory):
   - store when it holds over OVER (21 or more: under 10 free of a tab's 30): down to DOWN_TO in that tab, the stackables (scrolls, Etc) first, then
-    equipment and star and bullet sets, each the highest unit fair first (an equipment copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
-    of its equipment and star and bullet sets (the dearest stored, so the cheapest stay to be listed);
+    equipment and star and bullet sets, each the lowest unit fair first (an equipment copy at its own stats'); a seller about to list keeps LIST_MIN in the four tabs together for its store, and GEAR_MIN
+    of its equipment and star and bullet sets (the cheapest stored, so the dearest stay to be listed);
   - take out only before listing our store: holding under GEAR_MIN equipment and star and bullet sets, those stored,
-    the cheapest first, up to GEAR_MIN; then, holding under LIST_MIN in the four tabs together with something stored,
-    each tab back up to UP_TO, the lowest unit fair first.
+    the dearest first, up to GEAR_MIN; then, holding under LIST_MIN in the four tabs together with something stored,
+    the Use tab's, Etc, NX, the highest unit fair first; and with enough held, a trip to swap when something our store
+    would list before what's held lies in storage (best_stored).
 A relist the runner does by itself (30 minutes up, or 5 sold) goes this way too when the take-outs above would add
 anything to the store (short(); owner, 2026-12-15), else it's closed and opened again on the spot with what the bag holds.
 Items the game won't store (storage.refused) are skipped; a fair not known goes last either way. Every step can be cut
@@ -182,11 +185,11 @@ def _cheapest(f):
 
 def _store_first(item_id, f, ok=True):
     """The order things are stored in: the stackables (scrolls, Etc) before equipment and star and bullet sets, the store's
-    first pick (owner, 2026-12-09 23:30: "store the most valuable single item fair value stackable first. so you earlier
-    store steelies. don't do that. just store the scrolls before stars. as again you are looking to list stars and equips
-    before scrolls"; Brahma's first trip stored its Steely, Kumbi and Wooden Top sets); of those, the ones our store
-    wouldn't list (ok False: not listable, decision 172) before the rest; each the highest unit fair first."""
-    return (is_gear(item_id), bool(ok) or not is_gear(item_id)) + _priciest(f)
+    first pick (owner, 2026-12-09 23:30: "just store the scrolls before stars. as again you are looking to list stars and
+    equips before scrolls"; Brahma's first trip stored its Steely, Kumbi and Wooden Top sets); of those, the ones our store
+    wouldn't list (ok False: not listable, decision 172) before the rest; each the lowest unit fair first, as our store lists
+    the dearest (OWNER_DECISIONS 326; the highest first until 2026-12-24)."""
+    return (is_gear(item_id), bool(ok) or not is_gear(item_id)) + _cheapest(f)
 
 
 def _rank(fair, item_id, record=None):
@@ -206,9 +209,9 @@ def _held(item_id, record=None):
 def to_store(inv, fair, skip=(), free=None, started=(), keep=0, keep_gear=0):
     """[(tab, slot, item_id, units, fair)] to put in, in order: every held one (_held) first, then every tab over OVER
     (or in `started`: being stored down already) down to DOWN_TO, the stackables first, then equipment and star and
-    bullet sets, each its highest unit fair first (_store_first); free: the storage's free slots (None: not known); keep: the
-    four tabs together keep this many (a seller about to list: LIST_MIN), the dearest stored first; keep_gear: the
-    equipment and star and bullet sets kept (a seller about to list: GEAR_MIN), the dearest of them stored, a tab short
+    bullet sets, each its lowest unit fair first (_store_first); free: the storage's free slots (None: not known); keep: the
+    four tabs together keep this many (a seller about to list: LIST_MIN), the cheapest stored first; keep_gear: the
+    equipment and star and bullet sets kept (a seller about to list: GEAR_MIN), the cheapest of them stored, a tab short
     of DOWN_TO then. keep_gear counts only what our store would list (listable): the rest is stored before any of it."""
     held = [(tab, pos, v[0], v[1], fair(v[0], v[2] if len(v) > 2 else None)) for tab in TABS
             for pos, v in ((inv or {}).get(tab) or {}).items()
@@ -269,11 +272,11 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
     """[(tab, index, item_id, units, fair, why)] to take out before listing, in order (index: in that tab's stored list as
     it stands; why: "rest", "gear" or "tabs", the rule; "room": not a take but a put, index the held slot): holding under
     GEAR_MIN equipment and star and bullet sets our store would list (listable: no NPC copy, no copy without a price, none
-    on the hold list; decision 172), the stored listable ones, the cheapest first, up to it (owner, 2026-12-09: "all the
+    on the hold list; decision 172), the stored listable ones, the dearest first, up to it (owner, 2026-12-09: "all the
     equipments (all 18 if you can) pull from storage to get to 18 if you need"), and where the tab is at OVER already, a
     held one our store wouldn't list stored first to make room ("room"; free: storage's free slots, None: not known;
     skip: what the game won't store); then the Use tab's items (the scrolls and the rest), then the Etc and Set-up items,
-    then the NX, each the cheapest first, a kind while what's held of it and of the kinds before it is under LIST_MIN (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until
+    then the NX, each the dearest first (OWNER_DECISIONS 326), a kind while what's held of it and of the kinds before it is under LIST_MIN (owner, 2026-12-10: "if all equipments is sold out then you take out scrolls until
     you have enough or even a full scrolls 18. then etc then nx"; 2026-12-11: "if theres any items in the higher priority
     tab you should list them first. so brahma i see is listing etc items while it can list scrolls": until then a kind was
     taken while the four tabs held under LIST_MIN of anything, so Brahma's 8 equipment, 7 scrolls and 4 Etc items kept its
@@ -300,7 +303,7 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
     if need > 0:
         rows = [(tab, i, it) for tab in TABS for i, it in enumerate(stored_tabs.get(tab) or [])
                 if is_gear(it["item_id"]) and listable(it["item_id"], it.get("record"), fair)]
-        rows.sort(key=lambda x: _cheapest(fair(x[2]["item_id"], x[2].get("record"))) + (x[1],))
+        rows.sort(key=lambda x: _priciest(fair(x[2]["item_id"], x[2].get("record"))) + (x[1],))
         # (the held ones our store wouldn't list, by tab, the first to store when a tab has no room: Counterfeits 2026-12-10
         #  19:00 held 4 NPC Blue Sauna Robes and 2 copies without a price among its 17 "equipment", so took 1 out, and
         #  listed 6 scrolls while an 830,000 Sai and a 325,000 Pan Lid stayed stored)
@@ -340,7 +343,7 @@ def to_take(inv, stored_tabs, fair, started=False, free=None, skip=(), listed=()
                 if (tab, i) not in picked and take_kind(it["item_id"]) == kind and not _held(it["item_id"], it.get("record"))]
         # (the summoning sacks ahead of the scrolls, as in store.list_order: owner, 2026-12-11, decision 197)
         import trade_items
-        rows.sort(key=lambda x: (not trade_items.is_sack(x[2]["item_id"]),) + _cheapest(fair(x[2]["item_id"], x[2].get("record")))
+        rows.sort(key=lambda x: (not trade_items.is_sack(x[2]["item_id"]),) + _priciest(fair(x[2]["item_id"], x[2].get("record")))
                   + (TABS.index(x[0]), x[1]))
         for tab, i, it in rows:
             if ahead >= LIST_MIN:
@@ -358,7 +361,7 @@ SWAP_MAX = 30   # swaps in one trip at most (each a put and a take, ~8 s)
 
 def to_swap(inv, stored_tabs, fair, skip=()):
     """[(tab, slot, item_id, fair, index, stored_item_id, stored_fair)]: storage reorganized, the counts kept: in each
-    tab, what belongs in storage the most (_store_first: the dearest stackables, then equipment and star and bullet sets)
+    tab, what belongs in storage the most (_store_first: the cheapest stackables, then equipment and star and bullet sets)
     put in for what belongs there the least, taken out, while the one held belongs there more (owner, 2026-12-09 23:31:
     "when you are at storage, you don't just put in but you reorganize to get to the 15 slots. so you can withdrawl what
     doesn't belong there the most. so in brahma situation he should withdrawl steelies and stars and put in expensive
@@ -404,9 +407,26 @@ def misplaced(inv, stored_tabs, skip=()):
             and any(not is_gear(v[0]) and v[0] not in skip for v in (inv.get(t) or {}).values())]
 
 
+def best_stored(inv, stored_tabs, fair):
+    """How many of the LIST_MIN things our store would list first (store.list_order: equipment and stars, the Use tab's, Etc,
+    NX; in each the dearest first) of all that's held and stored lie in storage (OWNER_DECISIONS 326). NX looks aside: never
+    stored, and last anyway."""
+    import trade_items
+    rows = [(0, v[0], v[2] if len(v) > 2 else None) for t in TABS for v in ((inv or {}).get(t) or {}).values() if v[0] is not None]
+    rows += [(1, it["item_id"], it.get("record")) for t in TABS for it in stored_tabs.get(t) or []]
+    best = []
+    for where, iid, rec in rows:
+        f = fair(iid, rec)
+        if f is not None and not _held(iid, rec):
+            kind = (("gear",) + TAKE_ORDER).index(take_kind(iid))
+            best.append((kind, not trade_items.is_sack(iid), -f, where))
+    return sum(x[-1] for x in sorted(best)[:LIST_MIN])
+
+
 def plan(listing, inv=None, fair=None, d=None, listed=()):
     """("store" | "take" | "swap", [steps]) for now, or (None, []): see to_store / to_take / to_swap (listing: our store
-    is set up next; listed: our standing store's rows, standing)."""
+    is set up next; listed: our standing store's rows, standing). A swap is a trip of its own when stars lie stored while
+    stackables are held (misplaced), or, before our store is set up, when what it would list first lies there (best_stored)."""
     import storage
     inv = storage._inventory() if inv is None else inv
     if inv is None:
@@ -422,7 +442,7 @@ def plan(listing, inv=None, fair=None, d=None, listed=()):
         takes = to_take(inv, d["tabs"], fair, free=free, skip=storage.refused(), listed=listed)
         if takes:
             return "take", takes
-    if storage.used(d) and misplaced(inv, d["tabs"], storage.refused()):
+    if storage.used(d) and (misplaced(inv, d["tabs"], storage.refused()) or (listing and best_stored(inv, d["tabs"], fair))):
         swaps = to_swap(inv, d["tabs"], fair, storage.refused())
         if swaps:
             return "swap", swaps
@@ -514,13 +534,18 @@ def tick(hwnd, log=print, listing=False, stop=None):
             kind, steps = plan(listing, listed=listed)
     if not kind:
         return None
+    if kind == "swap" and listing and standing(hwnd) is not None:   # (our store stands from before this runner, its rows not
+        return None   #  in the bag: taken over next as for a take above, the swap before its next set-up)
     inv0 = storage._inventory()
     fair = fair_of()
     mine, gear = tab_counts(inv0), gear_count(inv0, fair) + sum(1 for iid in listed if is_gear(iid))
     room = sum(1 for st in steps if st[5] == "room") if kind == "take" else 0
     fill = kind == "take" and any(st[5] == "tabs" for st in steps)   # (the four tabs' rule, each back to UP_TO)
-    why = (f"{', '.join(misplaced(inv0, storage.contents()['tabs'], storage.refused()))}: equipment or star sets stored "
-           f"while stackables are held: swapped") if kind == "swap" else \
+    why = ("; ".join([f"{t}: equipment or star sets stored while stackables are held"
+                      for t in misplaced(inv0, storage.contents()["tabs"], storage.refused())]
+                     + [f"{n} of the {LIST_MIN} our store would list first are stored"
+                        for n in [best_stored(inv0, storage.contents()["tabs"], fair) if listing else 0] if n])
+           + ": swapped") if kind == "swap" else \
         ", ".join(f"{t} {mine[t]}" for t in TABS) + f" ({OVER + 1} or more: down to {DOWN_TO}" \
         + (f", {LIST_MIN} and {GEAR_MIN} equipment and stars kept for our store" if listing else "") + ")" \
         if kind == "store" else \
@@ -528,11 +553,11 @@ def tick(hwnd, log=print, listing=False, stop=None):
                    if any(st[5] == "rest" for st in steps) else [])
                   + ([f"{gear} equipment and stars held that our store would list"
                       + (f" ({sum(1 for iid in listed if is_gear(iid))} in our standing store)" if listed else "")
-                      + f" (under {GEAR_MIN}): the cheapest stored out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
+                      + f" (under {GEAR_MIN}): the dearest stored out" + (f", {room} it wouldn't (NPC, no price) stored for room" if room else "")]
                    if any(st[5] == "gear" for st in steps) else [])
                   + ([f"{sum(mine.values())} items in the four tabs, {storage.used()} stored: the Use tab, then Etc, then "
                       f"NX out, each while it and the kinds before it (held and in our store) are short of {LIST_MIN}, "
-                      f"the cheapest first"] if fill else []))
+                      f"the dearest first"] if fill else []))
     log(f"=== storage: {kind} {len(steps)} ({why})")
     if stop and stop():
         log("  a buy order waits: storage later")
@@ -572,7 +597,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
                     continue
                 storage.take_at(hwnd, tab, i, log)
                 done += 1
-        # (at storage anyway, not about to list and not taking out: every tab over DOWN_TO stored down to it, the dearest
+        # (at storage anyway, not about to list and not taking out: every tab over DOWN_TO stored down to it, the cheapest
         # first, rather than swapped one for one: a buyer's swap at 25 came straight back at its next buy, 5 scrolls out and
         # in again within 2 minutes (owner, 2026-12-10: "Yes, fix both": "while at storage, if a tab holds more than 15,
         # store it down to 15 instead of trading one for one; take things out only when the tab is at 15 or fewer"))
@@ -647,7 +672,7 @@ def tick(hwnd, log=print, listing=False, stop=None):
     log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}"
         + (f", {down} stored to bring a tab down to {DOWN_TO} while there" if down and kind != "store" else "")
         + (f", {took} taken out (equipment and star sets for our store, up to {GEAR_MIN})" if took else "")
-        + (f", {swapped} swapped (the dearest stackables in, equipment and star sets out)" if swapped else "")
+        + (f", {swapped} swapped (stackables and the cheapest in, equipment, stars and the dearest out)" if swapped else "")
         + f"; {storage.used()} of {storage.contents().get('slots') or '?'} slots used")
     time.sleep(0.2)
     return kind, done + swapped + took

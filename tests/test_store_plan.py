@@ -31,9 +31,9 @@ checks = []
 real = store.SLOTS
 store.SLOTS = 2
 chosen, notes = store.plan(inventory, feed, buys)
-checks.append(("2 slots: the scrolls the cheapest by fair first (owner, 2026-12-09: \"we try to list the cheapest items "
-               "first\"; till then the most mesos back): 10.7k, 32k, not the 64k",
-               sorted(e["name"] for e in chosen), ["Big Margin", "Cheap Bulk"]))
+checks.append(("2 slots: the scrolls the dearest by fair first (owner, 2026-12-24: \"list most expensive first rather than "
+               "cheapest\", OWNER_DECISIONS 326): 64k, 32k, not the 10.7k",
+               sorted(e["name"] for e in chosen), ["Big Margin", "Dear Single"]))
 store.SLOTS = 3
 chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("3 slots: then the big margin (29k back) over the NX hat (19k back)",
@@ -380,9 +380,9 @@ _fs = {**_feed, **{_bought[k]: {"item_id": _bought[k], "fair": 5_000} for k in r
 checks.append(("a 30-slot tab nearly full goes first (owner, 2026-12-04): 25 cheap scrolls in Use (5k; 24+ of its 30 slots), "
                "20 NX in Deco (20k): 18 scrolls listed, no NX",
                (sorted({e["tab"] for e in store.plan(_two, _fs, [])[0]}), len(store.plan(_two, _fs, [])[0])), (["use"], 18)))
-checks.append(("... and the plan says why (by kind, the cheapest first; the fullest tab first is gone, owner 2026-12-09: "
+checks.append(("... and the plan says why (by kind, the dearest first; the fullest tab first is gone, owner 2026-12-09: "
                "\"no its now always equipment first\")",
-               (any("by kind: equipment and stars, Use, Etc, NX; the cheapest first" in n for n in store.plan(_two, _fs, [])[1]),
+               (any("by kind: equipment and stars, Use, Etc, NX; the dearest first" in n for n in store.plan(_two, _fs, [])[1]),
                 any("fullest" in n for n in store.plan(_two, _fs, [])[1])), (True, False)))
 _23 = {"deco": _nx(20), "use": _two["use"][:23]}
 checks.append(("... 23 in Use: still the fullest limited tab, so first (owner, 2026-12-09: \"always list the tab that is "
@@ -393,15 +393,15 @@ checks.append(("the 3 pieces of equipment first beside a Use tab of 25 and a Dec
                sorted(e["name"] for e in store.plan({**_two, **_gear}, {**_fs, **_feed}, [])[0])[:3],
                ["Gear 0", "Gear 1", "Gear 2"]))
 # The listing order with storage on (owner, 2026-12-09 22:20): "1. all the equipments ... AND any non-stackable use tab.
-# so like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first"; "scrolls first then etc"
+# so like stars 2. then scrolls, etc 3. then NX"; "scrolls first then etc"; 2026-12-24: "list most expensive first"
 _all = {"equip": _gear["equip"], "use": _gear["use"] + _two["use"], "deco": _nx(20)}
 _k = [("gear" if store.is_gear(e) else e["kind"]) for e in store.plan(_all, {**_fs, **_feed}, [])[0]]
 checks.append(("equipment and stars first, then scrolls, then NX: 4 pieces and stars, 14 of the 25 scrolls, no NX",
                (_k.count("gear"), len(_k) - _k.count("gear") - _k.count("NX"), _k.count("NX")), (4, 14, 0)))
 store.SLOTS = 2
-checks.append(("... the equipment and stars the cheapest by fair first: 2 slots, the 300k and 500k pieces (not the 700k "
-               "stars or the 900k piece)", sorted(e["name"] for e in store.plan(_all, {**_fs, **_feed}, [])[0]),
-               ["Gear 1", "Gear 2"]))
+checks.append(("... the equipment and stars the dearest by fair first: 2 slots, the 900k piece and the 700k stars (not "
+               "the 300k and 500k pieces)", sorted(e["name"] for e in store.plan(_all, {**_fs, **_feed}, [])[0]),
+               ["Gear 0", "Subi Throwing-Stars"]))
 store.SLOTS = _saved[0]
 _e = lambda kind, iid, fair: {"kind": kind, "item_id": iid, "fair": fair, "proceeds": fair, "profit": 0}   # noqa: E731
 checks.append(("... a 10k star set before a 1M scroll, a 1M scroll before a 1k Etc item, an Etc item before a 1k NX piece",
@@ -414,13 +414,13 @@ checks.append(("a Use item that isn't a stat scroll (2100010) before a cheaper E
                (store.list_order(dict(_e("other", 2100010, 500_000), tab="use")) < store.list_order(_e("other", 4000000, 1_000)),
                 store.list_order(_e("other", 2070006, 900_000)) < store.list_order(dict(_e("other", 2100010, 1_000), tab="use"))),
                (True, True)))
-checks.append(("a summoning sack (Black Sack: Stumpy 2100011, Mano 2100010) before a cheaper stat scroll, the sacks the cheapest "
+checks.append(("a summoning sack (Black Sack: Stumpy 2100011, Mano 2100010) before a dearer stat scroll, the sacks the dearest "
                "first, after a dearer star set; another Use item still with the scrolls (owner, 2026-12-11: \"the sacks like "
                "stumpy or whatever sacks go above scrolls. not under it\")",
-               (store.list_order(dict(_e("other", 2100011, 900_000), tab="use")) < store.list_order(dict(_e("other", 2040001, 1_000), tab="use")),
-                store.list_order(dict(_e("other", 2100010, 100_000), tab="use")) < store.list_order(dict(_e("other", 2100011, 900_000), tab="use")),
+               (store.list_order(dict(_e("other", 2100011, 900_000), tab="use")) < store.list_order(dict(_e("other", 2040001, 2_000_000), tab="use")),
+                store.list_order(dict(_e("other", 2100011, 900_000), tab="use")) < store.list_order(dict(_e("other", 2100010, 100_000), tab="use")),
                 store.list_order(_e("other", 2070006, 950_000)) < store.list_order(dict(_e("other", 2100011, 900_000), tab="use")),
-                store.list_order(dict(_e("other", 2040001, 1_000), tab="use")) < store.list_order(dict(_e("other", 2000000, 2_000), tab="use"))),
+                store.list_order(dict(_e("other", 2000000, 2_000), tab="use")) < store.list_order(dict(_e("other", 2040001, 1_000), tab="use"))),
                (True, True, True, True)))
 _nx40 = {"deco": [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(40)],
          "use": _two["use"][:5]}
@@ -462,7 +462,7 @@ checks.append(("the list check: all there ok; B missing ok (left out, named); B 
 
 # The slots by kind on a small store (was tests/test_store_scrolls_equip_first.py; owner, 2026-12-05/06: "make them sell
 # scrolls and equipments only if that can fill out the shop", then "in general that is the item listing priority"):
-# equipment and stars, then the stat scrolls, then Etc, then NX, each the cheapest first
+# equipment and stars, then the stat scrolls, then Etc, then NX, each the dearest first
 def _kind_slots():
     out = []
     saved = (store.SLOTS, store.traded_names, store.equip_fair, store.nx_waiting, store._local_cfg)
@@ -484,9 +484,9 @@ def _kind_slots():
         chosen, notes = store.plan(inv, fd, [])
         out.append(("kinds, 4 slots: the scrolls, the hat and the stars fill it; the Spore and the NX left out",
                     sorted(e["name"] for e in chosen), sorted(["Scroll A", "Scroll B", "Red Hat", "Subi Throwing-Stars"])))
-        out.append(("... each left out says why", sorted(n for n in notes if "the cheapest first" in n),
-                    ["Big NX: not in the 4 slots (by kind: equipment and stars, Use, Etc, NX; the cheapest first)",
-                     "Mushmom Spore: not in the 4 slots (by kind: equipment and stars, Use, Etc, NX; the cheapest first)"]))
+        out.append(("... each left out says why", sorted(n for n in notes if "the dearest first" in n),
+                    ["Big NX: not in the 4 slots (by kind: equipment and stars, Use, Etc, NX; the dearest first)",
+                     "Mushmom Spore: not in the 4 slots (by kind: equipment and stars, Use, Etc, NX; the dearest first)"]))
         store.SLOTS = 5
         chosen, _ = store.plan(inv, fd, [])
         out.append(("kinds, 5 slots: the slot the 4 leave goes to the Etc item (the Spore), not the NX",
@@ -501,14 +501,14 @@ def _kind_slots():
         store.SLOTS = 3
         chosen, _ = store.plan(inv, fd, [])
         out.append(("kinds, 3 slots: equipment and stars first, then the scrolls (owner, 2026-12-09 22:20: \"its now always "
-                    "equipment first\"): the hat, the stars and the cheaper scroll",
-                    sorted(e["name"] for e in chosen), sorted(["Red Hat", "Subi Throwing-Stars", "Scroll B"])))
+                    "equipment first\"): the hat, the stars and the dearer scroll",
+                    sorted(e["name"] for e in chosen), sorted(["Red Hat", "Subi Throwing-Stars", "Scroll A"])))
         inv["cash"].append({"slot": 1, "name": "Cheap NX", "count": 1, "item_id": NX_CHEAP, "why": "ok"})
         fd[NX_CHEAP] = {"item_id": NX_CHEAP, "fair": 80_000}
         store.SLOTS = 6
         chosen, _ = store.plan(inv, fd, [])
-        out.append(("NX: the cheapest by fair takes the one slot left (owner, 2026-12-06: \"choosing the cheapest items in "
-                    "terms of fair\")", [e["name"] for e in chosen if e["tab"] == "cash"], ["Cheap NX"]))
+        out.append(("NX: the dearest by fair takes the one slot left (OWNER_DECISIONS 326)",
+                    [e["name"] for e in chosen if e["tab"] == "cash"], ["Big NX"]))
         store.SLOTS = 7
         chosen, _ = store.plan(inv, fd, [])
         out.append(("... and the store still shows the dearest NX first", [e["name"] for e in chosen if e["tab"] == "cash"],
@@ -578,18 +578,19 @@ _t = list(_ch[1:])
 store.top_up(_t, list(_nxs), 1)
 checks.append(("... an NX piece goes ahead of the scrolls in the store's list", (_t[0]["tab"], len(_t)), ("deco", 18)))
 
-# (NX: the piece held in the most copies first, ties the cheapest first; owner, 2026-12-17, OWNER_DECISIONS 288)
+# (NX: the piece held in the most copies first, ties the dearest first; owner, 2026-12-17 and 12-24: "nx you list duplicates
+#  first", OWNER_DECISIONS 288, 326)
 NAMES.update({"Many NX": 11, "Cheap NX": 12, "Cheaper NX": 13})
 _inv = {"deco": [{"slot": i, "name": "Many NX", "count": 1, "why": "ok"} for i in range(3)]
         + [{"slot": 3, "name": "Cheap NX", "count": 1, "why": "ok"}, {"slot": 4, "name": "Cheaper NX", "count": 1, "why": "ok"}]}
-_feed = {11: {"item_id": 11, "fair": 900_000}, 12: {"item_id": 12, "fair": 300_000}, 13: {"item_id": 13, "fair": 200_000}}
+_feed = {11: {"item_id": 11, "fair": 100_000}, 12: {"item_id": 12, "fair": 300_000}, 13: {"item_id": 13, "fair": 200_000}}
 _buys = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1} for i in _feed]
 store.SLOTS = 1
-checks.append(("NX, 1 slot: the piece we hold 3 of (900k) over the cheaper ones held once",
+checks.append(("NX, 1 slot: the piece we hold 3 of (100k) over the dearer ones held once",
                [e["name"] for e in store.plan(_inv, _feed, _buys)[0]], ["Many NX"]))
 store.SLOTS = 2
-checks.append(("NX, 2 slots: then of the two held once, the cheaper (200k over 300k)",
-               sorted(e["name"] for e in store.plan(_inv, _feed, _buys)[0]), ["Cheaper NX", "Many NX"]))
+checks.append(("NX, 2 slots: then of the two held once, the dearer (300k over 200k)",
+               sorted(e["name"] for e in store.plan(_inv, _feed, _buys)[0]), ["Cheap NX", "Many NX"]))
 store.SLOTS = real
 
 bad = 0

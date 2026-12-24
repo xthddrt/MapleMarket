@@ -1321,7 +1321,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
             #  you only list 1 of the item until its sold"; NX alone since 2026-10-15). Equipment no longer (owner,
             #  2026-12-09 23:10: "in terms of listing for equipments, there is no need to try to avoid duplicates. just
-            #  list the cheapest 18 you can get"): every copy may be listed, the cheapest first (list_order); star and
+            #  list the cheapest 18 you can get"): every copy may be listed, the dearest first (list_order); star and
             #  bullet sets too ("and with stars just like equipments you can list them no quantity restrictions"))
             single = (iid if tab != "equip" and iid // 10000 not in trade_items.RECHARGE and (kind == "NX" or tab == "setup")
                       else None)
@@ -1339,7 +1339,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
                         "proceeds": round(count * price * (1 - FEE)),
                         "kind": kind, "npc": npc, "key": listing_key(tab, iid, s), "serial": (s.get("copy") or {}).get("serial"),
                         "rule": rule, "listed_h": round(stood[-1], 2)})
-    # (the order the slots are given in, list_order; a copy of an item already taken: the cheapest kept)
+    # (the order the slots are given in, list_order; a copy of an item already taken: the first of them kept)
     for e in out:   # (an NX piece's copies held here: list_order puts the most held first)
         if e["kind"] == "NX" and not is_gear(e):   # (not star and bullet sets, kind "NX" too)
             e["held"] = sum(x["count"] for x in out if x["item_id"] == e["item_id"])
@@ -1362,10 +1362,10 @@ def plan(inventory, feed, buys, listed=(), spares=None):
             taken.add(e["one"])
         cands.append(e)
     # (which get the slots, list_order: equipment, stars and bullets; then the Use tab's (the sacks, the stat scrolls,
-    #  the rest); then the Etc items; the NX last, by the copies held; each the cheapest by fair first. Owner, 2026-12-23
+    #  the rest); then the Etc items; the NX last, by the copies held; each the dearest by fair first. Owner, 2026-12-23
     #  night: "let's do equip and stars then scrolls and etc and then nx" (as from 2026-12-09; the NX were first for that
-    #  day alone, OWNER_DECISIONS 314, 317); "we try to list the cheapest items first. so we store the most expensive
-    #  ones". Last, what was bought to sell to an NPC, only in the slots nothing else needs (and only if it nets more here
+    #  day alone, OWNER_DECISIONS 314, 317); 2026-12-24: "we should list most expensive first rather than cheapest" (326;
+    #  the cheapest first until then). Last, what was bought to sell to an NPC, only in the slots nothing else needs (and only if it nets more here
     #  than there, above), and sold to the NPC when it gets none (owner, 2026-11-29: "you would never list it if you can
     #  list anything else"). The orders before: git.)
     npc_ = [e for e in cands if e["npc"]]
@@ -1374,7 +1374,7 @@ def plan(inventory, feed, buys, listed=(), spares=None):
     left = slots - len(chosen)
     chosen += npc_[:left]
     for e in rest[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} slots (by kind: equipment and stars, Use, Etc, NX; the cheapest first)")
+        notes.append(f"{e['name']}: not in the {SLOTS} slots (by kind: equipment and stars, Use, Etc, NX; the dearest first)")
     for e in npc_[left:]:
         notes.append(f"{e['name']}: not listed (bought to sell to an NPC: only in slots nothing else needs): sold to the NPC")
     if spares is not None:   # (the next for a slot left free: the same order the slots were filled in)
@@ -1421,9 +1421,10 @@ def top_up(todo, spares, free, dropped_ids=(), no_nx=False):
 
 def list_order(e):
     """A listing's place for the store's slots (plan): equipment, stars and bullets (0), the Use tab's other items, the
-    scrolls and the rest (1), the Etc and Set-up items (2), the NX (3); within each the cheapest by the unit's fair first
-    (owner, 2026-12-09: "we try to list the cheapest items first. so we store the most expensive ones"; storage_policy
-    stores the dearest), then the most mesos back. Owner, 2026-12-23 night: "let's do equip and stars then scrolls and etc
+    scrolls and the rest (1), the Etc and Set-up items (2), the NX (3); within each the dearest by the unit's fair first
+    (owner, 2026-12-24: "we should list most expensive first rather than cheapest. This applies to all items catogories.
+    Still in the category order. And nx you list duplicates first"; OWNER_DECISIONS 326; the cheapest first from 2026-12-09
+    to then; storage_policy stores the cheapest), then the most mesos back. Owner, 2026-12-23 night: "let's do equip and stars then scrolls and etc
     and then nx" (OWNER_DECISIONS 317), the order of 2026-12-11: "equips + stars then scrolls and all other use tabs stuff
     then etc then nx" (the NX first on 2026-12-23 alone, 314). In the Use tab the summoning sacks first
     (trade_items.is_sack; owner, 2026-12-11: "i want to have the logic the sacks like stumpy or whatever sacks go above
@@ -1431,11 +1432,10 @@ def list_order(e):
     use = e.get("tab") == "use" or e["item_id"] // 1_000_000 == 2
     kind = 0 if is_gear(e) else 3 if e["kind"] == "NX" else 1 if use else 2
     sack = kind == 1 and trade_items.is_sack(e["item_id"])
-    # (NX: the piece we hold the most copies of first, then the cheapest; owner, 2026-12-17: "you should do most quantity.
-    #  like if there is 4 of one and only 3 of 2 and only 1 spot you list the 4 one of them first. then if all things tied
-    #  you think of cheapest to most expensive"; OWNER_DECISIONS 288)
+    # (NX: the piece we hold the most copies of first, then the dearest; owner, 2026-12-17: "you should do most quantity.
+    #  like if there is 4 of one and only 3 of 2 and only 1 spot you list the 4 one of them first"; OWNER_DECISIONS 288, 326)
     most = -e.get("held", 1) if kind == 3 else 0
-    return kind, not sack, most, e.get("fair") is None, e.get("fair") or 0, -e["proceeds"], -e["profit"]
+    return kind, not sack, most, e.get("fair") is None, -(e.get("fair") or 0), -e["proceeds"], -e["profit"]
 
 
 def is_gear(e):
