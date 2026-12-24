@@ -1067,6 +1067,10 @@ def play(log):
         _front(wins[0])
         img, l, t = _grab(wins)
         ws = _words(img)
+        if _code_words(ws):
+            _code_page(log)
+            end = max(end, time.time() + LAUNCHER_WAIT_S)
+            continue
         _nudge_if_blank(wins[0], ws, img)
         _launcher_error(ws, img)
         close = _whats_new_close(ws)
@@ -1097,6 +1101,7 @@ def play(log):
                 continue
             _shot(img, "play")
             log("  account fix: PLAY" + (" (once it stopped moving)" if play_moved else ""))
+            code_reset()
             _click(*at)
             break
         if step and step[0] == "wait":   # (a download or a patch: as long as it moves, INSTALL_MAX_S at least)
@@ -1293,6 +1298,78 @@ LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this
 RETURN_LOST_S = 75
 LAUNCHER_SIGNED_IN = ("buynx", "activategame", "whatsnew")   # (its games page's top bar and foot, its What's New popup)
 LAUNCHER_WAITING = ("loginonyourbrowser", "cancel")          # (its page while the browser signs in)
+# Nexon's "Verify Your Account" page: a code sent to the account's email, which only the owner can read. Counted in a row
+# (logs/nexon_code.json, kept across the runner's restarts); the CODE_STOP-th in a row stops every retry and waits for
+# the owner, shown blue on the PCs tab (central_server.CODE_WAIT). Owner, 2026-12-24: "add a section which is blue on PC
+# tab when I get that verification code for sign in sent to Gmail as a different popup and when you see that say 3 times
+# in a row you just stop and show that" (work-1 :7, 12-23: 65 restarts in 16 h, each one a new code mailed).
+LAUNCHER_CODE = ("verifyyouraccount", "verificationcodehasbeensent")
+CODE_STOP = 3
+CODE_SAY_S = 600   # the wait's line again this often (linux/keep_runner.sh's waits_on_purpose reads its last 40 lines)
+
+
+def _code_words(ws):
+    """A launcher picture's words (_words) are Nexon's emailed-code page."""
+    joined = _letters(" ".join(w for w, _, _ in ws))
+    return any(k in joined for k in LAUNCHER_CODE)
+
+
+def _code_file():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "nexon_code.json")
+
+
+def _code_count(account):
+    try:
+        d = json.load(open(_code_file()))
+        return int(d.get("n", 0)) if d.get("account") == account else 0
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def code_reset():
+    """The game reached (PLAY pressed, or the game open): the codes in a row start again from none."""
+    try:
+        os.remove(_code_file())
+    except OSError:
+        pass
+
+
+def _code_page(log):
+    """Nexon's emailed-code page seen: counted; under CODE_STOP in a row, Stuck (the usual fix, started again); the
+    CODE_STOP-th, nothing pressed and no restart: waited for the owner to enter the code (until the page goes)."""
+    import alerts
+    account = _account() or "this display's account"
+    n = _code_count(account) + 1
+    try:
+        os.makedirs(os.path.dirname(_code_file()), exist_ok=True)
+        json.dump({"account": account, "n": n, "at": time.strftime("%Y-%m-%d %H:%M:%S")}, open(_code_file(), "w"))
+    except OSError:
+        pass
+    disp = os.environ.get("DISPLAY", "")
+    if n < CODE_STOP:
+        log(f"  account fix: Nexon emailed a sign-in code to {account} ({n} of {CODE_STOP} in a row before it stops)")
+        raise Stuck(f"Nexon asks for the code it emailed ({n} in a row)")
+    msg = (f"Nexon emailed a sign-in code to {account}, {n} times in a row: stopped, nothing pressed; enter the code on "
+           f"the game's display {disp} (Verify Your Account)")
+    alerts.record("nexon_code", msg)
+    log(f"ALERT nexon_code: {msg}; waiting for the owner")
+    said = time.time()
+    while True:
+        time.sleep(5)   # (a look every 5 s: each one reads the launcher's words)
+        if gio.find_window(GAME_TITLE) or _launcher_shows_play():
+            log("  account fix: Nexon's code entered: going on")
+            return
+        wins = _launcher_windows()
+        if wins:
+            try:
+                if not _code_words(_words(_grab(wins)[0])):
+                    log("  account fix: Nexon's code page gone: going on")
+                    return
+            except Exception:   # noqa: BLE001  (a window gone meanwhile: the next look)
+                pass
+        if time.time() - said >= CODE_SAY_S:
+            log(f"  account fix: Nexon's code still asked ({n} in a row); waiting for the owner")
+            said = time.time()
 
 
 def _launcher_signed_in_words(ws):
@@ -1307,7 +1384,7 @@ def _launcher_signed_in():
 
 
 def _launcher_page():
-    """What the launcher shows while the browser hands back: "signed in" (its games page or What's New: the hand-back
+    """What the launcher shows while the browser hands back: "code" (Nexon's emailed-code page, _code_page), "signed in" (its games page or What's New: the hand-back
     taken, PLAY to come), "waiting" (its "Please log in on your browser" page, with CANCEL), else "lost" (blank, white
     or empty: nothing to wait for or click). Each of its windows read by itself, as _launcher_shows_play."""
     texts = []
@@ -1317,6 +1394,8 @@ def _launcher_page():
         except Exception:   # noqa: BLE001  (gone meanwhile: the next look)
             continue
         texts.append(_letters(" ".join(x for x, _, _ in _words(img))))
+    if any(k in t for t in texts for k in LAUNCHER_CODE):
+        return "code"
     if any(k in t for t in texts for k in LAUNCHER_SIGNED_IN):
         return "signed in"
     if any(k in t for t in texts for k in LAUNCHER_WAITING):
@@ -1492,6 +1571,9 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
             returning_since, idle_since = returning_since or time.time(), None
             handed_at = handed_at or returning_since
             page = _launcher_page()
+            if page == "code":
+                _code_page(log)
+                continue
             if page == "signed in":   # (PLAY under What's New, or still loading: play takes it from here)
                 log(f"  account fix: signed in {where} (the launcher shows its games, PLAY to come{took()})")
                 return
@@ -1519,6 +1601,9 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
             returning_since = None
             if _signin_page_open():
                 idle_since = None   # (Google's or Nexon's page: the owner may be signing in there)
+            elif _launcher_page() == "code":
+                _code_page(log)
+                continue
             elif _launcher_page() == "signed in":
                 # (its games page with DOWNLOAD, not PLAY: a display built from nothing, the game never installed;
                 #  play() downloads it. mini-3 :8, 2026-12-13 00:37: signed in, then this waited for PLAY, stalled

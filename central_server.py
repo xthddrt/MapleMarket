@@ -3790,14 +3790,20 @@ SIGNIN_WAIT = ("ALERT google_verify", "; waiting for the owner", "only the owner
 #                                            first and mostly signs in alone a minute later; only when it handed over)
 SIGNIN_DONE = ("Room %", "%back in the game%", "%account fix: signed in%", "Started 20%", "%account fix: PLAY%",
                "%account fix: done%")
+# Nexon's emailed sign-in code asked CODE_STOP (3) times in a row: the runner stops trying and waits (account_recover_mac
+# _code_page). Shown as "code", ahead of "signin", blue (owner, 2026-12-24: "add a section which is blue on PC tab when I get
+# that verification code for sign in sent to Gmail as a different popup and when you see that say 3 times in a row you just
+# stop and show that"). Over once it's back in the game (SIGNIN_DONE).
+CODE_WAIT = ("ALERT nexon_code",)
 PCS_SIGNIN_S = 3 * 3600   # an owner wait older than this isn't shown as one (the runner's own wait gives up after 2 h)
 
 
-def pc_signin_wait(db, machine, since_id):
-    """(when, its line masked) of this PC's owner wait still open (pc_log from since_id on), or None."""
+def pc_signin_wait(db, machine, since_id, waits=SIGNIN_WAIT):
+    """(when, its line masked) of this PC's owner wait still open (pc_log from since_id on), or None. waits: CODE_WAIT for
+    Nexon's emailed code."""
     row = db.execute("SELECT id, at, line FROM pc_log WHERE machine = ? AND id >= ? AND ("
-                     + " OR ".join("line LIKE ?" for _ in SIGNIN_WAIT) + ") ORDER BY id DESC LIMIT 1",
-                     (machine, since_id, *[f"%{w}%" for w in SIGNIN_WAIT])).fetchone()
+                     + " OR ".join("line LIKE ?" for _ in waits) + ") ORDER BY id DESC LIMIT 1",
+                     (machine, since_id, *[f"%{w}%" for w in waits])).fetchone()
     if row is None:
         return None
     done = db.execute("SELECT 1 FROM pc_log WHERE machine = ? AND id > ? AND ("
@@ -4101,6 +4107,8 @@ def _pcs_make():
         for machine, p in pcs.items():
             w = pc_signin_wait(db, machine, waits_from)
             p["signin_at"], p["signin_line"] = w if w else (None, None)
+            c = pc_signin_wait(db, machine, waits_from, CODE_WAIT)
+            p["code_at"], p["code_line"] = c if c else (None, None)
             m = None if _resting(p, now) else pc_maintenance(db, machine, waits_from)   # (a resting one isn't trying)
             p["maint_at"], p["maint_next"] = m if m and _secs(_utc(m[0]), now.strftime(_TS)) < PCS_MAINT_S else (None, None)
         spans = pc_dot_spans(odb)
@@ -4111,9 +4119,9 @@ def _pcs_make():
     for p in pcs.values():
         p["uptime"] = spans.get(p["machine"], [])
         p["follows"] = time.time() - SHIFT_ASKED.get(p["machine"], 0) < SHIFT_ASKED_S
-        p["status"] = ("signin" if p["signin_at"] else "maint" if p["maint_at"] else p["state"] if p.get("trader")
+        p["status"] = ("code" if p["code_at"] else "signin" if p["signin_at"] else "maint" if p["maint_at"] else p["state"] if p.get("trader")
                        else "scraping" if p["room_at"] and _secs(p["room_at"], now.strftime(_TS)) < PCS_SCRAPING_S else "off")
-    order = {"signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
+    order = {"code": 0, "signin": 0, "order": 1, "setup": 1, "store": 1, "store_idle": 1, "fm": 1, "fm_idle": 1, "down": 1,
              "maint": 2, "scraping": 2, "off": 3}   # (sign-ins, then the buyers/sellers, a closed one too: they stay together)
     turn = trade_turn(now)
     view = {"now": now.strftime(_TS), "scraping_s": PCS_SCRAPING_S, "idle_s": PCS_IDLE_S, "live_s": TRADER_LIVE_S,

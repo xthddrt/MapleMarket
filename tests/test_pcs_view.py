@@ -247,6 +247,16 @@ checks.append(("Google's address page left to the owner: waits", cs.pc_signin_wa
 checks.append(("only rooms: no wait", cs.pc_signin_wait(sdb, "d", 0), None))
 checks.append(("a wait, then a new run of the runner: no wait", cs.pc_signin_wait(sdb, "e", 0), None))
 checks.append(("a wait older than the window (since_id past it): no wait", cs.pc_signin_wait(sdb, "a", 10 ** 6), None))
+# Nexon's emailed code, 3 in a row: the runner stops and waits, "code" (blue) on the tab (owner, 2026-12-24)
+CODE3 = ("ALERT nexon_code: Nexon emailed a sign-in code to k@gmail.com, 3 times in a row: stopped, nothing pressed; enter the "
+         "code on the game's display :7 (Verify Your Account); waiting for the owner")
+slog("k", "  account fix: Nexon emailed a sign-in code to k@gmail.com (2 of 3 in a row before it stops)", CODE3)
+slog("k2", CODE3, "  account fix: Nexon's code entered: going on", "  account fix: PLAY")
+slog("k3", "  account fix: Nexon emailed a sign-in code to k@gmail.com (1 of 3 in a row before it stops)")
+w = cs.pc_signin_wait(sdb, "k", 0, cs.CODE_WAIT)
+checks.append(("Nexon's code the 3rd time in a row: a code wait, the account masked; the 1st alone: none; entered and PLAY: none",
+               (w is not None, w and "@gmail" not in w[1], cs.pc_signin_wait(sdb, "k3", 0, cs.CODE_WAIT),
+                cs.pc_signin_wait(sdb, "k2", 0, cs.CODE_WAIT)), (True, True, None, None)))
 
 # the game's maintenance (central_server.pc_maintenance; owner, 2026-12-17: "on the pc website it will tell you that it is
 # undermaintenance for the information line"): from the runner's own lines, gone once it's back in the game

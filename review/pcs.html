@@ -8,7 +8,7 @@
   /* the look of deviation.html */
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
-    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --sign: #4ea1ff; --down: #6f6f69; --on-ink: #121212; color-scheme: dark;
+    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --sign: #4ea1ff; --code: #2f6bff; --down: #6f6f69; --on-ink: #121212; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -39,6 +39,7 @@
   /* a buyer/seller (owner, 2026-12-07): amber, up but no move for 5 min; grey, closed (its beats stopped) */
   .store_idle .dot, .fm_idle .dot, .maint .dot { background: var(--warn); } tr.maint td.line { color: var(--ink); } .down .dot { background: var(--down); }
   .signin .dot { background: var(--sign); } td.signin { color: var(--sign); font-weight: 600; } tr.signin td.line { color: var(--ink); }
+  .code .dot { background: var(--code); } td.code { color: var(--code); font-weight: 600; } tr.code td.line { color: var(--ink); }
   tr.off td { opacity: .7; } tr.down td { opacity: .55; }
   tr.grp td { text-align: left; background: var(--bg); color: var(--muted); font-weight: 600; font-size: 12px; }
   .grp b { color: var(--ok); }
@@ -131,13 +132,16 @@ function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from th
 //  5min like in shop so i know the different status")
 const STATE = {scraping: "scraping", off: "not scraping", store: "in its store", order: "on the way to an order",
                fm: "waiting in the FM", signin: "needs your sign-in", setup: "setting up its store",
-               store_idle: "in its store", fm_idle: "waiting in the FM", down: "off", maint: "under maintenance"};
+               store_idle: "in its store", fm_idle: "waiting in the FM", down: "off", maint: "under maintenance",
+               code: "needs Nexon's emailed code"};
 // (owner, 2026-12-17: "on the pc website it will tell you that it is undermaintenance for the information line")
 // (it tries again at :10 and :40: "so it logs attempt again at 7:40 next, then 8:10 next")
 const maintText = p => `<b>The game is under maintenance</b> (seen ${ago(p.maint_at)} ago): ` +
   (p.maint_next && Date.parse(p.maint_next) > Date.parse(data.now) + Date.now() - fetchedAt ? `tries to sign in again at <b>${clock(p.maint_next)}</b>` : "trying to sign in now");
 // the row's information line: a sign-in or the maintenance, and a buyer/seller's hours
-const infoText = p => p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}`
+// (owner, 2026-12-24: Nexon's emailed sign-in code, 3 in a row: the runner stops and waits, shown blue)
+const infoText = p => p.status === "code" ? `<b>Enter Nexon's emailed code on its display</b> (waiting ${ago(p.code_at)}): ${esc(p.code_line)}`
+  : p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}`
   : [p.status === "maint" ? maintText(p) : "", hoursText(p)].filter(Boolean).join(" · ");
 const clock = ts => new Date(Date.parse(ts)).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
 function shiftText(p) {   // a buyer/seller's shift (owner, 2026-12-13): when it logs out, or is back
@@ -206,7 +210,7 @@ function groups() {
 // (phones: a PC's line and its details; a buyer/seller by its account's name. Its state short, "resting" in its hours off)
 const SHORT = {scraping: "scraping", off: "not scraping", store: "in its store", order: "to an order", fm: "in the FM",
                signin: "sign in!", setup: "setting up", store_idle: "in store, idle", fm_idle: "in FM, idle", down: "off",
-               maint: "maintenance"};
+               maint: "maintenance", code: "Nexon code!"};
 const openPcs = new Set(), PHONE = matchMedia("(max-width: 700px)");
 function since(ts) {   // ("12s", "4m", "2.1h", "3d" ago)
   if (!ts) return "—";
@@ -260,6 +264,7 @@ function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length, traders = data.pcs.filter(p => p.trader).length, tradersUp = data.pcs.filter(p => p.trader && !["down", "maint"].includes(p.status)).length, R = data.rooms;
   document.getElementById("sum").innerHTML =
+    (n("code") ? `<span><b style="color:var(--code)">${n("code")}</b> need${n("code") === 1 ? "s" : ""} Nexon's emailed code</span>` : "") +
     (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("scraping")}</b> scraping</span><span><b style="color:var(--bad)">${n("off")}</b> not scraping</span>` +
     (n("maint") ? `<span><b style="color:var(--warn)">${n("maint")}</b> under maintenance</span>` : "") +
@@ -277,6 +282,7 @@ function render() {
   blockedList();
   document.getElementById("note").textContent = `Scraping: a room read in the last ${data.scraping_s / 60} min. ` +
     `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page) until it's back in the game. ` +
+    `Needs Nexon's code (blue): Nexon emailed a sign-in code 3 times in a row; the PC stopped trying and waits for you to enter it on its display. ` +
     `Under maintenance: the game told the PC so; gone once it's back in the game. ` +
     `A buyer/seller: green while it moves (an order's trip, setting up its store, or a move in the last ${data.idle_s / 60} min), ` +
     `amber when it has sat in its store or the FM longer, grey once it's closed (no word from it for ${data.live_s} s).`;

@@ -109,7 +109,7 @@ SLOW_GAP_MIN=10
 waits_on_purpose() {   # $1: the crawl log; its last lines say the runner waits for something a restart can't hurry
   # (new-to-fm: a new account's character being made and walked to the FM by the runner, or its stop waiting for a
   #  look: new_account.py; owner, 2026-12-12: "so i can just say run scraper and it gets it done end to end")
-  tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|stopped for the owner|=== buy order trip|=== the buyer waits|the launcher is downloading the game|new-to-fm: '
+  tail -n 40 "$1" 2>/dev/null | grep -q -E 'down for maintenance|under maintenance|; waiting for the owner|ALERT google_verify|ALERT nexon_code|stopped for the owner|=== buy order trip|=== the buyer waits|the launcher is downloading the game|new-to-fm: '
 }
 fix_failed() {   # $1: the crawl log; after its last room read ("Done: ..."), the runner's own fix failed ("ALERT
   #              account_fix_stuck", not a stop for the owner) or SKIPS_IN_A_ROW rooms were skipped (not for the
