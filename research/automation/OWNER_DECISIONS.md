@@ -3611,3 +3611,10 @@ this file behind the live code); each cites the commit that carries the owner's 
      central_server.HOT_PROFIT: a room's open orders together (or one alone) expected to make it: every account that can take
      it goes at once. Under it the buyer goes alone, the seller only for what the buyer can't take, as before. The chance
      and the cut (pricing.CHANCE_BAR, CUT_FAIR) stay at 250k. The server alone. tests/test_traders.py.
+
+323. **The ring, the scepter and GFA 60% bought at 0.925 x the smoothed blend (2026-12-24, HOME-2-NA).** Owner: "Ok let's reduce
+     the buy factor from .95 to .925 for GFA, ink and scepter. Push and deploy". pricing.HOLD_BID and HOLD_BIDS: the Ink-and-Wash
+     ring 1112223, the Soft Chocolate Fondue Scepter 1702048 and GFA 60% 2040801, 0.95 until now (309, 316). The Work Gloves
+     copy 1082000 stays 0.97 (298). The green line stays the formula's (307), the held bid beside it follows. Where: the
+     server's order check and pages at the deploy; a scraper's orders and a trader's own check in the shop at its next
+     start onto this code. tests/test_hold_list_buy.py, pricing self-check.
