@@ -3600,3 +3600,8 @@ this file behind the live code); each cites the commit that carries the owner's 
        short. An order the buyer can't afford waits for one that can: a seller only one doesn't take it.
      - Alone, or the buyer: never. The Buyers tab says "seller only (full shop, ...)". The server alone: no change in the
        runners. tests/test_traders.py.
+
+321. **No seller only again (2026-12-24, HOME-2-NA).** Owner, minutes after its deploy: "lets just stop one second ... lets revert
+     this seller only each relist". 320 is taken back whole: as 304 has it, from a login on the one staying is a seller that
+     takes the orders the buyer can't and races for the 250k+ rooms. It was live 08:22 to this deploy. The two columns it
+     added to the server's traders table (full_shop, assess_at) stay there, read by nothing.
