@@ -1,6 +1,6 @@
 """Two or more buyer/seller accounts (traders.py, central_server.py /api/traders*; owner, 2026-12-05, "lets do this"): one
 buyer chosen by the server, the rest sellers; a room goes whole to the buyer if it can take it, else the seller with the
-most room; a room with a 250k+ order to every account that can take it; an account that can't take an order after all
+most room; a room with a 500k+ order to every account that can take it; an account that can't take an order after all
 isn't offered it again; the buyer swapped when it's full (25 in a tab) or can't afford what a seller can. The server's
 routing, pending counts and claims, and the runner side (its beat, role, store rule, whole-order split, release)
 against a server on 127.0.0.1. Temp folder, no game. Prints each check and ends with "FAILURES: n"."""
@@ -166,17 +166,17 @@ checks.append(("a room with a scroll and an equipment order: not whole (no Use s
                (pending(B), claim(B)), (1, [d7])))
 orders_off()
 
-# rule 2: a room with a 250k+ order goes to every account that can take it
+# rule 2: a room with a 500k+ order goes to every account that can take it
 beat(B, 57_000_000, fullest=10)
 beat(I, 2_000_000, fullest=20)
-e1, e2 = order(300_000, room=8, profit=250_000), order(100_000, room=8)
-checks.append(("a room with a 250k-profit order: both accounts', at once", (pending(I), pending(B)), (2, 2)))
+e1, e2 = order(300_000, room=8, profit=500_000), order(100_000, room=8)
+checks.append(("a room with a 500k-profit order: both accounts', at once", (pending(I), pending(B)), (2, 2)))
 checks.append(("... both claim it (a race); no swap for it", (claim(I), claim(B), buyer()), ([e1, e2], [e1, e2], I)))
 orders_off()
 e3 = order(300_000, room=9, profit=199_000)
 checks.append(("a 199k-profit order: the buyer's alone", (pending(I), pending(B)), (1, 0)))
 orders_off()
-e4 = order(3_000_000, room=9, profit=400_000)
+e4 = order(3_000_000, room=9, profit=600_000)
 checks.append(("a hot order only one can afford: its alone", (pending(I), pending(B)), (0, 1)))
 orders_off()
 
@@ -184,7 +184,7 @@ orders_off()
 # first's, the racer noted and not offered it again; the racer's buy credited, the claimer's later miss doesn't replace it
 row_of = lambda i: (lambda r: (r[0], r[1], json.loads(r[2] or "[]"), r[3]))(  # noqa: E731
     db.execute("SELECT status, claimed_by, raced_by, result FROM buy_orders WHERE id = ?", (i,)).fetchone())
-r1, r2 = order(70_000, room=11), order(480_000, room=11, profit=279_000)
+r1, r2 = order(70_000, room=11), order(480_000, room=11, profit=529_000)
 checks.append(("a hot room claimed by the buyer: the other's to race at once, not the claimer's own poll",
                (claim(I), pending(B), pending(I)), ([r1, r2], 2, 0)))
 checks.append(("... the racer claims the whole room; still the buyer's claim, the racer noted; not again for it",
@@ -194,19 +194,19 @@ cs.order_results({"results": [{"id": r2, "result": "not seen: the shop or the of
 checks.append(("... the racer bought it: credited to it, the claimer's later 'not seen' doesn't replace it",
                (row_of(r2)[0], row_of(r2)[1], row_of(r2)[3]), ("done", MB, "bought 1 at 480000")))
 orders_off()
-r3 = order(300_000, room=12, profit=250_000)
+r3 = order(300_000, room=12, profit=500_000)
 claim(I)
 r4 = order(20_000, room=13)
 db.execute("UPDATE buy_orders SET for_account = ? WHERE id = ?", (B, r4))
 db.commit()
 checks.append(("a hot room raced before the racer's own lower order, then its own", (claim(B), claim(B)), ([r3], [r4])))
 orders_off()
-r5 = order(400_000, room=14, profit=250_000)
+r5 = order(400_000, room=14, profit=500_000)
 claim(I)
 cs.order_results({"results": [{"id": r5, "result": "bought 1 at 400000"}], "machine": MI})
 checks.append(("a hot claim done: nothing to race", (pending(B), claim(B)), (0, [])))
 orders_off()
-r6 = order(400_000, room=15, profit=250_000)
+r6 = order(400_000, room=15, profit=500_000)
 claim(I)
 db.execute("UPDATE buy_orders SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-400 seconds') WHERE id = ?", (r6,))
 db.commit()
@@ -489,13 +489,13 @@ orders_off()
 # (owner, 2026-12-10: "Room total too"): a room whose orders together make HOT_PROFIT is raced, none of them alone does;
 # under it together: by turns
 for s in (1, 2, 3):
-    order(100_000, room=19, profit=100_000, slot=s, seller=f"h{s}")
-checks.append(("... a room of 3 x 100,000 (300,000 together): both go for it",
+    order(100_000, room=19, profit=170_000, slot=s, seller=f"h{s}")
+checks.append(("... a room of 3 x 170,000 (510,000 together): both go for it",
                (pending(I), pending(B)), (3, 3)))
 orders_off()
 for s in (1, 2):
-    order(100_000, room=20, profit=100_000, slot=s, seller=f"h{s}")
-checks.append(("... a room of 2 x 100,000 (200,000 together): one goes, by turns",
+    order(100_000, room=20, profit=170_000, slot=s, seller=f"h{s}")
+checks.append(("... a room of 2 x 170,000 (340,000 together, a race at the 250,000 before 2026-12-24): one goes, by turns",
                sorted((pending(I), pending(B))), [0, 2]))
 orders_off()
 cs.TAKE_TURNS = False

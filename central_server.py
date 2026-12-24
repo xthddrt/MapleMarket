@@ -1572,8 +1572,10 @@ TAB_SLOTS = 30     # an inventory tab's slots (Equip, Use, Etc): an account with
 #                    (owner, 2026-12-05: "only if its the orders for that tab. they should still be able to take orders
 #                    for other tabs")
 TAB_OF_KIND = {"equipment": "equip", "stat scroll": "use", "stars": "use", "etc": "etc"}   # (_group_of's kinds; NX: Deco)
-HOT_PROFIT = 250_000   # a room whose orders together are expected to make this much or more goes to every account that
-#                        can take it (owner, 2026-12-07: "raise the race threshold to 250k"; was 200k; the room's orders
+HOT_PROFIT = 500_000   # a room whose orders together are expected to make this much or more goes to every account that
+#                        can take it: a seller closes its store for it (owner, 2026-12-24: "increase the 250k to 500k which
+#                        is the trigger for the seller buyer account to close shop and go for the order"; OWNER_DECISIONS
+#                        322; 250k since 2026-12-07: "raise the race threshold to 250k"; was 200k; the room's orders
 #                        together since 2026-12-10, owner: "Room total too", one order before)
 SHORT_GAP_S = 30 * 60  # the short-stock swap (_swap_if_short) waits this long after the last swap of any kind: a store
 #                        closed and opened again costs minutes, and the mesos swap mustn't be undone on the next beat

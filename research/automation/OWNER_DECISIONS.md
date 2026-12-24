@@ -3605,3 +3605,9 @@ this file behind the live code); each cites the commit that carries the owner's 
      this seller only each relist". 320 is taken back whole: as 304 has it, from a login on the one staying is a seller that
      takes the orders the buyer can't and races for the 250k+ rooms. It was live 08:22 to this deploy. The two columns it
      added to the server's traders table (full_shop, assess_at) stay there, read by nothing.
+
+322. **A seller leaves its store for a room worth 500k or more, not 250k (2026-12-24, HOME-2-NA).** Owner: "lets just simply
+     increase the 250k to 500k which is the trigger for the seller buyer account to close shop and go for the order".
+     central_server.HOT_PROFIT: a room's open orders together (or one alone) expected to make it: every account that can take
+     it goes at once. Under it the buyer goes alone, the seller only for what the buyer can't take, as before. The chance
+     and the cut (pricing.CHANCE_BAR, CUT_FAIR) stay at 250k. The server alone. tests/test_traders.py.
