@@ -3666,3 +3666,22 @@ this file behind the live code); each cites the commit that carries the owner's 
      - tools/trader_schedule.py solo | overlap (nothing: which is on), only on the owner's word: POST /api/shift/trade, kept on the
        server (central_server.TRADE_SCHEDULE_FILE), at once, no deploy, no restart. The logins are the same in both. The PCs
        tab's heading names the schedule. No button there: the page is open to anyone. tests/test_traders.py, test_pcs_view.py.
+
+328. **Giveaways out of the fair's sales median, for the list price only (2026-12-24, HOME-2-NA).** Owner, of a Black Napoleon sold at
+     1,439,999 while other shops asked 2.3M to 2.7M (two sales of 418,888 and 650,000 that morning, both sold before a scraper
+     read their shops, had pulled its fair from 2.47M): "I feel like sales that are under our bid line maybe shouldn't count as
+     sales in sales median"; after the backtests: "Let's do that. Push and merge and deploy. We use the 80% and chance line and
+     anything below that we don't include in sales median". It takes back his "leave it as is" of 2026-12-16.
+     - pricing.cheap_line: 0.80 (CHEAP_SALE) x the lower of the two medians x the chance it sells, every sale in, as it stood at the
+       refresh before the sale. No minimum profit and no hour's low offer in it, so not always the green line. A sale at or under
+       it is marked for good (sales_fair.add_sale), left out of the sales median and N of the blend: the fair shown, what our
+       stores list at. Every kind; held items by the same line ("I don't want held items treated any differently").
+     - What we buy by keeps every sale: the lower median, the chance, the bid, the green line. Only the held items' bids (0.90 and
+       0.97 x the fair) follow the fair.
+     - Backtest, 2026-11-10 to 12-23, 934,501 sales: next-sale miss 7.20% as before, equipment 14.13 -> 14.03; a unit of equipment
+       listed after such a sale brings 4.2% more; on the higher bid it would have lost (233 more buys, -7.5M and 17M unsold), so
+       the bid is left. Longer half-lives all missed more. ~/mm-review-7d/belowbid2, halflife, simpleline.
+     - Once, at the first refresh: the sales kept marked by the group's own numbers before each (mark_cheap), the fairs that moves
+       started at their blend. The green and blue lines go on from there (no backfill).
+     Where: the server's refresh and pages at the deploy, equipment's list price in each trader at its next start (until then at
+     its old blend; the bids are the same either way). tests/test_cheap_sales.py.

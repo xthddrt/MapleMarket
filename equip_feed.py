@@ -133,7 +133,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold, each
     at its latest listing; "s0": its sales before those of "s", for the sales median alone (a group whose N asks for
     more than the last 20); "ns", "nt": its sales N and that N's time; "q", "nq", "nqt": its quote median, N and time;
-    "cl": its credible low; "bl", "bl0": its smoothed blend and the blend it was smoothed from (fair_formula.smooth);
+    "cl": its credible low; a 5th field in a sale's row, 1: a giveaway (pricing.CHEAP_SALE), and "nl", "nlt" the N without them:
+    out of the blend's sales side ("l_med", "l_n"), in everything we buy by; "bl", "bl0": its smoothed blend and the blend it was smoothed from (fair_formula.smooth);
     "sh": its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
     (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: BUY_MIN to buy (decide; 1 since OWNER_DECISIONS
     302, 3 before); 1 for a copy we hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you
@@ -168,6 +169,21 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     #                                                  server's kept; the Variants tab shows them, owner 2026-12-12)
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
     lq = math.log10(q) if q else None
+    # THE fair's own sales side (pricing.CHEAP_SALE, OWNER_DECISIONS 328): the same without the giveaways, the rows with a 5th
+    # field (sales_fair.table_sales), and the group's N without them ("nl", "nlt")
+    dear = lambda r: not (len(r) > 4 and r[4])   # noqa: E731
+    l_med, nl, l_used = s_med, ns, s_used
+    if not all(map(dear, group["s"])) or not all(map(dear, group.get("s0", ()))):
+        some = [(r[0], r[3] if len(r) > 3 else None) for r in group["s"] if dear(r) and other(r[1], r[2])]
+        lps = ([math.log10(r[0]) for r in group.get("s0", ()) if dear(r) and other(r[1], r[2])] + [math.log10(p) for p, _ in some])[-F.keep(F.SALES):]
+        if lps:
+            nl = (value(some, now) or (None, 0.0))[1]
+            if group.get("nl") is not None:
+                rest = value([(r[0], r[3] if len(r) > 3 else None) for r in group["s"] if dear(r)], now)
+                nl += max(0.0, F.n_at(group["nl"], group["nlt"], now) - (rest[1] if rest else 0.0))
+            l_t = group.get("nlt") or max((t for _, t in some if t), default=None)
+            l_med = F.wmedian(lps, group.get("sh") or F.half_n(nl if l_t is None else nl * 2 ** (max(0.0, now - l_t) / F.HALF_MS), F.SALES))
+            l_used = len(lps)
     fair_formula = round(10 ** P.fair(K, s_med, ns, lq, nq), 6)       # step 1 (round: 10 ** log10(4999) is not
     # 4999 to the last bit, and a copy offered exactly at the fair is not an offer over it)
     asks = [p for p, s, c in group["a"] if other(s, c) and math.log10(p) <= s_med + math.log10(ASK_MAX)]
@@ -184,7 +200,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     # the two take turns for ever: 4 of 27,699 groups on 12-14; the lower stands).
     line0 = P.bargain(K, fair_formula, chance)
     cl = float(group["cl"]) if group.get("cl") else None
-    blend = round(10 ** P.blend(K, s_med, ns, lq, nq), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
+    blend = round(max(10 ** P.blend(K, l_med, nl, lq, nq), fair_formula), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
     if group.get("bl") and group.get("bl0"):   # (the server's smoothing, OWNER_DECISIONS 290; never under the lower, as before)
         blend = round(max(blend * group["bl"] / group["bl0"], fair_formula), 6)
     line = sell = None
@@ -201,8 +217,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
             "stood": min(stood) if stood else None,
             "fair_formula": fair_formula, "cl": cl, "line0": line0, "line": line, "bid": P.bid(K, sell, chance, fair=fair_formula),
             "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": P.bid_on(sell, fair_formula) * chance,
-            "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
-            "s_half": s_half, "s_used": s_used}
+            "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(nl, nq) if q else 1.0,
+            "s_half": s_half, "s_used": s_used, "l_med": 10 ** l_med, "l_n": nl, "l_used": l_used}
 
 
 def price_held(item_groups, key, seller, serial, now_ms=None, ours=()):

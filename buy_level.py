@@ -135,7 +135,8 @@ class Group:
     half = None   # (a one-off group's fair_formula.SALES_HALF_FIXED: Copy sets it)
 
     def __init__(self):
-        self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot]
+        self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot, a giveaway]
+        self.kind, self.ln = None, None   # (pricing's kind; the giveaways' line as of the last look: pricing.cheap_line, OWNER_DECISIONS 328)
         self.q, self.nq, self.nqt = [], 0.0, None    # [t, listing id, log price]
         self._s = self._q = None
         self.n = self.v = 0   # (v: another number after every change)
@@ -152,6 +153,30 @@ class Group:
             self.q = [r[:3] for r in self.q]
             self._s = self._q = None
 
+    def ready(self, kind):
+        """Its kind; a line saved before the giveaways were told apart: its kept sales marked now (pricing.cheap_marks), as the
+        refresh marked its own (sales_fair.mark_cheap)."""
+        self.kind = kind
+        self.__dict__.setdefault("ln", None)
+        if self.s and len(self.s[-1]) < 7:
+            marks = P.cheap_marks(kind, [(r[4], r[0]) for r in self.s], [(r[0], r[2]) for r in self.q], self.half)
+            self.s = [r[:6] + [m] for r, m in zip(self.s, marks)]
+
+    def line(self):
+        """The giveaways' line of now (log; -inf: none)."""
+        ln = P.cheap_line(self.kind, self.S(), self.ns, self.Q(), self.nq, self.n) if self.kind and self.s else None
+        return -math.inf if ln is None else ln
+
+    def dear(self):
+        """(median, N, N's time) of the sales THE fair goes by (sales_fair.relist): None when none kept is a giveaway, or all."""
+        rows = [r for r in self.s if not r[6]]
+        if not rows or len(rows) == len(self.s):
+            return None
+        t = rows[-1][4]
+        n = max(0.0, self.ns - sum(0.5 ** (max(0.0, self.nt - r[4]) / F.HALF_MS) for r in self.s if r[6]))
+        n = max(1.0, n * 2 ** ((self.nt - t) / F.HALF_MS))
+        return F.wmedian([r[0] for r in rows], self.half or F.half_n(n, F.SALES)), n, t
+
     def sale(self, t, price, seller, serial, slot=None):
         """slot: the shop's slot it sold from: a later read's sale of it replaces the kept one (sales_fair.add_sale)."""
         for i in range(len(self.s) - 1, -1, -1) if slot is not None else ():
@@ -160,10 +185,12 @@ class Group:
                 del self.s[i]
                 self.n -= 1
                 break
+        if self.ln is None:   # (the line as of the last look: the live refresh's, before this run's sales)
+            self.ln = self.line()
         i = len(self.s)
         while i and self.s[i - 1][4] > t:   # (at its own time, as sales_fair.add_sale: our ledger's come in late, own_sales.py)
             i -= 1
-        self.s.insert(i, [math.log10(price), price, seller, serial, t, slot])
+        self.s.insert(i, [math.log10(price), price, seller, serial, t, slot, math.log10(price) <= self.ln])
         del self.s[:-F.keep(F.SALES)]
         self.n += 1
         self.v += 1
@@ -218,11 +245,16 @@ class Item:
 
     def __init__(self, info, floor=None):
         self.i, self.g, self.lows, self.floor = info, Group(), Lows(), floor
+        self.g.kind = info["fair_kind"]
         self.key = str(info["item_id"])
         self._top = None
 
     def __getstate__(self):   # (no answer worked out by the rules of then: the next ones may be others)
         return {k: v if k not in ("floor", "_top", "_key", "_p") else None for k, v in self.__dict__.items()}
+
+    def __setstate__(self, d):
+        self.__dict__.update(d)
+        self.g.ready(self.i["fair_kind"])
 
     def sale(self, t, price, seller, serial, slot=None):
         self.g.sale(t, price, seller, serial, slot)
@@ -239,7 +271,8 @@ class Item:
         if s is None:
             return None
         ns, nq = F.n_at(g.ns, g.nt, t), F.n_at(g.nq, g.nqt, t)
-        f, blend = 10 ** P.fair(k, s, ns, q, nq), 10 ** P.blend(k, s, ns, q, nq)
+        f, (ls, ln, lt) = 10 ** P.fair(k, s, ns, q, nq), g.dear() or (s, g.ns, g.nt)   # (the blend without the giveaways)
+        blend = max(f, 10 ** P.blend(k, ls, F.n_at(ln, lt, t), q, nq))
         least = self.floor(t) if self.floor else None
         f = max(f, least or 0.0)
         return {"item_id": self.i["item_id"], "group": self.i["group"], "fair": f, "blend": blend, "n_sales": g.n,
@@ -296,6 +329,7 @@ class Copy(Item):
     def __setstate__(self, d):   # (a line saved before its one-off, level_store's: the one-off of now from here on)
         self.__dict__.update(d)
         self.g.half, self.g._s = F.SALES_HALF_FIXED.get(self.key), None
+        self.g.ready("Equipment")
 
     def sale(self, t, price, seller, serial, slot=None):
         super().sale(t, price, seller, serial, slot)
@@ -331,8 +365,11 @@ class Copy(Item):
     def group(self, t, offers=None):
         """The table's group as of t (sales_fair.run: table_sales, quote_fields, asks_of, the credible low)."""
         g, (a, c) = self.g, offers or self._offers(t)
-        rows = [[round(p), who, sk, at] for _, p, who, sk, at, _ in g.s]
+        rows = [[round(p), who, sk, at] + [1] * bool(cheap) for _, p, who, sk, at, _, cheap in g.s]
         e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt, **F.half_fixed(self.key)}
+        dear = g.dear()
+        if dear:
+            e.update(nl=dear[1], nlt=dear[2])
         if g.q:
             e.update(q=10 ** g.Q(), nq=g.nq, nqt=g.nqt)
         e["a"] = sorted(a)
@@ -404,6 +441,7 @@ def replay(m, events, until, pts=None, at=None):
         nonlocal at
         while at is not None and at < to:
             v, q = m.level(at), at - m.last
+            m.g.ln = None   # (the giveaways' line: worked out again at the next sale, as of this look)
             pay, was, f = round(v["pay"]), pts[-1] if pts else None, v.get("fair") and round(v["fair"])
             wf = was[5] if was and len(was) > 5 else None
             if (was is None or was[2] != v["why"] or (pay > 0) != (was[1] > 0) or abs(pay - was[1]) > NEAR * was[1]

@@ -114,7 +114,8 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   // 2026-12-12: "the number of data points used, so the min 3, max 20 and 50. what exactly is the number used")
   ["s_n", "Sales N", r => n1(r.s_n), "num", -1],
   ["s_used", "Sales used", r => used(r.s_used, r.s_half), "num", -1],
-  ["s_med", "Sales median", r => each(r.s_med), "num", -1],
+  // (l_med: the median the fair goes by when giveaways are left out of it: owner, 2026-12-24, OWNER_DECISIONS 328)
+  ["s_med", "Sales median", r => each(r.s_med) + (r.l_med == null ? "" : `<br><span class="muted" title="the fair's sales median: ${fmt(r.l_out)} sales at or under 80% of the safe price x the chance it sells left out">fair's ${each(r.l_med)}</span>`), "num", -1],
   ["q_n", "Quotes N", r => n1(r.q_n), "num", -1],
   ["q_used", "Quotes used", r => used(r.q_used, r.q_half), "num", -1],
   ["q_med", "Quotes median", r => each(r.q_med), "num", -1],
@@ -279,7 +280,7 @@ async function showItem(key) {
       <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>
     <div class="stats">
-      ${st("Fair now", fairNow(d))}${PAY_TILE}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
+      ${st("Fair now", fairNow(d))}${PAY_TILE}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}`)}${r.l_med == null ? "" : st("Fair's sales median", `${each(r.l_med)} · ${fmt(r.l_out)} cheap left out`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
       ${st("Sales", `${fmt(d.sales.length)}${ours ? ` · ${fmt(ours)} ours` : ""}`)}${st("Offers", fmt(d.q.length))}
       ${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}
     </div>

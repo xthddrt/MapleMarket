@@ -18,6 +18,8 @@ our stores list at (pricing.store_fair) and what step 2 takes when the other sel
            3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
            max(6 H, 20) or at N missed the same). One group's sales H is a fixed 20, a one-off: SALES_HALF_FIXED
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
+           (the fair's S and Ns without the giveaways, sales at or under pricing.cheap_line, since 2026-12-24; what we buy
+           on keeps every sale: OWNER_DECISIONS 328)
   premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, fitted with the
            3x ask cap of then; every quote counts, whatever its price, since 2026-12-16: OWNER_DECISIONS 265)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)

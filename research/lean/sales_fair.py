@@ -21,7 +21,9 @@ Smoothed since 2026-12-18 (owner: "implement k = 1 smoothing for fair price blen
 the fair each run writes, an item's (the Fair tab's line and table, the feed's "blend") and an equipment copy's (the
 buyer's table's "bl", over "bl0" the blend it was smoothed from: equip_feed.price), is the one the run before wrote moved
 toward the blend of now by fair_formula.smooth's share of this run's sales and quotes; nothing new: it stays; never under
-the lower of the two medians. A group's first run since then starts at its blend (no backfill). A run from the first
+the lower of the two medians. A group's first run since then starts at its blend (no backfill). Giveaways, sales at or under
+pricing.cheap_line, are out of the fair's sales median and N since 2026-12-24 (OWNER_DECISIONS 328: list_side; a sale keeps its
+mark), not out of "S" and "N", which we buy by. A run from the first
 sale draws the Fair tab's line sale by sale, unsmoothed, as before, and the smoothing starts at its end.
 No links between shop reads, no equipment model. A shop read again (sales.py per read: its new
 sale replaces the earlier one of the same slot) replaces that slot's kept sale here too.
@@ -103,7 +105,8 @@ FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w)
               "N / 8 points, 2-10 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
               "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15); the blend shown smoothed (owner "
               "2026-12-18): each refresh moves it n / (n + n before + 1) of the way to the formula's, n the sales and quotes / 20 "
-              "read since the refresh before, never under the lower of the two; "
+              "read since the refresh before, never under the lower of the two; a sale at or under 0.80 x the lower of the medians x the chance it sells is left out of the "
+              "fair's sales side, not of what we buy on (owner 2026-12-24); "
               "sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
 SCHEMA = """
@@ -196,6 +199,8 @@ def new_group(first):
     # N, Nt: the sales N as of its newest sale, and that sale's time; f: the fair after its newest sale (log); fl: the
     # fair of the Fair tab line's last point; f0: the fair after the newest sale no longer kept (the table's 24 h change);
     # sf, sn: the smoothed fair the last run wrote (log) and the sales and quotes it read (smooth)
+    # A sale's 8th field, 1: a giveaway (pricing.CHEAP_SALE, OWNER_DECISIONS 328), in S and N (what we buy by), not in the fair's
+    # own side: SL, NL, NLt (list_side), there only while the group keeps such a sale
     return {"s": [], "m": [], "n": 0, "first": first, "S": None, "N": 0.0, "Nt": None, "f": None, "f0": None}
 
 
@@ -204,8 +209,66 @@ def fair_at(g, q, prem, now, kind=None):
     215) on its sales median and N and its quote side q ([median, N, N's time], None: no quotes), prem its kind's premium
     (pricing.KINDS). kind: unused (what we buy on, the lower of the two medians, is
     worked out from the table's medians: research/lean/feed.step1, equip_feed.price; pricing.fair)."""
-    s, ns, qm, nq = g["S"], F.n_at(g["N"], g["Nt"], now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0
-    return F.fair(s, ns, qm, nq, prem)
+    s, n, nt = list_side(g)
+    return F.fair(s, F.n_at(n, nt, now), q[0] if q else None, F.n_at(q[1], q[2], now) if q else 0.0, prem)
+
+
+def cheap(r):
+    """A kept sale marked a giveaway (its 8th field)."""
+    return len(r) > 7 and bool(r[7])
+
+
+def list_side(g):
+    """(median, N, N's time) of the sales THE fair goes by: without the giveaways ("SL", "NL", "NLt"), else all."""
+    return (g["SL"], g["NL"], g["NLt"]) if g.get("SL") is not None else (g["S"], g["N"], g["Nt"])
+
+
+def relist(g, half=None):
+    """The fair's own sales side worked out again from the kept sales ("SL", "NL", "NLt"); gone when none kept is a giveaway, or
+    all are (then every sale counts). Its N: the group's less the giveaways'."""
+    rows = [r for r in g["s"] if not cheap(r)]
+    if not rows or len(rows) == len(g["s"]):
+        for k in ("SL", "NL", "NLt"):
+            g.pop(k, None)
+        return
+    t = rows[-1][0]
+    n = max(0.0, g["N"] - sum(0.5 ** (max(0.0, g["Nt"] - r[0]) / F.HALF_MS) for r in g["s"] if cheap(r)))
+    g["NL"], g["NLt"] = max(1.0, n * 2 ** ((g["Nt"] - t) / F.HALF_MS)), t   # (as of the newest of them)
+    g["SL"] = F.wmedian([r[1] for r in rows[-KEEP_MIN:]], half or F.half_n(g["NL"], F.SALES))
+
+
+def line_of(g, q, k):
+    """The giveaways' line (log) of the group as it stands (pricing.cheap_line); q its quote side, k its pricing kind."""
+    return P.cheap_line(k, g["S"], g["N"], q[0] if q else None, q[1] if q else 0.0, g["n"])
+
+
+def mark_cheap(groups, quotes, kind_of_key, log):
+    """One time (meta "cheap"): the kept sales marked as the rule would have (pricing.cheap_marks: by the group's own sales and
+    quotes before each), and the fair of a group it moves started again at its blend, not smoothed there from the old one
+    (owner, 2026-12-24: "anything below that we don't include in sales median"; OWNER_DECISIONS 328). Returns the groups changed."""
+    changed, n = set(), 0
+    for k, g in groups.items():
+        if len(g["s"]) < 2 or not g.get("N"):
+            continue
+        kd = kind_of_key(k)
+        top = max(r[1] for r in g["s"][-90:]) + math.log10(P.CHEAP_SALE)
+        if all(r[1] > top for r in g["s"][-90:]):   # (none under 0.80 x the dearest: no line can reach one)
+            continue
+        r = quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()
+        half = F.SALES_HALF_FIXED.get(k)
+        marks = P.cheap_marks(kd, [(x[0], x[1]) for x in g["s"]], [(x[0], x[2]) for x in json.loads(r[0])] if r else [], half)
+        if not any(marks):
+            continue
+        for x, m in zip(g["s"], marks):
+            if m:
+                x[7:] = [1]
+                n += 1
+        relist(g, half)
+        if g.get("SL") is not None and abs(g["SL"] - g["S"]) > 1e-9:
+            g.pop("sf", None)
+        changed.add(k)
+    log(f"sales fair: {n:,} kept sales of {len(changed):,} groups marked giveaways, out of their fair's sales median")
+    return changed
 
 
 def smooth(g, raw, n, floor, fresh=False):
@@ -218,9 +281,10 @@ def smooth(g, raw, n, floor, fresh=False):
     return f
 
 
-def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None, half=None):
+def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.0, kind=None, half=None, line=None):
     """The sale into its group; returns the fair (log) just before it, as of its time (None: none yet). q, prem, kind:
-    fair_at's. half: the group's fair_formula.SALES_HALF_FIXED (its sales median's H; None: the formula's)."""
+    fair_at's. half: the group's fair_formula.SALES_HALF_FIXED (its sales median's H; None: the formula's). line: the giveaways'
+    (line_of, as the run began): a sale at or under it is marked, out of the fair's own sales side."""
     before = fair_at(g, q, prem, t, kind)
     s = g["s"]
     if slot is not None:   # (the same slot read again: this read's sale replaces the kept one)
@@ -231,7 +295,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
                 g["n"] -= 1
                 break
     i = len(s) if not s or t >= s[-1][0] else bisect.bisect_right([r[0] for r in s], t)   # (mostly in time order)
-    s.insert(i, [t, lp, qty, seller, serial, slot, None])
+    s.insert(i, [t, lp, qty, seller, serial, slot, None] + ([1] if line is not None and lp <= line else []))
     g["n"] += 1
     g["N"], g["Nt"] = F.add_n(g["N"], g["Nt"], t)
     if before is not None:
@@ -240,6 +304,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     while n24 < k and s[k - 1 - n24][0] > cut:
         n24 += 1
     g["S"] = F.wmedian([r[1] for r in s[-KEEP_MIN:]], half or F.half_n(g["N"], F.SALES))
+    relist(g, half)
     g["f"] = fair_at(g, q, prem, g["Nt"], kind)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes its part of them)
@@ -278,6 +343,7 @@ def once(db, fair_out, groups, one, side, log):
         g["N"] *= 2 ** ((g["Nt"] - g["s"][-1][0]) / F.HALF_MS)   # (as of its newest sale left)
         g["Nt"] = g["s"][-1][0]
         g["S"] = F.wmedian([r[1] for r in g["s"][-KEEP_MIN:]], F.SALES_HALF_FIXED.get(k) or F.half_n(g["N"], F.SALES))
+        relist(g, F.SALES_HALF_FIXED.get(k))
         g["f"] = fair_at(g, *side(k)[:2], g["Nt"], side(k)[2])
         changed.add(k)
         n += len(out) if "|" not in k else 0
@@ -415,6 +481,7 @@ def ours_once(groups, quotes, fresh, now, log):
             continue
         g["N"] = max(0.0, g["N"] - sum(left(x, g["Nt"]) for x in t))
         g["S"] = F.wmedian([r[1] for r in g["s"][-KEEP_MIN:]], F.SALES_HALF_FIXED.get(k) or F.half_n(g["N"], F.SALES))
+        relist(g, F.SALES_HALF_FIXED.get(k))
         if "|" in k:   # (a copy's "f" is its sales median)
             g["f"] = fair_at(g, None, 1.0, g["Nt"])
         fresh[k] += sum(left(x, now) for x in t)
@@ -543,6 +610,20 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     if meta(st, "ours"):   # (kept while each of ours counted twice: OWNER_DECISIONS 318)
         changed |= ours_once(groups, quotes, fresh, _newest_scan(db, max_scan) or 0, log)
         st.execute("DELETE FROM meta WHERE k = 'ours'")
+    if not meta(st, "cheap"):
+        if not first:
+            quotes.flush()
+            changed |= mark_cheap(groups, quotes, lambda k: "Equipment" if "|" in k else fkind(int(k)), log)
+        set_meta(st, "cheap", 1)
+    cheap_at = {}   # (each group's line for giveaways as it stood before this run's sales)
+
+    def line_now(k, g, kd):
+        """The giveaways' line of the group for this run's sales; a run from the first sale: as of each sale."""
+        if first:
+            return line_of(g, quotes.get(k), kd)
+        if k not in cheap_at:
+            cheap_at[k] = line_of(g, quotes.get(k), kd)
+        return cheap_at[k]
     gen = int(time.time() * 1000)
 
     def write_lines():
@@ -590,9 +671,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             gc = groups.get(f"{item}|{ck}") or groups.setdefault(f"{item}|{ck}", new_group(t))
             gn = gc if ck == top[0] else groups[f"{item}|{top[0]}"]
             adj = (0.0 if gc is gn else gn["f"] - gc["f"] if gc["n"] >= EF.IDENT_MIN and gn["f"] is not None else None)
-            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False, half=F.SALES_HALF_FIXED.get(f"{item}|{ck}"))
+            ln = line_now(f"{item}|{ck}", gc, "Equipment")
+            add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False, half=F.SALES_HALF_FIXED.get(f"{item}|{ck}"), line=ln)
             changed.add(f"{item}|{ck}")
-            fresh[f"{item}|{ck}"] += 1
+            fresh[f"{item}|{ck}"] += 0 if ln is not None and lp <= ln else 1   # (a giveaway is no news to the fair)
             if gc["n"] > top[1] or ck == top[0]:
                 top[:] = [ck, gc["n"]]
             if adj is None:
@@ -600,9 +682,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             lp, pe = lp + adj, pe * 10 ** adj
         g["first"] = min(g["first"], t)
         shown = None if first else g.get("sf")   # (the fair that stood when it sold: the last run's, smoothed)
-        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item), kind=fkind(item))
+        ln_ = line_now(k, g, fkind(item))
+        before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item), kind=fkind(item), line=ln_)
         changed.add(k)
-        fresh[k] += 1
+        fresh[k] += 0 if ln_ is not None and lp <= ln_ else 1
         ln = lines.setdefault(k, {"f": [], "s": []})
         if first:   # (a run from the first sale: the line sale by sale, unsmoothed, as before)
             f, sg = g["f"], sigma(g)
@@ -634,7 +717,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             continue
         q, pr, was = quotes.get(k), premium(int(k)), (g.get("sf"), g.get("sn"))
         f = fairs[k] = smooth(g, fair_at(g, q, pr, now, fkind(int(k))), fresh.get(k, 0.0),
-                              F.fair_min(g["S"], q[0] if q else None, pr), first)
+                              max(F.fair_min(x, q[0] if q else None, pr) for x in (g["S"], list_side(g)[0])), first)
         if (g.get("sf"), g.get("sn")) != was:
             changed.add(k)
         for r in new_rows.get(k, ()):
@@ -652,12 +735,14 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     for k, g in groups.items():
         if "|" not in k or not g["s"]:
             continue
-        p = EF.price({**table_sales(g), **F.half_fixed(k), "a": [], "w": [], "ns": round(g["N"], 4), "nt": g["Nt"],
+        p = EF.price({**table_sales(g), **F.half_fixed(k), "a": [], "w": [], "ns": round(g["N"], 4), "nt": g["Nt"], **list_n(g),
                       **quote_fields(quotes.get(k))}, None, None, now_ms=now, min_n=1)
         if p is None or not p["blend"]:
             continue
         was = (g.get("sf"), g.get("sn"))
-        f = smooth(g, math.log10(p["blend"]), fresh.get(k, 0.0), math.log10(p["fair_formula"]), first)
+        f = smooth(g, math.log10(p["blend"]), fresh.get(k, 0.0),   # (never under the lower median, with the giveaways or without)
+                   max(math.log10(p["fair_formula"]), F.fair_min(math.log10(p["l_med"]), math.log10(p["q_med"]) if p["q_med"] else None,
+                                                                 P.KINDS["Equipment"]["premium"])), first)
         blends[k] = {"bl": round(10 ** f, 6), "bl0": round(p["blend"], 6)}
         if (g.get("sf"), g.get("sn")) != was:
             changed.add(k)
@@ -681,7 +766,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      "listed_now": None, "listed_days": None, "first_seen": g["first"], "timed": 0,
                      # the formula's four numbers, and the sales median's share of the fair
                      "s_med": rnd(10 ** g["S"], 6), "s_n": rnd(ns, 3), "q_med": rnd(10 ** q[0], 6) if q else None,
-                     "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn) if q else 1.0, 3),
+                     "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(F.n_at(*list_side(g)[1:], now), nqn) if q else 1.0, 3),
+                     # the sales median the fair goes by, where the giveaways left out of it make it another, and how many of the
+                     # sales kept they are (OWNER_DECISIONS 328)
+                     **({"l_med": rnd(10 ** g["SL"], 6), "l_out": sum(map(cheap, s[-KEEP_MIN:]))}
+                        if g.get("SL") is not None and abs(g["SL"] - g["S"]) > 1e-9 else {}),
                      # the chance's N (pricing.chance, every kind: OWNER_DECISIONS 224): the sales N as of the newest
                      # sale plus the quotes N as of the newest quote at a twentieth of a sale, not faded to now (as an
                      # equipment copy's: flat between sales, so the bid doesn't slide down hour by hour). The chance
@@ -715,7 +804,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             item, ck = k.split("|", 1)
             a, w, c = asks.get(k, ((), (), ()))
             e = eq.setdefault(item, {})[ck] = {**table_sales(g), **F.half_fixed(k), "a": list(a), "w": list(w),
-                                               "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k)),
+                                               "ns": round(g["N"], 4), "nt": g["Nt"], **list_n(g), **quote_fields(quotes.get(k)),
                                                **blends.get(k, {})}
             # the credible low (fair_formula.credible_low; owner, 2026-12-10): the other sellers' copies of the last
             # CL_EQUIP_H hours not seen sold, each seller's cheapest, over our buy limit on the formula's fair (the group
@@ -737,10 +826,16 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
 def table_sales(g, before=None):
     """An equipment group's sales as the buyer's table holds them: "s" its last EQ_LAST_N [price, seller, serial, t]
     (every rule of equip_feed.price but the sales median reads these alone, as before the formula), "s0" the ones before
-    them that the median reads (the newest KEEP_MIN in all). before: only the sales earlier than this."""
-    rows = [[round(10 ** r[1]), r[3], r[4], r[0]] for r in g["s"] if before is None or r[0] < before]
+    them that the median reads (the newest KEEP_MIN in all). before: only the sales earlier than this. A giveaway's row has a
+    5th field, 1 (cheap)."""
+    rows = [[round(10 ** r[1]), r[3], r[4], r[0]] + [1] * cheap(r) for r in g["s"] if before is None or r[0] < before]
     rows = rows[-KEEP_MIN:]
     return {"s": rows[-EQ_LAST_N:], **({"s0": rows[:-EQ_LAST_N]} if len(rows) > EQ_LAST_N else {})}
+
+
+def list_n(g):
+    """The group's sales N without the giveaways, for the buyer's table ("nl", "nlt"); {}: none kept."""
+    return {"nl": round(g["NL"], 4), "nlt": g["NLt"]} if g.get("SL") is not None else {}
 
 
 def update_asks(db, st, gi, perm, sold, last_listing, now):
