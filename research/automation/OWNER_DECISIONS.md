@@ -3784,8 +3784,20 @@ this file behind the live code); each cites the commit that carries the owner's 
      - gear.py, from the buyers' equipment table at every refresh; no NX. Warrior, Mage, Bowman, Thief, Beginner (the owner named mage
        and magician, one class, and no Bowman).
      - My choices: a piece several classes can wear counts only when its stats suit the class (else all wear the 21 DEX robe, 86.6M); a
-       Bowman's weapon is a bow; claws, spears and polearms take no shield (0 of 124 players seen with one); a smoothed fair over
-       twice its last sale and medians is taken unsmoothed (79 of 28,703 copies: left behind since nothing came in to move them).
+       Bowman's weapon is a bow; claws, spears and polearms take no shield (0 of 124 players seen with one).
      - "Min sales" 1, 2, 3, 4, 5, 10, 20: the sets made again of the copies with that many sales alone (owner, the same day: "Make it
        have a filter for min number of sales so rn its 1, I can toggle it for 2, 3, 4, etc and you refit given that").
      tests/test_gear.py.
+336. **No fair stands off its blend (2026-12-25, HOME-1-NA).** Owner, told that 79 copies' fairs were over twice what they sell and stand
+     for: "Fix all stale fairs".
+     - By 332 a refresh moved only the fairs it read a sale or an offer of. A copy seldom seen stood where its last few steps had left
+       it: a Sapphire Fitted Mail that sold at 17,000 at 50.9M, a boot offered at 150,000 at 3 mesos. 1,398 of 28,704 copies and 34 of
+       1,904 items were over 2x off their blend, 14,748 and 257 over 10%, above or under. Our stores list a copy we hold at that fair.
+     - Now every refresh moves every fair the same quarter of the way, news or not, until it is within 0.23% of its blend
+       (fair_formula.SETTLED): 2x off is 4% off after ten refreshes. The 25% is the owner's of 332; what has news at every refresh
+       moves as before. One time, at the first refresh: every fair nothing came in for starts at its blend.
+     - 21 days of kept sales, the next sale's miss by mesos: copies 17.56 -> 16.86%, items 17.45 -> 16.57% (no smoothing at all 16.76,
+       16.35); the fairs' movement 3.75 -> 7.05 and 12.1 -> 17.1 (none: 8.4, 20.6). Idle steps of 5%, 10% and 50%: between.
+     - What we buy on, the chance and the bids don't go by it; the hold list's bids follow the fair (332).
+     - A refresh works out the copies still on their way too: ~2,700 of 28,700 in place of ~900 (333).
+     tests/test_fair_smoothing.py, test_refresh_kept.py, test_fair_cut.py.

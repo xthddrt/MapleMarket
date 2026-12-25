@@ -167,9 +167,9 @@ STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
 def smoothed(line, sales_t, quotes_t, now, start=None):
     """The fair line [[t, fair]] (time order) from start (fair_formula.SMOOTH_FROM_MS) on as the server's refresh shows it:
     at every 15 minutes the blend standing then (the line's last point before it) smoothed by the rule of its time on the sales
-    (sales_t) and offers (quotes_t) of each quarter hour: from fair_formula.PULL_FROM_MS on a PULL of the way (OWNER_DECISIONS 332), before
-    it n / (n + n of the quarter hour before + 1), an offer a twentieth of a sale (290); before start as it is. No floor: the line holds no lower median
-    (the server's own fair, the last point, has it)."""
+    (sales_t) and offers (quotes_t) of each quarter hour: from fair_formula.PULL_FROM_MS on a PULL of the way (OWNER_DECISIONS 332; until
+    IDLE_FROM_MS only in a quarter hour with something new, 336), before it n / (n + n of the quarter hour before + 1), an offer a
+    twentieth of a sale (290); before start as it is. No floor: the line holds no lower median (the server's own fair, the last point, has it)."""
     start = F.SMOOTH_FROM_MS if start is None else start
     if not line or now <= start:
         return line
@@ -184,7 +184,10 @@ def smoothed(line, sales_t, quotes_t, now, start=None):
         i = bisect.bisect_right(ts, T) - 1
         if i >= 0:
             raw = math.log10(line[i][1])
-            f = F.smooth(sf, raw, n > 0) if sf is None or T >= F.PULL_FROM_MS else sf + n / (n + before + 1) * (raw - sf)
+            if sf is None or T >= (F.PULL_FROM_MS if n else F.IDLE_FROM_MS):
+                f = F.smooth(sf, raw)
+            else:
+                f = sf if T >= F.PULL_FROM_MS else sf + n / (n + before + 1) * (raw - sf)
             if sf is None or f != sf:
                 out.append([T, 10 ** f])
             sf = f

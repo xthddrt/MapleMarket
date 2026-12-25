@@ -37,8 +37,9 @@ No sales: Q / premium. No quotes: S.
     smoothed    shown = was + PULL x (blend - was),  never under the lower
 
 The blend as the Fair and Variants tabs show it and our stores list at. Since 2026-12-25 (owner: "let's make it 25% instead our
-current smoothness logic"; OWNER_DECISIONS 332) every 15-minute refresh that read a sale or a quote of the group moves the fair
-it showed (was) a quarter of the way to the blend of now, whatever it read; nothing new: it stays (smooth()). Never under the
+current smoothness logic"; OWNER_DECISIONS 332) every 15-minute refresh moves the fair it showed (was) a quarter of the way to
+the blend of now, whether it read anything of the group or not (smooth(); owner, the same day: "Fix all stale fairs"; 336: for a
+morning only one that read a sale or a quote did, and a copy seldom seen stood where it was, 50.9M for a 17,000 mail). Never under the
 lower (fair_min): the blend never was, so what we buy on and every bid stay as they were (pricing.bid_on). Before (2026-12-18,
 OWNER_DECISIONS 290): n / (n + n_before + 1) of the way, n the sales and the quotes x Q_SAY read, n_before the refresh before's:
 half way for one sale, a twentieth for one quote. Every sale of a traded item 11-09 to 12-25, sections 2 to 10 of ten: the next
@@ -78,8 +79,10 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 # under 10 it still collapses, 30 starts to lag (research/adaptive_depth/replay6.py; replay7.py the rule as built). The
 # owner looked through every equipment: this one alone.
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
-PULL = 0.25                                 # the share of the way to its blend a refresh with news moves the fair (owner, 2026-12-25; 332)
+PULL = 0.25                                 # the share of the way to its blend a refresh moves the fair (owner, 2026-12-25; 332)
+SETTLED = 0.001                             # a fair this near its blend (log10: 0.23%) is there: it stands until the blend moves
 PULL_FROM_MS = 1798206600000                # 2026-12-25 13:50 UTC, its first refresh: before it the lines were smoothed by 290's share (variants.smoothed)
+IDLE_FROM_MS = 1798212900000                # 2026-12-25 15:35 UTC: the first refresh that moves a fair with nothing new too (336)
 SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines drawn before 331 are smoothed from here on
 
 
@@ -216,26 +219,29 @@ def fair_min(s, q, premium):
     return min(sides) if sides else None
 
 
-def smooth(was, raw, news=True, floor=None):
+def smooth(was, raw, floor=None):
     """The fair (log10) a refresh shows: the one the refresh before showed (was; None: none yet, raw itself) moved PULL of the way to
-    raw, the blend now, when the refresh read a sale or a quote of the group (news), else as it was; never under floor (fair_min's,
-    None: none). raw None: was."""
+    raw, the blend now, or as it was when it is there (SETTLED); never under floor (fair_min's, None: none). raw None: was."""
     if raw is None:
         return was
-    f = raw if was is None else was + PULL * (raw - was) if news else was
+    f = raw if was is None else was if abs(raw - was) < SETTLED else was + PULL * (raw - was)
     return floor if floor is not None and f < floor else f
 
 
 def line(sales, quotes, premium, half=None, last=None, step=900_000):
     """The fair (log10) as every refresh since the first point would have shown it by the rule of now: (the refresh's time, fair) for
-    each quarter hour (step, ms) that brought something, the medians after the cut of what was known then, smoothed (smooth). sales,
+    each quarter hour (step, ms) that brought something, and for the ones after it until the fair is at its blend (not after the last
+    one that did), the medians after the cut of what was known then, smoothed (smooth). sales,
     quotes: [(t ms, log price)], each in time order; half: the group's one-off H (SALES_HALF_FIXED). last: only its last so many
     refreshes, begun at the blend of then (a start 100 back is forgotten by the end)."""
     st, sl, qt, ql = [t for t, _ in sales], [p for _, p in sales], [t for t, _ in quotes], [p for _, p in quotes]
     bins = sorted({t // step for t in st} | {t // step for t in qt})
     i = j = 0
-    ns, nst, nq, nqt, f, S, Q = 0.0, None, 0.0, None, None, None, None
+    ns, nst, nq, nqt, f, S, Q, T = 0.0, None, 0.0, None, None, None, None, None
     for b in bins[-last:] if last else bins:
+        while f is not None and T < b * step and (g := smooth(f, raw, low)) != f:   # (nothing new, on its way still)
+            T, f = T + step, g
+            yield T, f
         T, si, qj = (b + 1) * step, i, j
         while i < len(st) and st[i] < T:
             ns, nst = add_n(ns, nst, st[i])
@@ -249,7 +255,8 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000):
             Q = cut_quotes(ql[max(0, j - KEEPS[QUOTES]):j], nq)
         s, q = S and S[0], Q and Q[0]
         raw = fair(s, n_at(ns, nst, T) * S[1] if S else 0.0, q, n_at(nq, nqt, T) * Q[1] if Q else 0.0, premium)
-        f = smooth(f, raw, True, fair_min(s, q, premium))
+        low = fair_min(s, q, premium)
+        f = smooth(f, raw, low)
         yield T, f
 
 
@@ -280,6 +287,9 @@ def self_check():
     assert len(whole) == 300 and whole[0][0] == step and abs(whole[-1][1] - list(line(pts, [(t, 2.1) for t, _ in pts], 1.1, last=100))[-1][1]) < 1e-9
     assert abs(list(line([(5, 2.1), (step + 5, 2.0), (step + 6, 2.0)], [], 1.1))[-1][1] - (2.1 - PULL * 0.1)) < 1e-12   # (two new sales after one)
     assert abs(list(line([(5, 2.1), (3 * step + 5, 2.0)], [], 1.1))[-1][1] - (2.1 - PULL * 0.1)) < 1e-12   # (nothing read in between)
+    idle = list(line([(5, 2.1), (step + 5, 2.0), (step + 6, 2.0), (200 * step + 5, 2.0)], [], 1.1))   # (...a fair on its way goes on, 15 minutes at a time, to its blend)
+    assert [t // step for t, _ in idle] == [*range(1, len(idle)), 201] and abs(idle[2][1] - (2.1 - 0.1 * (1 - (1 - PULL) ** 2))) < 1e-12
+    assert abs(idle[-1][1] - 2.0) < SETTLED and smooth(2.0005, 2.0) == 2.0005 and smooth(2.0005, 2.0, 2.0008) == 2.0008
     day = 86_400_000
     n, t = add_n(0.0, None, 0)
     n, t = add_n(n, t, day)                # (the first one a day old: half)
@@ -301,10 +311,9 @@ def self_check():
     assert abs(fair_min(lg(3_299_999), lg(2_599_999), 1.1) - lg(2_599_999 / 1.1)) < 1e-12
     assert fair_min(lg(100), lg(1_000), 1.04) == lg(100) and fair_min(5.0, None, 1.1) == 5.0 and fair_min(None, None, 1.1) is None
     assert abs(fair_min(None, 5.0, 1.05) - (5.0 - lg(1.05))) < 1e-12
-    # the smoothing (k = 1): one sale after a quiet spell half the way, one quote 1/21 of it, a busy item's steady flow 44%,
-    # nothing read: where it was; never under the lower; none before: the blend itself
-    assert abs(smooth(5.0, 5.2) - 5.05) < 1e-12 and smooth(5.0, 5.3, False) == 5.0 and smooth(None, 5.2, False) == 5.2
-    assert smooth(5.0, 5.4, floor=5.3) == 5.3 and smooth(5.0, 5.4, False, 5.3) == 5.3 and smooth(5.0, None) == 5.0
+    # the smoothing: a quarter of the way; never under the lower; none before: the blend itself; no blend: where it was
+    assert abs(smooth(5.0, 5.2) - 5.05) < 1e-12 and smooth(None, 5.2) == 5.2
+    assert smooth(5.0, 5.4, floor=5.3) == 5.3 and smooth(5.0, None) == 5.0
     assert fair_of("scroll", 5.0, 5, None, 0) == 5.0 and abs(fair_of("stackable", None, 0, 5.0, 3) - (5.0 - lg(PREMIUM["stackable"]))) < 1e-12
     # the credible low, within 15%: Dark Cleave 12-10 (1,799,999 with 2,005,000 11.4% over it); Blue Sauna Robe (the
     # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)

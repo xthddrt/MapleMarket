@@ -5,7 +5,8 @@ computations needed"; OWNER_DECISIONS 333; research/lean/sales_fair.py entries, 
 Forty refreshes of made-up sales, offers and buy orders of eight copies of two caps and an ore, on two states side by side: one goes
 on from what it kept, the other forgets it before every refresh:
   - the buyers' table, the Fair tab's table and every group are the same after each of them (to a millionth of a meso)
-  - a refresh with nothing new works out nothing; one with a sale of one copy, that copy
+  - with every fair at its blend (OWNER_DECISIONS 336: until then a copy is worked out at each) a refresh with nothing new works out
+    nothing; one with a sale of one copy, that copy
   - changed code (fair_formula, equip_feed, pricing, sales_fair) or a refresh by code without all this: all of them once
   - a copy whose newest sale is timed after the newest scan is worked out again until a scan is
 Ends with "FAILURES: n".
@@ -79,6 +80,11 @@ def alike(a, b):
     return abs(a - b) <= 2e-6 + 1e-12 * abs(a) if isinstance(a, float) and isinstance(b, (int, float)) else a == b
 
 
+def settled():
+    """The kept state's refreshes with nothing new until one works out nothing: that one's (None: not in ten hours)."""
+    return next((x for x in (refresh("kept") for _ in range(40)) if not x[3]), None)
+
+
 bad_eq, bad_fair, bad_grp, done = [], [], [], []
 for r in range(40):
     came(r * 15 + rnd.randint(0, 14))
@@ -91,15 +97,16 @@ for r in range(40):
 n = sum(len(v) for v in a[0].values())
 checks.append(("forty refreshes, going on from what was kept or from nothing: the same buyers' table", (bad_eq, n), ([], 8)))
 checks.append(("... the same Fair tab and the same groups", (bad_fair, bad_grp), ([], [])))
-checks.append(("... with less worked out", sum(x for x, _ in done) < 0.5 * sum(y for _, y in done), True))
+checks.append(("... with less worked out", sum(x for x, _ in done) < sum(y for _, y in done), True))
 checks.append(("... every copy's credible low and offers there", (any("cl" in g for v in a[0].values() for g in v.values()), any(g["a"] for v in a[0].values() for g in v.values())), (True, True)))
 nums = lambda t: state["kept"].execute(f"SELECT key, q, n, nt, k FROM {t} ORDER BY key").fetchall()   # noqa: E731
 got = state["kept"].execute("SELECT num.key, c, t0, pts FROM num JOIN quote USING (key)").fetchall()
 checks.append(("the small table has the offers' numbers, how many there are and the oldest", (nums("num") == nums("quote"), [k for k, c, t0, p in got if (c, t0) != (len(json.loads(p)), json.loads(p)[0][0])]), (True, [])))
-checks.append(("what a refresh drew nothing from is not worked out", refresh("kept")[3], 0))
+checks.append(("what a refresh drew nothing from is not worked out, once its fair is at its blend", settled() is not None, True))
 T.sale(db, 601, 1002000, 1_050_000, seller="one", stats=STATS[0], serial="f" * 16)
 one = refresh("kept")
 checks.append(("one copy sold: that one", one[3], 1))
+one = settled()
 was, SF.rules_now = SF.rules_now, lambda: "other code"
 again = refresh("kept")
 checks.append(("changed code: every copy once, the same numbers; then none", (again[3], alike(again[0], one[0]), refresh("kept")[3]), (8, True, 0)))
@@ -112,14 +119,15 @@ SF.set_meta(st, "run", SF.meta(st, "run") + 1)
 st.execute("UPDATE quote SET q = 7.0 WHERE key = ?", (key,))
 got = refresh("kept")
 checks.append(("after a refresh by code without all this: every copy again, by the offers' numbers of then", (got[3], got[0]["1002000"][EF.copy_key(STATS[1])]["q"]), (8, 10_000_000)))
+st.execute("DELETE FROM meta WHERE k = 'eq'")   # (the offers' numbers put wrong above: its fair settles on them)
+settled()
 # a sale timed after the newest scan (a PC's clock ahead)
 T.sale(db, 640, 1002001, 2_000_000, seller="late", stats=STATS[1], serial="e" * 16)
 db.execute("UPDATE scans SET scanned_at = '2026-12-01T10:05:00' WHERE id = (SELECT MAX(id) FROM scans)")
 T.sale(db, 602, 4000000, 100, seller="xx")   # (the newest sale's time is what counts as now with the newest scan's)
 got = [refresh("kept")[3], refresh("kept")[3]]
 T.listing(db, 660, 4000000, 120, "later", None, None)
-got += [refresh("kept")[3], refresh("kept")[3]]
-checks.append(("a copy sold after the newest scan's time: worked out until a scan is later", got, [1, 1, 1, 0]))
+checks.append(("a copy sold after the newest scan's time: worked out until a scan is later", (got, settled() is not None), ([1, 1], True)))
 # only offered, never sold: the pages' list reads the small table
 T.listing(db, 661, 1002001, 5_000_000, "z", json.dumps({"STR": {"value": 9}, "Remaining Enhancements": {"value": 5}}), "d" * 16)
 refresh("kept")

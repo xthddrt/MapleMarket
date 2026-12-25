@@ -47,15 +47,9 @@ def suits(cls, g, stats):
 
 
 def fair_of(groups, vk):
-    """A copy's fair as the Variants tab shows it, or None. One over twice its last sale and both its medians is a smoothed
-    fair left behind (nothing came in to move it since; 79 of 28,703 on 2026-12-25, a 17,000 mail at 50.9M): its unsmoothed."""
-    p, g = EF.price_held(groups, vk, None, None), groups[vk]
-    if not p or not p.get("blend") or p.get("near"):
-        return None
-    fair = p["blend"]
-    if g.get("bl") and g.get("bl0") and fair > 2 * max(g["s"][-1][0], p.get("s_med") or 0, g.get("q") or 0):
-        fair *= g["bl0"] / g["bl"]
-    return round(fair)
+    """A copy's fair as the Variants tab shows it, or None."""
+    p = EF.price_held(groups, vk, None, None)
+    return round(p["blend"]) if p and p.get("blend") and not p.get("near") else None
 
 
 def pieces(table, info):
@@ -120,7 +114,7 @@ def selfcheck():
     T = 1_800_000_000_000
     row = lambda i, name, sub, kind="", lvl=0, job=0, **req: {**dict.fromkeys(COLS, 0), "item_id": i, "name": name,   # noqa: E731
                                                               "sub_category": sub, "item_type": kind, "req_level": lvl, "req_job": job, **req}
-    sold = lambda price, **more: {"s": [[price, "a", "x", T]], "a": [], "q": price, "nq": 1.0, "nqt": T, **more}   # noqa: E731
+    sold = lambda price: {"s": [[price, "a", "x", T]], "a": [], "q": price, "nq": 1.0, "nqt": T}   # noqa: E731
     key = lambda left=0, **st: json.dumps([[[n, v] for n, v in sorted(st.items())], left])   # noqa: E731
     info = {r["item_id"]: r for r in (
         row(1, "Sword", "Weapon", "One-handed Sword"), row(2, "Lid", "Shield"), row(3, "Claw", "Weapon", "Claw", 10, 8),
@@ -137,8 +131,6 @@ def selfcheck():
     assert got["Bowman"] == [(0, ["Sword", "Lid", "Pants"]), (10, ["Bow", "Pants"]), (30, ["Bow", "Robe"])], got
     last = build(pieces(table, info), info)["Thief"][1]
     assert last["cost"] == sum(p["fair"] for p in last["set"]) and last["stats"] == "WATK 21, WDEF 5", last
-    vk = key(WDEF=1)   # (a smoothed fair left at 100 times what it sold and stands for: not taken; 1.2 times: taken)
-    assert fair_of({vk: sold(1000, bl=100_000.0, bl0=1000.0)}, vk) < 1100 < fair_of({vk: sold(1000, bl=1200.0, bl0=1000.0)}, vk)
     table["items"]["3"][key(WATK=20)].update(s=[[550, "a", "x", T], [550, "b", "y", T]], s0=[[550, "c", "z", T]])
     twice = build(pieces(table, info), info, 3)["Thief"]   # (the claw of 3 sales, not the dearer one of 1)
     assert [(s["lvl"], [(p["name"], p["sales"]) for p in s["set"]]) for s in twice] == [(10, [("Claw", 3)])], twice

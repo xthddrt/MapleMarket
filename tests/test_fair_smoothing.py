@@ -5,7 +5,7 @@ Through the server's refresh (research/lean/sales_fair.run) on made-up sales and
   - a run from the first sale writes the blend itself (no backfill)
   - a run with one new sale after it moves the fair half way to the blend (k = 1: 1 / (1 + 0 + 1)); the Fair tab's line gets
     the run's point, the sale's "fair before" is the fair that stood
-  - a run with nothing new leaves it; a run of offers alone moves it their twentieths' share
+  - a run with nothing new moves it on as much, until it is at the blend; a run of offers alone the same quarter
   - a jump that lifts both medians over the smoothed fair: the fair is the lower of the two, never under it
   - an equipment copy: the buyer's table carries the smoothed "bl" over "bl0", the blend it was smoothed from, and
     equip_feed.price's blend is the smoothed one, its bid as before
@@ -110,16 +110,18 @@ hist = [json.loads(x) for x in open(os.path.join(out, "fair_web", "hist", "40000
 checks.append(("...the Fair tab's line: the run's point, the smoothed fair (its 4 digits)", hist[-1]["f"][-1][1], SF.rnd(r2["fair"])))
 checks.append(("...the sale's fair before it: the fair that stood", hist[-1]["s"][-1][8], r1["fair"]))
 
-# nothing new: it stays
+# nothing new: on its way still, to the blend, and there it stays (owner, 2026-12-25: "Fix all stale fairs"; OWNER_DECISIONS 336)
 SF.run(db, st, out, log=lambda m: None)
-checks.append(("a run with nothing new: the fair stays", rows(out)["4000000"]["fair"], r2["fair"]))
+r3 = rows(out)["4000000"]
+want = max(lg(r2["fair"]) + F.PULL * (blend(r3) - lg(r2["fair"])), F.fair_min(lg(r3["s_med"]), lg(r3["q_med"]), 1.06))
+checks.append(("a run with nothing new: another quarter of what is left", (near(lg(r3["fair"]), want), r3["fair"] != r2["fair"]), (True, True)))
 
 # four offers alone: the same quarter
 for i in range(40, 44):
     listing(db, i, 4000000, 130, f"w{i}", None, None)
 SF.run(db, st, out, log=lambda m: None)
 r4 = rows(out)["4000000"]
-raw4, f3 = blend(r4), lg(r2["fair"])
+raw4, f3 = blend(r4), lg(r3["fair"])
 want = max(f3 + F.PULL * (raw4 - f3), F.fair_min(lg(r4["s_med"]), lg(r4["q_med"]), 1.06))
 checks.append(("offers alone move it as much", near(lg(r4["fair"]), want), True))
 
@@ -143,6 +145,23 @@ p = EF.price(eq2, None, None, now_ms=eq2["s"][-1][3], min_n=1)
 p0 = EF.price({k: v for k, v in eq2.items() if k not in ("bl", "bl0")}, None, None, now_ms=eq2["s"][-1][3], min_n=1)
 want = max(lg(eq1["bl"]) + F.PULL * (lg(eq2["bl0"]) - lg(eq1["bl"])), lg(p0["fair_formula"]))
 checks.append(("an equipment copy: one new sale moves its blend a quarter of the way", near(lg(eq2["bl"]), want), True))
+for i in range(100, 112):
+    sale(db, i, 1002000, 80_000, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
+for i in range(100, 112):   # (the offers too: with the sales alone the fair is the lower of the two medians at once)
+    listing(db, i, 1002000, 50_000, f"v{i}", STATS, f"{i + 100:016x}")
+SF.run(db, st, out, log=lambda m: None)
+eq2b = json.load(open(os.path.join(out, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]
+for _ in range(40):
+    SF.run(db, st, out, log=lambda m: None)
+eq3 = json.load(open(os.path.join(out, "equip_deviation_web", "equip_feed.json")))["items"]["1002000"][EF.copy_key(STATS)]
+r6 = rows(out)["4000000"]
+checks.append(("ten hours with nothing new: the copy's fair and the item's are at their blends", (abs(lg(eq3["bl"] / eq3["bl0"])) < F.SETTLED, abs(lg(r6["fair"]) - blend(r6)) < F.SETTLED + 1e-5,
+               abs(lg(eq2b["bl"] / eq2b["bl0"])) > F.SETTLED), (True, True, True)))
+g = json.loads(st.execute("SELECT g FROM grp WHERE key = '4000000'").fetchone()[0])
+st.execute("UPDATE grp SET g = ? WHERE key = '4000000'", (json.dumps({**g, "sf": 7.7}),))
+st.execute("DELETE FROM meta WHERE k = 'unstuck'")
+SF.run(db, st, out, log=lambda m: None)
+checks.append(("a fair left at 50M by the rule before: at its blend after the first run of this one", near(lg(rows(out)["4000000"]["fair"]), blend(r6)), True))
 checks.append(("...the buyer's blend is the smoothed one", near(p["blend"], eq2["bl"]), True))
 checks.append(("...its bid as before (on the lower)", (p["bid"], p["fair_formula"]), (p0["bid"], p0["fair_formula"])))
 

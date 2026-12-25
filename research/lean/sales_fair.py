@@ -20,7 +20,7 @@ the buyer (equip_feed.price) from the table below: its group's sales, and the gr
 Smoothed since 2026-12-18 (OWNER_DECISIONS 290; since 2026-12-25 by a fixed PULL, owner: "let's make it 25%", 332):
 the fair each run writes, an item's (the Fair tab's line and table, the feed's "blend") and an equipment copy's (the
 buyer's table's "bl", over "bl0" the blend it was smoothed from: equip_feed.price), is the one the run before wrote moved
-a quarter of the way to the blend of now (fair_formula.smooth) when the run read a sale or quote of it; nothing new: it stays; never under
+a quarter of the way to the blend of now (fair_formula.smooth), whether the run read anything of it or not (336); never under
 the lower of the two medians. A group's first run since then starts at its blend (no backfill). Since 2026-12-25 the fair's
 sales side leaves out the sales under the median / 1.5 and its offer side the offers over the median x 1.5, worked out anew each
 time (fair_formula.CUT; OWNER_DECISIONS 330, 331: sales_side, quote_side), for everything: what we buy by too. A run from the first
@@ -104,7 +104,7 @@ FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w)
               "sales median, Q the quote median (first-scan asks; weighted medians of the newest 60 sales / 300 quotes, half every "
               "N / 8 points, 2-10 sales, 3-25 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
               "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15); the blend shown smoothed (owner "
-              "2026-12-18): each refresh with a new sale or quote of it moves it a quarter of the way to the formula's (owner 2026-12-25), "
+              "2026-12-18): each refresh moves it a quarter of the way to the formula's (owner 2026-12-25), "
               "never under the lower of the two; both medians, for everything, without the sales under the sales median / 1.5 "
               "and the offers over the quote median x 1.5 (owner 2026-12-25); "
               "sigma half the 16th-84th percentile gap of the last 50 "
@@ -260,11 +260,11 @@ def refit(groups, quotes, prem_of, log):
     return set(groups)
 
 
-def smooth(g, raw, news, floor, first=False):
+def smooth(g, raw, floor, first=False):
     """The group's fair (log) as this run writes it (fair_formula.smooth): the one the run before wrote ("sf") moved toward raw, its blend
-    now, when this run read a sale or quote of it (news); never under floor, the lower of the two medians. first (a run from the first
+    now; never under floor, the lower of the two medians. first (a run from the first
     sale) or none before: raw. Kept in g."""
-    f = g["sf"] = F.smooth(None if first else g.get("sf"), raw, news, floor)
+    f = g["sf"] = F.smooth(None if first else g.get("sf"), raw, floor)
     return f
 
 
@@ -586,7 +586,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             nq += 1
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
-    fresh, new_rows = set(), collections.defaultdict(list)   # (the groups this run read a sale or quote of: smooth; an item's new sale rows)
+    fresh, new_rows = set(), collections.defaultdict(list)   # (the groups this run read a sale or quote of: entries; an item's new sale rows)
     if meta(st, "cut") != [F.CUT, 2]:   # (1.5 alone: 330's, the fair's two medians only)
         if not first:
             changed |= refit(groups.all(), quotes, lambda k: P.KINDS["Equipment"]["premium"] if "|" in k else premium(int(k)), log)
@@ -675,6 +675,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id <= ? ORDER BY id DESC LIMIT 1",
                              (1 << 62 if upto is None else upto,)).fetchone() or (None,))[0]) or gen
     now = max(snap, _newest_scan(db, max_scan) or 0)
+    if not first and not meta(st, "unstuck"):   # (one time: a fair nothing came in for starts again at its blend, not hours from now; 336)
+        for k, g in groups.all().items():
+            if k not in fresh:
+                g.pop("sf", None)
+    set_meta(st, "unstuck", 1)
     # every item's fair as of now (its N's fade and its quotes come in between its sales), smoothed (smooth); the Fair
     # tab's line gets a point where the item sold in this run, or where the fair moved LINE_STEP since its last one
     fairs, sigmas = {}, {}
@@ -682,7 +687,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         if "|" in k or not g["s"] or int(k) in one:   # (an id of another's item: its row is that one's, below)
             continue
         q, pr, was = quotes.get(k), premium(int(k)), g.get("sf")
-        f = fairs[k] = smooth(g, fair_at(g, q, pr, now, fkind(int(k))), k in fresh,
+        f = fairs[k] = smooth(g, fair_at(g, q, pr, now, fkind(int(k))),
                               F.fair_min(g["S"], q[0] if q else None, pr), first)
         sg = sigmas[k] = sigma(g)
         if g["sf"] != was:
@@ -773,7 +778,8 @@ def entries(st, groups, quotes, fresh, dropped, now, run_no, first, changed):
     (changed): with nothing new a group's medians stay, its two N's fade alike, so its blend, its chance and its line are what they were
     (owner, 2026-12-25: "make sure the calculations are done exactly to the logic we want but optimized with least time and computations
     needed"; OWNER_DECISIONS 333). All of them when the code is another one (rules_now), after a run of code without this (its run number
-    not kept here), and the ones with a sale or quote timed after the newest scan (their N's don't fade alike until then: "eq_late").
+    not kept here), the ones whose fair isn't at its blend yet (336), and the ones with a sale or quote timed after the newest scan (their
+    N's don't fade alike until then): "eq_late".
     Returns how many."""
     code = rules_now()
     if first or meta(st, "eq") != [code, run_no - 1]:
@@ -790,10 +796,13 @@ def entries(st, groups, quotes, fresh, dropped, now, run_no, first, changed):
         p = EF.price({**e, "a": [], "w": []}, None, None, now_ms=now, min_n=1)
         if p is not None and p["blend"]:
             was = g.get("sf")
-            f = smooth(g, math.log10(p["blend"]), k in fresh, math.log10(p["fair_formula"]), first)
+            raw = math.log10(p["blend"])
+            f = smooth(g, raw, math.log10(p["fair_formula"]), first)
             e.update(bl=round(10 ** f, 6), bl0=round(p["blend"], 6))
             if g["sf"] != was:
                 changed.add(k)
+            if abs(f - raw) >= F.SETTLED:
+                late.append(k)
         if max(g["Nt"], e.get("nqt") or 0) > now:
             late.append(k)
         # (the text from the copy's key on, but for its last brace: write_equip puts its listings in)

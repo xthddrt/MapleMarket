@@ -154,12 +154,16 @@ half = lambda k: F.SALES_HALF_FIXED.get(k)   # noqa: E731
 prem = lambda k: 1.09 if "|" in k else 1.10 if k == str(RING) else 1.09 if k == str(CAP) else 1.06   # noqa: E731
 ends = {k: [f for _, f in F.line([(r[0], r[1]) for r in now[k]["s"]], [(q[0], q[2]) for q in json.loads((st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone() or ("[]",))[0])], prem(k), half(k))][-1]
         for k in keys if want[k]["s"]}
-checks.append(("... every fair where refresh after refresh of its own history leaves it, not at its blend, nor smoothed from the old one",
-               ([k for k in ends if abs(now[k]["sf"] - ends[k]) > 1e-9], 1.05 * e3["bl0"] < e3["bl"] < 10 ** 5.5 * 5), ([], True)))
+quote = lambda k: (st.execute("SELECT q, n, nt, k FROM quote WHERE key = ?", (k,)).fetchone())   # noqa: E731
+blend_of = lambda k: SF.fair_at(now[k], quote(k), prem(k), max(now[k]["Nt"], (quote(k) or (0, 0, 0))[2]))   # noqa: E731
+checks.append(("... every fair where refresh after refresh of its own history leaves it and one more, not at its blend, nor smoothed from the old one",
+               ([k for k in ends if abs(now[k]["sf"] - F.smooth(ends[k], blend_of(k))) > 1e-5], 1.05 * e3["bl0"] < e3["bl"] < 10 ** 5.5 * 5), ([], True)))
 checks.append(("... said once", (SF.meta(st, "cut"), SF.meta(st, "cheap")), ([1.5, 2], None)))
+for _ in range(40):
+    run()
 before = st.execute("SELECT key, g FROM grp ORDER BY key").fetchall()
 run()
-checks.append(("... the next run changes nothing", st.execute("SELECT key, g FROM grp ORDER BY key").fetchall() == before, True))
+checks.append(("... with every fair at its blend, the next run changes nothing", st.execute("SELECT key, g FROM grp ORDER BY key").fetchall() == before, True))
 
 bad = 0
 for name, got, want_ in checks:
