@@ -353,7 +353,11 @@ if [ -n "$PLAN" ] || [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
     fi
 fi
 CLIENT=$PREFIX/$LAUNCHER/bin/nexon_client/nexon_client.exe
-if [ -n "$PLAN" ] || [ ! -f "$CLIENT" ]; then
+# (and the launcher's downloader, which the update writes after the UI already runs: mini-2 :16, 2026-12-25, ended at the UI and
+#  without it; its launcher said "Verifying" for good, its log "spawn ...\nexon_runtime.exe ENOENT" every 5 s, until
+#  linux/nexon-launcher --update in its sandbox)
+RUNTIME=$PREFIX/$LAUNCHER/nexon_runtime.exe
+if [ -n "$PLAN" ] || [ ! -f "$CLIENT" ] || [ ! -f "$RUNTIME" ]; then
     say "the launcher's own update, from Nexon through :$N's sandbox (about 250 MB)"
     # Nexon's own starter, nexon_launcher.exe, downloads the launcher's UI (nexon_client.exe) and then starts it; waited for here (not
     # linux/nexon-launcher --update, which ends the download after 3 min), up to 15 min, started again only when the launcher's folder
@@ -365,14 +369,14 @@ if [ -n "$PLAN" ] || [ ! -f "$CLIENT" ]; then
         last=0 still=0
         for _ in $(seq 180); do
             sleep 5
-            [ -f "$CLIENT" ] && wine_running 'nexon_client\.exe' && break
+            [ -f "$CLIENT" ] && [ -f "$RUNTIME" ] && wine_running 'nexon_client\.exe' && break
             size=$(du -sm "$PREFIX/$LAUNCHER" 2>/dev/null | cut -f1)
             if [ "${size:-0}" -gt "$last" ]; then last=$size still=0; else still=$((still + 1)); fi
             if [ "$still" -ge 36 ] && ! wine_running 'nexon_launcher\.exe'; then
                 say "the update stopped at $last MB: starting it again"; start_updater; still=0
             fi
         done
-        [ -f "$CLIENT" ] || { end_build_display; die "the launcher's update didn't finish (logs/new_display.log): run this again" 4; }
+        [ -f "$CLIENT" ] && [ -f "$RUNTIME" ] || { end_build_display; die "the launcher's update didn't finish (logs/new_display.log): run this again" 4; }
         sleep 15   # (its window's first start: let it write its first files before the sandbox ends)
     fi
 fi
