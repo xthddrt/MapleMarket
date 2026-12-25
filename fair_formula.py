@@ -18,8 +18,10 @@ our stores list at (pricing.store_fair) and what step 2 takes when the other sel
            3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
            max(6 H, 20) or at N missed the same). One group's sales H is a fixed 20, a one-off: SALES_HALF_FIXED
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
-           (the fair's S and Ns without the giveaways, sales at or under pricing.cheap_line, since 2026-12-24; what we buy
-           on keeps every sale: OWNER_DECISIONS 328)
+  the cut  THE fair's own S and Q since 2026-12-25 (OWNER_DECISIONS 330): the sales under S / CUT and the offers over Q x CUT are
+           left out, each median taken again without them (cut_median), the side's N less their share; looked at anew every
+           refresh, no point is out for good. What we buy on (the lower, the chance) keeps every point. Its Q reads newer
+           offers: H 3 to 25 (CUT_QUOTES)
   premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, fitted with the
            3x ask cap of then; every quote counts, whatever its price, since 2026-12-16: OWNER_DECISIONS 265)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)
@@ -102,6 +104,46 @@ def kind(item_id, category, is_cash):
     if category == "Equip":
         return "equipment"
     return "scroll" if int(item_id) // 10000 == 204 else "stackable"
+
+
+# THE CUT (owner, 2026-12-25: "cut anything below sales median/1.5 and offer above offer median*1.5", then "implement that and
+# refit everything with it"; OWNER_DECISIONS 330; it took the place of 328's sales at or under 0.80 x the lower median x the chance).
+# High sales and low offers stay in: leaving them out never missed less. Refitted with it by rolling cross-validation
+# (research/bt/rolling_cv.py; ~/mm-review-7d/band): the premiums and Q_SAY stay, the fair's offers H 25 at most, not 50.
+CUT = 1.5
+CUT_QUOTES = (3.0, 25.0)                    # the H of the fair's own offer median, inside these limits
+
+
+def cut_median(lps, half, high):
+    """(the weighted median (wmedian) of the points left after the cut, the share of the weights they are, how many are out): the
+    log prices oldest first; out are those over the median x CUT (high: offers) or under the median / CUT (sales)."""
+    n = len(lps)
+    pairs = sorted((x, 0.5 ** ((n - 1 - i) / half)) for i, x in enumerate(lps))
+
+    def mid(ps, tot):
+        c = 0.0
+        for x, w in ps:
+            c += w
+            if c >= tot / 2:
+                return x
+        return ps[-1][0]
+    tot = sum(w for _, w in pairs)
+    m, by = mid(pairs, tot), math.log10(CUT) + 1e-9
+    left = [p for p in pairs if (p[0] <= m + by if high else p[0] >= m - by)]
+    if len(left) == n:
+        return m, 1.0, 0
+    kept = sum(w for _, w in left)
+    return mid(left, kept), kept / tot, n - len(left)
+
+
+def cut_sales(lps, half):
+    """cut_median of a group's sales (log prices, oldest first) at its sales median's H."""
+    return cut_median(lps, half, False)
+
+
+def cut_quotes(lps, nq):
+    """cut_median of a group's offers at the fair's own H (CUT_QUOTES), nq their N as of the newest."""
+    return cut_median(lps, half_n(nq, CUT_QUOTES), True)
 
 
 def keep(limits):
@@ -203,6 +245,12 @@ def self_check():
     assert wmedian([1.0, 5.0], 3.0) == 5.0 and wmedian([3.0, 1.0, 2.0], 3.0) == 2.0
     assert wmedian([9.0] * 5 + [1.0] * 20, 3.0) == 1.0   # (the 9s 20+ points back weigh 1% of the rest: the newest decide)
     assert wmedian([9.0] * 3 + [1.0] * 2, 1.0) == 1.0 and wmedian([9.0] * 3 + [1.0] * 2, 9.0) == 9.0
+    a, b = math.log10(100), math.log10(120)
+    assert cut_sales([a, a, a, math.log10(60)], 10.0)[::2] == (a, 1) and cut_sales([a, a, a, math.log10(70)], 10.0) == (a, 1.0, 0)
+    assert cut_sales([a, a, math.log10(900)], 10.0) == (a, 1.0, 0) and cut_quotes([a, a, math.log10(10)], 1.0) == (a, 1.0, 0)
+    m, k, out = cut_quotes([a, a, b, b, math.log10(500)], 3.0)   # (the median of all five b, the four left a on the older side)
+    assert out == 1 and abs(k - (1 - 1 / sum(0.5 ** (i / 3) for i in range(5)))) < 1e-12 and m == b
+    assert cut_sales([a, a, a, 1.0, 1.0], 2.0)[0] == 1.0   # (most of the weight at the low price: that is the price, nothing cut)
     day = 86_400_000
     n, t = add_n(0.0, None, 0)
     n, t = add_n(n, t, day)                # (the first one a day old: half)

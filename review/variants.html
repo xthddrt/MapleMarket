@@ -114,11 +114,12 @@ const COLS = [   // [key, label, cell, class, first-click direction]
   // 2026-12-12: "the number of data points used, so the min 3, max 20 and 50. what exactly is the number used")
   ["s_n", "Sales N", r => n1(r.s_n), "num", -1],
   ["s_used", "Sales used", r => used(r.s_used, r.s_half), "num", -1],
-  // (l_med: the median the fair goes by when giveaways are left out of it: owner, 2026-12-24, OWNER_DECISIONS 328)
-  ["s_med", "Sales median", r => each(r.s_med) + (r.l_med == null ? "" : `<br><span class="muted" title="the fair's sales median: ${fmt(r.l_out)} sales at or under 80% of the safe price x the chance it sells left out">fair's ${each(r.l_med)}</span>`), "num", -1],
+  // (l_med, lq_med: the medians the fair goes by where they are others, without the sales under the median / 1.5 and the offers over
+  //  it x 1.5: owner, 2026-12-25, OWNER_DECISIONS 330)
+  ["s_med", "Sales median", r => each(r.s_med) + (r.l_med == null ? "" : `<br><span class="muted" title="the fair's sales median: ${fmt(r.l_out)} sales under the sales median / 1.5 left out">fair's ${each(r.l_med)}</span>`), "num", -1],
   ["q_n", "Quotes N", r => n1(r.q_n), "num", -1],
   ["q_used", "Quotes used", r => used(r.q_used, r.q_half), "num", -1],
-  ["q_med", "Quotes median", r => each(r.q_med), "num", -1],
+  ["q_med", "Quotes median", r => each(r.q_med) + (r.lq_med == null ? "" : `<br><span class="muted" title="the offer median the fair goes by: offers over 1.5 x the offer median left out, the newer offers counting more">fair's ${each(r.lq_med)}</span>`), "num", -1],
   ["sales", "Sales", r => fmt(r.sales), "num", -1],
   // (owner, 2026-12-15: "total mesos 7 days. between sales and last sales"; "≥": 60 sales or more in 7 days, only 60 kept)
   ["m7", "Mesos 7 d", r => r.m7 ? `${r.m7_more ? '<span class="muted" title="60 sales or more in 7 days: only the newest 60 are kept, so at least this">≥ </span>' : ""}${fmt(r.m7)}` : "–", "num", -1],

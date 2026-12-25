@@ -135,10 +135,9 @@ class Group:
     half = None   # (a one-off group's fair_formula.SALES_HALF_FIXED: Copy sets it)
 
     def __init__(self):
-        self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot, a giveaway]
-        self.kind, self.ln = None, None   # (pricing's kind; the giveaways' line as of the last look: pricing.cheap_line, OWNER_DECISIONS 328)
+        self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot]
         self.q, self.nq, self.nqt = [], 0.0, None    # [t, listing id, log price]
-        self._s = self._q = None
+        self._s = self._q = self._sl = self._ql = None
         self.n = self.v = 0   # (v: another number after every change)
 
     def __setstate__(self, d):
@@ -152,30 +151,7 @@ class Group:
             self.nq = max(0.0, self.nq - sum(left(r[0], self.nqt) for r in self.q if len(r) > 3))
             self.q = [r[:3] for r in self.q]
             self._s = self._q = None
-
-    def ready(self, kind):
-        """Its kind; a line saved before the giveaways were told apart: its kept sales marked now (pricing.cheap_marks), as the
-        refresh marked its own (sales_fair.mark_cheap)."""
-        self.kind = kind
-        self.__dict__.setdefault("ln", None)
-        if self.s and len(self.s[-1]) < 7:
-            marks = P.cheap_marks(kind, [(r[4], r[0]) for r in self.s], [(r[0], r[2]) for r in self.q], self.half)
-            self.s = [r[:6] + [m] for r, m in zip(self.s, marks)]
-
-    def line(self):
-        """The giveaways' line of now (log; -inf: none)."""
-        ln = P.cheap_line(self.kind, self.S(), self.ns, self.Q(), self.nq, self.n) if self.kind and self.s else None
-        return -math.inf if ln is None else ln
-
-    def dear(self):
-        """(median, N, N's time) of the sales THE fair goes by (sales_fair.relist): None when none kept is a giveaway, or all."""
-        rows = [r for r in self.s if not r[6]]
-        if not rows or len(rows) == len(self.s):
-            return None
-        t = rows[-1][4]
-        n = max(0.0, self.ns - sum(0.5 ** (max(0.0, self.nt - r[4]) / F.HALF_MS) for r in self.s if r[6]))
-        n = max(1.0, n * 2 ** ((self.nt - t) / F.HALF_MS))
-        return F.wmedian([r[0] for r in rows], self.half or F.half_n(n, F.SALES)), n, t
+        self._sl = self._ql = None
 
     def sale(self, t, price, seller, serial, slot=None):
         """slot: the shop's slot it sold from: a later read's sale of it replaces the kept one (sales_fair.add_sale)."""
@@ -185,17 +161,15 @@ class Group:
                 del self.s[i]
                 self.n -= 1
                 break
-        if self.ln is None:   # (the line as of the last look: the live refresh's, before this run's sales)
-            self.ln = self.line()
         i = len(self.s)
         while i and self.s[i - 1][4] > t:   # (at its own time, as sales_fair.add_sale: our ledger's come in late, own_sales.py)
             i -= 1
-        self.s.insert(i, [math.log10(price), price, seller, serial, t, slot, math.log10(price) <= self.ln])
+        self.s.insert(i, [math.log10(price), price, seller, serial, t, slot])
         del self.s[:-F.keep(F.SALES)]
         self.n += 1
         self.v += 1
         self.ns, self.nt = F.add_n(self.ns, self.nt, t)
-        self._s = None
+        self._s = self._sl = None
 
     def quote(self, t, rid, lp):
         self.v += 1
@@ -205,7 +179,7 @@ class Group:
         self.q.insert(i, [t, rid, lp])
         del self.q[:-F.keep(F.QUOTES)]
         self.nq, self.nqt = F.add_n(self.nq, self.nqt, t)
-        self._q = None
+        self._q = self._ql = None
 
     def drop(self, rid):
         """A quote out again: an offer we took is no seller's price any more (sales_fair.Quotes.drop)."""
@@ -214,7 +188,7 @@ class Group:
                 del self.q[i]
                 self.v += 1
                 self.nq = max(0.0, self.nq - 0.5 ** (max(0.0, self.nqt - t) / F.HALF_MS)) if self.q else 0.0
-                self.nqt, self._q = self.nqt if self.q else None, None
+                self.nqt, self._q, self._ql = self.nqt if self.q else None, None, None
                 return
 
     def S(self):
@@ -226,6 +200,18 @@ class Group:
         if self._q is None and self.q:
             self._q = F.wmedian([r[2] for r in self.q], F.half_n(self.nq, F.QUOTES))
         return self._q
+
+    def SL(self):
+        """(median, share of the N) of the sales THE fair goes by: without those under the median / 1.5 (fair_formula.CUT)."""
+        if self._sl is None and self.s:
+            self._sl = F.cut_sales([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES))[:2]
+        return self._sl or (None, 1.0)
+
+    def QL(self):
+        """The same of its offers: without those over their median x 1.5."""
+        if self._ql is None and self.q:
+            self._ql = F.cut_quotes([r[2] for r in self.q], self.nq)[:2]
+        return self._ql or (None, 1.0)
 
 
 class Lows(low_offers.Store):
@@ -245,7 +231,6 @@ class Item:
 
     def __init__(self, info, floor=None):
         self.i, self.g, self.lows, self.floor = info, Group(), Lows(), floor
-        self.g.kind = info["fair_kind"]
         self.key = str(info["item_id"])
         self._top = None
 
@@ -254,7 +239,6 @@ class Item:
 
     def __setstate__(self, d):
         self.__dict__.update(d)
-        self.g.ready(self.i["fair_kind"])
 
     def sale(self, t, price, seller, serial, slot=None):
         self.g.sale(t, price, seller, serial, slot)
@@ -271,8 +255,8 @@ class Item:
         if s is None:
             return None
         ns, nq = F.n_at(g.ns, g.nt, t), F.n_at(g.nq, g.nqt, t)
-        f, (ls, ln, lt) = 10 ** P.fair(k, s, ns, q, nq), g.dear() or (s, g.ns, g.nt)   # (the blend without the giveaways)
-        blend = max(f, 10 ** P.blend(k, ls, F.n_at(ln, lt, t), q, nq))
+        f, (ls, ks), (lq, kq) = 10 ** P.fair(k, s, ns, q, nq), g.SL(), g.QL()   # (the blend on what the cut leaves)
+        blend = max(f, 10 ** P.blend(k, ls, ns * ks, lq, nq * kq))
         least = self.floor(t) if self.floor else None
         f = max(f, least or 0.0)
         return {"item_id": self.i["item_id"], "group": self.i["group"], "fair": f, "blend": blend, "n_sales": g.n,
@@ -328,8 +312,7 @@ class Copy(Item):
 
     def __setstate__(self, d):   # (a line saved before its one-off, level_store's: the one-off of now from here on)
         self.__dict__.update(d)
-        self.g.half, self.g._s = F.SALES_HALF_FIXED.get(self.key), None
-        self.g.ready("Equipment")
+        self.g.half, self.g._s, self.g._sl = F.SALES_HALF_FIXED.get(self.key), None, None
 
     def sale(self, t, price, seller, serial, slot=None):
         super().sale(t, price, seller, serial, slot)
@@ -365,13 +348,10 @@ class Copy(Item):
     def group(self, t, offers=None):
         """The table's group as of t (sales_fair.run: table_sales, quote_fields, asks_of, the credible low)."""
         g, (a, c) = self.g, offers or self._offers(t)
-        rows = [[round(p), who, sk, at] + [1] * bool(cheap) for _, p, who, sk, at, _, cheap in g.s]
+        rows = [[round(p), who, sk, at] for _, p, who, sk, at, *_ in g.s]
         e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt, **F.half_fixed(self.key)}
-        dear = g.dear()
-        if dear:
-            e.update(nl=dear[1], nlt=dear[2])
         if g.q:
-            e.update(q=10 ** g.Q(), nq=g.nq, nqt=g.nqt)
+            e.update(q=10 ** g.Q(), nq=g.nq, nqt=g.nqt, qf=10 ** g.QL()[0], kf=g.QL()[1])
         e["a"] = sorted(a)
         if c:
             p = EF.price(e, None, None, t, min_n=1)
@@ -441,7 +421,6 @@ def replay(m, events, until, pts=None, at=None):
         nonlocal at
         while at is not None and at < to:
             v, q = m.level(at), at - m.last
-            m.g.ln = None   # (the giveaways' line: worked out again at the next sale, as of this look)
             pay, was, f = round(v["pay"]), pts[-1] if pts else None, v.get("fair") and round(v["fair"])
             wf = was[5] if was and len(was) > 5 else None
             if (was is None or was[2] != v["why"] or (pay > 0) != (was[1] > 0) or abs(pay - was[1]) > NEAR * was[1]

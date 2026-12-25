@@ -141,7 +141,7 @@ checks.append(("identical copies offered for less now or in the last 3 days: the
                round(_fair_of(1002000, _copy)), 100_000))
 # our other copy (the Rowers of 2026-11-27): its own earlier sale in the table, the buy of it: held by us, it is no sale to
 # price this one by
-_g["s"].append([1_000, "e", "cccccccccc"])
+_g["s"].append([80_000, "e", "cccccccccc"])   # (inside the fair's cut, fair_formula.CUT)
 checks.append(("another copy we hold: its sale to us left out too (the median of the other three); not ours: it counts",
                [round(_fair_of(1002000, _copy, ours)) for ours in (("cccccccccc000000", "aaaaaaaaaa000000"), ())], [100_000, 90_000]))
 _buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of

@@ -177,42 +177,6 @@ def chance(ns, nq, fair):
     return t / (t + CHANCE_BAR) if t > 0 else 0.0
 
 
-# CHEAP SALES (owner, 2026-12-24, a Black Napoleon sold at 1,439,999 beside offers of 2.3M and up, its fair pulled down by two
-# giveaways that morning: "We use the 80% and chance line and anything below that we don't include in sales median";
-# OWNER_DECISIONS 328): a sale at or under CHEAP_SALE x the safe price (the lower of the two medians, every sale in) x the
-# chance it sells is left out of THE fair's sales median and N, every kind, held items as any other. What we buy on (the lower
-# median, the chance) keeps every sale: a price that really falls is not bought at the old one. The line is the one that stood
-# at the refresh before the sale; a sale keeps its mark for good. Backtest (~/mm-review-7d/belowbid2, halflife, simpleline).
-CHEAP_SALE = 0.80
-
-
-def cheap_line(k, s, ns, q, nq, n):
-    """The line (log10) a sale of kind k is a giveaway at or under, or None (fewer sales, n, than the kind is bought from): s, q
-    the medians over every sale and quote (log10; None: none), ns, nq their N's as of the newest point."""
-    if s is None or n < KINDS[k]["least"]:
-        return None
-    low = F.fair_min(s, q, KINDS[k]["premium"])
-    c = chance(ns, nq, 10 ** low)
-    return low + math.log10(CHEAP_SALE * c) if c > 0 else None
-
-
-def cheap_marks(k, sales, quotes, half=None, last=90):
-    """[whether each sale was a giveaway] of a group's kept sales [(t ms, log price)] by its kept quotes [(t, log price)], both in
-    time order, for sales kept from before the rule: each by what came before it here (the newest `last` of them; None before)."""
-    out, qi, qs, nq, nqt, ns, nt = [False] * len(sales), 0, [], 0.0, None, 0.0, None
-    for i, (t, lp) in enumerate(sales):
-        while qi < len(quotes) and quotes[qi][0] < t:
-            qs.append(quotes[qi][1])
-            nq, nqt = F.add_n(nq, nqt, quotes[qi][0])
-            qi += 1
-        if i and i >= len(sales) - last:
-            s = F.wmedian([x[1] for x in sales[max(0, i - F.keep(F.SALES)):i]], half or F.half_n(ns, F.SALES))
-            ln = cheap_line(k, s, ns, F.wmedian(qs[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if qs else None, nq, i)
-            out[i] = ln is not None and lp <= ln
-        ns, nt = F.add_n(ns, nt, t)
-    return out
-
-
 def bargain(k, list_price, chance=1.0):
     """The price at or under which another seller's offer is a bargain, no price to go by (the credible low, the
     cheapest other offer): our buy level on that list price, cap x the list price x the chance it sells, every kind

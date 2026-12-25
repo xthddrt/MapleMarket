@@ -89,10 +89,11 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
                          "low": min((a[0] for a in g.get("a") or ()), default=None),
                          "s_n": own and round(own["s_n"], 2), "s_med": own and round(own["s_med"]),
                          "q_n": own and own["q_n"] and round(own["q_n"], 2),
-                         # (the median the fair goes by where the giveaways left out make it another, and how many they are:
-                         #  pricing.CHEAP_SALE, OWNER_DECISIONS 328)
+                         # (the medians the fair goes by where they are others, without the sales under the median / 1.5, l_out
+                         #  of them, and the offers over it x 1.5: fair_formula.CUT, OWNER_DECISIONS 330)
                          "l_med": own and round(own["l_med"]) if own and abs(own["l_med"] - own["s_med"]) >= 1 else None,
                          "l_out": own and own["s_used"] - own["l_used"] or None,
+                         "lq_med": own and round(own["lq_med"]) if own and own["q_med"] and abs(own["lq_med"] - own["q_med"]) >= 1 else None,
                          "s_used": own and own.get("s_used"), "s_half": own and own.get("s_half") and round(own["s_half"], 2),
                          "q_used": qu, "q_half": qh and round(qh, 2), "pay": lv and round(lv["pay"]), "pay_why": lv and lv["why"]})
     return rows
@@ -101,8 +102,7 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
 def fair_line(sales, quotes, key=None):
     """The fair (equip_feed.price) after every sale and offer, from the first sale on, on what was known at its time:
     ([[t, fair]], each sale's fair just before it). sales [(t ms, price, seller, serial)], quotes [(t ms, price)], each in
-    time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED). A sale's 5th field, true: a
-    giveaway, out of the fair's sales median (pricing.CHEAP_SALE)."""
+    time order. key: the group's (item|copy key), for its one-off (fair_formula.SALES_HALF_FIXED)."""
     ev = sorted([(t, 0, i) for i, (t, *_) in enumerate(sales)] + [(t, 1, i) for i, (t, _) in enumerate(quotes)])
     known, q_lps, line, before = [], [], [], [None] * len(sales)
     ns = nt = nqt = None
@@ -111,16 +111,20 @@ def fair_line(sales, quotes, key=None):
     def now(t):
         if not known:
             return None
-        q = 10 ** F.wmedian(q_lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)) if q_lps else None
+        lps = q_lps[-F.keep(F.QUOTES):]
+        q = 10 ** F.wmedian(lps, F.half_n(nq, F.QUOTES)) if lps else None
         g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt, **F.half_fixed(key)}
+        if lps:   # (the fair's own offer side: sales_fair.quote_fields)
+            ql, kl, _ = F.cut_quotes(lps, nq)
+            g.update(qf=10 ** ql, kf=kl)
         p = EF.price(g, None, None, t, (), min_n=1)
         return p and p.get("blend")
 
     for t, kind, i in ev:
         if kind == 0:
             before[i] = now(t)
-            _, price, seller, serial, *gift = sales[i]
-            known.append([price, seller, serial, t] + [1] * bool(gift and gift[0]))
+            _, price, seller, serial, *_ = sales[i]
+            known.append([price, seller, serial, t])
             ns, nt = F.add_n(ns or 0.0, nt, t)
         else:
             q_lps.append(math.log10(quotes[i][1]))
@@ -140,8 +144,14 @@ def offers_line(quotes, premium):
     for t, lp in quotes:
         lps.append(lp)
         nq, nqt = F.add_n(nq, nqt, t)
-        out.append([t, 10 ** F.fair(None, 0.0, F.wmedian(lps[-F.keep(F.QUOTES):], F.half_n(nq, F.QUOTES)), nq, premium)])
+        out.append([t, 10 ** F.fair(None, 0.0, F.cut_quotes(lps[-F.keep(F.QUOTES):], nq)[0], nq, premium)])
     return out
+
+
+def fair_q(st):
+    """The state's quote table's column of the offer median the fair goes by (sales_fair.quote_side), as SQL; a state no refresh with
+    the cut has written yet: the plain median."""
+    return "COALESCE(ql, q)" if "ql" in {r[1] for r in st.execute("PRAGMA table_info(quote)")} else "q"
 
 
 def steps(line):
@@ -217,7 +227,7 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         quotes = [(t, round(pe)) for t, pe in hist["quotes"]]
         line, before = saved
     else:
-        line, before = fair_line([s[:4] + (len(k) > 7 and bool(k[7]),) for s, k in zip(sales, kept)], quotes, key)
+        line, before = fair_line([s[:4] for s in sales], quotes, key)
     p = EF.price_held(groups, vk, None, None) if groups else None
     near = p["blend"] if p and p.get("near") else None   # (never seen sold: what our store would list one at, the nearest
     p = None if near else p                              #  sold variant's, said beside its own fair; never_sold.py)
@@ -225,7 +235,7 @@ def chart(st, table, key, names, now_ms=None, hist=None):
     now = time.time() * 1000 if now_ms is None else now_ms
     if offers_only:
         premium = EF.P.KINDS[EF.K]["premium"]
-        qn = st.execute("SELECT q, n FROM quote WHERE key = ?", (key,)).fetchone()
+        qn = st.execute(f"SELECT {fair_q(st)}, n FROM quote WHERE key = ?", (key,)).fetchone()
         p = {"blend": 10 ** F.fair(None, 0.0, qn[0], qn[1], premium)}
         line = offers_line([(t, lp) for t, _, lp, *_ in json.loads(q[0])], premium)
     elif now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)

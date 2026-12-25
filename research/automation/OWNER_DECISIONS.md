@@ -3694,3 +3694,24 @@ this file behind the live code); each cites the commit that carries the owner's 
        sales or offers out 9.688, worse than none; low and high together 9.621. By mesos at the usual price: 10.753, 10.780,
        10.735, 10.759, 10.730, 10.718. A two-sided band: worse at every width. Nothing changed in the fair.
      tests/test_rolling_cv.py.
+330. **THE fair leaves out the sales under the sales median / 1.5 and the offers over the offer median x 1.5 (2026-12-25,
+     HOME-2-NA).** Owner: "I want to simplify my outlier logic. Don't bias towards the .80 times chance we have now"; "Ok so ur
+     saying cut anything below sales median/1.5 and offer above offer median*1.5"; "Ok implement that and refit everything with
+     it and then push and deploy". It takes the place of 328 (sales at or under 0.80 x the lower median x the chance).
+     - fair_formula.CUT 1.5, cut_median: each side's median taken again without those points, its N less their share, looked at
+       anew each refresh: nothing is out for good, no marks. High sales and low offers stay (leaving them out never missed less).
+       Every kind, held items too, what was only offered too. What we buy by (the lower median, the chance, the bid, the green
+       line) keeps every point; the held items' bids follow the fair.
+     - Refit with it by rolling cross-validation (329), every sale 2026-11-09 to 12-25, in only if it won by mesos at the usual
+       price and by mesos paid: the fair's own offer median reads newer offers, H 3 to 25 (CUT_QUOTES; 3 to 50 before; 9 of 9
+       sections). The premiums (a refit a category missed more) and Q_SAY 0.05 stay. Not taken: the smoothing (the fit always
+       wants less of it: it is there for a steady line, 290); N halving every half day (10.66 against 10.73, but it is in the
+       chance and the bids too).
+     - Miss of the next sale, the nine tests, live 328 -> this: usual price 10.780 -> 10.695, normal sales 7.018 -> 6.946, mesos
+       paid 9.613 -> 9.590. Selling (one unit listed at the fair, timed cuts, 7 days) it brings a little less than 328: equipment
+       522.1M -> 518.9M, the rest 729.0M -> 725.7M, equipment an hour after a giveaway -4.1%: two giveaways of about one price as the
+       newest sales are most of the median's weight. ~/mm-review-7d/band (refit.py, money.py, vs_code.py: the code against the replay).
+     - Once, at the first refresh: 328's marks gone, both sides of every group cut, every fair started at its blend. The green and
+       blue lines go on from there (no backfill).
+     Where: the server's refresh and pages at the deploy; equipment's list price in each trader at its next start.
+     tests/test_fair_cut.py.

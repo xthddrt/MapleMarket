@@ -117,11 +117,12 @@ const COLS = [
   ["chg_24h", "Fair 24 h", r => chg(r.chg_24h), "num", -1],
   // the fair's numbers (fair_formula.py): each median with its N, and what the fair is made from: every kind the blend,
   // the sales median's share shown (owner, 2026-12-14, OWNER_DECISIONS 215)
-  // (l_med: the median the fair goes by when it leaves giveaways out, at or under 0.80 x the lower median x the chance it sells;
-  //  what we buy by keeps every sale: owner, 2026-12-24, OWNER_DECISIONS 328)
+  // (l_med, lq_med: the medians the fair goes by where they are others, without the sales under the median / 1.5 and the offers over
+  //  it x 1.5; what we buy by keeps them all: owner, 2026-12-25, OWNER_DECISIONS 330)
   ["s_med", "Sales median", r => r.s_med == null ? "–" : `${each(r.s_med)} <span class="muted">N ${n1(r.s_n)}</span>`
-    + (r.l_med == null ? "" : `<br><span class="muted" title="the fair's sales median: ${fmt(r.l_out)} sales at or under 80% of the safe price x the chance it sells left out">fair's ${each(r.l_med)}</span>`), "num", -1],
-  ["q_med", "Quote median", r => r.q_med == null ? "–" : `${each(r.q_med)} <span class="muted">N ${n1(r.q_n)}</span>`, "num", -1],
+    + (r.l_med == null ? "" : `<br><span class="muted" title="the fair's sales median: ${fmt(r.l_out)} sales under the sales median / 1.5 left out">fair's ${each(r.l_med)}</span>`), "num", -1],
+  ["q_med", "Quote median", r => r.q_med == null ? "–" : `${each(r.q_med)} <span class="muted">N ${n1(r.q_n)}</span>`
+    + (r.lq_med == null ? "" : `<br><span class="muted" title="the offer median the fair goes by: offers over 1.5 x the offer median left out, the newer offers counting more">fair's ${each(r.lq_med)}</span>`), "num", -1],
   ["s_w", "Fair from", fairFrom, "num", 1],
   ["sales_24h", "Sales 24 h", r => fmt(r.sales_24h), "num", -1],
   ["units_24h", "Units 24 h", r => fmt(r.units_24h), "num", -1],
