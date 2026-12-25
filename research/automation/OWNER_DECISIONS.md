@@ -3777,3 +3777,13 @@ this file behind the live code); each cites the commit that carries the owner's 
 334. **The old fair and bid lines are gone (2026-12-25, HOME-2-NA).** Owner: "you can also just remove the old fair blends and old bid
      line. Just have website showing new one going forward we don't care about old one anymore". The dashed lines of before 331, the
      "Old lines" button, their part of the legend and the hover, and the kept lines themselves (buy_level.db's table was).
+335. **The Gear tab: the dearest set per class and level (2026-12-25, HOME-1-NA).** Owner: "What is the most expensive item per slot per
+     class? Based on items with at least 1 sale that is highest fair ... if it's overall then you cant do top and bottom and if it's 2h
+     item you can't do 1h item and shield ... a progression chart based on per level what is the set of the best, total stats and each
+     individual pieces stats and total cost and individual piece fairs", then "Just add that as a new tab in the website".
+     - gear.py, from the buyers' equipment table at every refresh; no NX. Warrior, Mage, Bowman, Thief, Beginner (the owner named mage
+       and magician, one class, and no Bowman).
+     - My choices: a piece several classes can wear counts only when its stats suit the class (else all wear the 21 DEX robe, 86.6M); a
+       Bowman's weapon is a bow; claws, spears and polearms take no shield (0 of 124 players seen with one); a smoothed fair over
+       twice its last sale and medians is taken unsmoothed (79 of 28,703 copies: left behind since nothing came in to move them).
+     tests/test_gear.py.

@@ -32,6 +32,7 @@ FILES = ["central_server.py", "own_sales.py", "channel_age.py", "review_server.p
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",
          "review/spots.html", "review/deviation.html", "review/equip_deviation.html", "review/pcs.html", "review/variants.html", "variants.py",
         "whispers.py", "review/whispers.html",   # (the Whispers tab, 2026-12-22)
+         "gear.py", "review/gear.html",   # (the Gear tab, 2026-12-25)
          "never_sold.py",   # (what was offered but never sold, on the Fair and Variants tabs: 2026-12-23)
          "review/tabsrefresh.js"]   # (the Deviation and Equipment tabs' Refresh button)
 # The Backtest and Scalp tabs' data isn't code: research/optimize/refresh_scalp.py runs research/optimize/export_scalp.py

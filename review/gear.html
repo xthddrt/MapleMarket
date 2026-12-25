@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gear · MapleStory Market</title>
+<style>
+  /* the look of variants.html */
+  :root {
+    --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835; --accent: #3987e5; --bad: #e66767;
+    --hover: #242422; --sel: #1f2f45; --on-ink: #121212; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .tabs a, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                       border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .tabs a { display: inline-block; text-decoration: none; } .tabs a[hidden] { display: none; }
+  main { padding: 14px 16px 60px; max-width: 1100px; margin: 0 auto; }
+  .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .bar .lv { padding: 4px 9px; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); } .err { color: var(--bad); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 14px; }
+  .sum { margin: 0 0 8px; } .sum b { font-size: 20px; font-variant-numeric: tabular-nums; margin-right: 8px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td a { color: var(--ink); }
+  tfoot td { font-weight: 600; border-bottom: 0; }
+  #steps td:first-child { white-space: nowrap; } #steps tbody tr { cursor: pointer; } #steps tbody tr:hover td { background: var(--hover); } #steps tbody tr.sel td { background: var(--sel); }
+  .chart { position: relative; touch-action: pan-y; cursor: pointer; }
+  .chart svg { display: block; width: 100%; }
+  .chart text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #tip { position: absolute; top: 4px; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+         padding: 5px 8px; font-size: 12px; white-space: nowrap; display: none; }
+  @media (max-width: 700px) {
+    header { padding: 8px 10px; gap: 6px; } header h1 { display: none; } .tabs button, .tabs a { padding: 5px 10px; } main { padding: 10px 10px 40px; }
+    /* (a phone: a piece on two lines, its stats under its name; a step's stats and new pieces under its level and cost) */
+    #set thead, #steps thead { display: none; }
+    #set tr { display: grid; grid-template-columns: 68px 1fr auto; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    #steps tbody tr { display: grid; grid-template-columns: 1fr auto; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+    #set td, #steps td { border: 0; padding: 1px 4px 1px 0; } #set .st { grid-column: 2 / -1; order: 1; } #set .n { display: none; }
+    #steps .st, #steps .new { grid-column: 1 / -1; } #steps tbody tr.sel { background: var(--sel); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><a data-lists hidden href="/sales">Sales</a><a data-lists hidden href="/sales#quotes">Quotes</a><a href="/fair">Fair price</a><a href="/variants">Variants</a><button class="on">Gear</button><a data-retired hidden href="/deviation">Deviation</a><a data-retired hidden href="/equip-deviation">Equipment</a><a href="/pcs">PCs</a><a href="/buyers">Buyers</a><a href="/whispers">Whispers</a></div>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<script src="/chart.js"></script>
+<script>
+// The dearest set of equipment a class can wear at each level, by our fair (gear.py: GET /api/gear; owner, 2026-12-25: "make
+// a progression chart based on per level what is the set of the best, total stats and each individual pieces stats and total
+// cost and individual piece fairs").
+const S = {d: null, cls: "Warrior", at: null};   // (at: the chosen step's place in the class's steps)
+const steps = () => S.d.classes[S.cls];
+const left = p => p.left ? ` <span class="muted">${p.left} slot${p.left > 1 ? "s" : ""} left</span>` : "";
+const stepAt = lvl => steps().findLastIndex(s => s.lvl <= lvl);
+
+function chart() {
+  const st = steps(), box = $("#chart"), W = Math.max(280, box.clientWidth), H = 220, L = 44, R = 14, T = 14, B = 34;
+  const top = Math.max(...st.map(s => s.cost)), unit = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9].find(u => top / u <= 5) || 2e9;
+  const yMax = Math.ceil(top / unit) * unit, xMax = Math.ceil((st.at(-1).lvl + 1) / 10) * 10;
+  const x = l => L + (W - L - R) * l / xMax, y = c => H - B - (H - T - B) * c / yMax;
+  let g = "";
+  for (let v = 0; v <= yMax; v += unit) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v ? short(v) : 0}</text>`;
+  for (let l = 0; l <= xMax; l += 10) g += `<text x="${x(l)}" y="${H - B + 16}" text-anchor="middle">${l}</text>`;
+  const line = st.map((s, i) => (i ? `H${x(s.lvl)}V${y(s.cost)}` : `M${x(s.lvl)},${y(s.cost)}`)).join("") + `H${x(xMax)}`, c = st[S.at];
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="What the ${S.cls}'s dearest set costs at each level; the numbers are in the table below">${g}
+    <text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">Level</text>
+    <path d="${line}V${y(0)}H${x(st[0].lvl)}Z" fill="var(--accent)" opacity=".1"/>
+    <line id="cross" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/>
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(c.lvl)}" cy="${y(c.cost)}" r="5" fill="var(--accent)" stroke="var(--panel)" stroke-width="2"/></svg><div id="tip"></div>`;
+  const lvlAt = e => { const r = box.getBoundingClientRect(); return Math.min(xMax, Math.max(0, Math.round(((e.clientX - r.left) * W / r.width - L) / (W - L - R) * xMax))); };
+  box.onpointermove = e => {
+    const l = lvlAt(e), s = st[Math.max(0, stepAt(l))], tip = $("#tip"), px = x(l) * box.clientWidth / W, cross = $("#cross");
+    cross.setAttribute("x1", x(l)); cross.setAttribute("x2", x(l)); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `Level ${l}: <b>${short(s.cost)}</b>`; tip.style.display = "block";
+    tip.style.left = `${px + 12 + tip.offsetWidth > box.clientWidth ? px - 12 - tip.offsetWidth : px + 12}px`;
+  };
+  box.onpointerleave = () => { $("#tip").style.display = "none"; $("#cross").setAttribute("visibility", "hidden"); };
+  box.onclick = e => { S.at = Math.max(0, stepAt(lvlAt(e))); draw(); };
+}
+function draw() {
+  const st = steps(), s = st[S.at], next = st[S.at + 1], two = s.set.some(p => p.two), whole = s.set.some(p => p.slot === "Overall");
+  const news = i => { const had = new Set(i ? st[i - 1].set.map(p => p.key) : []); return st[i].set.filter(p => !had.has(p.key)); };
+  $("#main").innerHTML = `
+  <div class="bar" role="group" aria-label="Class">${Object.keys(S.d.classes).map(c => `<button class="btn${c === S.cls ? " on" : ""}" aria-pressed="${c === S.cls}" data-cls="${c}">${c}</button>`).join("")}</div>
+  <div class="card"><h3>${S.cls}: cost of the dearest set by level</h3><div class="chart" id="chart"></div></div>
+  <div class="bar" role="group" aria-label="Level">${st.map((q, i) => `<button class="btn lv${i === S.at ? " on" : ""}" aria-pressed="${i === S.at}" data-at="${i}">${q.lvl}</button>`).join("")}</div>
+  <div class="card"><h3>${S.cls}, level ${s.lvl}${!next ? " and up" : next.lvl - 1 > s.lvl ? ` to ${next.lvl - 1}` : ""}</h3>
+    <p class="sum"><b>${short(s.cost)}</b> ${esc(s.stats)}</p>
+    <table id="set"><thead><tr><th>Slot</th><th>Item</th><th>Stats</th><th class="num">Sales seen</th><th class="num">Fair</th></tr></thead>
+    <tbody>${s.set.map(p => `<tr><td class="muted">${p.slot}</td><td><a href="/variants#key=${encodeURIComponent(p.key)}">${esc(p.name)}</a> <span class="muted">Lv ${p.lvl}</span></td>
+      <td class="st">${esc(p.label)}${left(p)}</td><td class="num n">${p.sales}</td><td class="num" title="${fmt(p.fair)}">${short(p.fair)}</td></tr>`).join("")}</tbody></table>
+    <p class="muted" style="margin:8px 0 0">${[two && "Two-handed weapon: no shield.", whole && "Overall: no top or bottom."].filter(Boolean).join(" ")}</p></div>
+  <div class="card"><h3>Every step</h3><div class="scroll"><table id="steps"><thead><tr><th>Level</th><th class="num">Total cost</th><th>Total stats</th><th>New at this level</th></tr></thead>
+    <tbody>${st.map((q, i) => `<tr data-at="${i}"${i === S.at ? ' class="sel"' : ""}><td>Level ${q.lvl}</td><td class="num" title="${fmt(q.cost)}">${short(q.cost)}</td><td class="st">${esc(q.stats)}</td>
+      <td class="new">${news(i).map(p => `${esc(p.name)} <span class="muted">${short(p.fair)}</span>`).join(", ")}</td></tr>`).join("")}</tbody></table></div></div>
+  <p class="muted">The highest fair in each slot among copies with at least 1 sale, no NX. A piece several classes can wear counts only when its stats suit this class. Many of the dearest have 1 sale, so their fair is a rough one. Prices of ${when(S.d.generated_ms)}.</p>`;
+  chart();
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-cls]"), a = e.target.closest("[data-at]");
+  if (c) { const lvl = steps()[S.at].lvl; S.cls = c.dataset.cls; S.at = Math.max(0, stepAt(lvl)); draw(); }   // (the same level in another class)
+  else if (a) { S.at = +a.dataset.at; draw(); }
+});
+addEventListener("resize", () => { if (S.d) chart(); });
+getJSON("/api/gear").then(d => { S.d = d; S.at = steps().length - 1; if (S.at < 0) throw new Error("no sets yet"); draw(); })
+  .catch(e => { $("#main").innerHTML = `<p class="err">Couldn't load the sets: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

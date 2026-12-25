@@ -69,6 +69,7 @@ import buy_level       # noqa: E402  (our buy level, the Fair and Variants tabs'
 import level_store     # noqa: E402  (... its history, saved)
 import variants        # noqa: E402  (the Variants tab)
 import never_sold      # noqa: E402  (what was offered but never sold, on the Fair and Variants tabs)
+import gear            # noqa: E402  (the Gear tab)
 import whispers        # noqa: E402  (the Whispers tab)
 import low_history     # noqa: E402  (... and their history file)
 import low_offers      # noqa: E402  (the lowest other offers of the last hour, in memory)
@@ -5753,6 +5754,13 @@ class Handler(review_server.Handler):
             except (ValueError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
             return self.send(gzip.compress(json.dumps(d).encode(), 5), gzipped=True) if d else self.send({"error": "no such variant"}, code=404)
+        if url.path in ("/gear", "/api/gear"):   # the Gear tab (gear.py; owner, 2026-12-25)
+            if not self.authorized():
+                return None
+            if url.path == "/gear":
+                return self.send(open(GEAR_PAGE, "rb").read(), "text/html; charset=utf-8")
+            body = gear_sets()
+            return self.send(body, gzipped=True) if body else self.send({"error": "no equipment table yet"}, code=404)
         if url.path in ("/api/buy-level", "/api/buy-level/now"):   # our buy level: the Fair and Variants tabs' line and column
             if not self.authorized():
                 return None
@@ -5790,6 +5798,7 @@ class Handler(review_server.Handler):
 
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
 WHISPERS_PAGE = os.path.join(review_server.CODE, "review", "whispers.html")
+GEAR_PAGE = os.path.join(review_server.CODE, "review", "gear.html")
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
 _VARIANTS = {"mtime": None, "body": None, "life": {}, "lock": threading.Lock()}
 _ITEM_NAMES = {"names": None, "jobs": None, "levels": None, "at": 0.0}
@@ -5898,6 +5907,24 @@ def variants_list():
         return _VARIANTS["body"]
     finally:
         _VARIANTS["lock"].release()
+
+
+_GEAR = {"mtime": None, "body": None, "lock": threading.Lock()}
+
+
+def gear_sets():
+    """The Gear tab's sets (gear.build), gzipped: built again only when equip_feed.json changes; None: no table."""
+    with _GEAR["lock"]:
+        table = _equip_table()
+        if table is not None and _GEAR["mtime"] != _EQUIP_TABLE["mtime"]:
+            made, db = _EQUIP_TABLE["mtime"], _central_ro()
+            try:
+                info = gear.items(db)
+            finally:
+                db.close()
+            body = {"generated_ms": int(made * 1000), "classes": gear.build(table, info)}
+            _GEAR.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode(), 5), mtime=made)
+        return _GEAR["body"]
 
 
 def _lifetime():
