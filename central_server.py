@@ -1630,7 +1630,7 @@ SCRAPER_SETS = (
     #   mini-3.4, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10.3, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
     #   which hasn't been run yet so set 1")
-    {"mini-1-12", "mini-2-17", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
+    {"mini-1-12", "mini-2-19", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9", "linux-home-2-K"})   # set 2: mini-1.1,
 #       mini-2.1, mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B,
 #       home-1-C, home-1-E; home-2-F (HOME-2 :13, a new account built 2026-12-11, the other half of :12's home-2-E: owner,
@@ -1707,7 +1707,9 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   associated with it, and make a new one"; mini-1.2 is :8 since 2026-12-17, a new account;
     #   :7, machine mini-1-7, built 2026-12-12, its account permanently blocked by Nexon 2026-12-17 12:03 CST, deleted that day
     #   on the owner's word: "remove the wayland for chicken noodle and create me a new wayland"; mini-1-7 is off the PCs tab)
-    "mini-2": ("linux-B-6", "mini-2-17", None),   # mini-2 (blocked by Nexon 2026-12-22, resting for good), mini-2.7 (:17, mini-2-17,
+    "mini-2": ("linux-B-6", "mini-2-19", "mini-2-20"),   # mini-2, mini-2.8 (:19), mini-2.9 (:16): two new accounts' displays built from
+    #   nothing 2026-12-25, in the slots of the hours they run in; mini-2.7 (:17) deleted that day, its account dead. Before:
+    #   mini-2 (blocked by Nexon 2026-12-22, resting for good), mini-2.7 (:17, mini-2-17,
     #   a new account built from nothing 2026-12-24; owner, via Mini-2-NA: "I have signed in to :17 so when download done, get
     #   it to PC tab and scraper"). Before: mini-2.5, mini-2.6 (:15, mini-2-15, a new account built
     #   from nothing 2026-12-22 for the empty third slot; owner, via Mini-2-NA: "update PC tab to replace the right one"). (owner, 2026-12-22: "clean up the PC
@@ -3773,7 +3775,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     # each Mini's third display, for its third account (owner, 2026-12-12: "for each of the 10 mini-pc, i will be having 3
     # waylands set up"; "just choose a name like mini-1.x or the new one and keep the naming consistent"): the next free
     # mini-N.K, a display number the Mini never used (MINI_ROTATIONS' slot 2)
-    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-17": "mini-2.7", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2",
+    "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-19": "mini-2.8", "mini-2-20": "mini-2.9", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2",
     "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2", "mini-9-8": "mini-9.3",
     "mini-3-9": "mini-3.4", "mini-3-10": "mini-3.5",   # (mini-3 :9 and :10, built from nothing 2026-12-25 in place of :6 and :8)   # (mini-10 :11, 2026-12-20, in place of :9, mini-10-9, blocked by Nexon)
     "mini-10-10": "mini-10.3",   # (mini-10 :10 since 2026-12-20, a new account in place of :5, mini-10-5, whose account
@@ -3782,6 +3784,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
 #   owner: "this is now known as mini-6.1-buyer"; the machine name has no dot: the server refuses one)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4",
                "mini-1-9", "mini-1-11", "mini-2-14", "mini-2-15", "mini-5-13", "mini-3-8", "mini-7-7", "mini-10-11",   # (work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2, mini-10.2: defunct, owner 2026-12-22)
+               "mini-2-17",   # (mini-2.7: mini-2's :17, its account dead (Google's sign-in), deleted 2026-12-25)
                "mini-3-6",   # (mini-3.1: mini-3's :6, its account blocked by Nexon 2026-12-22, deleted 2026-12-25 on the
                #   owner's word for a new display :9, mini-3-9: mini-3.4)
                "mini-1-10",   # (mini-1's :10, built 2026-12-22 for :8's slot and deleted that day before its sign-in, on the owner's word; :11 instead)

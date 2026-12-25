@@ -737,11 +737,11 @@ checks.append(("mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini
 checks.append(("work-1.2 back the same day on a new account (owner, 2026-12-22: \"add it to PC tab\"): named, not retired, work-1's slot 2",
                (cs.PC_NAMES.get("richard-linux-7"), "richard-linux-7" in cs.PCS_RETIRED, cs.mini_slot("richard-linux-7")),
                ("work-1.2", False, 2)))
-checks.append(("mini-2's new display :17 (machine mini-2-17, a new account, 2026-12-24): mini-2.7 on the PCs tab, slot 1 (4 AM to 8 PM)",
-               (cs.PC_NAMES.get("mini-2-17"), "mini-2-17" in cs.PCS_RETIRED, cs.mini_slot("mini-2-17"), cs.mini_of("mini-2.7")),
-               ("mini-2.7", False, 1, "mini-2")))
-checks.append(("home-1's new :7 (machine linux-D, a new account, 2026-12-24): home-1-D, set 1; mini-2.7 (mini-2-17) set 2",
-               (cs.PC_NAMES.get("linux-D"), cs.scraper_set("linux-D"), cs.scraper_set("mini-2-17"), cs.scraper_set("linux-B-7"), cs.mini_slot("linux-D")),
+checks.append(("mini-2's new displays :19 and :16 (2026-12-25): mini-2.8 in slot 1 (4 AM to 8 PM), mini-2.9 in slot 2 (noon to 4 AM); mini-2.7 retired",
+               ([(cs.PC_NAMES.get(m), m in cs.PCS_RETIRED, cs.mini_slot(m)) for m in ("mini-2-19", "mini-2-20", "mini-2-17")], cs.mini_of("mini-2.8")),
+               ([("mini-2.8", False, 1), ("mini-2.9", False, 2), (None, True, None)], "mini-2")))
+checks.append(("home-1's new :7 (machine linux-D, a new account, 2026-12-24): home-1-D, set 1; mini-2.8 (mini-2-19) set 2",
+               (cs.PC_NAMES.get("linux-D"), cs.scraper_set("linux-D"), cs.scraper_set("mini-2-19"), cs.scraper_set("linux-B-7"), cs.mini_slot("linux-D")),
                ("home-1-D", 1, 2, None, 0)))
 req = urllib.request.Request(f"{BASE}/api/shift?machines=linux,linux-D", headers={"Authorization": "Bearer t0ken"})
 checks.append(("/api/shift answers a PC's timer, and the PCs tab sees it follow",
