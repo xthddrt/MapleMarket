@@ -3735,3 +3735,18 @@ this file behind the live code); each cites the commit that carries the owner's 
        over 10%). Taken back: at the first refresh every fair is where the rule's own history leaves it (sales_fair.refit).
      Where: the server's refresh, the orders it gives and its pages at the deploy; an equipment bid and list price in each trader
      at its next start. tests/test_fair_cut.py, test_buy_level.py, test_sales_fair.py.
+332. **The fair smoothed by a fixed pull, 25% (2026-12-25, HOME-2-NA).** Owner, after a morning of tests of the fair's parts one by
+     one ("What we care the most is something that fits the next sales point the best"; "dual objectives of minimal miss metric and
+     less fair blend movement"): "Ok let's make it 25% instead our current smoothness logic".
+     - fair_formula.PULL 0.25: a refresh that read a sale or a quote of the group moves its fair a quarter of the way to the blend of
+       now, whatever it read; nothing new: it stays; never under the lower of the two medians. In place of 290's n / (n + n of the
+       refresh before + 1) with an offer a twentieth of a sale (half way for one sale, a twentieth for one offer): three numbers
+       fewer. What we buy on, the chance and the bids don't go by it; the held items' bids follow the fair.
+     - Every sale of a traded item, sections 2 to 10 of ten, miss of the next sale by mesos / the fair's movement a day: before
+       9.57% / 19.2%, 14% 9.52 / 13.7, 20% 9.43 / 16.4, 25% 9.39 / 18.4, 30% 9.36 / 20.3, 50% 9.32 / 27.2. In the first day of a
+       lasting fall over 20%: before 12.7%, 14% 13.3, 25% 12.6 (the Steely crash of 12-08: 14% stood 0.8 to 1.9M over the rule before
+       for two hours, 25% 0.4M at 20:00). Selling what we'd have bought at the fair, timed cuts, 7 days: equipment 516.7M -> 532.9M
+       (halves -1.7%, +8.6%), the rest 725.7M -> 728.0M. A search over every part of the formula (100 changes a round) found no
+       other that held on days it had not seen. ~/mm-review-7d/greedy, steely.
+     - From the first refresh with it on; no line drawn again (variants.smoothed keeps the old share before PULL_FROM_MS).
+     Where: the server's refresh at the deploy; the traders read the smoothed blend from its table, no restart. tests/test_fair_smoothing.py.

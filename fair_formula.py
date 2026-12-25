@@ -34,16 +34,16 @@ from the blend. Was, 2026-12-10 to 12-14: every kind but NX min(S, Q / premium) 
 days, sales H 3-20, the newest max(6 H, 20) points, Q_SAY 0.1 (from 2026-12-09; 10 / (Nq + 30) each before).
 No sales: Q / premium. No quotes: S.
 
-    smoothed    shown = was + n / (n + n_before + SMOOTH_K) x (blend - was),  never under the lower
+    smoothed    shown = was + PULL x (blend - was),  never under the lower
 
-The blend as the Fair and Variants tabs show it and our stores list at, since 2026-12-18 (owner: "I want us to implement
-k = 1 smoothing for fair price blend going forward. we don't need to backfill and refit the old fair blend";
-OWNER_DECISIONS 290): each 15-minute refresh moves the fair it showed (was) toward the blend of now by that share, n the
-sales and the quotes x Q_SAY read since the refresh before, n_before those of the one before it (smooth()). Nothing new
-read: it stays. A sale moves it more than a quote, a burst more than a trickle. Never under the lower (fair_min): the blend
-never was, so what we buy on and every bid stay as they were (pricing.bid_on). Backtest (every sale of a traded item
-11-10 to 12-18 against the fair of the refresh before it; ~/mm-review-7d/cfit/smooth*.py): the next sale missed 9.83 ->
-10.07%, the line's travel 33 -> 16% a day.
+The blend as the Fair and Variants tabs show it and our stores list at. Since 2026-12-25 (owner: "let's make it 25% instead our
+current smoothness logic"; OWNER_DECISIONS 332) every 15-minute refresh that read a sale or a quote of the group moves the fair
+it showed (was) a quarter of the way to the blend of now, whatever it read; nothing new: it stays (smooth()). Never under the
+lower (fair_min): the blend never was, so what we buy on and every bid stay as they were (pricing.bid_on). Before (2026-12-18,
+OWNER_DECISIONS 290): n / (n + n_before + 1) of the way, n the sales and the quotes x Q_SAY read, n_before the refresh before's:
+half way for one sale, a twentieth for one quote. Every sale of a traded item 11-09 to 12-25, sections 2 to 10 of ten: the next
+sale missed 9.57 -> 9.39%, the line's travel 19.2 -> 18.4% a day, in the first day of a lasting fall over 20% 12.7 -> 12.6%
+(~/mm-review-7d/greedy, steely).
 
 A group: a non-equipment item; an equipment copy its item, stats and slots left. A quote: an unsold listing of the first
 read of a shop (one opening: the game's seller and shop ids), our own stores' left out. Measured in research/four_metrics (RESULTS.md: every sale 11-09 to
@@ -78,7 +78,8 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 # under 10 it still collapses, 30 starts to lag (research/adaptive_depth/replay6.py; replay7.py the rule as built). The
 # owner looked through every equipment: this one alone.
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
-SMOOTH_K = 1.0                              # the smoothing's k (owner, 2026-12-18: k = 1; OWNER_DECISIONS 290)
+PULL = 0.25                                 # the share of the way to its blend a refresh with news moves the fair (owner, 2026-12-25; 332)
+PULL_FROM_MS = 1798206600000                # 2026-12-25 13:50 UTC, its first refresh: before it the lines were smoothed by 290's share (variants.smoothed)
 SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines drawn before 331 are smoothed from here on
 OLD_UNTIL_MS = 1798192200000                # 2026-12-25 09:50 UTC, the first refresh with the cut: the charts' old lines end here (331)
 
@@ -216,18 +217,13 @@ def fair_min(s, q, premium):
     return min(sides) if sides else None
 
 
-def smooth(was, raw, n, n_before, floor=None):
-    """The fair (log10) a refresh shows: the one the refresh before showed (was; None: none yet, raw itself) moved toward
-    raw, the blend now, by n / (n + n_before + SMOOTH_K), n the sales and the quotes x Q_SAY read since the refresh before
-    and n_before those read before that one (nothing read: it stays); never under floor (fair_min's, None: none). raw None:
-    was."""
+def smooth(was, raw, news=True, floor=None):
+    """The fair (log10) a refresh shows: the one the refresh before showed (was; None: none yet, raw itself) moved PULL of the way to
+    raw, the blend now, when the refresh read a sale or a quote of the group (news), else as it was; never under floor (fair_min's,
+    None: none). raw None: was."""
     if raw is None:
         return was
-    if was is None:
-        f = raw
-    else:
-        d = n + n_before + SMOOTH_K
-        f = was + n / d * (raw - was) if d > 0 else was
+    f = raw if was is None else was + PULL * (raw - was) if news else was
     return floor if floor is not None and f < floor else f
 
 
@@ -239,7 +235,7 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000):
     st, sl, qt, ql = [t for t, _ in sales], [p for _, p in sales], [t for t, _ in quotes], [p for _, p in quotes]
     bins = sorted({t // step for t in st} | {t // step for t in qt})
     i = j = 0
-    ns, nst, nq, nqt, f, before, S, Q, was = 0.0, None, 0.0, None, None, 0.0, None, None, None
+    ns, nst, nq, nqt, f, S, Q = 0.0, None, 0.0, None, None, None, None
     for b in bins[-last:] if last else bins:
         T, si, qj = (b + 1) * step, i, j
         while i < len(st) and st[i] < T:
@@ -252,10 +248,9 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000):
             S = cut_sales(sl[max(0, i - KEEPS[SALES]):i], half or half_n(ns, SALES))
         if j > qj:
             Q = cut_quotes(ql[max(0, j - KEEPS[QUOTES]):j], nq)
-        s, q, n = S and S[0], Q and Q[0], (i - si) + Q_SAY * (j - qj)
+        s, q = S and S[0], Q and Q[0]
         raw = fair(s, n_at(ns, nst, T) * S[1] if S else 0.0, q, n_at(nq, nqt, T) * Q[1] if Q else 0.0, premium)
-        f = smooth(f, raw, n, before if was == b - 1 else 0.0, fair_min(s, q, premium))   # (a refresh in between read nothing: 0)
-        before, was = n, b
+        f = smooth(f, raw, True, fair_min(s, q, premium))
         yield T, f
 
 
@@ -284,8 +279,8 @@ def self_check():
     step, pts = 900_000, [(i * 900_000 + 5, 2.0) for i in range(300)]
     whole = list(line(pts, [(t, 2.1) for t, _ in pts], 1.1))
     assert len(whole) == 300 and whole[0][0] == step and abs(whole[-1][1] - list(line(pts, [(t, 2.1) for t, _ in pts], 1.1, last=100))[-1][1]) < 1e-9
-    assert abs(list(line([(5, 2.1), (step + 5, 2.0), (step + 6, 2.0)], [], 1.1))[-1][1] - (2.1 - 2 / 4 * 0.1)) < 1e-12   # (two new sales after one)
-    assert abs(list(line([(5, 2.1), (3 * step + 5, 2.0)], [], 1.1))[-1][1] - (2.1 - 1 / 2 * 0.1)) < 1e-12   # (nothing read in between)
+    assert abs(list(line([(5, 2.1), (step + 5, 2.0), (step + 6, 2.0)], [], 1.1))[-1][1] - (2.1 - PULL * 0.1)) < 1e-12   # (two new sales after one)
+    assert abs(list(line([(5, 2.1), (3 * step + 5, 2.0)], [], 1.1))[-1][1] - (2.1 - PULL * 0.1)) < 1e-12   # (nothing read in between)
     day = 86_400_000
     n, t = add_n(0.0, None, 0)
     n, t = add_n(n, t, day)                # (the first one a day old: half)
@@ -309,9 +304,8 @@ def self_check():
     assert abs(fair_min(None, 5.0, 1.05) - (5.0 - lg(1.05))) < 1e-12
     # the smoothing (k = 1): one sale after a quiet spell half the way, one quote 1/21 of it, a busy item's steady flow 44%,
     # nothing read: where it was; never under the lower; none before: the blend itself
-    assert smooth(5.0, 5.2, 1.0, 0.0) == 5.1 and abs(smooth(5.0, 5.21, Q_SAY, 0.0) - 5.01) < 1e-12 and smooth(5.0, 5.3, 0.0, 3.5) == 5.0
-    assert abs(smooth(5.0, 5.9, 3.5, 3.5) - (5.0 + 0.9 * 3.5 / 8.0)) < 1e-12 and smooth(None, 5.2, 0.0, 0.0) == 5.2
-    assert smooth(5.0, 5.4, 1.0, 0.0, floor=5.3) == 5.3 and smooth(5.0, None, 1.0, 0.0) == 5.0
+    assert abs(smooth(5.0, 5.2) - 5.05) < 1e-12 and smooth(5.0, 5.3, False) == 5.0 and smooth(None, 5.2, False) == 5.2
+    assert smooth(5.0, 5.4, floor=5.3) == 5.3 and smooth(5.0, 5.4, False, 5.3) == 5.3 and smooth(5.0, None) == 5.0
     assert fair_of("scroll", 5.0, 5, None, 0) == 5.0 and abs(fair_of("stackable", None, 0, 5.0, 3) - (5.0 - lg(PREMIUM["stackable"]))) < 1e-12
     # the credible low, within 15%: Dark Cleave 12-10 (1,799,999 with 2,005,000 11.4% over it); Blue Sauna Robe (the
     # bargains under our limit 54,191 left out); the 3-slot Work Gloves (60,000 and 69,400 15.7% apart: none)

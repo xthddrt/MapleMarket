@@ -17,10 +17,10 @@ Each group keeps its recent sales (the last 24 h, at least 60), its misses and, 
 only the groups that got one (a group's quote points are read only when it gets a new one). An equipment item's own
 row (its copies' sales as its normal copy's) has no quotes: its sales median. An equipment copy's fair is worked out by
 the buyer (equip_feed.price) from the table below: its group's sales, and the group's N and quote side from here.
-Smoothed since 2026-12-18 (owner: "implement k = 1 smoothing for fair price blend going forward"; OWNER_DECISIONS 290):
+Smoothed since 2026-12-18 (OWNER_DECISIONS 290; since 2026-12-25 by a fixed PULL, owner: "let's make it 25%", 332):
 the fair each run writes, an item's (the Fair tab's line and table, the feed's "blend") and an equipment copy's (the
 buyer's table's "bl", over "bl0" the blend it was smoothed from: equip_feed.price), is the one the run before wrote moved
-toward the blend of now by fair_formula.smooth's share of this run's sales and quotes; nothing new: it stays; never under
+a quarter of the way to the blend of now (fair_formula.smooth) when the run read a sale or quote of it; nothing new: it stays; never under
 the lower of the two medians. A group's first run since then starts at its blend (no backfill). Since 2026-12-25 the fair's
 sales side leaves out the sales under the median / 1.5 and its offer side the offers over the median x 1.5, worked out anew each
 time (fair_formula.CUT; OWNER_DECISIONS 330, 331: sales_side, quote_side), for everything: what we buy by too. A run from the first
@@ -104,8 +104,8 @@ FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w)
               "sales median, Q the quote median (first-scan asks; weighted medians of the newest 60 sales / 300 quotes, half every "
               "N / 8 points, 2-10 sales, 3-25 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
               "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15); the blend shown smoothed (owner "
-              "2026-12-18): each refresh moves it n / (n + n before + 1) of the way to the formula's, n the sales and quotes / 20 "
-              "read since the refresh before, never under the lower of the two; both medians, for everything, without the sales under the sales median / 1.5 "
+              "2026-12-18): each refresh with a new sale or quote of it moves it a quarter of the way to the formula's (owner 2026-12-25), "
+              "never under the lower of the two; both medians, for everything, without the sales under the sales median / 1.5 "
               "and the offers over the quote median x 1.5 (owner 2026-12-25); "
               "sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
@@ -198,7 +198,7 @@ def new_group(first):
     # s: [t, log price, qty, seller, serial, slot, fair after]; m: misses; n: sales ever; S: the sales median (log);
     # N, Nt: the sales N as of its newest sale, and that sale's time; f: the fair after its newest sale (log); fl: the
     # fair of the Fair tab line's last point; f0: the fair after the newest sale no longer kept (the table's 24 h change);
-    # sf, sn: the smoothed fair the last run wrote (log) and the sales and quotes it read (smooth)
+    # sf: the smoothed fair the last run wrote (log; smooth)
     # (S without the sales under it / 1.5; k: the share of the N left to it, c: how many are out: median)
     return {"s": [], "m": [], "n": 0, "first": first, "S": None, "N": 0.0, "Nt": None, "f": None, "f0": None}
 
@@ -239,7 +239,7 @@ def refit(groups, quotes, prem_of, log):
     for k, g in groups.items():
         for r in g["s"]:
             del r[7:]
-        for x in ("SL", "kL", "cL", "NL", "NLt"):
+        for x in ("SL", "kL", "cL", "NL", "NLt", "sn"):
             g.pop(x, None)
         if not g["s"]:
             continue
@@ -255,13 +255,11 @@ def refit(groups, quotes, prem_of, log):
     return set(groups)
 
 
-def smooth(g, raw, n, floor, fresh=False):
-    """The group's fair (log) as this run writes it (fair_formula.smooth; OWNER_DECISIONS 290): the one the run before wrote
-    ("sf") moved toward raw, its blend now, by the share of n, the sales and quotes x Q_SAY this run read of it, beside
-    those the run before read ("sn"); never under floor, the lower of the two medians. fresh (a run from the first sale)
-    or none before: raw. "sf" and "sn" kept in g."""
-    f = F.smooth(None if fresh else g.get("sf"), raw, n, g.get("sn", 0.0), floor)
-    g["sf"], g["sn"] = f, 0.0 if fresh else round(n, 6)
+def smooth(g, raw, news, floor, first=False):
+    """The group's fair (log) as this run writes it (fair_formula.smooth): the one the run before wrote ("sf") moved toward raw, its blend
+    now, when this run read a sale or quote of it (news); never under floor, the lower of the two medians. first (a run from the first
+    sale) or none before: raw. Kept in g."""
+    f = g["sf"] = F.smooth(None if first else g.get("sf"), raw, news, floor)
     return f
 
 
@@ -465,7 +463,7 @@ def ours_once(groups, quotes, fresh, now, log):
     """One time: our own stores' sales and offers count as one again (owner, 2026-12-24: "let's revert the last change we made in
     terms of our sales and quotes being worth 2x"; OWNER_DECISIONS 319). From 07:37 CST that day the kept N's and medians had
     each of ours twice, its quote points marked by a 4th field: the N's less the second one, the medians again, the marks gone.
-    What goes out counts as this run's news (fresh: smooth), as it did coming in. Returns the groups changed."""
+    Returns the groups changed."""
     left, changed, n = lambda t, u: 0.5 ** (max(0.0, u - t) / F.HALF_MS), set(), 0   # noqa: E731
     for k, g in groups.items():
         t = [r[0] for r in g["s"] if (r[3] or "").lower() in OURS_LOWER]
@@ -475,7 +473,7 @@ def ours_once(groups, quotes, fresh, now, log):
         median(g, F.SALES_HALF_FIXED.get(k))
         if "|" in k:   # (a copy's "f" is its sales median)
             g["f"] = fair_at(g, None, 1.0, g["Nt"])
-        fresh[k] += sum(left(x, now) for x in t)
+        fresh.add(k)
         changed.add(k)
     for k in [k for k, in quotes.st.execute("SELECT key FROM quote WHERE pts LIKE '%,1]%'")]:
         p = json.loads(quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()[0])
@@ -486,7 +484,7 @@ def ours_once(groups, quotes, fresh, now, log):
             quotes.flush(QUOTES_HELD // 2)
         quotes.pts[k] = [tuple(x[:3]) for x in p]
         num[0], num[1] = None, max(0.0, num[1] - sum(left(x, num[2]) for x in t))
-        fresh[k] += F.Q_SAY * sum(left(x, now) for x in t)
+        fresh.add(k)
         n += 1
     log(f"sales fair: our own sales and offers count once again: the sales of {len(changed):,} groups, the offers of {n:,}")
     return changed
@@ -594,12 +592,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         nonlocal nq, pending
         while pending is not None and (t is None or pending[1] < t):
             quotes.add(*pending)
-            fresh[pending[0]] += F.Q_SAY
+            fresh.add(pending[0])
             nq += 1
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
-    fresh, new_rows = collections.Counter(), collections.defaultdict(list)   # (this run's sales and quotes x Q_SAY by group, and
-    #                                                                          an item's new sale rows: smooth)
+    fresh, new_rows = set(), collections.defaultdict(list)   # (the groups this run read a sale or quote of: smooth; an item's new sale rows)
     if meta(st, "once") != 2:   # (2: the star and bullet sets too, left by the first one, 2026-12-16 21:35 UTC)
         if not first:
             changed |= once(db, fair_out, groups, one, lambda k: (None, 1.0, None) if "|" in k else (
@@ -662,7 +659,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             adj = (0.0 if gc is gn else gn["f"] - gc["f"] if gc["n"] >= EF.IDENT_MIN and gn["f"] is not None else None)
             add_sale(gc, t, lp, 1, seller, EF.serial_key(serial), slot, keep_all=False, half=F.SALES_HALF_FIXED.get(f"{item}|{ck}"))
             changed.add(f"{item}|{ck}")
-            fresh[f"{item}|{ck}"] += 1
+            fresh.add(f"{item}|{ck}")
             if gc["n"] > top[1] or ck == top[0]:
                 top[:] = [ck, gc["n"]]
             if adj is None:
@@ -672,7 +669,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         shown = None if first else g.get("sf")   # (the fair that stood when it sold: the last run's, smoothed)
         before = add_sale(g, t, lp, qty, seller, serial, slot, q=quotes.get(k), prem=premium(item), kind=fkind(item))
         changed.add(k)
-        fresh[k] += 1
+        fresh.add(k)
         ln = lines.setdefault(k, {"f": [], "s": []})
         if first:   # (a run from the first sale: the line sale by sale, unsmoothed, as before)
             f, sg = g["f"], sigma(g)
@@ -702,10 +699,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     for k, g in groups.items():
         if "|" in k or not g["s"] or int(k) in one:   # (an id of another's item: its row is that one's, below)
             continue
-        q, pr, was = quotes.get(k), premium(int(k)), (g.get("sf"), g.get("sn"))
-        f = fairs[k] = smooth(g, fair_at(g, q, pr, now, fkind(int(k))), fresh.get(k, 0.0),
+        q, pr, was = quotes.get(k), premium(int(k)), g.get("sf")
+        f = fairs[k] = smooth(g, fair_at(g, q, pr, now, fkind(int(k))), k in fresh,
                               F.fair_min(g["S"], q[0] if q else None, pr), first)
-        if (g.get("sf"), g.get("sn")) != was:
+        if g["sf"] != was:
             changed.add(k)
         for r in new_rows.get(k, ()):
             if r is not None:
@@ -726,10 +723,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                       **quote_fields(quotes.get(k))}, None, None, now_ms=now, min_n=1)
         if p is None or not p["blend"]:
             continue
-        was = (g.get("sf"), g.get("sn"))
-        f = smooth(g, math.log10(p["blend"]), fresh.get(k, 0.0), math.log10(p["fair_formula"]), first)
+        was = g.get("sf")
+        f = smooth(g, math.log10(p["blend"]), k in fresh, math.log10(p["fair_formula"]), first)
         blends[k] = {"bl": round(10 ** f, 6), "bl0": round(p["blend"], 6)}
-        if (g.get("sf"), g.get("sn")) != was:
+        if g["sf"] != was:
             changed.add(k)
     # the Fair tab's table
     recs, rows = trade_items.item_records(db), []

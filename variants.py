@@ -7,7 +7,7 @@ chart: every sale and every offer kept in the refresh's own state (research/lean
 The fair line is the blend, what our store lists a copy at to begin with (equip_feed.price's "blend"; pricing.py, our
 store's price), worked out again at each sale and offer on what was known then: the sales up to it, the quote median of
 the offers up to it; its last point is now's (equip_feed.price_held). From fair_formula.SMOOTH_FROM_MS on the line is the
-smoothed blend (OWNER_DECISIONS 290; smoothed()): the blend of then at each 15 minutes, moved as the server's refresh moves it.
+smoothed blend (OWNER_DECISIONS 332; smoothed()): the blend of then at each 15 minutes, moved as the server's refresh moves it.
 """
 import bisect
 import json
@@ -165,14 +165,15 @@ def drawn_before(was, sales, quotes):
 
 def smoothed(line, sales_t, quotes_t, now, start=None):
     """The fair line [[t, fair]] (time order) from start (fair_formula.SMOOTH_FROM_MS) on as the server's refresh shows it:
-    at every 15 minutes the blend standing then (the line's last point before it) smoothed by fair_formula.smooth on the sales
-    (sales_t) and offers (quotes_t) of each quarter hour; before start as it is. No floor: the line holds no lower median
+    at every 15 minutes the blend standing then (the line's last point before it) smoothed by the rule of its time on the sales
+    (sales_t) and offers (quotes_t) of each quarter hour: from fair_formula.PULL_FROM_MS on a PULL of the way (OWNER_DECISIONS 332), before
+    it n / (n + n of the quarter hour before + 1), an offer a twentieth of a sale (290); before start as it is. No floor: the line holds no lower median
     (the server's own fair, the last point, has it)."""
     start = F.SMOOTH_FROM_MS if start is None else start
     if not line or now <= start:
         return line
     out, ts = [p for p in line if p[0] < start], [p[0] for p in line]
-    ev = sorted([(t, 1.0) for t in sales_t if t >= start] + [(t, F.Q_SAY) for t in quotes_t if t >= start])
+    ev = sorted([(t, 1.0) for t in sales_t if t >= start] + [(t, 0.05) for t in quotes_t if t >= start])
     sf, before, j, T = None, 0.0, 0, (start // STEP + 1) * STEP
     while T <= now:
         n = 0.0
@@ -181,7 +182,8 @@ def smoothed(line, sales_t, quotes_t, now, start=None):
             j += 1
         i = bisect.bisect_right(ts, T) - 1
         if i >= 0:
-            f = F.smooth(sf, math.log10(line[i][1]), n, before)
+            raw = math.log10(line[i][1])
+            f = F.smooth(sf, raw, n > 0) if sf is None or T >= F.PULL_FROM_MS else sf + n / (n + before + 1) * (raw - sf)
             if sf is None or f != sf:
                 out.append([T, 10 ** f])
             sf = f

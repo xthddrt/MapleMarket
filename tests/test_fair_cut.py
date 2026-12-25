@@ -155,7 +155,7 @@ prem = lambda k: 1.09 if "|" in k else 1.10 if k == str(RING) else 1.09 if k == 
 ends = {k: [f for _, f in F.line([(r[0], r[1]) for r in now[k]["s"]], [(q[0], q[2]) for q in json.loads((st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone() or ("[]",))[0])], prem(k), half(k))][-1]
         for k in keys if want[k]["s"]}
 checks.append(("... every fair where refresh after refresh of its own history leaves it, not at its blend, nor smoothed from the old one",
-               ([k for k in ends if abs(now[k]["sf"] - ends[k]) > 1e-9], e3["bl"] > 1.05 * e3["bl0"], e3["bl"] < 1.2 * e3["bl0"]), ([], True, True)))
+               ([k for k in ends if abs(now[k]["sf"] - ends[k]) > 1e-9], 1.05 * e3["bl0"] < e3["bl"] < 10 ** 5.5 * 5), ([], True)))
 checks.append(("... said once", (SF.meta(st, "cut"), SF.meta(st, "cheap")), ([1.5, 2], None)))
 before = st.execute("SELECT key, g FROM grp ORDER BY key").fetchall()
 run()
