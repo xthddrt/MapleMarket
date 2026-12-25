@@ -66,6 +66,7 @@ checks.append(("every class; the shield from its level on; no NX", {c: [(s["lvl"
 first = d["classes"]["Warrior"][0]["cost"]
 put(200, 1_800_000_900)
 checks.append(("a new table: new sets", ask("/api/gear")["classes"]["Warrior"][0]["cost"] > first, True))
+checks.append(("two sales needed, one had: nothing; a bad number is refused", (ask("/api/gear?min=2")["classes"]["Mage"], ask("/api/gear?min=x")), ([], 400)))
 checks.append(("the page", "Gear · MapleStory Market" in ask("/gear"), True))
 srv.shutdown()
 for name in ("fair", "variants", "pcs", "buyers", "market", "deviation", "equip_deviation", "spots", "whispers"):

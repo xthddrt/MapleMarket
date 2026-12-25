@@ -46,7 +46,8 @@
     #set thead, #steps thead { display: none; }
     #set tr { display: grid; grid-template-columns: 68px 1fr auto; padding: 6px 0; border-bottom: 1px solid var(--line); }
     #steps tbody tr { display: grid; grid-template-columns: 1fr auto; padding: 6px 4px; border-bottom: 1px solid var(--line); }
-    #set td, #steps td { border: 0; padding: 1px 4px 1px 0; } #set .st { grid-column: 2 / -1; order: 1; } #set .n { display: none; }
+    #set td, #steps td { border: 0; padding: 1px 4px 1px 0; } #set .st { grid-column: 2 / -1; order: 2; }
+    #set .n { order: 1; text-align: left; color: var(--muted); } #set .n::after { content: " sold"; }
     #steps .st, #steps .new { grid-column: 1 / -1; } #steps tbody tr.sel { background: var(--sel); }
   }
 </style>
@@ -62,7 +63,8 @@
 // The dearest set of equipment a class can wear at each level, by our fair (gear.py: GET /api/gear; owner, 2026-12-25: "make
 // a progression chart based on per level what is the set of the best, total stats and each individual pieces stats and total
 // cost and individual piece fairs").
-const S = {d: null, cls: "Warrior", at: null};   // (at: the chosen step's place in the class's steps)
+const MINS = [1, 2, 3, 4, 5, 10, 20], SLOTS = ["Weapon", "Shield", "Overall", "Top", "Bottom", "Hat", "Earrings", "Gloves", "Shoes", "Cape"];
+const S = {d: null, cls: "Warrior", at: null, min: 1, gen: 0};   // (at: the chosen step's place in the class's steps; min: sales a copy needs)
 const steps = () => S.d.classes[S.cls];
 const left = p => p.left ? ` <span class="muted">${p.left} slot${p.left > 1 ? "s" : ""} left</span>` : "";
 const stepAt = lvl => steps().findLastIndex(s => s.lvl <= lvl);
@@ -94,31 +96,46 @@ function chart() {
 }
 function draw() {
   const st = steps(), s = st[S.at], next = st[S.at + 1], two = s.set.some(p => p.two), whole = s.set.some(p => p.slot === "Overall");
+  // (the slots nothing fits at this level with that many sales)
+  const none = SLOTS.filter(q => !s.set.some(p => p.slot === q) && !(q === "Shield" && two) && !(q === "Overall" ? s.set.some(p => p.slot === "Top" || p.slot === "Bottom") : (q === "Top" || q === "Bottom") && whole));
   const news = i => { const had = new Set(i ? st[i - 1].set.map(p => p.key) : []); return st[i].set.filter(p => !had.has(p.key)); };
   $("#main").innerHTML = `
   <div class="bar" role="group" aria-label="Class">${Object.keys(S.d.classes).map(c => `<button class="btn${c === S.cls ? " on" : ""}" aria-pressed="${c === S.cls}" data-cls="${c}">${c}</button>`).join("")}</div>
+  <div class="bar" role="group" aria-label="Sales a copy needs"><span class="muted">Min sales</span>${MINS.map(n => `<button class="btn lv${n === S.min ? " on" : ""}" aria-pressed="${n === S.min}" data-min="${n}">${n}</button>`).join("")}<span id="state" class="err"></span></div>
   <div class="card"><h3>${S.cls}: cost of the dearest set by level</h3><div class="chart" id="chart"></div></div>
   <div class="bar" role="group" aria-label="Level">${st.map((q, i) => `<button class="btn lv${i === S.at ? " on" : ""}" aria-pressed="${i === S.at}" data-at="${i}">${q.lvl}</button>`).join("")}</div>
   <div class="card"><h3>${S.cls}, level ${s.lvl}${!next ? " and up" : next.lvl - 1 > s.lvl ? ` to ${next.lvl - 1}` : ""}</h3>
     <p class="sum"><b>${short(s.cost)}</b> ${esc(s.stats)}</p>
     <table id="set"><thead><tr><th>Slot</th><th>Item</th><th>Stats</th><th class="num">Sales seen</th><th class="num">Fair</th></tr></thead>
     <tbody>${s.set.map(p => `<tr><td class="muted">${p.slot}</td><td><a href="/variants#key=${encodeURIComponent(p.key)}">${esc(p.name)}</a> <span class="muted">Lv ${p.lvl}</span></td>
-      <td class="st">${esc(p.label)}${left(p)}</td><td class="num n">${p.sales}</td><td class="num" title="${fmt(p.fair)}">${short(p.fair)}</td></tr>`).join("")}</tbody></table>
-    <p class="muted" style="margin:8px 0 0">${[two && "Two-handed weapon: no shield.", whole && "Overall: no top or bottom."].filter(Boolean).join(" ")}</p></div>
+      <td class="st">${esc(p.label)}${left(p)}</td><td class="num n">${p.sales > 59 ? "60+" : p.sales}</td><td class="num" title="${fmt(p.fair)}">${short(p.fair)}</td></tr>`).join("")}</tbody></table>
+    <p class="muted" style="margin:8px 0 0">${[two && "Two-handed weapon: no shield.", whole && "Overall: no top or bottom.", none.length && `Nothing for: ${none.join(", ").toLowerCase()}.`].filter(Boolean).join(" ")}</p></div>
   <div class="card"><h3>Every step</h3><div class="scroll"><table id="steps"><thead><tr><th>Level</th><th class="num">Total cost</th><th>Total stats</th><th>New at this level</th></tr></thead>
     <tbody>${st.map((q, i) => `<tr data-at="${i}"${i === S.at ? ' class="sel"' : ""}><td>Level ${q.lvl}</td><td class="num" title="${fmt(q.cost)}">${short(q.cost)}</td><td class="st">${esc(q.stats)}</td>
       <td class="new">${news(i).map(p => `${esc(p.name)} <span class="muted">${short(p.fair)}</span>`).join(", ")}</td></tr>`).join("")}</tbody></table></div></div>
-  <p class="muted">The highest fair in each slot among copies with at least 1 sale, no NX. A piece several classes can wear counts only when its stats suit this class. Many of the dearest have 1 sale, so their fair is a rough one. Prices of ${when(S.d.generated_ms)}.</p>`;
+  <p class="muted">The highest fair in each slot among copies with at least ${S.min} sale${S.min > 1 ? "s" : ""}, no NX. A piece several classes can wear counts only when its stats suit this class. A fair of 1 or 2 sales is a rough one. Prices of ${when(S.d.generated_ms)}.</p>`;
   chart();
 }
 document.addEventListener("click", e => {
-  const c = e.target.closest("[data-cls]"), a = e.target.closest("[data-at]");
+  const c = e.target.closest("[data-cls]"), a = e.target.closest("[data-at]"), m = e.target.closest("[data-min]");
   if (c) { const lvl = steps()[S.at].lvl; S.cls = c.dataset.cls; S.at = Math.max(0, stepAt(lvl)); draw(); }   // (the same level in another class)
   else if (a) { S.at = +a.dataset.at; draw(); }
+  else if (m) load(+m.dataset.min);
 });
 addEventListener("resize", () => { if (S.d) chart(); });
-getJSON("/api/gear").then(d => { S.d = d; S.at = steps().length - 1; if (S.at < 0) throw new Error("no sets yet"); draw(); })
-  .catch(e => { $("#main").innerHTML = `<p class="err">Couldn't load the sets: ${esc(e.message)}</p>`; });
+async function load(min) {   // (the sets refitted for that many sales, at the level looked at)
+  const gen = ++S.gen, lvl = S.d ? steps()[S.at].lvl : Infinity;
+  try {
+    const d = await getJSON(`/api/gear?min=${min}`);
+    if (gen !== S.gen) return;
+    if (Object.values(d.classes).some(c => !c.length)) throw new Error(`no copy with ${min} sales`);
+    S.d = d; S.min = min; S.at = Math.max(0, stepAt(lvl)); draw();
+  } catch (e) {
+    if (gen !== S.gen) return;
+    if (S.d) $("#state").textContent = `Couldn't load: ${e.message}`; else $("#main").innerHTML = `<p class="err">Couldn't load the sets: ${esc(e.message)}</p>`;
+  }
+}
+load(1);
 </script>
 </body>
 </html>

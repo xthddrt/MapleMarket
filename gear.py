@@ -59,7 +59,8 @@ def fair_of(groups, vk):
 
 
 def pieces(table, info):
-    """[{slot, item, name, key, lvl, fair, sales, stats, left, two}] of every copy with a sale and a fair, the dearest first."""
+    """[{slot, item, name, key, lvl, fair, sales (the table keeps the newest 60), stats, left, two}] of every copy with a sale
+    and a fair, the dearest first."""
     out = []
     for iid, groups in ((table or {}).get("items") or {}).items():
         g = info.get(int(iid))
@@ -71,7 +72,7 @@ def pieces(table, info):
             if fair:
                 stats, left = json.loads(vk)
                 out.append({"slot": slot, "item": int(iid), "name": g["name"], "key": f"{iid}|{vk}", "lvl": g["req_level"] or 0,
-                            "fair": fair, "sales": len(groups[vk]["s"]), "stats": dict(stats), "label": variants.label(vk), "left": left,
+                            "fair": fair, "sales": len(groups[vk].get("s0") or ()) + len(groups[vk]["s"]), "stats": dict(stats), "label": variants.label(vk), "left": left,
                             "two": slot == "Weapon" and (g["item_type"] or "").startswith(TWO_HANDED)})
     return sorted(out, key=lambda p: -p["fair"])
 
@@ -90,9 +91,10 @@ def best_set(ps):
     return worn + [top[s] for s in ("Hat", "Earrings", "Gloves", "Shoes", "Cape") if s in top]
 
 
-def build(table, info):
-    """{class: [{lvl, cost, stats (the set's sum), set: [pieces]}]}: a step at every level the set changes."""
-    every, out = pieces(table, info), {}
+def build(every, info, least=1):
+    """{class: [{lvl, cost, stats (the set's sum), set: [pieces]}]}: a step at every level the set changes. every: pieces();
+    least: only copies with that many sales (owner, 2026-12-25: "a filter for min number of sales")."""
+    every, out = [p for p in every if p["sales"] >= least], {}
     for cls, (bit, _, _) in CLASSES.items():
         can = [p for p in every if (not info[p["item"]]["req_job"] or info[p["item"]]["req_job"] & bit)]
         fit = [p for p in can if suits(cls, info[p["item"]], p["stats"])]
@@ -128,16 +130,19 @@ def selfcheck():
                        "4": {key(DEX=21, STR=1): sold(9000), key(LUK=9): sold(800), key(STR=9): sold(300)},
                        "5": {key(WDEF=9): sold(200)}, "6": {key(WDEF=5): sold(150)}, "7": {key(MATK=30, WATK=20): sold(50)},
                        "8": {key(WATK=80): sold(5000)}, "9": {key(WATK=30): sold(60)}, "99": {key(WDEF=1): sold(1)}}}
-    got = {c: [(s["lvl"], [p["name"] for p in s["set"]]) for s in steps] for c, steps in build(table, info).items()}
+    got = {c: [(s["lvl"], [p["name"] for p in s["set"]]) for s in steps] for c, steps in build(pieces(table, info), info).items()}
     assert got["Thief"] == [(0, ["Sword", "Lid", "Pants"]), (10, ["Claw", "Pants"]), (30, ["Claw", "Robe"]), (50, ["Dagger", "Lid", "Robe"])], got
     assert got["Warrior"] == [(0, ["Sword", "Lid", "Pants"]), (30, ["Sword", "Lid", "Top", "Pants"])], got   # (350 over a 300 robe; no 100 LUK dagger)
     assert got["Mage"][1] == (8, ["Wand", "Lid", "Pants"]), got   # (its own weapon as soon as there is one, a dearer sword or not)
     assert got["Bowman"] == [(0, ["Sword", "Lid", "Pants"]), (10, ["Bow", "Pants"]), (30, ["Bow", "Robe"])], got
-    last = build(table, info)["Thief"][1]
+    last = build(pieces(table, info), info)["Thief"][1]
     assert last["cost"] == sum(p["fair"] for p in last["set"]) and last["stats"] == "WATK 21, WDEF 5", last
     vk = key(WDEF=1)   # (a smoothed fair left at 100 times what it sold and stands for: not taken; 1.2 times: taken)
     assert fair_of({vk: sold(1000, bl=100_000.0, bl0=1000.0)}, vk) < 1100 < fair_of({vk: sold(1000, bl=1200.0, bl0=1000.0)}, vk)
-    assert build(None, info)["Mage"] == []
+    table["items"]["3"][key(WATK=20)].update(s=[[550, "a", "x", T], [550, "b", "y", T]], s0=[[550, "c", "z", T]])
+    twice = build(pieces(table, info), info, 3)["Thief"]   # (the claw of 3 sales, not the dearer one of 1)
+    assert [(s["lvl"], [(p["name"], p["sales"]) for p in s["set"]]) for s in twice] == [(10, [("Claw", 3)])], twice
+    assert build(pieces(None, info), info)["Mage"] == []
     return True
 
 

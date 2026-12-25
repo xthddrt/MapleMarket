@@ -3786,4 +3786,6 @@ this file behind the live code); each cites the commit that carries the owner's 
      - My choices: a piece several classes can wear counts only when its stats suit the class (else all wear the 21 DEX robe, 86.6M); a
        Bowman's weapon is a bow; claws, spears and polearms take no shield (0 of 124 players seen with one); a smoothed fair over
        twice its last sale and medians is taken unsmoothed (79 of 28,703 copies: left behind since nothing came in to move them).
+     - "Min sales" 1, 2, 3, 4, 5, 10, 20: the sets made again of the copies with that many sales alone (owner, the same day: "Make it
+       have a filter for min number of sales so rn its 1, I can toggle it for 2, 3, 4, etc and you refit given that").
      tests/test_gear.py.

@@ -5759,7 +5759,11 @@ class Handler(review_server.Handler):
                 return None
             if url.path == "/gear":
                 return self.send(open(GEAR_PAGE, "rb").read(), "text/html; charset=utf-8")
-            body = gear_sets()
+            try:   # (?min=: only copies with that many sales, 1 to the 60 the table keeps)
+                least = min(60, max(1, int(parse_qs(url.query).get("min", ["1"])[0])))
+            except ValueError:
+                return self.send({"error": "min is a number of sales"}, code=400)
+            body = gear_sets(least)
             return self.send(body, gzipped=True) if body else self.send({"error": "no equipment table yet"}, code=404)
         if url.path in ("/api/buy-level", "/api/buy-level/now"):   # our buy level: the Fair and Variants tabs' line and column
             if not self.authorized():
@@ -5909,22 +5913,27 @@ def variants_list():
         _VARIANTS["lock"].release()
 
 
-_GEAR = {"mtime": None, "body": None, "lock": threading.Lock()}
+_GEAR = {"mtime": None, "every": None, "info": None, "bodies": {}, "lock": threading.Lock()}
 
 
-def gear_sets():
-    """The Gear tab's sets (gear.build), gzipped: built again only when equip_feed.json changes; None: no table."""
+def gear_sets(least=1):
+    """The Gear tab's sets of copies with at least `least` sales (gear.build), gzipped: built again only when equip_feed.json
+    changes; None: no table."""
     with _GEAR["lock"]:
         table = _equip_table()
-        if table is not None and _GEAR["mtime"] != _EQUIP_TABLE["mtime"]:
+        if table is None:
+            return None
+        if _GEAR["mtime"] != _EQUIP_TABLE["mtime"]:
             made, db = _EQUIP_TABLE["mtime"], _central_ro()
             try:
                 info = gear.items(db)
             finally:
                 db.close()
-            body = {"generated_ms": int(made * 1000), "classes": gear.build(table, info)}
-            _GEAR.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode(), 5), mtime=made)
-        return _GEAR["body"]
+            _GEAR.update(every=gear.pieces(table, info), info=info, bodies={}, mtime=made)
+        if least not in _GEAR["bodies"]:
+            body = {"generated_ms": int(_GEAR["mtime"] * 1000), "classes": gear.build(_GEAR["every"], _GEAR["info"], least)}
+            _GEAR["bodies"][least] = gzip.compress(json.dumps(body, separators=(",", ":")).encode(), 5)
+        return _GEAR["bodies"][least]
 
 
 def _lifetime():
