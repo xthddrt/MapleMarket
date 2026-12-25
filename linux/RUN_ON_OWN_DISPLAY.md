@@ -524,6 +524,11 @@ linux/remote_view.sh stop        # as soon as the owner is done: an open view le
 Stop the display's runner and keeper first, so they don't press Cancel or restart under the owner. Start them again
 after the owner presses PLAY.
 
+Pasting (owner, 2026-12-25): Ctrl+V (Cmd+V on a Mac) on the view types the owner's own clipboard into the display, where
+its cursor is: English letters, digits, symbols and new lines, up to 2,000 characters (`linux/remote_view_paste.js`).
+It is typed because x11vnc 0.9.16 never takes the display's clipboard from noVNC on these Xwayland displays, so noVNC's
+Clipboard panel and Ctrl+V into the display's own clipboard paste nothing.
+
 ## Running monitor-filter's block loop on `:5`
 
 The loop (`~/monitor-filter/relax/live_supervise.sh`) must also run inside the wrapper. `live_block.py` refuses to

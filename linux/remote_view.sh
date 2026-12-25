@@ -4,6 +4,7 @@
 # desktop access for me so i can through this computer enter that code"; then "can we push and merge this").
 # Served only on this PC's Tailscale address (the owner's tailnet: their own devices), never the LAN, so no VNC password.
 # One view at a time. Off between uses: an open view lets a click land in a running runner's game.
+# Ctrl+V (Cmd+V on a Mac) on the view pastes the owner's own clipboard into the display (linux/remote_view_paste.js).
 #
 #   linux/remote_view.sh start N    the view of display :N; prints the link (open it on a PC signed in to the same tailnet)
 #   linux/remote_view.sh stop
@@ -29,6 +30,18 @@ stop() {
   rm -f "$PIDS"
 }
 link() { echo "http://$1:$PORT/vnc.html?autoconnect=1&resize=scale"; }
+web() {   # noVNC's page with the paste module added (owner, 2026-12-25: "can you see if you can make it the wayland display
+          # allows me to copy paste?"): logs/remote_view_web, noVNC's files linked, its vnc.html copied with one line more
+  local W=$PWD/logs/remote_view_web f
+  rm -rf "$W"; mkdir -p "$W" || return 1
+  for f in "$NOVNC"/*; do [ "${f##*/}" = vnc.html ] || ln -s "$f" "$W/"; done
+  ln -s "$PWD/linux/remote_view_paste.js" "$W/mm_paste.js"
+  sed 's|^\( *\)<script type="module" crossorigin="anonymous" src="app/ui.js"></script>|&\n\1<script type="module" crossorigin="anonymous" src="mm_paste.js"></script>|' \
+    "$NOVNC/vnc.html" > "$W/vnc.html"
+  grep -q 'src="mm_paste.js"' "$W/vnc.html" || { echo "(this noVNC's vnc.html has no app/ui.js line: the view goes without Ctrl+V paste)" >&2
+                                                  cp "$NOVNC/vnc.html" "$W/vnc.html"; }
+  echo "$W"
+}
 
 case "${1:-}" in
 start)
@@ -44,7 +57,8 @@ start)
   launch "vnc$N" "env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 x11vnc -display :$N -localhost -rfbport $V -forever -shared -nopw -noxdamage"
   for _ in $(seq 20); do ss -ltn 2>/dev/null | grep -q "127.0.0.1:$V " && break; sleep 0.5; done
   ss -ltn 2>/dev/null | grep -q "127.0.0.1:$V " || { stop; echo "x11vnc didn't start on :$N (see $LOG)" >&2; exit 1; }
-  launch "web$N" "websockify --web '$NOVNC' $IP:$PORT 127.0.0.1:$V"
+  W=$(web) || W=$NOVNC
+  launch "web$N" "websockify --web '$W' $IP:$PORT 127.0.0.1:$V"
   for _ in $(seq 20); do ss -ltn 2>/dev/null | grep -q "$IP:$PORT " && break; sleep 0.5; done
   ss -ltn 2>/dev/null | grep -q "$IP:$PORT " || { stop; echo "websockify didn't start on $IP:$PORT (see $LOG)" >&2; exit 1; }
   echo "display :$N is viewable at $(link "$IP") (until: $0 stop)" ;;

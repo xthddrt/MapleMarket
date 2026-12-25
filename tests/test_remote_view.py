@@ -1,5 +1,6 @@
 """linux/remote_view.sh: a display's view started on this PC's Tailscale address only, its link printed, and stopped by
-the pids it kept (owner, 2026-12-05: the owner at another PC typed chin's Nexon code on work-1 :5 through it). Stand-in
+the pids it kept (owner, 2026-12-05: the owner at another PC typed chin's Nexon code on work-1 :5 through it); noVNC's
+page served with the paste module, linux/remote_view_paste.js (owner, 2026-12-25: copy paste into a display). Stand-in
 tailscale, x11vnc, websockify, ss and systemd-run on PATH; a temp copy of the script. No display, no network.
 
     python tests/test_remote_view.py      ends with FAILURES: n
@@ -15,11 +16,14 @@ TMP = tempfile.mkdtemp(prefix="mm_rview_")
 os.makedirs(os.path.join(TMP, "linux"))
 SCRIPT = os.path.join(TMP, "linux", "remote_view.sh")
 shutil.copy(os.path.join(ROOT, "linux", "remote_view.sh"), SCRIPT)
+shutil.copy(os.path.join(ROOT, "linux", "remote_view_paste.js"), os.path.join(TMP, "linux"))
 STUB = os.path.join(TMP, "stub")
 NOVNC = os.path.join(TMP, "novnc")
 os.makedirs(STUB)
-os.makedirs(NOVNC)
-open(os.path.join(NOVNC, "vnc.html"), "w").write("<html></html>")
+os.makedirs(os.path.join(NOVNC, "app"))
+UI_LINE = '    <script type="module" crossorigin="anonymous" src="app/ui.js"></script>'
+open(os.path.join(NOVNC, "vnc.html"), "w").write("<html><head>\n" + UI_LINE + "\n</head></html>\n")
+WEB = os.path.join(TMP, "logs", "remote_view_web")
 
 
 def stub(name, body):
@@ -66,6 +70,14 @@ checks.append(("... x11vnc on :5, local only, port 5905; websockify from the Tai
                 open(os.path.join(STUB, "websockify.args")).read().split()[2:]),
                (["-display", ":5", "-localhost", "-rfbport", "5905"], ["100.1.2.3:6080", "127.0.0.1:5905"])))
 checks.append(("... both pids kept and running", (len(pids), all(alive(p) for p in pids)), (2, True)))
+page = open(os.path.join(WEB, "vnc.html")).read().splitlines() if os.path.exists(os.path.join(WEB, "vnc.html")) else []
+checks.append(("... websockify serves logs/remote_view_web: noVNC's files linked, vnc.html with the paste module after ui.js",
+               (open(os.path.join(STUB, "websockify.args")).read().split()[:2],
+                os.path.realpath(os.path.join(WEB, "app")) == os.path.realpath(os.path.join(NOVNC, "app")),
+                page[1:3],
+                os.path.realpath(os.path.join(WEB, "mm_paste.js")) == os.path.realpath(os.path.join(TMP, "linux", "remote_view_paste.js"))),
+               (["--web", WEB], True,
+                [UI_LINE, '    <script type="module" crossorigin="anonymous" src="mm_paste.js"></script>'], True)))
 checks.append(("status: on", run("status")[1].startswith("on (pids"), True))
 
 children = [open(os.path.join(STUB, f"{n}.child")).read().strip() for n in ("x11vnc", "websockify")]
@@ -74,6 +86,15 @@ time.sleep(0.5)
 checks.append(("stop: both gone, their children too, the pid file removed",
                ([alive(p) for p in pids + children], os.path.exists(PIDS)), ([False] * 4, False)))
 checks.append(("status: off", run("status")[1].strip(), "off"))
+
+open(os.path.join(NOVNC, "vnc.html"), "w").write("<html>another noVNC</html>\n")   # no app/ui.js line to add after
+for n in ("x11vnc", "websockify"):
+    os.remove(os.path.join(STUB, f"{n}.child"))
+code, out = run("start", "5")
+checks.append(("a noVNC page without the ui.js line: served as it is, the view still starts, a note says so",
+               (code, open(os.path.join(WEB, "vnc.html")).read(), "without Ctrl+V paste" in out),
+               (0, "<html>another noVNC</html>\n", True)))
+run("stop")
 
 bad = 0
 for name, got, want in checks:
