@@ -29,16 +29,19 @@ stop() {
   for p in $(cat "$PIDS"); do ours "$p" && { pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done
   rm -f "$PIDS"
 }
-link() { echo "http://$1:$PORT/vnc.html?autoconnect=1&resize=scale"; }
+# (v: the paste module's version in the link and the page, since websockify sends no cache headers: the owner's Firefox
+#  kept showing noVNC's page from before the paste for the same link, 2026-12-25)
+ver() { md5sum < "$PWD/linux/remote_view_paste.js" 2>/dev/null | cut -c1-8; }
+link() { echo "http://$1:$PORT/vnc.html?autoconnect=1&resize=scale&v=$(ver)"; }
 web() {   # noVNC's page with the paste module added (owner, 2026-12-25: "can you see if you can make it the wayland display
           # allows me to copy paste?"): logs/remote_view_web, noVNC's files linked, its vnc.html copied with one line more
   local W=$PWD/logs/remote_view_web f
   rm -rf "$W"; mkdir -p "$W" || return 1
   for f in "$NOVNC"/*; do [ "${f##*/}" = vnc.html ] || ln -s "$f" "$W/"; done
   ln -s "$PWD/linux/remote_view_paste.js" "$W/mm_paste.js"
-  sed 's|^\( *\)<script type="module" crossorigin="anonymous" src="app/ui.js"></script>|&\n\1<script type="module" crossorigin="anonymous" src="mm_paste.js"></script>|' \
+  sed 's|^\( *\)<script type="module" crossorigin="anonymous" src="app/ui.js"></script>|&\n\1<script type="module" crossorigin="anonymous" src="mm_paste.js?v='"$(ver)"'"></script>|' \
     "$NOVNC/vnc.html" > "$W/vnc.html"
-  grep -q 'src="mm_paste.js"' "$W/vnc.html" || { echo "(this noVNC's vnc.html has no app/ui.js line: the view goes without Ctrl+V paste)" >&2
+  grep -q 'src="mm_paste.js?v=' "$W/vnc.html" || { echo "(this noVNC's vnc.html has no app/ui.js line: the view goes without Ctrl+V paste)" >&2
                                                   cp "$NOVNC/vnc.html" "$W/vnc.html"; }
   echo "$W"
 }

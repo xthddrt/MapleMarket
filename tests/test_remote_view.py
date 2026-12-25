@@ -5,6 +5,7 @@ tailscale, x11vnc, websockify, ss and systemd-run on PATH; a temp copy of the sc
 
     python tests/test_remote_view.py      ends with FAILURES: n
 """
+import hashlib
 import os
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ os.makedirs(os.path.join(NOVNC, "app"))
 UI_LINE = '    <script type="module" crossorigin="anonymous" src="app/ui.js"></script>'
 open(os.path.join(NOVNC, "vnc.html"), "w").write("<html><head>\n" + UI_LINE + "\n</head></html>\n")
 WEB = os.path.join(TMP, "logs", "remote_view_web")
+VER = hashlib.md5(open(os.path.join(ROOT, "linux", "remote_view_paste.js"), "rb").read()).hexdigest()[:8]
 
 
 def stub(name, body):
@@ -63,8 +65,8 @@ checks.append(("Tailscale not up: refused, nothing started", (code, "Tailscale i
 
 code, out = run("start", "5")
 pids = open(PIDS).read().split() if os.path.exists(PIDS) else []
-checks.append(("start 5: the link on the Tailscale address", (code, "http://100.1.2.3:6080/vnc.html?autoconnect=1" in out),
-               (0, True)))
+checks.append(("start 5: the link on the Tailscale address, with the paste module's version (no browser's old copy)",
+               (code, f"http://100.1.2.3:6080/vnc.html?autoconnect=1&resize=scale&v={VER} " in out), (0, True)))
 checks.append(("... x11vnc on :5, local only, port 5905; websockify from the Tailscale address to it",
                (open(os.path.join(STUB, "x11vnc.args")).read().split()[:5],
                 open(os.path.join(STUB, "websockify.args")).read().split()[2:]),
@@ -77,7 +79,7 @@ checks.append(("... websockify serves logs/remote_view_web: noVNC's files linked
                 page[1:3],
                 os.path.realpath(os.path.join(WEB, "mm_paste.js")) == os.path.realpath(os.path.join(TMP, "linux", "remote_view_paste.js"))),
                (["--web", WEB], True,
-                [UI_LINE, '    <script type="module" crossorigin="anonymous" src="mm_paste.js"></script>'], True)))
+                [UI_LINE, f'    <script type="module" crossorigin="anonymous" src="mm_paste.js?v={VER}"></script>'], True)))
 checks.append(("status: on", run("status")[1].startswith("on (pids"), True))
 
 children = [open(os.path.join(STUB, f"{n}.child")).read().strip() for n in ("x11vnc", "websockify")]

@@ -10,7 +10,8 @@
 // program owns it fine), so noVNC's Clipboard panel and Ctrl+V in the display gave nothing. Key presses need nothing of it.
 // Why the hidden text box: the view is plain http on the Tailscale address, where a browser won't let a page read the
 // clipboard itself; a paste the owner makes into a text box of the page is always allowed. So for that one key press the
-// focus moves to a hidden text box, the browser pastes into it, and its text is typed into the display.
+// focus moves to a hidden text box, the browser pastes into it, and its text is typed into the display. Works in the
+// owner's Firefox 153 (2026-12-25: three pastes into :16's Google sign-in).
 import UI from './app/ui.js';
 
 const MAX = 2000;
@@ -73,6 +74,16 @@ function type(text) {
             done();   // (a modifier the owner still holds stays up in the display until pressed again: none left stuck)
         };
         step();
+    });
+}
+
+// The second way, for a browser where Ctrl+V on the picture does nothing: noVNC's Clipboard panel (the left bar). Text
+// pasted into its box is typed into the display the same way (click in the display's field first).
+const panel = document.getElementById('noVNC_clipboard_text');
+if (panel) {
+    panel.addEventListener('paste', e => {
+        const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+        if (text && UI.rfb) typing = typing.then(() => type(text));
     });
 }
 
