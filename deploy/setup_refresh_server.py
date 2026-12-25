@@ -221,7 +221,7 @@ def revert():
 def status():
     sh("systemctl list-timers " + " ".join(f"{n}.timer" for n in JOBS if trigger(JOBS[n][5]) == ".timer") + " --no-pager; "
        + "; ".join(f"echo '== {n}'; systemctl show {n}.service -p ActiveState -p Result -p ExecMainExitTimestamp; "
-                   f"journalctl -u {n}.service -n 4 --no-pager -o cat" for n in JOBS)
+                   f"journalctl -u {n}.service -n 9 --no-pager -o cat" for n in JOBS)
        + f"; echo '== feed log'; tail -3 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")
 
 

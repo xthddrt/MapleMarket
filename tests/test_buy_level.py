@@ -396,21 +396,19 @@ got = variants.index({"meta": {"snapshot_ms": NOW}, "items": {str(SWORD): {CK: G
 row = got[0] if isinstance(got, list) else got["rows"][0]
 checks.append(("the Variants list's We'd pay", (near(row["pay"], cs.buy_level_now(SWORD, CK)["pay"]), row["pay_why"]), (True, "cap")))
 
-# ... the quotes each median read: looked up again only for the copies with others since
+# ... the quotes each median read: the refresh's state's (its num table)
 st = sqlite3.connect(cs.LEAN_STATE)
-st.execute("CREATE TABLE quote (key TEXT PRIMARY KEY, pts TEXT)")
+st.execute("CREATE TABLE num (key TEXT PRIMARY KEY, c INTEGER)")
 st.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
-st.execute("INSERT INTO quote VALUES (?, '[1,2,3]')", (key,))
+st.execute("INSERT INTO num VALUES (?, 3)", (key,))
 st.commit()
 Q = dict(G, q=3_100_000, nq=3.0, nqt=NOW)
 quoted = {"items": {str(SWORD): {CK: Q}}}
-got = [cs._quotes_kept(quoted)]
-st.execute("UPDATE quote SET pts = '[1,2,3,4]'")
+got = [cs._quotes_kept()]
+st.execute("UPDATE num SET c = 4")
 st.commit()
-got.append(cs._quotes_kept(quoted))
-Q["nqt"] += 1
-got.append(cs._quotes_kept(quoted))
-checks.append(("the quotes kept of a copy, read again when it has another one", got, [{key: 3}, {key: 3}, {key: 4}]))
+got.append(cs._quotes_kept())
+checks.append(("the quotes kept of a copy, and when it has another one", got, [{key: 3}, {key: 4}]))
 cs._equip_table = lambda: {"meta": {"snapshot_ms": NOW}, **quoted}
 cs._EQUIP_TABLE["mtime"] = 1.0
 d = json.loads(cs.gzip.decompress(cs.variants_list()))

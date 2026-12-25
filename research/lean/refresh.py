@@ -10,6 +10,7 @@ upload. Each tab's rule is its export's (research/fairprice/export_fair.py, rese
 export_deviation.py); fair.py and equip.py say what is kept between runs and when it is all built again.
 """
 import argparse
+import gc
 import json
 import os
 import resource
@@ -51,7 +52,10 @@ def refresh(db_path, state, out, log=print, whole=False, pred_seed=None, with_fe
             t1 = time.time()
             m = feed.write(db, st, os.path.join(out, "fair_web"), os.path.join(out, "feed_web"))
             log(f"pricing feed: {m['n_items']:,} items in {time.time() - t1:.2f} s")
-        log(f"=== done in {time.time() - t0:.0f} s; peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f} MB")
+        t1 = time.time()
+        st.execute("PRAGMA wal_checkpoint(PASSIVE)")   # (the state's writes into its file, the slow part of them: the tables above are out already)
+        log(f"the state into its file in {time.time() - t1:.1f} s")
+        log(f"=== done in {time.time() - t0:.0f} s; processor {time.process_time():.1f} s; peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f} MB")
         return r
     finally:
         db.close()
@@ -96,6 +100,7 @@ if __name__ == "__main__":
     ap.add_argument("--feed", action="store_true", help="also the PCs' pricing feed, <out>/feed_web (a fresh one lets them buy)")
     ap.add_argument("--tabs", action="store_true", help="the Deviation and Equipment deviation tabs only, as asked for from their pages")
     a = ap.parse_args()
+    gc.disable()   # (one short run, nothing in it refers to itself: looking for such things again and again took a sixth of its time)
     stamp = lambda m: print(time.strftime("%Y-%m-%d %H:%M:%S"), m, flush=True)   # noqa: E731
     if a.tabs:
         tabs_asked(a.db, a.state, a.out, stamp)

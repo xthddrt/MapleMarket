@@ -5791,7 +5791,7 @@ class Handler(review_server.Handler):
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
 WHISPERS_PAGE = os.path.join(review_server.CODE, "review", "whispers.html")
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
-_VARIANTS = {"mtime": None, "body": None, "quotes": {}, "life": {}, "lock": threading.Lock()}   # "quotes": key -> (its quote median, N and time, how many were kept then)
+_VARIANTS = {"mtime": None, "body": None, "life": {}, "lock": threading.Lock()}
 _ITEM_NAMES = {"names": None, "jobs": None, "levels": None, "at": 0.0}
 
 
@@ -5878,7 +5878,7 @@ def variants_list():
     try:
         if _VARIANTS["mtime"] != _EQUIP_TABLE["mtime"]:
             made, first, now = _EQUIP_TABLE["mtime"], {i: r.get("first_seen_ms") for i, r in _feed_load()["rows"].items()}, int(time.time() * 1000)
-            kept = _quotes_kept(table)
+            kept = _quotes_kept()
             buy_level.LINE_ON = os.path.exists(LOW_LINE_ON)
             rows = variants.index(table, _item_names(), kept, lambda iid, vk, p: buy_level.NEVER if iid in equip_feed.excluded() else
                                   buy_level.copy_level(p, low_offers.low_of(LOWS.lows(f"{iid}|{vk}", now)), now, first.get(iid), iid, vk),
@@ -5893,7 +5893,8 @@ def variants_list():
                     st.close()
             except (sqlite3.Error, ValueError) as e:   # (no state: the copies with a sale alone)
                 print(f"Variants: no copies never sold: {type(e).__name__}: {e}", flush=True)
-            _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode()), mtime=made)
+            # (5: a third of the time of gzip's own 9 for a list 10% larger)
+            _VARIANTS.update(body=gzip.compress(json.dumps(body, separators=(",", ":")).encode(), 5), mtime=made)
         return _VARIANTS["body"]
     finally:
         _VARIANTS["lock"].release()
@@ -5921,29 +5922,18 @@ def _lifetime():
         return None
 
 
-def _quotes_kept(table):
-    """{key: the quotes kept} of the groups under a quote N of 300 (what their median read, variants.q_used), from the
-    refresh's state; None: no state (their count shown as not known). Only the groups with other quotes than at the last
-    list are read: all 27,000 took 14-24 s of the server's disk, at the first opening after every refresh."""
-    kept, was = {}, _VARIANTS["quotes"]
+def _quotes_kept():
+    """{key: the quotes kept} of every group (what their median read, variants.q_used), from the refresh's state; None: no
+    state (their count shown as not known). All of them in one read of its small table (num): asked for one by one out of
+    the offers themselves, all 27,000 took 14-24 s of the server's disk."""
     try:
-        st = sqlite3.connect(f"file:{LEAN_STATE}?mode=ro", uri=True, timeout=15)
+        st = _lean_state()
         try:
-            for iid, groups in (table.get("items") or {}).items():
-                for vk, g in groups.items():
-                    if g.get("q") and (g.get("nq") or 0) < 300:   # (fair_formula.keep(QUOTES))
-                        key, quotes = f"{iid}|{vk}", (g["q"], g.get("nq"), g.get("nqt"))
-                        if was.get(key, (None,))[0] != quotes:
-                            r = st.execute("SELECT json_array_length(pts) FROM quote WHERE key = ?", (key,)).fetchone()
-                            was[key] = (quotes, r and r[0])
-                        if was[key][1] is not None:
-                            kept[key] = was[key][1]
+            return dict(st.execute("SELECT key, c FROM num"))
         finally:
             st.close()
     except sqlite3.Error:
         return None
-    _VARIANTS["quotes"] = {k: was[k] for k in was if k in kept}
-    return kept
 
 
 # ---------- our buy level (buy_level.py, level_store.py; owner, 2026-12-15) ----------

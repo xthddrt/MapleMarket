@@ -10,6 +10,7 @@ the offers up to it; its last point is now's (equip_feed.price_held). From fair_
 smoothed blend (OWNER_DECISIONS 332; smoothed()): the blend of then at each 15 minutes, moved as the server's refresh moves it.
 """
 import bisect
+import functools
 import json
 import math
 import time
@@ -21,11 +22,18 @@ import trade_items
 ORDER = ["STR", "DEX", "INT", "LUK", "HP", "MP", "WATK", "MATK", "WDEF", "MDEF", "ACC", "EVA", "SPD", "JMP"]   # the tooltip's
 
 
+RANK = {n: i for i, n in enumerate(ORDER)}
+
+
+@functools.lru_cache(maxsize=200_000)   # (the lists' 68,000 copies are the same ones at every refresh)
+def read_key(vkey):
+    """(a variant's stats as the game lists them: "INT 12, WDEF 21, MDEF 9, ACC 3", its slots left)."""
+    stats, left = json.loads(vkey)
+    return ", ".join([f"{n} {v:g}" for n, v in sorted(stats, key=lambda s: (RANK.get(s[0], 99), s[0]))]), left
+
+
 def label(vkey):
-    """A variant's stats as the game lists them: "INT 12, WDEF 21, MDEF 9, ACC 3"."""
-    stats, _ = json.loads(vkey)
-    rank = {n: i for i, n in enumerate(ORDER)}
-    return ", ".join(f"{n} {v:g}" for n, v in sorted(stats, key=lambda s: (rank.get(s[0], 99), s[0])))
+    return read_key(vkey)[0]
 
 
 JOBS = ((1, "Warrior"), (2, "Magician"), (4, "Bowman"), (8, "Thief"), (16, "Pirate"))
@@ -81,7 +89,7 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
             in7 = [r[0] for r in kept_s if len(r) > 3 and r[3] and r[3] >= since]
             rows.append({"key": key, "item": int(iid), "name": names.get(int(iid)) or iid, "cls": classes((jobs or {}).get(int(iid))),
                          "lvl": (levels or {}).get(int(iid)), "variant": label(vk),
-                         "left": json.loads(vk)[1], "fair": round(p["blend"]) if p and p.get("blend") else None,
+                         "left": read_key(vk)[1], "fair": round(p["blend"]) if p and p.get("blend") else None,
                          "sales": len(s), "m7": sum(in7), "m7_more": len(in7) >= F.keep(F.SALES) or None,
                          "m_all": round(life.get(key, 0)) if life is not None else None,
                          "last_sale": s[-1][3] if s else None,

@@ -318,18 +318,6 @@ checks.append(("...the chance's N (pricing.chance, every kind: OWNER_DECISIONS 2
                "newest sale and quote (never under the table's N as of now)",
                (abs(row["chance_n"] - 4.20) < 5e-3, row["chance_n"] >= row["s_n"] + F.Q_SAY * row["q_n"] - 1e-4),
                (True, True)))
-# a state kept while our own points counted twice (2026-12-24 07:37 CST on; OWNER_DECISIONS 318, taken back by 319: our quote
-# marked by a 4th field and twice in N, the median by it): the next run counts it once again
-nums5 = lambda: {x: next(r for r in json.load(open(os.path.join(o5, "fair_web", "items.json")))["items"] if r["key"] == "4000000")[x]   # noqa: E731
-                 for x in ("s_med", "s_n", "q_med", "q_n", "s_w", "chance_n")}
-pts5, qn5, qt5 = st5.execute("SELECT pts, n, nt FROM quote WHERE key = '4000000'").fetchone()
-once5, pts5 = nums5(), json.loads(pts5)
-st5.execute("UPDATE quote SET pts = ?, q = ?, n = ? WHERE key = '4000000'", (json.dumps([p + [1] if p[2] == pts5[-1][2] else p for p in pts5], separators=(",", ":")),
-            pts5[-1][2], qn5 + 0.5 ** ((qt5 - pts5[-1][0]) / F.HALF_MS)))
-SF.set_meta(st5, "ours", 1)
-SF.run(db5, st5, o5, log=lambda m: None)
-checks.append(("a state that had our own offer twice: once again, its mark and the switch gone",
-               (nums5(), {len(p) for p in json.loads(st5.execute("SELECT pts FROM quote WHERE key = '4000000'").fetchone()[0])}, SF.meta(st5, "ours")), (once5, {3}, None)))
 # no ask cap (owner, 2026-12-16; OWNER_DECISIONS 265): every quote counts in Q and Nq, whatever its price beside the sales
 dbk = make_db(os.path.join(TMP, "cap.db"))
 listing(dbk, 1, 4000000, 999, "early", None, None, shop=9)
@@ -449,62 +437,6 @@ for who in (OURS, "zed"):
 checks.append(("our shop and a stranger's: every number the same", twin[0], twin[1]))
 checks.append(("... 4 first reads of the item and 3 copies quoted, our 440,000 the credible low with the 470,000",
                (twin[0][0], twin[0][3]["cl"]), (7, 440_000)))
-
-# our own sales once each (owner, 2026-12-16; OWNER_DECISIONS 263): a kept fair with our ledger's copy and a scraper's of
-# the same sales, the scraper's since out of the sales: one run leaves the fair as if they had never been in
-def ours(db, i, item, price, stats=None, serial=None):
-    sale(db, i, item, price, seller="Brahma", stats=stats, serial=serial)
-    db.execute("UPDATE scans SET source = 'own', machine = NULL WHERE id = (SELECT MAX(id) FROM scans)")
-
-
-def state_of(st, out):
-    g = {k: json.loads(x) for k, x in st.execute("SELECT key, g FROM grp ORDER BY key")}
-    hist = {k: sorted(r[:8] for x in open(os.path.join(out, "fair_web", "hist", f"{k}.jsonl")) for r in json.loads(x).get("s", ()))
-            for k in ("4000000", "1002000")}
-    return ({k: ([r[:6] for r in v["s"]], v["n"], round(v["N"], 6), round(v["S"], 9), round(v["f"], 9)) for k, v in g.items()}, hist,
-            {r["key"]: {x: r[x] for x in ("s_med", "s_n", "chance_n", "sales", "sales_24h", "units_24h", "mesos_24h")}
-             for r in json.load(open(os.path.join(out, "fair_web", "items.json")))["items"]},
-            # (the fair shown, an item's "fair" and a copy's "bl" / "bl0", is smoothed from what the run before showed:
-            #  OWNER_DECISIONS 290)
-            {i: {ck: {x: v for x, v in e.items() if x not in ("bl", "bl0")} for ck, e in cs.items()}
-             for i, cs in json.load(open(os.path.join(out, "equip_deviation_web", "equip_feed.json")))["items"].items()})
-
-
-both = []
-for doubled in (False, True):
-    d = make_db(os.path.join(TMP, f"once_{doubled}.db"))
-    for i in range(8):
-        sale(d, i, 4000000, 100 + i, seller=f"x{i}")
-        sale(d, i, 1002000, 500_000 + 1000 * i, seller=f"y{i}", stats=STATS, serial=f"{i:016x}")
-    for i, price in ((20, 140), (21, 150), (21, 150)):
-        ours(d, i, 4000000, price)
-    ours(d, 22, 1002000, 600_000, STATS, f"{99:016x}")
-    sale(d, 24, 4000000, 170, seller="brahma", shop=70, pos=3)   # (no sale of the ledger's at 170: kept)
-    if doubled:
-        n = d.execute("SELECT MAX(id) FROM sales").fetchone()[0]
-        for i, price, pos in ((23, 140, 0), (23, 150, 1), (23, 150, 2)):
-            sale(d, i, 4000000, price, seller="brahma", shop=70, pos=pos)
-        sale(d, 25, 1002000, 600_000, seller="brahma", shop=71, pos=0, stats=STATS, serial=f"{99:016x}")
-    st, o = SF.open_state(os.path.join(TMP, f"sonce_{doubled}")), os.path.join(TMP, f"oonce_{doubled}")
-    SF.run(d, st, o, log=lambda m: None)
-    was = state_of(st, o)
-    if doubled:
-        d.execute("DELETE FROM sales WHERE id > ?", (n,))
-    d.execute("DELETE FROM sales WHERE unit_price = 170")   # (out as the server left every one of them out)
-    st.execute("DELETE FROM meta WHERE k = 'once'")   # (a state from before)
-    said = []
-    SF.run(d, st, o, log=said.append)
-    now = state_of(st, o)
-    SF.run(d, st, o, log=said.append)
-    both.append((was, now, state_of(st, o), [m for m in said if "once each" in m]))
-clean, twice = both
-checks.append(("doubled before: 4 sales more than there were", sum(v[1] for k, v in twice[0][0].items() if "|" not in k)
-               - sum(v[1] for k, v in clean[0][0].items() if "|" not in k), 4))
-checks.append(("our sales once each: every group, the Fair tab's sales, its table and the buyer's as if never doubled",
-               twice[1], clean[1]))
-checks.append(("...a state with none doubled: nothing changed; the read with no sale in the ledger kept", (clean[1], clean[1][0]["4000000"][1]),
-               (clean[0], 12)))
-checks.append(("...done once: the next run does nothing of it", (twice[2], len(twice[3])), (twice[1], 1)))
 
 # our own store's sales marked "o" in the Fair tab's rows, its hover "Our sale" (owner, 2026-12-21: "when hovered it will say
 # our buys. or our sales"); "a" (quantity assumed) as before

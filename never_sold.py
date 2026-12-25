@@ -22,8 +22,7 @@ def read(st, sold):
     """[(group key, quote median log10, quotes N, its time ms, offers kept, the oldest one's time ms)] of the groups sold(key)
     is False for, the one offered last first. st: the state; the sold ones' points aren't read."""
     st.create_function("sold", 1, lambda k: 1 if sold(k) else 0)
-    return st.execute("SELECT key, q, n, nt, json_array_length(pts), json_extract(pts, '$[0][0]') FROM quote "
-                      "WHERE NOT sold(key) AND q IS NOT NULL ORDER BY nt DESC").fetchall()
+    return st.execute("SELECT key, q, n, nt, c, t0 FROM num WHERE NOT sold(key) AND q IS NOT NULL ORDER BY nt DESC").fetchall()
 
 
 def lows(st):
@@ -111,6 +110,6 @@ def variant_rows(st, table, names, never, now_ms, jobs=None, levels=None):
         i, q_med = int(iid), round(10 ** q)
         used, half = variants.q_used({"q": q_med, "nq": n}, kept)
         rows.append([key, i, names.get(i) or iid, variants.classes((jobs or {}).get(i)), (levels or {}).get(i), variants.label(vk),
-                     json.loads(vk)[1], round(10 ** fair("Equipment", q, n)), low.get(key), q_med, round(F.n_at(n, nt, now_ms), 2), used, half and round(half, 2),
+                     variants.read_key(vk)[1], round(10 ** fair("Equipment", q, n)), low.get(key), q_med, round(F.n_at(n, nt, now_ms), 2), used, half and round(half, 2),
                      "never" if i in never else "sales"])
     return {"cols": COLS, "rows": rows, "all": {"sales": 0, "m7": 0, "m_all": 0, "pay": 0}}

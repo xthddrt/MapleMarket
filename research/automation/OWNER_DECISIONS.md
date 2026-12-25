@@ -3750,3 +3750,21 @@ this file behind the live code); each cites the commit that carries the owner's 
        other that held on days it had not seen. ~/mm-review-7d/greedy, steely.
      - From the first refresh with it on; no line drawn again (variants.smoothed keeps the old share before PULL_FROM_MS).
      Where: the server's refresh at the deploy; the traders read the smoothed blend from its table, no restart. tests/test_fair_smoothing.py.
+333. **The refresh works out only what something came in for (2026-12-25, HOME-2-NA).** Owner: "review all the calculations and steps
+     done to get fair updated and see if there's anything we can do to optimize matrix it or reduce redundant computations so that the
+     server has as easy of a job every refresh as possiboe", then "upgrade it to make sure the calculations are done exactly to the logic
+     we want but optimized with least time and computations needed".
+     - No rule or number changed. Eight refreshes of 14 days' data and six of all of it, before and after: 1.5 million rows and files
+       the same, 3 blends a millionth of a meso apart (rounding).
+     - An equipment copy with no new sale or offer keeps its entry in the buyers' table (sales_fair.entries, the state's eq table): its
+       two N's fade alike, so its blend, chance and line stay. ~1,000 of 28,700 copies a refresh worked out, once each; before, all of
+       them, twice each. Everything again after a change of the code (its text hashed), or a refresh by code without this.
+     - Its groups are read only for those; the offers' numbers from a small table of their own (num) and not from between the offers
+       (over 66 MB read each time, and again by the Variants and the Fair tab's lists); our buy orders of the day before against the new
+       listings alone; numpy gone from it (its loading took longer than the refresh now does); the copies' listings in one pass.
+     - The server's lists after it: a copy's stats put into words once, not at every refresh; the counts of offers in one read; the
+       Variants list packed at gzip 5 (a quarter of the time, a tenth larger).
+     - On this PC, all history, one refresh in its own process: 6.6 s of processor to 1.4 s, 361 MB to 176 MB. The refresh's log line
+       has each step's seconds (deploy/setup_refresh_server.py --status).
+     - Gone with it: the one-time repairs of 12-16 (once) and 12-24 (ours_once), done on the server since.
+     tests/test_refresh_kept.py: going on from what is kept or from nothing gives the same tables, forty refreshes long.

@@ -52,16 +52,17 @@ when asked for (tabs(); owner, 2026-12-06: "deviations and equipments page we on
 """
 import bisect
 import collections
+import hashlib
 import json
 import math
+import operator
 import os
 import shutil
 import sqlite3
+import statistics
 import sys
 import time
 from datetime import datetime
-
-import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -70,7 +71,6 @@ for _p in (HERE, REPO):
         sys.path.insert(0, _p)
 import equip_feed as EF  # noqa: E402
 import fair_formula as F  # noqa: E402
-import own_sales  # noqa: E402
 import pricing as P  # noqa: E402  (each kind's fair rule and premium, the credible low)
 import trade_items  # noqa: E402
 from fair_item import line_since  # noqa: E402,F401  (deviation.py reads an item's line with it)
@@ -116,7 +116,12 @@ CREATE TABLE IF NOT EXISTS quote (key TEXT PRIMARY KEY, pts TEXT, q REAL, n REAL
 CREATE TABLE IF NOT EXISTS shop (k TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ask (item INTEGER, serial TEXT, seller TEXT, ck TEXT, t INTEGER, price REAL,
                                 PRIMARY KEY (item, serial)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS eq (key TEXT PRIMARY KEY, v TEXT, s_med REAL, line0 REAL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS num (key TEXT PRIMARY KEY, q REAL, n REAL, nt INTEGER, k REAL, c INTEGER, t0 INTEGER) WITHOUT ROWID;
 """
+# (eq: each equipment copy's entry in the buyer's table as last worked out: entries. num: the numbers of quote without its points, how many
+#  points there are and the oldest one's time beside them: reading them all out of quote reads the points too, 66 MB of 14 days': Quotes,
+#  never_sold.read)
 LIVE_H = 6              # a copy read this recently is listed now (equip_feed.price's "a"; research/lean/equip.py's LIVE_H)
 NEW_ASKS = """
 SELECT l.item_id, l.serial, l.stats, l.price, l.expires_at, c.seller, julianday(c.scanned_at)
@@ -297,75 +302,71 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     return before
 
 
-def once(db, fair_out, groups, one, side, log):
-    """One time (owner, 2026-12-16: "we need to make sure our sales only gets included once"; OWNER_DECISIONS 263): the
-    scraper's copies of our own stores' sales out of the kept groups and the Fair tab's sales, where our ledger's copies
-    are in too (both were read before the scraper's left the sales, OWNER_DECISIONS 255). The fair line so far stays as
-    drawn. side(key): the group's (quote side, premium, kind). Returns the groups changed."""
-    gone, alone = own_sales.uncounted(db, trade_items.OUR_SELLERS)
-    slots, reads = collections.defaultdict(set), collections.defaultdict(set)
-    for (item, slot), seen in gone.items():
-        k = str(one.get(item, item))
-        slots[k].add(slot)
-        reads[k].update((t, ch, rm) for t, ch, rm in seen)
-    changed, n, left = set(), 0, 0
-    for k, g in groups.items():
-        drop = slots.get(k.split("|", 1)[0])
-        out = [r for r in g["s"] if r[5] in drop] if drop else []
-        if not out:
-            continue
-        if len(out) == len(g["s"]):   # (the ledger's copy isn't in this group: its stats weren't known)
-            left += len(out)
-            continue
-        g["s"] = [r for r in g["s"] if r[5] not in drop]
-        g["n"] -= len(out)
-        g["N"] = max(0.0, g["N"] - sum(0.5 ** (max(0.0, g["Nt"] - r[0]) / F.HALF_MS) for r in out))
-        g["N"] *= 2 ** ((g["Nt"] - g["s"][-1][0]) / F.HALF_MS)   # (as of its newest sale left)
-        g["Nt"] = g["s"][-1][0]
-        median(g, F.SALES_HALF_FIXED.get(k))
-        g["f"] = fair_at(g, *side(k)[:2], g["Nt"], side(k)[2])
-        changed.add(k)
-        n += len(out) if "|" not in k else 0
-    rows = 0
-    for k, seen in reads.items():
-        path = os.path.join(fair_out, "hist", f"{k}.jsonl")
-        if not os.path.exists(path):
-            continue
-        with open(path, encoding="utf-8") as fh:
-            lines = [json.loads(x) for x in fh]
-        had = sum(len(d.get("s", ())) for d in lines)
-        for d in lines:
-            if "s" in d:
-                d["s"] = [r for r in d["s"] if (r[0], r[6], r[7]) not in seen]
-        now = sum(len(d.get("s", ())) for d in lines)
-        if now < had:
-            with open(path + ".tmp", "w", encoding="utf-8") as fh:
-                fh.writelines(json.dumps(d, separators=(",", ":")) + "\n" for d in lines)
-            os.replace(path + ".tmp", path)
-            rows += had - now
-    log(f"sales fair: our sales once each: the scraper's copy of {n:,} out of {len(changed):,} groups, {rows:,} out of the Fair "
-        f"tab's sales ({alone:,} of its reads have no sale in our ledger, {left:,} the only copy of their group: kept)")
-    return changed
-
-
-class Quotes:
-    """Every group's quote side, in the state's quote table: num[key] = [median (log; without the offers
-    over it x 1.5: fair_formula.cut_quotes), N, N's time, the share of the N left to it] for all of them, a group's points ([t, the listing's id, log price], oldest first) only while it gets new ones."""
+class Groups(dict):
+    """The state's groups by key, parsed when asked for: every item's at the start (the Fair tab's table shows all of them), an equipment
+    copy's only when something came in for it (the others' entries in the buyer's table stand: entries)."""
 
     def __init__(self, st):
         self.st = st
-        self.num = {k: r for k, *r in st.execute("SELECT key, q, n, nt, k FROM quote")}
+        super().__init__((k, json.loads(g)) for k, g in st.execute(
+            "SELECT key, g FROM grp WHERE key IN (SELECT key FROM grp WHERE instr(key, '|') = 0)"))
+
+    def get(self, key):
+        g = super().get(key)
+        if g is None and "|" in key:
+            r = self.st.execute("SELECT g FROM grp WHERE key = ?", (key,)).fetchone()
+            if r is not None:
+                g = self[key] = json.loads(r[0])
+        return g
+
+    def __missing__(self, key):
+        g = self.get(key)
+        if g is None:
+            raise KeyError(key)
+        return g
+
+    def all(self):
+        """Itself with every copy's group read."""
+        for k, g in self.st.execute("SELECT key, g FROM grp").fetchall():
+            if k not in self:
+                self[k] = json.loads(g)
+        return self
+
+
+class Quotes:
+    """The groups' quote sides, in the state's quote table: num[key] = [median (log; without the offers
+    over it x 1.5: fair_formula.cut_quotes), N, N's time, the share of the N left to it] (None: no quotes) of those asked for (of), a group's points
+    ([t, the listing's id, log price], oldest first) only while it gets new ones."""
+
+    def __init__(self, st):
+        self.st = st
+        self.num = {}
         self.pts = {}
+        if meta(st, "num") != meta(st, "run", 0):   # (the state's first run with the num table, or one after a run of code without it)
+            self.renum()
+
+    def renum(self):
+        """The num table made again from the quote table."""
+        self.st.execute("DELETE FROM num")
+        self.st.execute("INSERT INTO num SELECT key, q, n, nt, k, json_array_length(pts), json_extract(pts, '$[0][0]') FROM quote")
+
+    def of(self, key):
+        """num[key], read from the state the first time."""
+        if key not in self.num:
+            r = self.st.execute("SELECT q, n, nt, k FROM num WHERE key = ?", (key,)).fetchone()
+            self.num[key] = list(r) if r else None
+        return self.num[key]
 
     def refit(self):
         """Every group's median worked out again from its kept points. Returns how many groups."""
         self.flush()
         got = []
-        for k, pts in self.st.execute("SELECT key, pts FROM quote"):
-            num = self.num[k]
+        for k, pts in self.st.execute("SELECT key, pts FROM quote").fetchall():
+            num = self.of(k)
             num[0], num[3], _ = F.cut_quotes([x[2] for x in json.loads(pts)], num[1])
             got.append((num[0], num[3], k))
         self.st.executemany("UPDATE quote SET q = ?, k = ? WHERE key = ?", got)
+        self.renum()
         return len(got)
 
     def add(self, key, t, rid, lp):
@@ -378,12 +379,14 @@ class Quotes:
         self.pts[key] = p
         bisect.insort(p, (t, rid, lp))
         del p[:-KEEP_Q]   # (the oldest: never among the newest KEEP_Q again, whatever comes later)
-        num = self.num.get(key) or self.num.setdefault(key, [None, 0.0, None, 1.0])
+        num = self.of(key)
+        if num is None:
+            num = self.num[key] = [None, 0.0, None, 1.0]
         num[1], num[2] = F.add_n(num[1], num[2], t)
         num[0] = None     # (its median: worked out when asked for)
 
     def get(self, key):
-        num = self.num.get(key)
+        num = self.of(key)
         if num is not None and num[0] is None:
             num[0], num[3], _ = F.cut_quotes([x[2] for x in self.pts[key]], num[1])
         return num
@@ -391,7 +394,7 @@ class Quotes:
     def drop(self, key, rid, until):
         """Listing rid's point out of its group, if it is there and not later than until (ms): its median and N without
         it; a group with no other point has no quote side again. True: it was there."""
-        num = self.num.get(key)
+        num = self.of(key)
         if num is None:
             return False
         p = self.pts.get(key)
@@ -403,9 +406,10 @@ class Quotes:
             return False
         p.remove(gone)
         if not p:
-            del self.num[key]
+            self.num[key] = None
             self.pts.pop(key, None)
-            self.st.execute("DELETE FROM quote WHERE key = ?", (key,))
+            for table in ("quote", "num"):
+                self.st.execute(f"DELETE FROM {table} WHERE key = ?", (key,))
             return True
         self.pts[key] = p
         num[0], num[1] = None, max(0.0, num[1] - 0.5 ** (max(0.0, num[2] - gone[0]) / F.HALF_MS))
@@ -416,7 +420,9 @@ class Quotes:
         them, or the n used longest ago."""
         keys = list(self.pts)[:n]
         self.st.executemany("INSERT OR REPLACE INTO quote VALUES (?, ?, ?, ?, ?, ?)",
-                            [(k, json.dumps(self.pts[k], separators=(",", ":")), *self.get(k)) for k in keys])
+                            [(k, _json(self.pts[k]), *self.get(k)) for k in keys])
+        self.st.executemany("INSERT OR REPLACE INTO num VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            [(k, *self.num[k], len(self.pts[k]), self.pts[k][0][0]) for k in keys])
         for k in keys:
             del self.pts[k]
 
@@ -459,37 +465,6 @@ def new_quotes(db, st, gi, perm, last_scan, max_scan, one=None):
             yield str((one or {}).get(item, item)), t, rid, math.log10(pe)
 
 
-def ours_once(groups, quotes, fresh, now, log):
-    """One time: our own stores' sales and offers count as one again (owner, 2026-12-24: "let's revert the last change we made in
-    terms of our sales and quotes being worth 2x"; OWNER_DECISIONS 319). From 07:37 CST that day the kept N's and medians had
-    each of ours twice, its quote points marked by a 4th field: the N's less the second one, the medians again, the marks gone.
-    Returns the groups changed."""
-    left, changed, n = lambda t, u: 0.5 ** (max(0.0, u - t) / F.HALF_MS), set(), 0   # noqa: E731
-    for k, g in groups.items():
-        t = [r[0] for r in g["s"] if (r[3] or "").lower() in OURS_LOWER]
-        if not t:
-            continue
-        g["N"] = max(0.0, g["N"] - sum(left(x, g["Nt"]) for x in t))
-        median(g, F.SALES_HALF_FIXED.get(k))
-        if "|" in k:   # (a copy's "f" is its sales median)
-            g["f"] = fair_at(g, None, 1.0, g["Nt"])
-        fresh.add(k)
-        changed.add(k)
-    for k in [k for k, in quotes.st.execute("SELECT key FROM quote WHERE pts LIKE '%,1]%'")]:
-        p = json.loads(quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()[0])
-        t, num = [x[0] for x in p if len(x) > 3], quotes.num[k]
-        if not t:
-            continue
-        if len(quotes.pts) >= QUOTES_HELD:
-            quotes.flush(QUOTES_HELD // 2)
-        quotes.pts[k] = [tuple(x[:3]) for x in p]
-        num[0], num[1] = None, max(0.0, num[1] - sum(left(x, num[2]) for x in t))
-        fresh.add(k)
-        n += 1
-    log(f"sales fair: our own sales and offers count once again: the sales of {len(changed):,} groups, the offers of {n:,}")
-    return changed
-
-
 def same_item(db, groups):
     """{NX id: the id its sales and quotes count for}, of the NX ids one item: one name, category and period (the game's two
     White Label Rings, 1112100 / 1112222; owner, 2026-12-09: "the fair should just include all the data of all id that are
@@ -508,11 +483,18 @@ def same_item(db, groups):
 
 
 def sigma(g):
-    m = g["m"]
+    m = sorted(g["m"])
     if len(m) < SIGMA_N:
         return SIGMA_DEFAULT
-    lo, hi = np.percentile(m, [16, 84])
-    return max(SIGMA_MIN, float(hi - lo) / 2)
+    return max(SIGMA_MIN, (percentile(m, 0.84) - percentile(m, 0.16)) / 2)
+
+
+def percentile(m, p):
+    """numpy.percentile's (linear, to the last bit) of the sorted values m, p of 1. (numpy itself took longer to load than the rest of the run.)"""
+    x = (len(m) - 1) * p
+    i = int(x)
+    a, b, t = m[i], m[min(i + 1, len(m) - 1)], x - i
+    return b - (b - a) * (1 - t) if t >= 0.5 else a + (b - a) * t
 
 
 def open_state(folder):
@@ -539,13 +521,18 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     scan read again from the first (a run on an empty state does that by itself; one on an earlier model's state stops).
     upto, upto_scan: the sales and the scans (their listings with them) to these ids only: the tables as they stood
     then (a test's, a replay's). Returns {"sales", "quotes", "items", "s"}."""
-    t0 = time.time()
+    t0, steps, at = time.time(), [], [time.perf_counter()]
+
+    def took(what):
+        """The seconds since the step before, for the run's log line."""
+        at.append(time.perf_counter())
+        steps.append((what, at[-1] - at[-2]))
     fair_out = os.path.join(out, "fair_web")
     if not whole and meta(st, "last_sale") is not None and meta(st, "model") != MODEL:
         raise SystemExit("sales fair: the state is an earlier model's: run once with --whole (the owner's word); nothing changed")
     first = whole or meta(st, "last_sale") is None
     if first:
-        st.executescript("DELETE FROM meta; DELETE FROM grp; DELETE FROM quote; DELETE FROM shop;")
+        st.executescript("DELETE FROM meta; DELETE FROM grp; DELETE FROM quote; DELETE FROM num; DELETE FROM shop;")
         if os.path.isdir(fair_out) and not os.path.exists(os.path.join(fair_out, MODEL)):
             # (the Fair tab files made by the model before: kept beside, not deleted)
             keep = fair_out + "_before_" + MODEL
@@ -567,7 +554,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             f"is {last:,} now")
     max_scan = upto_scan if upto_scan is not None else db.execute("SELECT COALESCE(MAX(id), 0) FROM scans").fetchone()[0]
     run_no = meta(st, "run", 0) + 1
-    groups = {k: json.loads(g) for k, g in st.execute("SELECT key, g FROM grp")}
+    groups = Groups(st)
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
     one = same_item(db, groups)   # (an NX id's sales and quotes: its item's)
@@ -582,8 +569,11 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     perm |= {r[0] for r in db.execute("SELECT DISTINCT item_id FROM listings WHERE id > ? AND id <= ? AND listed_quantity IS NOT NULL "
                                       "AND expires_at IS NULL AND item_id IS NOT NULL", (meta(st, "last_listing", 0), last_listing))}
     # the state's writes of this run are one transaction: the quote points written as it goes, the groups at its end
-    quotes = Quotes(st)
+    if not first:
+        st.execute("PRAGMA wal_autocheckpoint = 0")   # (refresh.py does it once the tables are out; closing the state does too)
     st.execute("BEGIN")
+    quotes = Quotes(st)
+    took("start")
     qit = new_quotes(db, st, gi, perm, last_scan, max_scan, one)
     nq, pending = 0, next(qit, None)
 
@@ -597,19 +587,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
     fresh, new_rows = set(), collections.defaultdict(list)   # (the groups this run read a sale or quote of: smooth; an item's new sale rows)
-    if meta(st, "once") != 2:   # (2: the star and bullet sets too, left by the first one, 2026-12-16 21:35 UTC)
-        if not first:
-            changed |= once(db, fair_out, groups, one, lambda k: (None, 1.0, None) if "|" in k else (
-                quotes.get(k), premium(int(k)), fkind(int(k))), log)
-        set_meta(st, "once", 2)
-    if meta(st, "ours"):   # (kept while each of ours counted twice: OWNER_DECISIONS 318)
-        changed |= ours_once(groups, quotes, fresh, _newest_scan(db, max_scan) or 0, log)
-        st.execute("DELETE FROM meta WHERE k = 'ours'")
     if meta(st, "cut") != [F.CUT, 2]:   # (1.5 alone: 330's, the fair's two medians only)
         if not first:
-            changed |= refit(groups, quotes, lambda k: P.KINDS["Equipment"]["premium"] if "|" in k else premium(int(k)), log)
+            changed |= refit(groups.all(), quotes, lambda k: P.KINDS["Equipment"]["premium"] if "|" in k else premium(int(k)), log)
         set_meta(st, "cut", [F.CUT, 2])
-        st.execute("DELETE FROM meta WHERE k = 'cheap'")   # (328's, taken back by 330)
     gen = int(time.time() * 1000)
 
     def write_lines():
@@ -689,50 +670,39 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
         if n % LINES_HELD == 0:
             write_lines()
     quotes_to(None)
-    nown = own_quotes(db, st, gi, quotes)
+    dropped = own_quotes(db, st, gi, quotes)
+    took("sales and offers")
     snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id <= ? ORDER BY id DESC LIMIT 1",
                              (1 << 62 if upto is None else upto,)).fetchone() or (None,))[0]) or gen
     now = max(snap, _newest_scan(db, max_scan) or 0)
     # every item's fair as of now (its N's fade and its quotes come in between its sales), smoothed (smooth); the Fair
     # tab's line gets a point where the item sold in this run, or where the fair moved LINE_STEP since its last one
-    fairs = {}
+    fairs, sigmas = {}, {}
     for k, g in groups.items():
         if "|" in k or not g["s"] or int(k) in one:   # (an id of another's item: its row is that one's, below)
             continue
         q, pr, was = quotes.get(k), premium(int(k)), g.get("sf")
         f = fairs[k] = smooth(g, fair_at(g, q, pr, now, fkind(int(k))), k in fresh,
                               F.fair_min(g["S"], q[0] if q else None, pr), first)
+        sg = sigmas[k] = sigma(g)
         if g["sf"] != was:
             changed.add(k)
         for r in new_rows.get(k, ()):
             if r is not None:
                 r[6] = f   # (the fair after each of this run's sales: the run's; the table's 24 h change reads it)
         if k in new_rows or abs(f - g.get("fl", f)) >= LINE_STEP:
-            sg = sigma(g)
             lines.setdefault(k, {"f": [], "s": []})["f"].append([now, rnd(10 ** f), rnd(10 ** (f - sg)), rnd(10 ** (f + sg))])
             g["fl"] = f
             changed.add(k)
     write_lines()
-    # every equipment copy's blend smoothed the same (smooth), on the buyer's table's numbers (the blend the PCs work out:
-    # equip_feed.price's, no seller or copy left out): its "bl", and "bl0" the blend it was smoothed from
-    blends = {}
-    for k, g in groups.items():
-        if "|" not in k or not g["s"]:
-            continue
-        p = EF.price({**table_sales(g), **F.half_fixed(k), "a": [], "w": [], "ns": round(g["N"], 4), "nt": g["Nt"],
-                      **quote_fields(quotes.get(k))}, None, None, now_ms=now, min_n=1)
-        if p is None or not p["blend"]:
-            continue
-        was = g.get("sf")
-        f = smooth(g, math.log10(p["blend"]), k in fresh, math.log10(p["fair_formula"]), first)
-        blends[k] = {"bl": round(10 ** f, 6), "bl0": round(p["blend"], 6)}
-        if g["sf"] != was:
-            changed.add(k)
+    took("fairs")
+    n_eq = entries(st, groups, quotes, fresh, dropped, now, run_no, first, changed)
+    took("copies")
     # the Fair tab's table
     recs, rows = trade_items.item_records(db), []
     for k, f in fairs.items():
         g = groups[k]
-        s, sg, q = g["s"], sigma(g), quotes.get(k)
+        s, sg, q = g["s"], sigmas[k], quotes.get(k)
         ns, nqn = F.n_at(*sales_side(g)[1:], now), F.n_at(*quote_side(q)[1:], now)
         day = [r for r in s if r[0] > snap - DAY]
         f24 = next((r[6] for r in reversed(s) if r[0] <= snap - DAY), g["f0"])
@@ -743,7 +713,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      "chg_24h": rnd(100 * (10 ** (f - f24) - 1), 3) if f24 is not None else None,
                      "sales": g["n"], "sales_24h": len(day), "units_24h": int(sum(r[2] for r in day)),
                      "mesos_24h": int(sum(10 ** r[1] * r[2] for r in day)),
-                     "med_24h": rnd(float(np.median([10 ** r[1] for r in day])), 6) if day else None,
+                     "med_24h": rnd(statistics.median(10 ** r[1] for r in day), 6) if day else None,
                      "last_sale": s[-1][0], "last_price": rnd(10 ** s[-1][1], 6), "offers_now": None, "ask_now": None,
                      "listed_now": None, "listed_days": None, "first_seen": g["first"], "timed": 0,
                      # the formula's four numbers, and the sales median's share of the fair
@@ -764,43 +734,96 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     _write_json(os.path.join(fair_out, "items.json"), {
         "meta": {"generated_ms": gen, "snapshot_ms": snap, "fair_model": FAIR_MODEL,
                  "first_ms": min((r["first_seen"] for r in rows), default=snap), "n_priced": len(rows)}, "items": rows})
+    took("fair tab")
     quotes.flush()
     st.executemany("INSERT OR REPLACE INTO grp VALUES (?, ?)",
                    [(k, json.dumps(groups[k], separators=(",", ":"))) for k in changed])
-    for k, v in (("last_scan", max_scan), ("run", run_no), ("perm", sorted(perm)),
+    for k, v in (("last_scan", max_scan), ("run", run_no), ("num", run_no), ("perm", sorted(perm)),
                  ("last_listing", last_listing), ("model", MODEL)):
         set_meta(st, k, v)
     mark(db, st, "last_sale", newest)
     # (the copies' listings in the same transaction: a run killed between the two left its sold copies listed for 3 days)
-    t1 = time.time()
     n_asks = update_asks(db, st, gi, perm, sold, last_listing, _newest_scan(db, max_scan))
     st.execute("COMMIT")
-    # the buyer's equipment table: each group with a sale (owner, 2026-12-10: "the 3 limit is just to buy it": the
-    # buyer's equip_feed.decide still wants IDENT_MIN; a copy we hold is priced from 1, equip_feed.price_held), its last
-    # EQ_LAST_N [price, seller, serial, t], the listings of its copies (asks_of), and its sales N and quote side
-    asks, eq = asks_of(st), {}
-    for k, g in groups.items():
-        if "|" in k and g["s"]:
-            item, ck = k.split("|", 1)
-            a, w, c = asks.get(k, ((), (), ()))
-            e = eq.setdefault(item, {})[ck] = {**table_sales(g), **F.half_fixed(k), "a": list(a), "w": list(w),
-                                               "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k)),
-                                               **blends.get(k, {})}
-            # the credible low (fair_formula.credible_low; owner, 2026-12-10): the other sellers' copies of the last
-            # CL_EQUIP_H hours not seen sold, each seller's cheapest, over our buy limit on the formula's fair (the group
-            # as priced before "cl"); equip_feed.price takes the lower of it and the formula's fair
-            p = EF.price(e, None, None, now_ms=now, min_n=1) if c else None
-            cl = p and P.credible_low([x for x in c if x <= p["s_med"] * EF.ASK_MAX], p["line0"])
-            if cl:
-                e["cl"] = round(cl)
-    del asks
-    t_asks = time.time() - t1
-    _write_json(os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
-        "meta": {"snapshot_ms": snap, "generated_ms": gen, "rule": P.describe(),
-                 "last_n": EQ_LAST_N, "fair_model": FAIR_MODEL}, "items": eq})
-    log(f"sales fair: {n:,} new sales and {nq:,} new quotes ({nown:,} out that our buy orders took), {len(rows):,} items, {sum(len(v) for v in eq.values()):,} equipment "
-        f"groups ({n_asks:,} new listings of copies, {t_asks:.1f} s) in {time.time() - t0:.1f} s")
-    return {"sales": n, "quotes": nq, "own": nown, "items": len(rows), "s": time.time() - t0}
+    took("kept")
+    n_groups = write_equip(st, os.path.join(out, "equip_deviation_web", "equip_feed.json"), {
+        "snapshot_ms": snap, "generated_ms": gen, "rule": P.describe(), "last_n": EQ_LAST_N, "fair_model": FAIR_MODEL})
+    took("buyers' table")
+    log(f"sales fair: {n:,} new sales and {nq:,} new quotes ({len(dropped):,} out that our buy orders took), {len(rows):,} items, {n_groups:,} equipment "
+        f"groups ({n_eq:,} worked out again, {n_asks:,} new listings of copies) in {time.time() - t0:.1f} s: " + ", ".join(f"{k} {v:.1f}" for k, v in steps))
+    return {"sales": n, "quotes": nq, "own": len(dropped), "items": len(rows), "s": time.time() - t0}
+
+
+def rules_now():
+    """The code an equipment entry is worked out by, hashed: changed, every entry is worked out again (entries)."""
+    h = hashlib.sha1()
+    for f in (F.__file__, EF.__file__, P.__file__, __file__):
+        with open(f, "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()[:12]
+
+
+def entries(st, groups, quotes, fresh, dropped, now, run_no, first, changed):
+    """The equipment copies' entries in the buyer's table (equip_feed.price's group) but for their listings, kept in the state (eq): each
+    group with a sale (owner, 2026-12-10: "the 3 limit is just to buy it": the buyer's equip_feed.decide still wants IDENT_MIN; a copy we
+    hold is priced from 1, equip_feed.price_held), its last EQ_LAST_N [price, seller, serial, t], its sales N and quote side, and its
+    smoothed blend: "bl", and "bl0" the blend it was smoothed from (smooth, on the blend the PCs work out: equip_feed.price's, no seller or
+    copy left out). Beside it the sales median and bargain line its credible low goes by (write_equip).
+    Only the groups this run read something of (fresh), our buy order took an offer out of (dropped) or whose sales or fair moved
+    (changed): with nothing new a group's medians stay, its two N's fade alike, so its blend, its chance and its line are what they were
+    (owner, 2026-12-25: "make sure the calculations are done exactly to the logic we want but optimized with least time and computations
+    needed"; OWNER_DECISIONS 333). All of them when the code is another one (rules_now), after a run of code without this (its run number
+    not kept here), and the ones with a sale or quote timed after the newest scan (their N's don't fade alike until then: "eq_late").
+    Returns how many."""
+    code = rules_now()
+    if first or meta(st, "eq") != [code, run_no - 1]:
+        st.execute("DELETE FROM eq")
+        todo = [k for k in groups.all() if "|" in k]
+    else:
+        todo = {k for k in fresh.union(dropped, changed) if "|" in k} | set(meta(st, "eq_late", []))
+    late, rows = [], []
+    for k in todo:
+        g = groups.get(k)
+        if not g or not g["s"]:   # (offered alone so far: no entry)
+            continue
+        e = {**table_sales(g), **F.half_fixed(k), "ns": round(g["N"], 4), "nt": g["Nt"], **quote_fields(quotes.get(k))}
+        p = EF.price({**e, "a": [], "w": []}, None, None, now_ms=now, min_n=1)
+        if p is not None and p["blend"]:
+            was = g.get("sf")
+            f = smooth(g, math.log10(p["blend"]), k in fresh, math.log10(p["fair_formula"]), first)
+            e.update(bl=round(10 ** f, 6), bl0=round(p["blend"], 6))
+            if g["sf"] != was:
+                changed.add(k)
+        if max(g["Nt"], e.get("nqt") or 0) > now:
+            late.append(k)
+        # (the text from the copy's key on, but for its last brace: write_equip puts its listings in)
+        rows.append((k, f"{_json(k.split('|', 1)[1])}:{_json(e)[:-1]}", p and p["s_med"], p and p["line0"]))
+    st.executemany("INSERT OR REPLACE INTO eq VALUES (?, ?, ?, ?)", rows)
+    set_meta(st, "eq", [code, run_no])
+    set_meta(st, "eq_late", late)
+    return len(rows)
+
+
+def write_equip(st, path, about):
+    """The buyer's equipment table: every kept entry (entries) with the listings of its copies as of now (asks_of) and the credible low
+    (fair_formula.credible_low; owner, 2026-12-10): the other sellers' copies of the last CL_EQUIP_H hours not seen sold, each seller's
+    cheapest, over our buy limit on the formula's fair (the group as priced before "cl"); equip_feed.price takes the lower of it and the
+    formula's fair. Written as it is read, a group at a time. Returns the groups."""
+    asks, n, last = asks_of(st), 0, None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        fh.write(f'{{"meta":{_json(about)},"items":{{')
+        for k, v, s_med, line0 in st.execute("SELECT key, v, s_med, line0 FROM eq ORDER BY key"):   # (an item's copies one after the other)
+            a, w, c = asks.get(k, NO_ASKS)
+            cl = P.credible_low([x for x in c if x <= s_med * EF.ASK_MAX], line0) if c and s_med is not None else None
+            item = k[:k.index("|")]
+            fh.write(("," if item == last else f'{"" if last is None else "},"}"{item}":{{') + v
+                     + (f',"a":{_json(a)},"w":{_json(w)}' if w else ',"a":[],"w":[]') + (f',"cl":{round(cl)}}}' if cl else "}"))
+            last = item
+            n += 1
+        fh.write("}}}" if n else "}}")
+    os.replace(path + ".tmp", path)
+    return n
 
 
 def table_sales(g, before=None):
@@ -853,28 +876,30 @@ def update_asks(db, st, gi, perm, sold, last_listing, now):
 
 def own_quotes(db, st, gi, quotes):
     """The equipment offers our buy orders were sent for taken out of the quote side, bought or not, as ordered() takes them
-    out of the live asks: an offer we took is no seller's price any more. Returns how many. (Owner, 2026-12-15: "what is
+    out of the live asks: an offer we took is no seller's price any more. (Owner, 2026-12-15: "what is
     the dark pilfer issue is it a bug fix it if it is"; a copy bought at 8,888 listed at 8,149, that 8,888 its group's
     quote median. Of the week's 654 copies bought, 20 had the fair more than halved by it.)
     That copy's quotes at the order's price, read up to the order (a copy listed again later, or its earlier asks at
     another price, stay). Each run the orders of the last OWN_BACK days before the newest one it did (an order is made
-    seconds after its read, maybe after the run that read it; a read uploaded late); the first run all of them."""
-    last = meta(st, "own_order")
+    seconds after its read, maybe after the run that read it; a read uploaded late): the ones done before by the listings added since
+    alone; the first run all of them. Returns the group's key for each one out."""
+    last, seen = meta(st, "own_order"), meta(st, "last_listing", 0)
     rows = _orders(db, 0 if last is None else last - OWN_BACK * DAY)
-    key_of, n = {}, 0
+    key_of, out = {}, []
     for item, serial, price, t in rows:
         cat, cash = gi.get(item, (None, None, None))[1:]
         if cat != "Equip" or cash == 1 or price is None:
             continue
-        for rid, stats in db.execute("SELECT id, stats FROM listings WHERE serial = ? AND item_id = ? AND price = ? AND "
-                                     "stats IS NOT NULL", (serial, item, price)):
+        # (10 minutes: two orders written the other way round)
+        for rid, stats in db.execute("SELECT id, stats FROM listings WHERE serial = ? AND id > ? AND item_id = ? AND price = ? AND "
+                                     "stats IS NOT NULL", (serial, seen if last is not None and t < last - 600_000 else 0, item, price)):
             if stats not in key_of:
                 key_of[stats] = EF.copy_key(stats)
-            if key_of[stats] is not None:
-                n += quotes.drop(f"{item}|{key_of[stats]}", rid, t + TAKE_SLACK_MS)
+            if key_of[stats] is not None and quotes.drop(f"{item}|{key_of[stats]}", rid, t + TAKE_SLACK_MS):
+                out.append(f"{item}|{key_of[stats]}")
     if rows:
         set_meta(st, "own_order", max([r[3] for r in rows] + ([last] if last is not None else [])))
-    return n
+    return out
 
 
 def ordered(db, since):
@@ -923,16 +948,28 @@ def asks_of(st):
     the copies read in the last 24 hours (pricing.KINDS, equipment's "offers"), each seller's cheapest (the credible low's).
     shortcut: a copy counts as listed now if read in the last LIVE_H hours, not if in its shop's latest reading
     (equip.py's); a copy taken down shows as a sale and leaves anyway."""
-    now, out = meta(st, "ask_now", 0), {}
-    for item, serial, seller, ck, t, price in st.execute(
-            "SELECT item, serial, seller, ck, t, price FROM ask WHERE t >= ? ORDER BY price", (now - EF.STOOD_D * DAY,)):
-        a, w, c = out.setdefault(f"{item}|{ck}", ([], {}, {}))
-        w.setdefault(seller, [round(price), seller, serial])
-        if t >= now - P.KINDS["Equipment"]["offers"] * 60_000:
-            c.setdefault(seller, round(price))
-        if t >= now - LIVE_H * 3_600_000:
-            a.append([round(price), seller, serial])
-    return {k: (a, list(w.values())[:3], list(c.values())) for k, (a, w, c) in out.items()}
+    now, by = meta(st, "ask_now", 0), collections.defaultdict(list)
+    for item, ck, price, seller, serial, t in st.execute(
+            "SELECT item, ck, price, seller, serial, t FROM ask WHERE t >= ?", (now - EF.STOOD_D * DAY,)):
+        by[f"{item}|{ck}"].append((price, seller, serial, t))
+    live, day = now - LIVE_H * 3_600_000, now - P.KINDS["Equipment"]["offers"] * 60_000
+    by_price = operator.itemgetter(0)
+    for k, rows in by.items():
+        rows.sort(key=by_price)
+        a, w, c = [], {}, {}
+        for price, seller, serial, t in rows:
+            if seller not in w:
+                w[seller] = [round(price), seller, serial]
+            if t >= day:
+                if seller not in c:
+                    c[seller] = round(price)
+                if t >= live:
+                    a.append([round(price), seller, serial])
+        by[k] = (a, list(w.values())[:3], list(c.values()))
+    return by
+
+
+NO_ASKS = ((), (), ())
 
 
 def tabs(db, st, out, log=print):
@@ -1045,8 +1082,11 @@ def equip_tab(db, groups, gi, perm, asks, out, snap, gen, qf=None):
     return len(rows)
 
 
+_json = json.JSONEncoder(separators=(",", ":"), ensure_ascii=False).encode
+
+
 def _write_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+        fh.write(_json(obj))
     os.replace(path + ".tmp", path)
