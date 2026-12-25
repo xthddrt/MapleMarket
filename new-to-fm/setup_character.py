@@ -437,14 +437,16 @@ def graphics(g):
         log(f"  {what}: Graphic Quality is {value!r} already")
     else:
         log(f"  {what}: Graphic Quality is {value!r}")
-        for attempt in range(2):
+        # (4 tries, 5 s each: a new account's first OPTIONS window can be slow to open its list; with 2 tries of 3 s mini-3
+        #  :10 stopped here 2026-12-25 and the same step went at once when run again)
+        for attempt in range(4):
             g.click(label[1] + 150, label[2])   # (the setting's list)
             item = g.wait(lambda f: find(words(f, (label[1] + 40, label[2] - 120, label[1] + 360, label[2] + 200)),
-                                         "Very Low", need=0.85, right_of=label[1] + 40), 3)
+                                         "Very Low", need=0.85, right_of=label[1] + 40), 5)
             if item:
                 g.click(item[1], item[2])
             g.park()
-            got = g.wait(lambda f: quality(f, very_low=True), 3)
+            got = g.wait(lambda f: quality(f, very_low=True), 5)
             if got:
                 break
         else:
