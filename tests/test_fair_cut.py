@@ -158,7 +158,7 @@ quote = lambda k: (st.execute("SELECT q, n, nt, k FROM quote WHERE key = ?", (k,
 blend_of = lambda k: SF.fair_at(now[k], quote(k), prem(k), max(now[k]["Nt"], (quote(k) or (0, 0, 0))[2]))   # noqa: E731
 checks.append(("... every fair where refresh after refresh of its own history leaves it and one more, not at its blend, nor smoothed from the old one",
                ([k for k in ends if abs(now[k]["sf"] - F.smooth(ends[k], blend_of(k))) > 1e-5], 1.05 * e3["bl0"] < e3["bl"] < 10 ** 5.5 * 5), ([], True)))
-checks.append(("... said once", (SF.meta(st, "cut"), SF.meta(st, "cheap")), ([1.5, 2], None)))
+checks.append(("... said once", (SF.meta(st, "cut"), SF.meta(st, "cheap")), ([1.5, 3], None)))
 for _ in range(40):
     run()
 before = st.execute("SELECT key, g FROM grp ORDER BY key").fetchall()

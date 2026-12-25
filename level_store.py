@@ -64,7 +64,10 @@ THIN_S = 300
 # stay (the formula's already)
 # On 2026-12-25 every line was drawn again from its first sale by one pair of medians without the outliers for the fair and the bid
 # (OWNER_DECISIONS 331; the lines as drawn before, kept dashed for some hours, went on the owner's word: 334). The Fair tab's items are
-# in fr: their fair as every refresh would have shown it (fair_formula.line), the refresh's own points going on after it.
+# in fr: their fair as every refresh would have shown it (fair_formula.line), the refresh's own points going on after it; all of them
+# once more by the rule of now when FAIR_LINES is another number than their meta "fr_by" (the owner's word only; 2: by the 25% pull,
+# "go back in time and refit everything for all items in terms of their fairs", 337).
+FAIR_LINES = 2
 SIGMA_LAST, SIGMA_LEAST, SIGMA_NONE = 50, 10, 0.1   # (the band: research/lean/sales_fair.sigma)
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = ("pricing.py", "equip_feed.py", "fair_formula.py", "low_offers.py", "trade_items.py", "buy_level.py")
@@ -823,7 +826,7 @@ def _bands(line, sales):
 def fairs(db, s, items, folder, rest, log=print):
     """The Fair tab's items' fair drawn again once, an item at a time (meta "fr": those still to do, so a stop goes on where it was).
     folder: its files (sales_fair's fair_web). An equipment item's sales are its file's (each at its normal copy's price)."""
-    todo = meta(s, "fr")
+    todo = meta(s, "fr") if meta(s, "fr_by") == FAIR_LINES else None
     if todo is None:
         try:
             todo = sorted((n[:-6] for n in os.listdir(os.path.join(folder, "hist")) if n.endswith(".jsonl") and n[:-6].isdigit()),
@@ -831,6 +834,7 @@ def fairs(db, s, items, folder, rest, log=print):
         except OSError:
             return
         set_meta(s, "fr", todo)
+        set_meta(s, "fr_by", FAIR_LINES)
     if not todo:
         return
     t0, n, k = time.time(), 0, len(todo)
@@ -850,7 +854,7 @@ def fairs(db, s, items, folder, rest, log=print):
                     offers, _ = offers_of(rows_of(db, s, "li", t["name"], t["ids"], 0, top[0]), t["iid"], None, items.perm)
                     quotes = sorted((e[0], e[4]) for e in offers if e[2] == "quote")
                 sales.sort()
-                pts = _bands(F.line(sales, quotes, P.KINDS[t["kind"]]["premium"], F.SALES_HALF_FIXED.get(key)), sales) if sales else []
+                pts = _bands(F.line(sales, quotes, P.KINDS[t["kind"]]["premium"], F.SALES_HALF_FIXED.get(key), until=upto), sales) if sales else []
                 if pts:
                     s.execute("INSERT OR REPLACE INTO fr VALUES (?, ?, ?)", (key, upto, pack(pts)))
                     n += 1

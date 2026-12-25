@@ -4,6 +4,7 @@ would have been"): the lines level_store makes from a database and goes on with 
 (pricing.bid, equip_feed.decide_key).
 Offline: a temp server database. Prints each check and ends with "FAILURES: n"."""
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -19,6 +20,7 @@ os.environ.pop("REVIEW_PASSWORD", None)
 import buy_level  # noqa: E402
 import central_server as cs  # noqa: E402
 import equip_feed  # noqa: E402
+import fair_formula as F  # noqa: E402
 import level_store  # noqa: E402
 import low_offers  # noqa: E402
 import pricing  # noqa: E402
@@ -389,6 +391,32 @@ checks.append(("... in /api/buy-level: the Fair tab's item and the Variants tab'
                ([x[3] for x in cs.buy_level_api({"key": [str(SCROLL)]})["ours"]], [x[3] for x in cs.buy_level_api({"key": [key]})["ours"]],
                 [x[3] for x in cs.buy_level_api({"key": [str(SWORD)]})["ours"]]), ([6, 1], [4], [5, 4])))
 cs.OPS_DB_PATH = _ops_was
+
+# ---------- the Fair tab's lines drawn again (level_store.fairs; OWNER_DECISIONS 331, 337) ----------
+_folder = os.path.join(TMP, "fair_web")
+os.makedirs(os.path.join(_folder, "hist"))
+open(os.path.join(_folder, "hist", f"{SCROLL}.jsonl"), "w").close()
+FL, _was_time = level_store.open_store(os.path.join(TMP, "fl.db")), level_store.time
+level_store.time = time
+
+
+def _again():
+    """The items drawn in one call."""
+    said = []
+    level_store.fairs(ro(), FL, level_store.Items(ro(), None, {}), _folder, 0.0, said.append)
+    return [m for m in said if "by the rule of now" in m]
+
+
+_fr = lambda: level_store.unpack(FL.execute("SELECT pts FROM fr WHERE key = ?", (str(SCROLL),)).fetchone()[0])   # noqa: E731
+got = [len(_again()), len(_again())]
+_line, level_store.FAIR_LINES = _fr(), level_store.FAIR_LINES + 1
+FL.execute("UPDATE fr SET pts = ?", (level_store.pack([[0, 1, 1, 1]]),))
+got += [len(_again()), _fr()[:-1] == _line[:-1]]
+_s, _q = [(t, pe) for t, pe, *_ in level_store.history(ro(), FL, set(), SCROLL, None)[0]], level_store.history(ro(), FL, set(), SCROLL, None)[1]
+_want = [f for _, f in F.line([(t, math.log10(p)) for t, p in _s], [(t, math.log10(p)) for t, p in _q], pricing.KINDS["Scroll"]["premium"], until=int(time.time() * 1000))]
+checks.append(("an item's fair line: drawn once from its first sale to now, by the refresh's own steps; again only for another FAIR_LINES",
+               (got, abs(_line[-1][1] / 10 ** _want[-1] - 1) < 2 * buy_level.NEAR, _line[0][1]), ([1, 0, 1, True], True, 1_000_000)))   # (a point where it moved NEAR)
+level_store.FAIR_LINES, level_store.time = level_store.FAIR_LINES - 1, _was_time
 
 # ---------- the Variants list ----------
 lv = lambda iid, vk, p: buy_level.copy_level(p, low_offers.low_of(None), NOW)   # noqa: E731

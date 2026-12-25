@@ -165,12 +165,17 @@ checks.append(("a fair left at 50M by the rule before: at its blend after the fi
 checks.append(("...the buyer's blend is the smoothed one", near(p["blend"], eq2["bl"]), True))
 checks.append(("...its bid as before (on the lower)", (p["bid"], p["fair_formula"]), (p0["bid"], p0["fair_formula"])))
 
-# the Variants tab's line from SMOOTH_FROM_MS on: each 15 minutes the blend standing then, smoothed on that quarter's sales
+# the Variants tab's line from its first point on: at each 15 minutes a quarter of the way to the blend standing then (337)
 T0 = 1_797_609_600_000
 line = [[T0 - 60_000, 100.0], [T0 + 20 * 60_000, 200.0]]
-got = variants.smoothed(line, [T0 + 20 * 60_000], [], T0 + 60 * 60_000, start=T0)
-checks.append(("the Variants line: before the start as drawn, then the 15-minute smoothed fair",
-               [[t, round(v, 3)] for t, v in got], [[T0 - 60_000, 100.0], [T0 + 15 * 60_000, 100.0], [T0 + 30 * 60_000, round(10 ** 2.150515, 3)]]))
+got = variants.smoothed(line, T0 + 24 * 3_600_000)
+up = [2 + lg(2) * (1 - 0.75 ** k) for k in range(4)]
+checks.append(("the Variants line: a quarter of the way every 15 minutes, news or not, until it is at the blend",
+               ([[t, round(v, 3)] for t, v in got[:4]], abs(lg(got[-1][1]) - lg(200)) < F.SETTLED, got[-1][0] < T0 + 8 * 3_600_000),
+               ([[T0 + 15 * 60_000 * (k + bool(k)), round(10 ** up[k], 3)] for k in range(4)], True, True)))
+# fair_formula.line up to a moment: the same way after its last point
+ends = list(F.line([(T0, 2.0), (T0 + 10, 2.0), (T0 + 3_600_000, 3.0), (T0 + 3_600_001, 3.0), (T0 + 3_600_002, 3.0)], [], 1.06, until=T0 + 24 * 3_600_000))
+checks.append(("a line drawn up to now: at its blend, not where its last sale left it", (abs(ends[-1][1] - 3.0) < F.SETTLED, ends[-1][0] < T0 + 12 * 3_600_000), (True, True)))
 
 bad = 0
 for name, got, want in checks:

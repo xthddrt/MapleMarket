@@ -3801,3 +3801,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      - What we buy on, the chance and the bids don't go by it; the hold list's bids follow the fair (332).
      - A refresh works out the copies still on their way too: ~2,700 of 28,700 in place of ~900 (333).
      tests/test_fair_smoothing.py, test_refresh_kept.py, test_fair_cut.py.
+337. **Every fair drawn again from its first sale by the 25% pull (2026-12-25, HOME-2-NA).** Owner: "did you go back in time and refit
+     everything for all items in terms of their fairs? if you haven't can you do that and push the live process fair fit for everything
+     on the website". 331's redraw had the cut but 290's smoothing; the pull (332) and its going on without news (336) counted from
+     12-25 on.
+     - The Fair tab's lines: level_store.fairs once more (FAIR_LINES 2), each quarter hour since the first sale by fair_formula.line up to
+       the redraw, the refresh's own points after it. The Variants tab's: variants.smoothed from the first point on by the one rule
+       (290's share and the start times gone). Every kept fair where the rule's own history leaves it now (sales_fair.refit, once).
+     - The bid lines stay as they are: they go by the lower of the two medians, not by the smoothed fair, and 331 drew them by it.
+     tests/test_fair_smoothing.py, test_buy_level.py, test_fair_cut.py.

@@ -81,9 +81,6 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
 PULL = 0.25                                 # the share of the way to its blend a refresh moves the fair (owner, 2026-12-25; 332)
 SETTLED = 0.001                             # a fair this near its blend (log10: 0.23%) is there: it stands until the blend moves
-PULL_FROM_MS = 1798206600000                # 2026-12-25 13:50 UTC, its first refresh: before it the lines were smoothed by 290's share (variants.smoothed)
-IDLE_FROM_MS = 1798212900000                # 2026-12-25 15:35 UTC: the first refresh that moves a fair with nothing new too (336)
-SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines drawn before 331 are smoothed from here on
 
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "fair = lower of today's and the credible low"; pricing.list_fair): the cheapest
@@ -228,10 +225,10 @@ def smooth(was, raw, floor=None):
     return floor if floor is not None and f < floor else f
 
 
-def line(sales, quotes, premium, half=None, last=None, step=900_000):
+def line(sales, quotes, premium, half=None, last=None, step=900_000, until=None):
     """The fair (log10) as every refresh since the first point would have shown it by the rule of now: (the refresh's time, fair) for
-    each quarter hour (step, ms) that brought something, and for the ones after it until the fair is at its blend (not after the last
-    one that did), the medians after the cut of what was known then, smoothed (smooth). sales,
+    each quarter hour (step, ms) that brought something, and for the ones after it until the fair is at its blend (after the last one that
+    did up to `until`, ms; None: none), the medians after the cut of what was known then, smoothed (smooth). sales,
     quotes: [(t ms, log price)], each in time order; half: the group's one-off H (SALES_HALF_FIXED). last: only its last so many
     refreshes, begun at the blend of then (a start 100 back is forgotten by the end)."""
     st, sl, qt, ql = [t for t, _ in sales], [p for _, p in sales], [t for t, _ in quotes], [p for _, p in quotes]
@@ -257,6 +254,9 @@ def line(sales, quotes, premium, half=None, last=None, step=900_000):
         raw = fair(s, n_at(ns, nst, T) * S[1] if S else 0.0, q, n_at(nq, nqt, T) * Q[1] if Q else 0.0, premium)
         low = fair_min(s, q, premium)
         f = smooth(f, raw, low)
+        yield T, f
+    while until is not None and f is not None and T + step <= until and (g := smooth(f, raw, low)) != f:
+        T, f = T + step, g
         yield T, f
 
 

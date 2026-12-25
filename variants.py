@@ -6,8 +6,8 @@ chart: every sale and every offer kept in the refresh's own state (research/lean
 
 The fair line is the blend, what our store lists a copy at to begin with (equip_feed.price's "blend"; pricing.py, our
 store's price), worked out again at each sale and offer on what was known then: the sales up to it, the quote median of
-the offers up to it; its last point is now's (equip_feed.price_held). From fair_formula.SMOOTH_FROM_MS on the line is the
-smoothed blend (OWNER_DECISIONS 332; smoothed()): the blend of then at each 15 minutes, moved as the server's refresh moves it.
+the offers up to it; its last point is now's (equip_feed.price_held). Drawn smoothed
+(OWNER_DECISIONS 332, 336; smoothed()): at each 15 minutes moved to the blend of then as the server's refresh moves it.
 """
 import bisect
 import functools
@@ -164,34 +164,19 @@ def steps(line):
 STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
 
 
-def smoothed(line, sales_t, quotes_t, now, start=None):
-    """The fair line [[t, fair]] (time order) from start (fair_formula.SMOOTH_FROM_MS) on as the server's refresh shows it:
-    at every 15 minutes the blend standing then (the line's last point before it) smoothed by the rule of its time on the sales
-    (sales_t) and offers (quotes_t) of each quarter hour: from fair_formula.PULL_FROM_MS on a PULL of the way (OWNER_DECISIONS 332; until
-    IDLE_FROM_MS only in a quarter hour with something new, 336), before it n / (n + n of the quarter hour before + 1), an offer a
-    twentieth of a sale (290); before start as it is. No floor: the line holds no lower median (the server's own fair, the last point, has it)."""
-    start = F.SMOOTH_FROM_MS if start is None else start
-    if not line or now <= start:
+def smoothed(line, now):
+    """The fair line [[t, fair]] (time order) as the server's refresh would have shown it from its first point on by the rule of now
+    (owner, 2026-12-25: "go back in time and refit everything for all items in terms of their fairs"; OWNER_DECISIONS 337): at every 15
+    minutes a step to the blend standing then (the line's last point before it; fair_formula.smooth). No floor: the line holds no lower
+    median (the server's own fair, the last point, has it)."""
+    if not line:
         return line
-    out, ts = [p for p in line if p[0] < start], [p[0] for p in line]
-    ev = sorted([(t, 1.0) for t in sales_t if t >= start] + [(t, 0.05) for t in quotes_t if t >= start])
-    sf, before, j, T = None, 0.0, 0, (start // STEP + 1) * STEP
+    out, ts, sf, T = [], [p[0] for p in line], None, (line[0][0] // STEP + 1) * STEP
     while T <= now:
-        n = 0.0
-        while j < len(ev) and ev[j][0] < T:
-            n += ev[j][1]
-            j += 1
-        i = bisect.bisect_right(ts, T) - 1
-        if i >= 0:
-            raw = math.log10(line[i][1])
-            if sf is None or T >= (F.PULL_FROM_MS if n else F.IDLE_FROM_MS):
-                f = F.smooth(sf, raw)
-            else:
-                f = sf if T >= F.PULL_FROM_MS else sf + n / (n + before + 1) * (raw - sf)
-            if sf is None or f != sf:
-                out.append([T, 10 ** f])
-            sf = f
-        before, T = n, T + STEP
+        f = F.smooth(sf, math.log10(line[bisect.bisect_right(ts, T) - 1][1]))
+        if f != sf:
+            out.append([T, 10 ** f])
+        sf, T = f, T + STEP
     return out
 
 
@@ -240,9 +225,8 @@ def chart(st, table, key, names, now_ms=None, hist=None):
         qn = st.execute("SELECT q, n FROM quote WHERE key = ?", (key,)).fetchone()
         p = {"blend": 10 ** F.fair(None, 0.0, qn[0], qn[1], premium)}
         line = offers_line([(t, lp) for t, _, lp, *_ in json.loads(q[0])], premium)
-    elif line:   # (smoothed from its first point on, as the rule of now would have it (OWNER_DECISIONS 331; from 2026-12-18 on
-        #          before), each sale's fair before it the smoothed one's)
-        line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now, line[0][0])
+    elif line:   # (each sale's fair before it the smoothed one's)
+        line = smoothed(line, now)
         ts = [x[0] for x in line]
         before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
     if p and p.get("blend"):
@@ -290,12 +274,12 @@ def selfcheck():
     st = sqlite3.connect(":memory:")
     st.executescript("CREATE TABLE grp (key TEXT, g TEXT); CREATE TABLE quote (key TEXT, pts TEXT);")
     k = '1002128|[[["INT", 3]], 7]'
-    T = F.SMOOTH_FROM_MS - 1   # (the smoothed line: 4,000 to 4,100 half way with the sale, a twentieth's share more with the offer)
+    T = 1_797_603_600_000
     st.execute("INSERT INTO grp VALUES (?, ?)", (k, json.dumps({"s": [[T - 1e8, math.log10(5000), 1, "b", "y"]]})))
     hs = [(T - 4e8, 4000.0, "a", "w"), (T - 3e8, 4200.0, "c", "x"), (T - 1e8, 5000.0, "b", "y")]
     pts = [[T - 5e8, 0, "sales", None, None, None], [T - 4e8, 0, "sales", None, None, 4000], [T - 3e8, 0, "sales", None, None, 4100], [T - 1e8, 3000, "cap", 4500, 0.9, 4500]]
     d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [(T - 2e8, 4800.0)], "pts": pts})
-    assert [x["price"] for x in d["sales"]] == [4000, 4200, 5000] and [x["fair"] and round(x["fair"]) for x in d["sales"]] == [None, 4000, 4052], d["sales"]
+    assert [x["price"] for x in d["sales"]] == [4000, 4200, 5000] and [x["fair"] and round(x["fair"]) for x in d["sales"]] == [None, 4000, 4092], d["sales"]   # (from 4,000 to within 0.23% of 4,100: fair_formula.SETTLED)
     assert d["q"] == [[T - 2e8, 4800, 1]] and round(d["fair"][0][1]) == 4000, d
     d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [], "pts": [p[:5] for p in pts]})
     assert [x["price"] for x in d["sales"]] == [5000], d["sales"]

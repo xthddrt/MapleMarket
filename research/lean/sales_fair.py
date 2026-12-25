@@ -236,9 +236,10 @@ def median(g, half=None):
 SETTLE = 100   # the quarter hours with something new that refit goes back to settle a fair
 
 
-def refit(groups, quotes, prem_of, log):
-    """One time (meta "cut"): every group's medians by the cut, and its fair where the rule's own history leaves it (fair_formula.line), not where
-    the restart of 2026-12-25 03:50 CST put it (owner: "Redraw all fair lines with this new formulation"; OWNER_DECISIONS 331).
+def refit(groups, quotes, prem_of, now, log):
+    """One time (meta "cut"): every group's medians by the cut, and its fair where the rule's own history leaves it as of now
+    (fair_formula.line), not where the rules before left it (owner, 2026-12-25: "Redraw all fair lines with this new formulation",
+    OWNER_DECISIONS 331; again by the pull: "go back in time and refit everything for all items in terms of their fairs", 337).
     prem_of(key): its premium. Returns the groups changed: all of them."""
     n = quotes.refit()
     for k, g in groups.items():
@@ -253,7 +254,7 @@ def refit(groups, quotes, prem_of, log):
         if "|" in k:   # (a copy's "f" is its sales median)
             g["f"] = fair_at(g, None, 1.0, g["Nt"])
         r = quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()
-        for _, g["sf"] in F.line([(x[0], x[1]) for x in g["s"]], [(x[0], x[2]) for x in json.loads(r[0])] if r else [], prem_of(k), half, SETTLE):
+        for _, g["sf"] in F.line([(x[0], x[1]) for x in g["s"]], [(x[0], x[2]) for x in json.loads(r[0])] if r else [], prem_of(k), half, SETTLE, until=now):
             pass
     log(f"sales fair: every median by the cut, every fair settled again: {sum(bool(g.get('c')) for g in groups.values()):,} of {len(groups):,} groups "
         f"with a low sale out, the offers of {n:,}")
@@ -587,10 +588,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
             pending = next(qit, None)
     changed, lines, n, newest, sold = set(), {}, 0, last, []
     fresh, new_rows = set(), collections.defaultdict(list)   # (the groups this run read a sale or quote of: entries; an item's new sale rows)
-    if meta(st, "cut") != [F.CUT, 2]:   # (1.5 alone: 330's, the fair's two medians only)
+    if meta(st, "cut") != [F.CUT, 3]:   # (2: 331's, by the smoothing of then)
         if not first:
-            changed |= refit(groups.all(), quotes, lambda k: P.KINDS["Equipment"]["premium"] if "|" in k else premium(int(k)), log)
-        set_meta(st, "cut", [F.CUT, 2])
+            changed |= refit(groups.all(), quotes, lambda k: P.KINDS["Equipment"]["premium"] if "|" in k else premium(int(k)), _newest_scan(db, max_scan) or 0, log)
+        set_meta(st, "cut", [F.CUT, 3])
     gen = int(time.time() * 1000)
 
     def write_lines():
