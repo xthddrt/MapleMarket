@@ -1630,7 +1630,7 @@ SCRAPER_SETS = (
     #   mini-3.1, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10.3, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
     #   which hasn't been run yet so set 1")
-    {"mini-1-9", "mini-2-17", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
+    {"mini-1-12", "mini-2-17", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9", "linux-home-2-K"})   # set 2: mini-1.1,
 #       mini-2.1, mini-3.2, mini-4.3, mini-5.4, mini-6, mini-7.1, mini-8.2, mini-9.1, mini-10.1, work-1.1, home-2-C, home-1-B,
 #       home-1-C, home-1-E; home-2-F (HOME-2 :13, a new account built 2026-12-11, the other half of :12's home-2-E: owner,
@@ -1698,7 +1698,9 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   on the Minis' 16 h shifts from 2026-12-20, owner: "set it up so work-1 is just like mini with 3 scrapers and 16h shift")
     #   (owner, 2026-12-22: "all 3 that needs sign in and [work-1.2] please remove them as they are now defunct"; "also remove [mini-2.5]"; "[mini-5.6] also this one"; "[mini-3.3] also this one"; "[mini-7.2] also this one"; "[mini-10.2] also this one": work-1.2, mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini-7.2 and mini-10.2 off the tab, PCS_RETIRED)
     #   (back the same day, 18:00: work-1.2 on a new account, assg39306; owner: "ok so this new one is assg39306 Gmail. add it to PC tab")
-    "mini-1": ("Linux-A", None, None),   # mini-1, mini-1.1, mini-1.2 (mini-1.2 is :11 since 2026-12-22 (:10, mini-1-10, built and deleted that day before its sign-in, owner: "completely remove and delete this Wayland create me another one"), a new
+    "mini-1": ("Linux-A", "mini-1-12", "mini-1-13"),   # mini-1, mini-1.3 (:12), mini-1.4 (:13): two new accounts' displays built
+    #   from nothing 2026-12-25 in mini-1's two empty slots, :9 and :11 deleted for them (owner: "there should be two Wayland
+    #   runners in mini-1 right now. create me a new display for both of them ... and delete the old displays"). Before: mini-1.1, mini-1.2 (mini-1.2 is :11 since 2026-12-22 (:10, mini-1-10, built and deleted that day before its sign-in, owner: "completely remove and delete this Wayland create me another one"), a new
     #   display in place of :8, mini-1-8, whose account Nexon blocked 2026-12-22 13:19: owner, "delete this Wayland, :8 and make
     #   a new one"; mini-1.1 is :9 since 2026-12-22, a new display
     #   in place of :6, mini-1-6, whose account Nexon blocked 2026-12-21 18:36: owner, "please delete the entire Wayland sandbox
@@ -1771,7 +1773,7 @@ BLOCKED_FIRST = (   # (the ones from before the list: machine, PCs-tab name then
     ("mini-2-8", "mini-2.2", "2026-12-16T05:31:00Z"), ("mini-8-5", "mini-8", "2026-12-09T19:09:00Z"),
     ("mini-5-8", "mini-5", "2026-12-05T09:29:00Z"), ("mini-4-8", "mini-4.1", "2026-12-03T19:29:00Z"),
     ("mini-5", "mini-5", "2026-11-30"), ("mini-4", "mini-4", "2026-11-30"))
-SPARE_DISPLAYS = {"mini-1-9", "mini-1-11"}   # (not blocked, taken off by the owner 2026-12-22 as defunct, their VPN sign-ins
+SPARE_DISPLAYS = set()   # (mini-1-9 and mini-1-11 were here 2026-12-22 to 12-25: not blocked, taken off by the owner as defunct, their VPN sign-ins
 #   the only ones mini-1 has: resting, so mini-1's turn can take one)
 _BLOCKED = {"m": None}
 
@@ -3743,6 +3745,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                           via Mini-9: "mini-9.1")
     "mini-9-5": "mini-9",   # (mini-9 :5, built from nothing 2026-12-04, scraper; owner: "make sure its uploading correctly to
     #                         pc tab ... as mini-9")
+    "mini-1-12": "mini-1.3",   # (mini-1 :12, built from nothing 2026-12-25 for a new account, slot 1)
+    "mini-1-13": "mini-1.4",   # (mini-1 :13, built from nothing 2026-12-25 for a new account, slot 2)
     #  was "mini-1-6": "mini-1.1",   # (mini-1 :6, built from nothing 2026-12-05, scraper sharing :5's Mysterium sign-in, the two
     #                           taking 12 h turns; owner: "mini-1.1")
     #  was "mini-1-8": "mini-1.2",   # (mini-1 :8, built from nothing 2026-12-17 in place of :7 (mini-1-7, built 2026-12-12 for mini-1's
