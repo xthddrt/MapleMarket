@@ -119,9 +119,6 @@ def trim(d, since_ms):
     f = d["fair"]
     k = next((i for i, p in enumerate(f) if p[0] >= since_ms), len(f))
     d["fair"] = f[max(0, k - 1):]
-    if d.get("fair_old"):   # (the line as drawn before 2026-12-25: level_store.redrawn)
-        o = d["fair_old"]
-        d["fair_old"] = o[max(0, next((i for i, p in enumerate(o) if p[0] >= since_ms), len(o)) - 1):]
     d["q"] = [d["q"][i] for i in kq]
     d["sales"] = [d["sales"][i] for i in ks]
     d["quotes"] = [d["quotes"][i] for i in ko]

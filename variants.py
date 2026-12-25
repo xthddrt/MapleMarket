@@ -164,13 +164,6 @@ def steps(line):
 STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
 
 
-def drawn_before(was, sales, quotes):
-    """A variant's fair line as its chart had it before 2026-12-25's redraw, for the dashed one: [[t, fair]] up to fair_formula.OLD_UNTIL_MS.
-    was: level_store.drawn_before's; sales, quotes: rows with their time first."""
-    line = [[p[0], p[2]] for p in was or () if p[2]]
-    return smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], F.OLD_UNTIL_MS)
-
-
 def smoothed(line, sales_t, quotes_t, now, start=None):
     """The fair line [[t, fair]] (time order) from start (fair_formula.SMOOTH_FROM_MS) on as the server's refresh shows it:
     at every 15 minutes the blend standing then (the line's last point before it) smoothed by the rule of its time on the sales
@@ -257,7 +250,7 @@ def chart(st, table, key, names, now_ms=None, hist=None):
             "now": now, "fair_now": p and p.get("blend"), "near": near, "offers_only": offers_only, "q": [[t, price, 1] for t, price in quotes],
             "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
                   for (t, price, seller, _, qty), fv in zip(sales, before)],
-            "fair": step, "fair_old": steps(drawn_before(hist.get("was"), sales, quotes)) if hist else [], "buys": [], "fills": [],
+            "fair": step, "buys": [], "fills": [],
             "sales": [{"t": t, "price": price, "qty": qty, "ours": seller in ours, "fair": fv}
                       for (t, price, seller, _, qty), fv in zip(sales, before)]}
 
@@ -300,9 +293,7 @@ def selfcheck():
     pts = [[T - 5e8, 0, "sales", None, None, None], [T - 4e8, 0, "sales", None, None, 4000], [T - 3e8, 0, "sales", None, None, 4100], [T - 1e8, 3000, "cap", 4500, 0.9, 4500]]
     d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [(T - 2e8, 4800.0)], "pts": pts})
     assert [x["price"] for x in d["sales"]] == [4000, 4200, 5000] and [x["fair"] and round(x["fair"]) for x in d["sales"]] == [None, 4000, 4052], d["sales"]
-    assert d["q"] == [[T - 2e8, 4800, 1]] and round(d["fair"][0][1]) == 4000 and d["fair_old"] == [], d
-    d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [(T - 2e8, 4800.0)], "pts": pts, "was": [[T - 4e8, 0, 3900], [T - 3e8, 0, 4300]]})
-    assert d["fair_old"][0] == [T - 4e8, 3900] and round(d["fair_old"][-1][1]) == 4300, d["fair_old"]   # (as it was drawn, unsmoothed then)
+    assert d["q"] == [[T - 2e8, 4800, 1]] and round(d["fair"][0][1]) == 4000, d
     d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [], "pts": [p[:5] for p in pts]})
     assert [x["price"] for x in d["sales"]] == [5000], d["sales"]
     return True

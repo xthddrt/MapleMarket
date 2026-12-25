@@ -154,7 +154,7 @@ const LEGEND = d => `<div class="legend">
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale (hover: ours or not, the fair before it)</span>
       <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.4" fill="var(--quote)"/></svg>offer</span>
       <span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair</span>
-      ${PAY_LEGEND}${hasOld(d) ? OLD_LEGEND : ""}
+      ${PAY_LEGEND}
       <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (“All points” shows the ones below)</span>
     </div>`;
 // ?embed#key=: one variant's last 7 days, the chart alone, no list loaded: the Buyers tab's rows open it (owner,
@@ -186,7 +186,7 @@ async function start() {
   $("#main").innerHTML = `
     <div class="card">
       <h3>Equipment variants</h3>
-      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has its fair from its offers alone (marked “offers”: their median ÷ 1.09, equipment's premium), and no bid, which takes a sale; should we hold one, our store lists it at its nearest sold variant's fair. Those are hidden until you untick “Only variants with a sale”; then they come after the sold ones, and the filter Sales ▾ at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). Both medians leave out the outliers since Dec 25, 2026: the sales under the sales median ÷ 1.5 and the offers over the quote median × 1.5, looked at anew at every refresh, for the fair, for what we'd pay and for the chance it sells alike. <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; every line was drawn again on Dec 25, 2026 by the rules of that day on what was known at each moment (the sales, the quotes and the other sellers' offers up to then), the lines as they were before it dashed (“Old lines” hides them). It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
+      <p class="def">Each row is one variant: an item's copies with the same stats and slots left, every one sold or offered at least once (an offer: unsold at a shop's first read, its stats read). One never seen sold has its fair from its offers alone (marked “offers”: their median ÷ 1.09, equipment's premium), and no bid, which takes a sale; should we hold one, our store lists it at its nearest sold variant's fair. Those are hidden until you untick “Only variants with a sale”; then they come after the sold ones, and the filter Sales ▾ at most 0 shows only them. Fair: what we'd list a copy at now. Its chart: every sale, every offer seen (an unsold listing at a shop's first read, our own stores' too since Dec 15; the last 300) and the fair over time, worked out again at each sale and offer from what was known then (the last point is the fair now, which also takes the cheapest live offers into account). Both medians leave out the outliers since Dec 25, 2026: the sales under the sales median ÷ 1.5 and the offers over the quote median × 1.5, looked at anew at every refresh, for the fair, for what we'd pay and for the chance it sells alike. <b>We'd pay</b> (the green line): the most we'd give for a copy, by the rules our buyers go by, gone on with at every 15-minute refresh; every line was drawn again on Dec 25, 2026 by the rules of that day on what was known at each moment (the sales, the quotes and the other sellers' offers up to then). It is not what we really paid. No line: we wouldn't have bought (80,000 profit is needed; a copy is bought from 1 identical sale by another seller, at 1/2 of the bid with 1 and 3/4 with 2 (1/3 and 2/3 from Dec 19 to Dec 21), the whole from 3, since Dec 19, 2026, 05:25 CST: before that, 3 were needed, and its line is drawn that way, with the fair from its first sale). Hover it to see what set it. The list's column is as of the last refresh, the number above the chart live. Last refreshed ${when(S.generated)} (${ago(S.generated)}).</p>
     </div>
     <div class="card" id="detail"><span class="muted">Click a variant below to see its chart.</span></div>
     <div class="bar filters">
@@ -278,7 +278,7 @@ async function showItem(key) {
   $("#detail").innerHTML = `
     <div class="bar" style="justify-content:space-between">
       <div><b style="font-size:16px">${esc(d.name)}</b> <span class="muted">${esc(d.variant) || "no stats"} · ${fmt(d.left)} slots left · id ${d.item}</span></div>
-      <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${hasOld(d) ? tog("told", oldOn(), "Old lines") : ""}</div>
+      <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
     </div>
     <div class="stats">
       ${st("Fair now", fairNow(d))}${PAY_TILE}${st("Cheapest offer", each(r.low))}${st("Sales median", r.s_med == null ? "–" : `${each(r.s_med)} · N ${n1(r.s_n)} · ${r.s_used == null ? "?" : fmt(r.s_used)} used, half ${n1(r.s_half)}${r.s_out ? ` · ${fmt(r.s_out)} left out` : ""}`)}${st("Quotes median", r.q_med == null ? "–" : `${each(r.q_med)} · N ${n1(r.q_n)} · ${r.q_used == null ? "?" : fmt(r.q_used)} used, half ${n1(r.q_half)}`)}
@@ -293,7 +293,6 @@ async function showItem(key) {
   RANGES.forEach(([, v], i) => $("#rg" + i).onclick = () => { S.range = v; showItem(key); });
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
-  if ($("#told")) $("#told").onclick = () => { S.old = !oldOn(); showItem(key); };
   drawChart(d);
   loadPay(d, key, pay, () => {
     S.meta.window_ms[1] = Math.max(S.meta.window_ms[1], d.payNow[0]); drawChart(d); });

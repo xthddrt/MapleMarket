@@ -3774,3 +3774,6 @@ this file behind the live code); each cites the commit that carries the owner's 
        not saved. 118 updates of the 88 busiest items' 739 lines, a rule change among them: all 116,492 points the same, 417 lines an
        update to 237, 31 s of processor to 18 (they are the busiest: more is saved on the others).
      tests/test_lines_kept.py: the same lines as with every one worked through, 420 updates long.
+334. **The old fair and bid lines are gone (2026-12-25, HOME-2-NA).** Owner: "you can also just remove the old fair blends and old bid
+     line. Just have website showing new one going forward we don't care about old one anymore". The dashed lines of before 331, the
+     "Old lines" button, their part of the legend and the hover, and the kept lines themselves (buy_level.db's table was).

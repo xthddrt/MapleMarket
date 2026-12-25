@@ -6051,12 +6051,12 @@ def _variant_history(st, key):
     perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0]))
     s, db = sqlite3.connect(f"file:{LEVELS_DB}?mode=ro", uri=True, timeout=5), _central_ro()
     try:
-        pts, was = level_store.points(s, key), level_store.drawn_before(s, key)
-        got = (pts or was) and level_store.history(db, s, perm, int(iid), ck)
+        pts = level_store.points(s, key)
+        got = pts and level_store.history(db, s, perm, int(iid), ck)
     finally:
         s.close()
         db.close()
-    return got and {"sales": got[0], "quotes": got[1], "pts": pts, "was": was}
+    return got and {"sales": got[0], "quotes": got[1], "pts": pts}
 
 
 def buy_level_api(query):
@@ -6082,21 +6082,20 @@ def buy_level_api(query):
     now = [int(time.time() * 1000), *_level_row(now)]
     if query.get("now"):
         return {"now": now}
-    pts, until, was, note = None, None, None, "its history isn't saved yet"
+    pts, until, note = None, None, "its history isn't saved yet"
     offered = _FAIR_ITEMS["offered"].get(str(iid))
     no_sale = (((_equip_table() or {}).get("items") or {}).get(str(iid)) or {}).get(ck) is None if ck else row is None and offered is not None
     if os.path.exists(LEVELS_DB):
         s = sqlite3.connect(f"file:{LEVELS_DB}?mode=ro", uri=True, timeout=5)
         try:
             pts, until, note = level_store.points(s, f"{iid}|{ck}" if ck else str(iid)), level_store.meta(s, "until"), level_store.progress(s)
-            was = level_store.drawn_before(s, f"{iid}|{ck}" if ck else str(iid))   # (the line before 2026-12-25's redraw: OWNER_DECISIONS 331)
         finally:
             s.close()
         note = None if pts or not note else f"history on its way: {note}"
     if no_sale and not pts:
         note = None   # (never seen sold: no line to wait for)
     return {"key": key, "ck": ck, "label": variants.label(ck) + f", {json.loads(ck)[1]} slots left" if ck and "|" not in key else None,
-            "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or offered or {})), "pts": pts or [], "was": [p[:2] for p in was or ()], "until": until, "now": now, "note": note,
+            "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or offered or {})), "pts": pts or [], "until": until, "now": now, "note": note,
             "ours": our_buys(iid, key if "|" in key else None), "held": held_now(iid, ck)}
 
 

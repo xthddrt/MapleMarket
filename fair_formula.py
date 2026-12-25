@@ -81,7 +81,6 @@ SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment
 PULL = 0.25                                 # the share of the way to its blend a refresh with news moves the fair (owner, 2026-12-25; 332)
 PULL_FROM_MS = 1798206600000                # 2026-12-25 13:50 UTC, its first refresh: before it the lines were smoothed by 290's share (variants.smoothed)
 SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines drawn before 331 are smoothed from here on
-OLD_UNTIL_MS = 1798192200000                # 2026-12-25 09:50 UTC, the first refresh with the cut: the charts' old lines end here (331)
 
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "fair = lower of today's and the credible low"; pricing.list_fair): the cheapest

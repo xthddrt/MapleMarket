@@ -62,12 +62,9 @@ THIN_S = 300
 # 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we have for all items. which is the formula.
 # so even the held items list will show that line", then "so redraw the lines for the 3 held items"). The points before
 # stay (the formula's already)
-# Once (meta "cut"): every line drawn again from its first sale by the rules of 2026-12-25, one pair of medians without the
-# outliers for the fair and the bid (owner: "Redraw all fair lines with this new formulation. Including it in the bid line as
-# well ... And keep the old line for now so I can visually look at them. Then when ready I'll tell you to turn the old line off
-# for good"; OWNER_DECISIONS 331). The lines as drawn until then stay in the table was, up to fair_formula.OLD_UNTIL_MS (the
-# first refresh that had the cut in the fair), for the charts' dashed ones; to go, with them, on the owner's word. The Fair tab's items are in fr:
-# their fair as every refresh would have shown it (fair_formula.line), the refresh's own points going on after it.
+# On 2026-12-25 every line was drawn again from its first sale by one pair of medians without the outliers for the fair and the bid
+# (OWNER_DECISIONS 331; the lines as drawn before, kept dashed for some hours, went on the owner's word: 334). The Fair tab's items are
+# in fr: their fair as every refresh would have shown it (fair_formula.line), the refresh's own points going on after it.
 SIGMA_LAST, SIGMA_LEAST, SIGMA_NONE = 50, 10, 0.1   # (the band: research/lean/sales_fair.sigma)
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = ("pricing.py", "equip_feed.py", "fair_formula.py", "low_offers.py", "trade_items.py", "buy_level.py")
@@ -81,7 +78,7 @@ CREATE TABLE IF NOT EXISTS at (key TEXT PRIMARY KEY, item INTEGER, li INTEGER, s
 CREATE TABLE IF NOT EXISTS asks (key TEXT PRIMARY KEY, sk TEXT, due INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS old (key TEXT PRIMARY KEY, pts BLOB);
 CREATE TABLE IF NOT EXISTS few (key TEXT PRIMARY KEY, n INTEGER, top REAL);
-CREATE TABLE IF NOT EXISTS was (key TEXT PRIMARY KEY, pts BLOB);
+DROP TABLE IF EXISTS was; -- (the lines of before 331: gone, 334)
 CREATE TABLE IF NOT EXISTS fr (key TEXT PRIMARY KEY, upto INTEGER, pts BLOB);"""
 LISTINGS = """SELECT l.id, l.scan_id, l.item_id, l.price, l.bundle_size, l.sold, l.stats, l.expires_at IS NOT NULL,
  l.listed_quantity IS NOT NULL, l.serial, julianday(c.scanned_at), c.seller, c.seller_id, c.shop_id
@@ -196,7 +193,7 @@ def fill(db, s, rest=0.0, log=print, most=None):
     """Every whole CHUNK of new listings and sales into the store (the first time all there are); rest: seconds slept for
     each second worked (the server's two processors answer the orders); most: chunks at most (a test's)."""
     if meta(s, "version") != VERSION:
-        s.executescript("DELETE FROM li; DELETE FROM sa; DELETE FROM meta WHERE k != 'cut';")
+        s.executescript("DELETE FROM li; DELETE FROM sa; DELETE FROM meta;")
         set_meta(s, "version", VERSION)
     k, n = Packer(db), 0
     for tab, add, sql in (("sales", "sale", SALES + "x.id > ? AND x.id <= ? ORDER BY x.id"), ("listings", "offer", LISTINGS + "l.id > ? AND l.id <= ? ORDER BY l.id")):
@@ -798,28 +795,6 @@ def advance(db, s, ops, items, rules=False, log=print):
     log(f"{n:,} of {sum(map(len, lines.values())):,} lines gone on with, {made} new: {new.li - new.li0:,} listings, {new.sa - new.sa0:,} sales in {time.time() - t0:.1f} s")
 
 
-def anew(s, log=print):
-    """OWNER_DECISIONS 331's start, once: the lines as drawn kept in was, and all of them to be made again."""
-    if meta(s, "cut"):
-        return
-    keys = [k for (k,) in s.execute("SELECT key FROM at WHERE key != ?", (FLOOR,))]
-    s.execute("BEGIN IMMEDIATE")
-    try:
-        for k in keys:
-            pts = [[p[0], p[1], p[5] if len(p) > 5 else None] for p in points(s, k) or () if p[0] < F.OLD_UNTIL_MS]
-            if pts:
-                s.execute("INSERT OR REPLACE INTO was VALUES (?, ?)", (k, pack(pts)))
-        for t in ("lv", "at", "old", "few"):
-            s.execute(f"DELETE FROM {t}")
-        s.execute("DELETE FROM meta WHERE k IN ('todo', 'until', 'thin')")
-        set_meta(s, "cut", int(time.time() * 1000))
-        s.execute("COMMIT")
-    except BaseException:
-        s.execute("ROLLBACK")
-        raise
-    log(f"{len(keys):,} lines kept as they were drawn, all of them to be made again (OWNER_DECISIONS 331)")
-
-
 def _bands(line, sales):
     """The line [(t, log fair)] with its band (research/lean/sales_fair.sigma: half the 16th-84th percentile gap of the last misses of the
     sales [(t, log price)] against the fair before them): [[t, fair, low, high]], a point where it moved (buy_level.NEAR)."""
@@ -892,7 +867,6 @@ def update(db, s, st, ops, rows, rest=0.0, log=print, again=False, folder=None):
     """After each refresh. The first time (or again: the owner's word): the store filled and every line worked out."""
     if again:
         s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM asks; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until', 'thin');")
-    anew(s, log)
     items, rules, was = Items(db, st, rows), rules_now(), meta(s, "rules", [])
     renumbered(db, s, log)
     if folder:
@@ -925,19 +899,9 @@ def points(s, key):
     return r and (unpack(r[1]) if r[1] else []) + json.loads(r[0])
 
 
-def drawn_before(s, key):
-    """The line of a key as it was drawn before 331, [[t, pay, fair]] up to fair_formula.OLD_UNTIL_MS; None: none kept (or the owner's word came)."""
-    try:
-        r = s.execute("SELECT pts FROM was WHERE key = ?", (key,)).fetchone()
-    except sqlite3.Error:   # (a store from before)
-        return None
-    return r and unpack(r[0])
-
-
 def redrawn(path, d):
     """The Fair tab's item (fair_item.assemble's) with its fair drawn again (fr) up to when that was done and the refresh's own points
-    after it, each sale's fair before it the new line's, and the line as it was drawn before beside it ("fair_old", up to
-    fair_formula.OLD_UNTIL_MS). Not drawn again yet: as it is. In place; returns d."""
+    after it, each sale's fair before it the new line's. Not drawn again yet: as it is. In place; returns d."""
     if not d or not os.path.exists(path):
         return d
     try:
@@ -950,7 +914,6 @@ def redrawn(path, d):
         return d
     if r is None:
         return d
-    d["fair_old"] = [p[:2] for p in d["fair"] if p[0] < F.OLD_UNTIL_MS]
     d["fair"] = unpack(r[1]) + [p for p in d["fair"] if p[0] > r[0]]
     ts = [p[0] for p in d["fair"]]
     for x in d["sales"]:
