@@ -3768,3 +3768,9 @@ this file behind the live code); each cites the commit that carries the owner's 
        has each step's seconds (deploy/setup_refresh_server.py --status).
      - Gone with it: the one-time repairs of 12-16 (once) and 12-24 (ours_once), done on the server since.
      tests/test_refresh_kept.py: going on from what is kept or from nothing gives the same tables, forty refreshes long.
+     - The bid lines after it (level_store.py; 17 s an update, 6,300 of 8,444 lines worked through): any listing of an item had every one of
+       its copies' lines loaded, looked at and saved again. Now a copy's line only for its own sales, offers and orders, a copy of its
+       offers seen as another copy type, or at the moment one of its offers grows too old (buy_level.due); one with nothing to save is
+       not saved. 118 updates of the 88 busiest items' 739 lines, a rule change among them: all 116,492 points the same, 417 lines an
+       update to 237, 31 s of processor to 18 (they are the busiest: more is saved on the others).
+     tests/test_lines_kept.py: the same lines as with every one worked through, 420 updates long.

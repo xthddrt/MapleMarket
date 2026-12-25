@@ -403,6 +403,37 @@ class Copy(Item):
                 self._top = None
 
 
+def cut_ends(m):
+    """When a new item's cut runs out (-inf: not new)."""
+    return (m.i.get("first_seen_ms") or -math.inf) + P.NEW_CUT_END_H * HOUR
+
+
+def step(m, at, to):
+    """The look after the one at `at`: every STEP while something happened lately, hourly as long as the offers read can grow old
+    (m.memory) or a new item's cut runs out; then none before `to`: nothing moves the level until the next event."""
+    q = at - m.last
+    if q < Item.memory:
+        n = at + STEP
+    elif q < m.memory or at < cut_ends(m):
+        n = (at // HOUR + 1) * HOUR
+    else:
+        n = max(at + STEP, -(-to // STEP) * STEP)
+    return SHARE_FROM if at < SHARE_FROM < n else n   # (a look at OWNER_DECISIONS 302's start: a copy under 3 sales takes it then)
+
+
+def due(m, at):
+    """The first moment a look from `at` on can find another level though nothing comes in (the ones before it needn't be made: they
+    draw no point): for a copy, one of its offers grown too old to be listed now or for the credible low, or out of the hour's lows, or
+    the end of its looks; `at` itself when something came in after the last look (m.seen), while a new item's cut runs down, and for
+    any other line."""
+    seen = getattr(m, "seen", None)
+    if not isinstance(m, Copy) or seen is None or seen < m.last or at < cut_ends(m):
+        return at
+    ends = [t + w for t, *_ in m.asks.values() for w in (LIVE_H * HOUR, P.KINDS[EF.K]["offers"] * MIN)]
+    ends += [o[0] + w * MIN for o in m.lows.by.get(m.key, ()) for _, w in low_offers.WINDOWS]
+    return max(at, min([t for t in ends if t >= seen] + [m.last + m.memory]))
+
+
 def replay(m, events, until, pts=None, at=None):
     """The level of m (an Item or a Copy) over events, in time order, and on until `until`: (points [t, pay, why, on, chance,
     fair] (fair: the blend of then, for the Variants tab's fair line; owner, 2026-12-15), each holding until the next, the
@@ -410,26 +441,17 @@ def replay(m, events, until, pts=None, at=None):
     offers read can grow old (m.memory; hourly after the first hour), and while a new item's cut runs out; a point only
     where the level is another one (NEAR). pts, at: an earlier call's answer, to go on from."""
     pts = [] if pts is None else pts
-    new = (m.i.get("first_seen_ms") or -math.inf) + P.NEW_CUT_END_H * HOUR
 
     def look(to):
         nonlocal at
         while at is not None and at < to:
-            v, q = m.level(at), at - m.last
+            v, m.seen = m.level(at), at
             pay, was, f = round(v["pay"]), pts[-1] if pts else None, v.get("fair") and round(v["fair"])
             wf = was[5] if was and len(was) > 5 else None
             if (was is None or was[2] != v["why"] or (pay > 0) != (was[1] > 0) or abs(pay - was[1]) > NEAR * was[1]
                     or (f or wf) and not (f and wf and abs(f - wf) <= NEAR * wf)):
                 pts.append([at, pay, v["why"], v["on"] and round(v["on"]), v["chance"] and round(v["chance"], 3), f])
-            was_at = at
-            if q < Item.memory:
-                at += STEP
-            elif q < m.memory or at < new:
-                at = (at // HOUR + 1) * HOUR
-            else:   # (nothing moves it until the next event)
-                at = max(at + STEP, -(-to // STEP) * STEP)
-            if was_at < SHARE_FROM < at:   # (a look at OWNER_DECISIONS 302's start: a copy under 3 sales takes it then)
-                at = SHARE_FROM
+            at = step(m, at, to)
 
     for e in events:
         t, _, what = e[:3]

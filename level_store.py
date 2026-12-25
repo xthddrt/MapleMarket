@@ -10,7 +10,8 @@ again by today's rules: --again, on the owner's word only.
 buy_level.db, beside the database; nothing else reads it and nothing in it is a rule:
   lv, at, old   each line: its newest points and the replay's state at its end (lv), what it has read and when it is to be
                 looked at next (at), its older points (old). Only a thing that could ever be bought has one (worth);
-                few: the sales of the others, how many and the dearest
+                few: the sales of the others, how many and the dearest; asks: the serials of the offers a copy's line counts now, and the
+      moment before which looking at it finds nothing (buy_level.due)
   li, sa        every offer and sale packed by item, by the 100,000 listings (or sales) they came in with: in the database
                 one busy item's offers are spread over 7 GB (the Blue Sauna Robe's week took two minutes to read)
 
@@ -77,6 +78,7 @@ CREATE TABLE IF NOT EXISTS sa (item INTEGER, upto INTEGER, b BLOB);
 CREATE INDEX IF NOT EXISTS sa_item ON sa(item, upto);
 CREATE TABLE IF NOT EXISTS lv (key TEXT PRIMARY KEY, shape TEXT, state BLOB, new TEXT);
 CREATE TABLE IF NOT EXISTS at (key TEXT PRIMARY KEY, item INTEGER, li INTEGER, sa INTEGER, od INTEGER, made INTEGER, look INTEGER);
+CREATE TABLE IF NOT EXISTS asks (key TEXT PRIMARY KEY, sk TEXT, due INTEGER) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS old (key TEXT PRIMARY KEY, pts BLOB);
 CREATE TABLE IF NOT EXISTS few (key TEXT PRIMARY KEY, n INTEGER, top REAL);
 CREATE TABLE IF NOT EXISTS was (key TEXT PRIMARY KEY, pts BLOB);
@@ -406,6 +408,11 @@ class Batch:
         self.ordered = {i for (i,) in ops.execute("SELECT DISTINCT item_id FROM buy_orders WHERE id > ?", (self.od0,))} if ops else set()
         self.items = set(self.offers) | set(self.sales) | self.ordered
 
+    def copies(self, ids):
+        """(the copy keys, the serials) of what came in for these items."""
+        got = [(e, c, sk) for rows, c, sk in ((self.offers, 6, 5), (self.sales, 7, 6)) for i in ids if i in rows for e in (rows[i],)]
+        return {e["st"][r[c]][0] for e, c, _ in got for r in e["r"] if r[c] is not None}, {r[sk] for e, _, sk in got for r in e["r"] if r[sk]}
+
 
 class Items:
     """What the things are, asked once each: the items we don't buy, the game's table, the items listed to last (the
@@ -443,15 +450,21 @@ def worth(kind, n, top):
     return n >= P.KINDS[kind]["least"] and (P.KINDS[kind]["fair"] != "lower" or P.bid(kind, top, 1.0, fair=top) > 0)
 
 
+def moving(m, at):
+    """Whether a line is to be looked at again at `at` though nothing comes in: its offers grow old, a new item's cut runs out."""
+    return at is not None and (at - m.last < m.memory or at < B.cut_ends(m))
+
+
 def put(s, key, iid, m, at, pts, new, li, sa, od, until):
     """A line kept: pts its older points to add (None: none), new its newest. look: when it is to be worked on though nothing
-    came in (its offers grow old, a new item's cut runs out); None: only when something does."""
-    moves = at is not None and (at - m.last < m.memory or at < (m.i.get("first_seen_ms") or -math.inf) + P.NEW_CUT_END_H * B.HOUR)
+    came in (moving); None: only when something does."""
     if pts:
         was = s.execute("SELECT pts FROM old WHERE key = ?", (key,)).fetchone()
         s.execute("INSERT OR REPLACE INTO old VALUES (?, ?)", (key, pack((unpack(was[0]) if was else []) + pts)))
     s.execute("INSERT OR REPLACE INTO lv VALUES (?, ?, ?, ?)", (key, STATE, zlib.compress(pickle.dumps((m, at)), 1), json.dumps(new, separators=(",", ":"))))
-    s.execute("INSERT OR REPLACE INTO at VALUES (?, ?, ?, ?, ?, ?, ?)", (key, iid, li, sa, od, until, at if moves else None))
+    s.execute("INSERT OR REPLACE INTO at VALUES (?, ?, ?, ?, ?, ?, ?)", (key, iid, li, sa, od, until, at if moving(m, at) else None))
+    if hasattr(m, "asks"):
+        s.execute("INSERT OR REPLACE INTO asks VALUES (?, ?, ?)", (key, " ".join(m.asks), B.due(m, at) if moving(m, at) else None))
 
 
 def key_of(iid, ck):
@@ -480,12 +493,13 @@ def whole(db, s, ops, items, t, ck, until, floor, ps, pl, top, keep=None):
 def further(db, s, ops, items, key, t, ck, until, floor, new, rules=False):
     """A kept line from its end on to `until`, by the rules of now; rules: they are new, so it is looked at now though nothing
     came in."""
-    li, sa, od, made, shape, state, kept = s.execute("SELECT at.li, at.sa, at.od, at.made, lv.shape, lv.state, lv.new FROM at JOIN lv ON lv.key = at.key "
-                                                     "WHERE at.key = ?", (key,)).fetchone()
+    li, sa, od, made, look, shape, state, kept = s.execute("SELECT at.li, at.sa, at.od, at.made, at.look, lv.shape, lv.state, lv.new FROM at JOIN lv ON "
+                                                           "lv.key = at.key WHERE at.key = ?", (key,)).fetchone()
     if shape != STATE:
         return whole(db, s, ops, items, t, ck, until, floor, rows_of(db, s, "sa", t["name"], t["ids"], 0, new.sa),
                      rows_of(db, s, "li", t["name"], t["ids"], 0, new.li), (new.li, new.sa), (points(s, key), made))
     (m, at), kept = pickle.loads(zlib.decompress(state)), json.loads(kept)
+    at = at if look is None else look   # (the looks since the state was written changed nothing: below)
     ev, other = sales_of([(i, new.sales[i]) for i in t["ids"] if i in new.sales], ck, items.perm, sa)   # (after: one made after the batch before it ended)
     o, other2 = offers_of([(i, new.offers[i]) for i in t["ids"] if i in new.offers], t["iid"], ck, items.perm, li)
     ours, od = orders_of(ops, t["iid"], od) if t["iid"] in new.ordered else ([], max(od, new.od))
@@ -496,8 +510,16 @@ def further(db, s, ops, items, key, t, ck, until, floor, new, rules=False):
     ev += o + ours + [(u, 2, "moved", sk) for u, sk in other + other2 if sk in held]
     ev.sort(key=lambda e: (e[0], e[1]))
     if rules and at is not None:   # (from the last update on: before it the line stays as it was drawn)
-        at = min(max(at, meta(s, "until", 0)), until - 1)
+        last = meta(s, "until", 0)
+        while at < last and moving(m, at):   # (the looks put off until its due, by the rules before: they'd have found nothing)
+            at = B.step(m, at, last)
+        at = min(max(at, last), until - 1)
+    n, asks = len(kept), len(getattr(m, "asks", ()))
     kept, at = B.replay(m, ev, until, kept, at)
+    if not ev and len(kept) == n and len(getattr(m, "asks", ())) == asks and moving(m, at):
+        s.execute("UPDATE at SET made = ?, look = ? WHERE key = ?", (until, at, key))   # (looked at, nothing new, nothing moved: its state stands)
+        s.execute("UPDATE asks SET due = ? WHERE key = ?", (B.due(m, at), key))
+        return
     full = len(kept) > NEW_MOST
     put(s, key, t["iid"], m, at, kept[:-1] if full else None, kept[-1:] if full else kept, *(max(a, b) for a, b in ((li, new.li), (sa, new.sa))), od, until)
 
@@ -720,16 +742,22 @@ def advance(db, s, ops, items, rules=False, log=print):
     whose offers grow old looked at (rules: they are new, so every line); a line made for each thing that can be bought since."""
     t0, until, new = time.time(), int(time.time() * 1000), Batch(db, s, ops)
     n, made, lines, cks = 0, 0, {}, {}
+    if meta(s, "asks") != meta(s, "until"):   # (the first update with the asks table, or one after code without it)
+        s.execute("DELETE FROM asks")
+    asks = {k: (sk, due) for k, sk, due in s.execute("SELECT key, sk, due FROM asks")}
     floor = floor_of(db, s, ops, items, until, new)
 
-    def came(t, iid, ck, live):
-        """Whether something came in for this line (live: one with offers that count, which a copy seen with other stats
-        since is out of: any of the item's)."""
-        if not t["equip"] or live:
-            return any(i in new.items for i in t["ids"])
+    def came(key, t, iid, ck, live):
+        """Whether something came in for this line. live: one with offers that count: a copy among them seen again as another copy type
+        (its serial with other stats) is out of it, too; the other copies' offers of the item are nothing to it (until 2026-12-25 each
+        of them had every line of the item worked through: 6,300 of 8,400 an update for what came in of ~1,000 copies)."""
+        if not any(i in new.items for i in t["ids"]):
+            return False
+        if not t["equip"]:
+            return True
         if iid not in cks:
-            cks[iid] = {st[0] for x in (new.offers, new.sales) if iid in x for st in x[iid]["st"]}
-        return ck in cks[iid] or iid in new.ordered
+            cks[iid] = new.copies(t["ids"])
+        return ck in cks[iid][0] or iid in new.ordered or live and (key not in asks or not cks[iid][1].isdisjoint(asks[key][0].split()))
 
     for key, iid, look in s.execute("SELECT key, item, look FROM at").fetchall():
         t, ck = items.get(iid), key.partition("|")[2] or None
@@ -741,7 +769,7 @@ def advance(db, s, ops, items, rules=False, log=print):
             if pts and pts[-1][2] != "never":
                 s.execute("UPDATE lv SET new = ? WHERE key = ?", (json.dumps(pts + [[until, 0, "never", None, None]], separators=(",", ":")), key))
             continue
-        if rules or look is not None and look <= until or came(t, iid, ck, look is not None):
+        if rules or look is not None and max(look, asks[key][1] or 0 if key in asks else 0) <= until or came(key, t, iid, ck, look is not None):
             try:
                 further(db, s, ops, items, key, t, ck, until, floor if t["piece"] else None, new, rules)
                 n += 1
@@ -765,7 +793,7 @@ def advance(db, s, ops, items, rules=False, log=print):
         if iid in items.buy and iid not in lines and str(iid) not in few and not items.get(iid)["equip"]:
             made += make_item(db, s, ops, items, iid, until, floor)
     s.execute("UPDATE at SET li = MAX(li, ?), sa = MAX(sa, ?), od = MAX(od, ?)", (new.li, new.sa, new.od))   # (those nothing came in for have read it too)
-    for k, v in (("b_li", new.li), ("b_sa", new.sa), ("b_od", new.od), ("b_ref", sale_ref(db, new.sa)), ("until", until)):
+    for k, v in (("b_li", new.li), ("b_sa", new.sa), ("b_od", new.od), ("b_ref", sale_ref(db, new.sa)), ("until", until), ("asks", until)):
         set_meta(s, k, v)
     log(f"{n:,} of {sum(map(len, lines.values())):,} lines gone on with, {made} new: {new.li - new.li0:,} listings, {new.sa - new.sa0:,} sales in {time.time() - t0:.1f} s")
 
@@ -863,7 +891,7 @@ def fairs(db, s, items, folder, rest, log=print):
 def update(db, s, st, ops, rows, rest=0.0, log=print, again=False, folder=None):
     """After each refresh. The first time (or again: the owner's word): the store filled and every line worked out."""
     if again:
-        s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until', 'thin');")
+        s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM asks; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until', 'thin');")
     anew(s, log)
     items, rules, was = Items(db, st, rows), rules_now(), meta(s, "rules", [])
     renumbered(db, s, log)
