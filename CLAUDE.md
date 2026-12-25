@@ -40,6 +40,16 @@ data science libraries".
   `.venv`): `.venv/bin/pip freeze > /tmp/held.txt && .venv/bin/pip install -c /tmp/held.txt pandas==3.1.2 scipy==1.18.1
   matplotlib==3.11.2 statsmodels==0.15.0 scikit-learn==1.10.0`.
 
+## Backtests: rolling cross-validation is the default
+
+Owner, 2026-12-25: "split data into 10 sections score on earlier one and test on second and fit on earlier two then test on third
+etc until you fit on earlier 9 and test on last tenth and add that for what default backtest time series logic is".
+
+- Any backtest that picks a setting is scored this way: `research/bt/rolling_cv.py` (10 sections by time with as many sales each;
+  the setting picked on all sections before, scored on the next; the nine tests together). Give that number first, beside no
+  change and what is live on the same nine tests; the best setting on all history is only a side note.
+- The fair's metric: the mesos-weighted miss of the next sale, every sale, every item we trade, all the history there is.
+
 ## The buy level line goes with the buy rules
 
 Owner, 2026-12-15: "anytime this buy order logic updates we have to update our refresh with it too (no backfill unless i

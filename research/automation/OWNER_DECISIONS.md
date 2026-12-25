@@ -3685,3 +3685,12 @@ this file behind the live code); each cites the commit that carries the owner's 
        started at their blend. The green and blue lines go on from there (no backfill).
      Where: the server's refresh and pages at the deploy, equipment's list price in each trader at its next start (until then at
      its old blend; the bids are the same either way). tests/test_cheap_sales.py.
+329. **Backtests are scored by rolling cross-validation (2026-12-25, HOME-2-NA).** Owner: "split data into 10 sections score on
+     earlier one and test on second and fit on earlier two then test on third etc until you fit on earlier 9 and test on last
+     tenth and add that for what default backtest time series logic is". research/bt/rolling_cv.py, the rule in CLAUDE.md.
+     - First used on outlier cutoffs in the fair, 304 settings, 938,807 sales from 2026-11-09 23:00 to 12-25 02:32 (miss of the
+       next sale by mesos paid, the nine tests together): no filter 9.671%, live (328, 80% x chance) 9.613; low sales out by a
+       share x chance 9.607 (picks 60% six times of nine; 60% fixed 9.600), by a fixed width 9.660 (a fifth of the fair); high
+       sales or offers out 9.688, worse than none; low and high together 9.621. By mesos at the usual price: 10.753, 10.780,
+       10.735, 10.759, 10.730, 10.718. A two-sided band: worse at every width. Nothing changed in the fair.
+     tests/test_rolling_cv.py.
