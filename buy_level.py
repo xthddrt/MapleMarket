@@ -137,7 +137,7 @@ class Group:
     def __init__(self):
         self.s, self.ns, self.nt = [], 0.0, None     # [log price, price, seller, serial, t, slot]
         self.q, self.nq, self.nqt = [], 0.0, None    # [t, listing id, log price]
-        self._s = self._q = self._sl = self._ql = None
+        self._s = self._q = None   # (sales(), quotes() of now)
         self.n = self.v = 0   # (v: another number after every change)
 
     def __setstate__(self, d):
@@ -150,8 +150,7 @@ class Group:
             self.ns = max(0.0, self.ns - sum(left(r[4], self.nt) for r in self.s if (r[2] or "").lower() in OURS))
             self.nq = max(0.0, self.nq - sum(left(r[0], self.nqt) for r in self.q if len(r) > 3))
             self.q = [r[:3] for r in self.q]
-            self._s = self._q = None
-        self._sl = self._ql = None
+        self._s = self._q = None   # (worked out again by the rules of now)
 
     def sale(self, t, price, seller, serial, slot=None):
         """slot: the shop's slot it sold from: a later read's sale of it replaces the kept one (sales_fair.add_sale)."""
@@ -169,7 +168,7 @@ class Group:
         self.n += 1
         self.v += 1
         self.ns, self.nt = F.add_n(self.ns, self.nt, t)
-        self._s = self._sl = None
+        self._s = None
 
     def quote(self, t, rid, lp):
         self.v += 1
@@ -179,7 +178,7 @@ class Group:
         self.q.insert(i, [t, rid, lp])
         del self.q[:-F.keep(F.QUOTES)]
         self.nq, self.nqt = F.add_n(self.nq, self.nqt, t)
-        self._q = self._ql = None
+        self._q = None
 
     def drop(self, rid):
         """A quote out again: an offer we took is no seller's price any more (sales_fair.Quotes.drop)."""
@@ -188,30 +187,26 @@ class Group:
                 del self.q[i]
                 self.v += 1
                 self.nq = max(0.0, self.nq - 0.5 ** (max(0.0, self.nqt - t) / F.HALF_MS)) if self.q else 0.0
-                self.nqt, self._q, self._ql = self.nqt if self.q else None, None, None
+                self.nqt, self._q = self.nqt if self.q else None, None
                 return
 
-    def S(self):
+    def sales(self):
+        """(median log, share of the N left to it) of the sales after the cut (fair_formula.CUT); (None, 1): none."""
         if self._s is None and self.s:
-            self._s = F.wmedian([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES))
-        return self._s
+            self._s = F.cut_sales([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES))[:2]
+        return self._s or (None, 1.0)
+
+    def quotes(self):
+        """The same of its offers."""
+        if self._q is None and self.q:
+            self._q = F.cut_quotes([r[2] for r in self.q], self.nq)[:2]
+        return self._q or (None, 1.0)
+
+    def S(self):
+        return self.sales()[0]
 
     def Q(self):
-        if self._q is None and self.q:
-            self._q = F.wmedian([r[2] for r in self.q], F.half_n(self.nq, F.QUOTES))
-        return self._q
-
-    def SL(self):
-        """(median, share of the N) of the sales THE fair goes by: without those under the median / 1.5 (fair_formula.CUT)."""
-        if self._sl is None and self.s:
-            self._sl = F.cut_sales([r[0] for r in self.s], self.half or F.half_n(self.ns, F.SALES))[:2]
-        return self._sl or (None, 1.0)
-
-    def QL(self):
-        """The same of its offers: without those over their median x 1.5."""
-        if self._ql is None and self.q:
-            self._ql = F.cut_quotes([r[2] for r in self.q], self.nq)[:2]
-        return self._ql or (None, 1.0)
+        return self.quotes()[0]
 
 
 class Lows(low_offers.Store):
@@ -251,16 +246,16 @@ class Item:
     def row(self, t):
         """The formula's feed row of the item as of t (sales_fair.run's numbers, research/lean/feed.build's row)."""
         g, k = self.g, self.i["fair_kind"]
-        s, q = g.S(), g.Q()
+        (s, ks), (q, kq) = g.sales(), g.quotes()   # (after the cut: fair_formula.CUT)
         if s is None:
             return None
-        ns, nq = F.n_at(g.ns, g.nt, t), F.n_at(g.nq, g.nqt, t)
-        f, (ls, ks), (lq, kq) = 10 ** P.fair(k, s, ns, q, nq), g.SL(), g.QL()   # (the blend on what the cut leaves)
-        blend = max(f, 10 ** P.blend(k, ls, ns * ks, lq, nq * kq))
+        ns, nq = F.n_at(g.ns, g.nt, t) * ks, F.n_at(g.nq, g.nqt, t) * kq
+        f = 10 ** P.fair(k, s, ns, q, nq)
+        blend = max(f, 10 ** P.blend(k, s, ns, q, nq))
         least = self.floor(t) if self.floor else None
         f = max(f, least or 0.0)
         return {"item_id": self.i["item_id"], "group": self.i["group"], "fair": f, "blend": blend, "n_sales": g.n,
-                "chance": P.chance(g.ns, g.nq, f), "first_seen_ms": self.i.get("first_seen_ms")}
+                "chance": P.chance(g.ns * ks, g.nq * kq, f), "first_seen_ms": self.i.get("first_seen_ms")}
 
     def level(self, t, seller_id=None, seller=None):
         r = self.row(t)
@@ -312,7 +307,7 @@ class Copy(Item):
 
     def __setstate__(self, d):   # (a line saved before its one-off, level_store's: the one-off of now from here on)
         self.__dict__.update(d)
-        self.g.half, self.g._s, self.g._sl = F.SALES_HALF_FIXED.get(self.key), None, None
+        self.g.half, self.g._s = F.SALES_HALF_FIXED.get(self.key), None
 
     def sale(self, t, price, seller, serial, slot=None):
         super().sale(t, price, seller, serial, slot)
@@ -351,7 +346,7 @@ class Copy(Item):
         rows = [[round(p), who, sk, at] for _, p, who, sk, at, *_ in g.s]
         e = {"s": rows[-20:], "s0": rows[:-20], "ns": g.ns, "nt": g.nt, **F.half_fixed(self.key)}
         if g.q:
-            e.update(q=10 ** g.Q(), nq=g.nq, nqt=g.nqt, qf=10 ** g.QL()[0], kf=g.QL()[1])
+            e.update(q=10 ** g.Q(), nq=g.nq * g.quotes()[1], nqt=g.nqt)
         e["a"] = sorted(a)
         if c:
             p = EF.price(e, None, None, t, min_n=1)

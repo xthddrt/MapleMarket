@@ -6,7 +6,7 @@ The rule since 2026-12-07, one for every group (an item; an equipment copy's gro
 is fair_formula.py's (owner: "lets keep this one formula. lets implement this across all aspects of the code"):
   fair = S^w x (Q / premium)^(1 - w), w = Ns / (Ns + 0.05 Nq): S the group's sales median and Q its quote
          median (weighted medians of the side's last 60 sales / 300 quotes, half every N / 8 points, 2-10 for sales and
-         3-50 for quotes), Ns and Nq the side's points, each halving every day (every kind the blend, the settings
+         3-25 for quotes), Ns and Nq the side's points, each halving every day (every kind the blend, the settings
          since 2026-12-14: fair_formula.py); a quote: an unsold listing of the first read
          of a shop (one opening: the game's seller and shop ids), our own stores' as anyone's since 2026-12-15
          (OWNER_DECISIONS 251), whatever its price (no ask cap since 2026-12-16: OWNER_DECISIONS 265); left out: an
@@ -23,7 +23,7 @@ buyer's table's "bl", over "bl0" the blend it was smoothed from: equip_feed.pric
 toward the blend of now by fair_formula.smooth's share of this run's sales and quotes; nothing new: it stays; never under
 the lower of the two medians. A group's first run since then starts at its blend (no backfill). Since 2026-12-25 the fair's
 sales side leaves out the sales under the median / 1.5 and its offer side the offers over the median x 1.5, worked out anew each
-time (fair_formula.CUT; OWNER_DECISIONS 330: list_side, quote_side), not "S", "N" and the offers' own, which we buy by. A run from the first
+time (fair_formula.CUT; OWNER_DECISIONS 330, 331: sales_side, quote_side), for everything: what we buy by too. A run from the first
 sale draws the Fair tab's line sale by sale, unsmoothed, as before, and the smoothing starts at its end.
 No links between shop reads, no equipment model. A shop read again (sales.py per read: its new
 sale replaces the earlier one of the same slot) replaces that slot's kept sale here too.
@@ -102,17 +102,17 @@ FAIR_MODEL = ("every kind (owner 2026-12-14): fair = S^w x (Q / premium)^(1 - w)
               "when only one; what we buy on: the lower of S and Q / premium, then the credible low "
               "and the other sellers' offers (pricing.py: 15% band, none for NX); S the "
               "sales median, Q the quote median (first-scan asks; weighted medians of the newest 60 sales / 300 quotes, half every "
-              "N / 8 points, 2-10 sales, 3-50 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
+              "N / 8 points, 2-10 sales, 3-25 quotes), Ns and Nq the sales and quotes counted with a 1-day half-life; premium "
               "1.06 stackables, 1.04 scrolls, 1.10 NX, 1.09 equipment (owner 2026-12-15); the blend shown smoothed (owner "
               "2026-12-18): each refresh moves it n / (n + n before + 1) of the way to the formula's, n the sales and quotes / 20 "
-              "read since the refresh before, never under the lower of the two; the fair's two medians leave out the sales under the sales median / 1.5 "
-              "and the offers over the quote median x 1.5, its quote median 3-25 quotes, what we buy on keeps them all (owner 2026-12-25); "
+              "read since the refresh before, never under the lower of the two; both medians, for everything, without the sales under the sales median / 1.5 "
+              "and the offers over the quote median x 1.5 (owner 2026-12-25); "
               "sigma half the 16th-84th percentile gap of the last 50 "
               "misses; kept up from the new sales and scans only")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS grp (key TEXT PRIMARY KEY, g TEXT);
-CREATE TABLE IF NOT EXISTS quote (key TEXT PRIMARY KEY, pts TEXT, q REAL, n REAL, nt INTEGER, ql REAL, kl REAL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS quote (key TEXT PRIMARY KEY, pts TEXT, q REAL, n REAL, nt INTEGER, k REAL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS shop (k TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ask (item INTEGER, serial TEXT, seller TEXT, ck TEXT, t INTEGER, price REAL,
                                 PRIMARY KEY (item, serial)) WITHOUT ROWID;
@@ -199,57 +199,59 @@ def new_group(first):
     # N, Nt: the sales N as of its newest sale, and that sale's time; f: the fair after its newest sale (log); fl: the
     # fair of the Fair tab line's last point; f0: the fair after the newest sale no longer kept (the table's 24 h change);
     # sf, sn: the smoothed fair the last run wrote (log) and the sales and quotes it read (smooth)
-    # SL, kL, cL: the fair's own sales median, its share of the N and the sales left out, there only while some are (relist)
+    # (S without the sales under it / 1.5; k: the share of the N left to it, c: how many are out: median)
     return {"s": [], "m": [], "n": 0, "first": first, "S": None, "N": 0.0, "Nt": None, "f": None, "f0": None}
 
 
 def fair_at(g, q, prem, now, kind=None):
     """The group's fair (log) as of now: the blend (fair_formula.fair, THE fair of every kind since 2026-12-14; OWNER_DECISIONS
-    215) on the sales and offers left after the cut (list_side, quote_side), q its quote side (Quotes.num's list, None: no quotes), prem its kind's premium
+    215) on its sales and offers after the cut (sales_side, quote_side), q its quote side (Quotes.num's list, None: no quotes), prem its kind's premium
     (pricing.KINDS). kind: unused (what we buy on, the lower of the two medians, is
     worked out from the table's medians: research/lean/feed.step1, equip_feed.price; pricing.fair)."""
-    s, n, nt = list_side(g)
+    s, n, nt = sales_side(g)
     qm, qn, qt = quote_side(q)
     return F.fair(s, F.n_at(n, nt, now), qm, F.n_at(qn, qt, now), prem)
 
 
-def list_side(g):
-    """(median, N, N's time) of the sales THE fair goes by: without those under the median / 1.5 ("SL", their share of the N "kL":
-    fair_formula.CUT), else all."""
-    return (g["SL"], g["N"] * g["kL"], g["Nt"]) if g.get("SL") is not None else (g["S"], g["N"], g["Nt"])
+def sales_side(g):
+    """(median, N, N's time) of the group's sales without those under the median / 1.5 (fair_formula.CUT): what everything goes by."""
+    return g["S"], g["N"] * g.get("k", 1.0), g["Nt"]
 
 
 def quote_side(num):
-    """The same of a group's offers (Quotes.num's list; None: none): without those over their median x 1.5."""
-    return (num[3], num[1] * num[4], num[2]) if num else (None, 0.0, None)
+    """The same of a group's offers (Quotes.num's list; None: none), without those over their median x 1.5."""
+    return (num[0], num[1] * num[3], num[2]) if num else (None, 0.0, None)
 
 
-def relist(g, half=None):
-    """The fair's own sales side worked out again from the kept sales ("SL", "kL", "cL" how many are out); gone when none is out."""
-    m, kept, out = F.cut_sales([r[1] for r in g["s"][-KEEP_MIN:]], half or F.half_n(g["N"], F.SALES))
-    for k, v in (("SL", m), ("kL", kept), ("cL", out)):
-        if out:
-            g[k] = v
-        else:
-            g.pop(k, None)
+def median(g, half=None):
+    """The group's sales median worked out again from the kept sales: "S", the share of the N left to it "k", the sales out "c"."""
+    g["S"], g["k"], g["c"] = F.cut_sales([r[1] for r in g["s"][-KEEP_MIN:]], half or F.half_n(g["N"], F.SALES))
 
 
-def refit(groups, quotes, log):
-    """One time (meta "cut"): every group's fair by the cut (owner, 2026-12-25: "implement that and refit everything with it";
-    OWNER_DECISIONS 330): the marks of the rule before (328: a sale's 8th field, "NL", "NLt") gone, both sides cut, and the fair
-    started again at its blend, not smoothed there from the old one. Returns the groups changed: all of them."""
+SETTLE = 100   # the quarter hours with something new that refit goes back to settle a fair
+
+
+def refit(groups, quotes, prem_of, log):
+    """One time (meta "cut"): every group's medians by the cut, and its fair where the rule's own history leaves it (fair_formula.line), not where
+    the restart of 2026-12-25 03:50 CST put it (owner: "Redraw all fair lines with this new formulation"; OWNER_DECISIONS 331).
+    prem_of(key): its premium. Returns the groups changed: all of them."""
     n = quotes.refit()
     for k, g in groups.items():
         for r in g["s"]:
             del r[7:]
-        for x in ("SL", "NL", "NLt", "sf"):
+        for x in ("SL", "kL", "cL", "NL", "NLt"):
             g.pop(x, None)
-        if g["s"]:
-            relist(g, F.SALES_HALF_FIXED.get(k))
-            if "|" in k:   # (a copy's "f" is its sales median)
-                g["f"] = fair_at(g, None, 1.0, g["Nt"])
-    log(f"sales fair: every fair by the cut: {sum('SL' in g for g in groups.values()):,} of {len(groups):,} groups with a low sale out, "
-        f"the offers of {n:,} worked out again")
+        if not g["s"]:
+            continue
+        half = F.SALES_HALF_FIXED.get(k)
+        median(g, half)
+        if "|" in k:   # (a copy's "f" is its sales median)
+            g["f"] = fair_at(g, None, 1.0, g["Nt"])
+        r = quotes.st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone()
+        for _, g["sf"] in F.line([(x[0], x[1]) for x in g["s"]], [(x[0], x[2]) for x in json.loads(r[0])] if r else [], prem_of(k), half, SETTLE):
+            pass
+    log(f"sales fair: every median by the cut, every fair settled again: {sum(bool(g.get('c')) for g in groups.values()):,} of {len(groups):,} groups "
+        f"with a low sale out, the offers of {n:,}")
     return set(groups)
 
 
@@ -284,8 +286,7 @@ def add_sale(g, t, lp, qty, seller, serial, slot, keep_all=True, q=None, prem=1.
     k, n24, cut = len(s), 0, s[-1][0] - DAY
     while n24 < k and s[k - 1 - n24][0] > cut:
         n24 += 1
-    g["S"] = F.wmedian([r[1] for r in s[-KEEP_MIN:]], half or F.half_n(g["N"], F.SALES))
-    relist(g, half)
+    median(g, half)
     g["f"] = fair_at(g, q, prem, g["Nt"], kind)
     s[i][6] = g["f"]
     if not keep_all:   # (an equipment group: all its median can ask for; the buyer's table takes its part of them)
@@ -323,8 +324,7 @@ def once(db, fair_out, groups, one, side, log):
         g["N"] = max(0.0, g["N"] - sum(0.5 ** (max(0.0, g["Nt"] - r[0]) / F.HALF_MS) for r in out))
         g["N"] *= 2 ** ((g["Nt"] - g["s"][-1][0]) / F.HALF_MS)   # (as of its newest sale left)
         g["Nt"] = g["s"][-1][0]
-        g["S"] = F.wmedian([r[1] for r in g["s"][-KEEP_MIN:]], F.SALES_HALF_FIXED.get(k) or F.half_n(g["N"], F.SALES))
-        relist(g, F.SALES_HALF_FIXED.get(k))
+        median(g, F.SALES_HALF_FIXED.get(k))
         g["f"] = fair_at(g, *side(k)[:2], g["Nt"], side(k)[2])
         changed.add(k)
         n += len(out) if "|" not in k else 0
@@ -351,23 +351,23 @@ def once(db, fair_out, groups, one, side, log):
 
 
 class Quotes:
-    """Every group's quote side, in the state's quote table: num[key] = [median (log), N, N's time, the fair's own median (without
-    the offers over it x 1.5: fair_formula.cut_quotes), the share of the N left to it] for all of them, a group's points ([t, the listing's id, log price], oldest first) only while it gets new ones."""
+    """Every group's quote side, in the state's quote table: num[key] = [median (log; without the offers
+    over it x 1.5: fair_formula.cut_quotes), N, N's time, the share of the N left to it] for all of them, a group's points ([t, the listing's id, log price], oldest first) only while it gets new ones."""
 
     def __init__(self, st):
         self.st = st
-        self.num = {k: r for k, *r in st.execute("SELECT key, q, n, nt, ql, kl FROM quote")}
+        self.num = {k: r for k, *r in st.execute("SELECT key, q, n, nt, k FROM quote")}
         self.pts = {}
 
     def refit(self):
-        """Every group's own median for the fair worked out again from its kept points. Returns how many groups."""
+        """Every group's median worked out again from its kept points. Returns how many groups."""
         self.flush()
         got = []
         for k, pts in self.st.execute("SELECT key, pts FROM quote"):
             num = self.num[k]
-            num[3], num[4], _ = F.cut_quotes([x[2] for x in json.loads(pts)], num[1])
-            got.append((num[3], num[4], k))
-        self.st.executemany("UPDATE quote SET ql = ?, kl = ? WHERE key = ?", got)
+            num[0], num[3], _ = F.cut_quotes([x[2] for x in json.loads(pts)], num[1])
+            got.append((num[0], num[3], k))
+        self.st.executemany("UPDATE quote SET q = ?, k = ? WHERE key = ?", got)
         return len(got)
 
     def add(self, key, t, rid, lp):
@@ -380,16 +380,14 @@ class Quotes:
         self.pts[key] = p
         bisect.insort(p, (t, rid, lp))
         del p[:-KEEP_Q]   # (the oldest: never among the newest KEEP_Q again, whatever comes later)
-        num = self.num.get(key) or self.num.setdefault(key, [None, 0.0, None, None, 1.0])
+        num = self.num.get(key) or self.num.setdefault(key, [None, 0.0, None, 1.0])
         num[1], num[2] = F.add_n(num[1], num[2], t)
         num[0] = None     # (its median: worked out when asked for)
 
     def get(self, key):
         num = self.num.get(key)
         if num is not None and num[0] is None:
-            lps = [x[2] for x in self.pts[key]]
-            num[0] = F.wmedian(lps, F.half_n(num[1], F.QUOTES))
-            num[3], num[4], _ = F.cut_quotes(lps, num[1])
+            num[0], num[3], _ = F.cut_quotes([x[2] for x in self.pts[key]], num[1])
         return num
 
     def drop(self, key, rid, until):
@@ -419,7 +417,7 @@ class Quotes:
         """The groups with new points written to the state (inside the run's transaction) and out of memory: all of
         them, or the n used longest ago."""
         keys = list(self.pts)[:n]
-        self.st.executemany("INSERT OR REPLACE INTO quote VALUES (?, ?, ?, ?, ?, ?, ?)",
+        self.st.executemany("INSERT OR REPLACE INTO quote VALUES (?, ?, ?, ?, ?, ?)",
                             [(k, json.dumps(self.pts[k], separators=(",", ":")), *self.get(k)) for k in keys])
         for k in keys:
             del self.pts[k]
@@ -474,8 +472,7 @@ def ours_once(groups, quotes, fresh, now, log):
         if not t:
             continue
         g["N"] = max(0.0, g["N"] - sum(left(x, g["Nt"]) for x in t))
-        g["S"] = F.wmedian([r[1] for r in g["s"][-KEEP_MIN:]], F.SALES_HALF_FIXED.get(k) or F.half_n(g["N"], F.SALES))
-        relist(g, F.SALES_HALF_FIXED.get(k))
+        median(g, F.SALES_HALF_FIXED.get(k))
         if "|" in k:   # (a copy's "f" is its sales median)
             g["f"] = fair_at(g, None, 1.0, g["Nt"])
         fresh[k] += sum(left(x, now) for x in t)
@@ -524,15 +521,19 @@ def open_state(folder):
     os.makedirs(folder, exist_ok=True)
     st = sqlite3.connect(os.path.join(folder, "sales_fair.db"), isolation_level=None)
     st.executescript("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;" + SCHEMA)
-    if "ql" not in {r[1] for r in st.execute("PRAGMA table_info(quote)")}:   # (a state from before the cut: run's refit fills them)
-        st.executescript("ALTER TABLE quote ADD COLUMN ql REAL; ALTER TABLE quote ADD COLUMN kl REAL;")
+    cols = {r[1] for r in st.execute("PRAGMA table_info(quote)")}   # (a state from before the cut, or of its first hours: run's refit fills k)
+    if "k" not in cols:
+        st.execute("ALTER TABLE quote ADD COLUMN k REAL")
+    for c in {"ql", "kl"} & cols:
+        st.execute(f"ALTER TABLE quote DROP COLUMN {c}")
     return st
 
 
 def quote_fields(num):
-    """A group's quote side as the buyer's table has it (equip_feed.price): its median, N and N's time, and the fair's own median and
-    share of the N ("qf", "kf": quote_side); {}: no quotes."""
-    return {"q": round(10 ** num[0]), "nq": round(num[1], 4), "nqt": num[2], "qf": round(10 ** num[3]), "kf": round(num[4], 4)} if num else {}
+    """A group's quote side as the buyer's table has it (equip_feed.price): its median, N and N's time after the
+    cut (quote_side); {}: no quotes."""
+    q, n, t = quote_side(num)
+    return {"q": round(10 ** q), "nq": round(n, 4), "nqt": t} if num else {}
 
 
 def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
@@ -607,10 +608,10 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     if meta(st, "ours"):   # (kept while each of ours counted twice: OWNER_DECISIONS 318)
         changed |= ours_once(groups, quotes, fresh, _newest_scan(db, max_scan) or 0, log)
         st.execute("DELETE FROM meta WHERE k = 'ours'")
-    if meta(st, "cut") != F.CUT:
+    if meta(st, "cut") != [F.CUT, 2]:   # (1.5 alone: 330's, the fair's two medians only)
         if not first:
-            changed |= refit(groups, quotes, log)
-        set_meta(st, "cut", F.CUT)
+            changed |= refit(groups, quotes, lambda k: P.KINDS["Equipment"]["premium"] if "|" in k else premium(int(k)), log)
+        set_meta(st, "cut", [F.CUT, 2])
         st.execute("DELETE FROM meta WHERE k = 'cheap'")   # (328's, taken back by 330)
     gen = int(time.time() * 1000)
 
@@ -735,7 +736,7 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
     for k, f in fairs.items():
         g = groups[k]
         s, sg, q = g["s"], sigma(g), quotes.get(k)
-        ns, nqn = F.n_at(g["N"], g["Nt"], now), F.n_at(q[1], q[2], now) if q else 0.0
+        ns, nqn = F.n_at(*sales_side(g)[1:], now), F.n_at(*quote_side(q)[1:], now)
         day = [r for r in s if r[0] > snap - DAY]
         f24 = next((r[6] for r in reversed(s) if r[0] <= snap - DAY), g["f0"])
         name, cat, cash = gi.get(int(k), (None, None, None))
@@ -750,16 +751,14 @@ def run(db, st, out, log=print, whole=False, upto=None, upto_scan=None):
                      "listed_now": None, "listed_days": None, "first_seen": g["first"], "timed": 0,
                      # the formula's four numbers, and the sales median's share of the fair
                      "s_med": rnd(10 ** g["S"], 6), "s_n": rnd(ns, 3), "q_med": rnd(10 ** q[0], 6) if q else None,
-                     "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(F.n_at(*list_side(g)[1:], now), F.n_at(*quote_side(q)[1:], now)) if q else 1.0, 3),
-                     # the two medians the fair goes by where they are others: without the sales under the median / 1.5 (l_out: how
-                     # many) and the offers over it x 1.5 (fair_formula.CUT, OWNER_DECISIONS 330)
-                     **({"l_med": rnd(10 ** g["SL"], 6), "l_out": g["cL"]} if g.get("SL") is not None and abs(g["SL"] - g["S"]) > 1e-9 else {}),
-                     **({"lq_med": rnd(10 ** q[3], 6)} if q and abs(q[3] - q[0]) > 1e-9 else {}),
+                     "q_n": rnd(nqn, 3), "s_w": rnd(F.weight(ns, nqn) if q else 1.0, 3),
+                     # (how many of the kept sales are out of the median, under it / 1.5: fair_formula.CUT)
+                     **({"s_out": g["c"]} if g.get("c") else {}),
                      # the chance's N (pricing.chance, every kind: OWNER_DECISIONS 224): the sales N as of the newest
                      # sale plus the quotes N as of the newest quote at a twentieth of a sale, not faded to now (as an
                      # equipment copy's: flat between sales, so the bid doesn't slide down hour by hour). The chance
                      # itself is the feed's, on the fair it buys by (research/lean/feed.build; OWNER_DECISIONS 226)
-                     "chance_n": rnd(g["N"] + F.Q_SAY * (q[1] if q else 0.0), 4),
+                     "chance_n": rnd(sales_side(g)[1] + F.Q_SAY * quote_side(q)[1], 4),
                      "group": rec.get("group", "Unknown"), "tags": rec.get("tags", [])})
     by_key = {r["key"]: r for r in rows}
     rows += [{**by_key[str(top)], "key": str(i), "group": (recs.get(i) or {}).get("group", "Unknown"),
@@ -949,7 +948,7 @@ def tabs(db, st, out, log=print):
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}
     gen = int(time.time() * 1000)
     snap = jd_ms((db.execute("SELECT julianday(seen_at) FROM sales WHERE id = ?", (anchor(db, st, "last_sale"),)).fetchone() or (None,))[0])
-    qf = {k: quote_fields(num) for k, *num in st.execute("SELECT key, q, n, nt, ql, kl FROM quote WHERE key LIKE '%|%'")}
+    qf = {k: quote_fields(num) for k, *num in st.execute("SELECT key, q, n, nt, k FROM quote WHERE key LIKE '%|%'")}
     n = equip_tab(db, groups, gi, set(meta(st, "perm", [])), asks_of(st), out, snap or gen, gen, qf)
     log(f"equipment tab: {n:,} rows in {time.time() - t0:.1f} s")
     return n

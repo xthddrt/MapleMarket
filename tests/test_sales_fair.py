@@ -339,8 +339,8 @@ for i, (price, shop) in enumerate(((150, 1), (299, 2), (301, 3), (5_000, 4))):
     listing(dbk, 10 + i, 4000000, price, f"k{i}", None, None, shop=shop)
 rk = SF.run(dbk, SF.open_state(os.path.join(TMP, "cap")), os.path.join(TMP, "ocap"), log=lambda m: None)
 rowk = next(r for r in json.load(open(os.path.join(TMP, "ocap", "fair_web", "items.json")))["items"] if r["key"] == "4000000")
-checks.append(("no ask cap: 301 and 5,000 count beside sales at 100, as 150, 299 and 999 do",
-               (rk["quotes"], round(rowk["q_n"]), rowk["q_med"]), (5, 5, 301)))
+checks.append(("no ask cap by the sales: 301 counts beside sales at 100, as 150 and 299 do; 999 and 5,000 are over the offers' own median x 1.5 "
+               "(OWNER_DECISIONS 330)", (rk["quotes"], rowk["q_n"] < 4, rowk["q_med"]), (5, True, 299)))
 # ...an NX item the same numbers: still the blend, S^w x (Q / 1.10)^(1 - w) (owner, 2026-12-10: "for all items except NX")
 dbx = make_db(os.path.join(TMP, "x.db"))
 dbx.execute("INSERT INTO game_items (item_id, name, category, is_cash, max_stack) VALUES (5000000, 'Kitty', 'Cash', 1, '1')")

@@ -3715,3 +3715,23 @@ this file behind the live code); each cites the commit that carries the owner's 
        blue lines go on from there (no backfill).
      Where: the server's refresh and pages at the deploy; equipment's list price in each trader at its next start.
      tests/test_fair_cut.py.
+331. **One pair of medians for everything, and every line drawn again by it, the old ones kept dashed (2026-12-25, HOME-2-NA).**
+     Owner, of 330 (the cut in the fair alone, the bids on every point): "Intuitively if we are saying this is a good fit, I feel
+     like the fair floor which is using sales and offer median/prem should also use it"; then, told that only the offers' cut
+     in the floor did best in a replay: "Redraw all fair lines with this new formulation. Including it in the bid line as well. So
+     everywhere the same sales median and offer median outlier logic exist. And keep the old line for now so I can visually look
+     at them. Then when ready I'll tell you to turn the old line off for good".
+     - The sales median, the offer median and their N after the cut (fair_formula.CUT, cut_median) are the only ones: the fair,
+       the lower of the two we buy on, the chance it sells, the bids, the credible low's line, the pages. fair_formula.QUOTES 3 to
+       25 (330's refit) for all of them. How many identical sales a copy has still counts every sale.
+     - Replay of buying, every offer 2026-11-09 to 12-25 (bought at the bid, sold at the fair with the timed cuts, 7 days; no
+       rival, no 10% under the cheapest offer): every point 345.0M, this 345.7M, only the offers' cut 356.6M.
+     - Every line of the Fair and Variants tabs again from its first sale by today's rules, the fair smoothed from the start as
+       every refresh would have shown it (level_store.anew, fairs, make: once, in the background after the first refresh, about
+       an hour on the server). The lines as they were drawn stay in buy_level.db's table was, up to the first refresh of 330
+       (fair_formula.OLD_UNTIL_MS, 03:50 CST), dashed on the charts with a button "Old lines". WHEN THE OWNER SAYS SO: out go the
+       table was, level_store.drawn_before, fair_old, the "was" of /api/buy-level, chart.js's oldRuns and the button.
+     - 330 had started every fair again at its blend of that moment (not asked for): quiet copies jumped (26 of 45 of our own by
+       over 10%). Taken back: at the first refresh every fair is where the rule's own history leaves it (sales_fair.refit).
+     Where: the server's refresh, the orders it gives and its pages at the deploy; an equipment bid and list price in each trader
+     at its next start. tests/test_fair_cut.py, test_buy_level.py, test_sales_fair.py.

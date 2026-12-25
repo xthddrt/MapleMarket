@@ -133,8 +133,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold, each
     at its latest listing; "s0": its sales before those of "s", for the sales median alone (a group whose N asks for
     more than the last 20); "ns", "nt": its sales N and that N's time; "q", "nq", "nqt": its quote median, N and time;
-    "cl": its credible low; "qf", "kf": the offer median the blend goes by, without those over 1.5 x it, and the share of their N left
-    (the sales under the median / 1.5 are left out of it here: "l_med", "l_n"; fair_formula.CUT; what we buy by keeps them all); "bl", "bl0": its smoothed blend and the blend it was smoothed from (fair_formula.smooth);
+    "cl": its credible low (the offers over their median x 1.5 are out of "q" and "nq", the sales under theirs / 1.5 left out here: "s_out" of
+    them, fair_formula.CUT); "bl", "bl0": its smoothed blend and the blend it was smoothed from (fair_formula.smooth);
     "sh": its sales median's H when not the formula's (fair_formula.SALES_HALF_FIXED, one group)}. ours: the serial keys of copies that are no sale, offer or unsold copy to price by
     (store.equip_fair: the ones we hold). now_ms: now (a test's). min_n: BUY_MIN to buy (decide; 1 since OWNER_DECISIONS
     302, 3 before); 1 for a copy we hold (owner, 2026-12-10: "3 identical sales yes that is to price buy trigger. but you
@@ -164,16 +164,14 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
         nt = max((t[0] for _, t in used if t), default=None)
     n_new = ns if nt is None else ns * 2 ** (max(0.0, now - nt) / F.HALF_MS)
     s_half = group.get("sh") or F.half_n(n_new, F.SALES)   # ("sh": a one-off group's, fair_formula.SALES_HALF_FIXED)
-    s_med = F.wmedian((older + [math.log10(p) for p in sales])[-F.keep(F.SALES):], s_half)
-    s_used = min(len(older) + n, F.keep(F.SALES))   # (the sales the median read: the newest 60 since 2026-12-14, the
-    #                                                  server's kept; the Variants tab shows them, owner 2026-12-12)
+    # (the sales under the median / 1.5 left out, the N less their share: fair_formula.CUT; the server's "q" and "nq" are its offers'
+    #  the same way)
+    s_med, kept, out = F.cut_sales((older + [math.log10(p) for p in sales])[-F.keep(F.SALES):], s_half)
+    ns, n_new = ns * kept, n_new * kept
+    s_used = min(len(older) + n, F.keep(F.SALES)) - out   # (the sales the median read, of the newest 60; the Variants tab shows them,
+    #                                                        owner 2026-12-12)
     q, nq = group.get("q"), F.n_at(group.get("nq") or 0.0, group.get("nqt"), now)
     lq = math.log10(q) if q else None
-    # THE fair's own two sides (fair_formula.CUT, OWNER_DECISIONS 330): the sales here without those under the median / 1.5, the
-    # server's offer median without those over it x 1.5 ("qf") and the share of their N left ("kf")
-    l_med, kept, out = F.cut_sales((older + [math.log10(p) for p in sales])[-F.keep(F.SALES):], s_half)
-    nl, l_used = ns * kept, s_used - out
-    lqf, nqf = (math.log10(group["qf"]), nq * group.get("kf", 1.0)) if q and group.get("qf") else (lq, nq)
     fair_formula = round(10 ** P.fair(K, s_med, ns, lq, nq), 6)       # step 1 (round: 10 ** log10(4999) is not
     # 4999 to the last bit, and a copy offered exactly at the fair is not an offer over it)
     asks = [p for p, s, c in group["a"] if other(s, c) and math.log10(p) <= s_med + math.log10(ASK_MAX)]
@@ -190,7 +188,7 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
     # the two take turns for ever: 4 of 27,699 groups on 12-14; the lower stands).
     line0 = P.bargain(K, fair_formula, chance)
     cl = float(group["cl"]) if group.get("cl") else None
-    blend = round(max(10 ** P.blend(K, l_med, nl, lqf, nqf), fair_formula), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
+    blend = round(max(10 ** P.blend(K, s_med, ns, lq, nq), fair_formula), 6)   # (rounded as the formula's fair is: with no quotes it is that fair)
     if group.get("bl") and group.get("bl0"):   # (the server's smoothing, OWNER_DECISIONS 290; never under the lower, as before)
         blend = round(max(blend * group["bl"] / group["bl0"], fair_formula), 6)
     line = sell = None
@@ -207,9 +205,8 @@ def price(group, seller, serial, now_ms=None, ours=(), min_n=BUY_MIN):
             "stood": min(stood) if stood else None,
             "fair_formula": fair_formula, "cl": cl, "line0": line0, "line": line, "bid": P.bid(K, sell, chance, fair=fair_formula),
             "value": v, "N": ns, "chance": chance, "chance_n": n_chance, "base": P.bid_on(sell, fair_formula) * chance,
-            "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(nl, nqf) if q else 1.0,
-            "s_half": s_half, "s_used": s_used, "l_med": 10 ** l_med, "l_n": nl, "l_used": l_used,
-            "lq_med": 10 ** lqf if q else None}
+            "blend": blend, "s_med": 10 ** s_med, "s_n": ns, "q_med": q, "q_n": nq, "s_w": F.weight(ns, nq) if q else 1.0,
+            "s_half": s_half, "s_used": s_used, "s_out": out}
 
 
 def price_held(item_groups, key, seller, serial, now_ms=None, ours=()):
@@ -370,7 +367,7 @@ def self_check():
     # a cheaper identical copy listed now no longer caps our list fair (owner, 2026-12-14; the Steel Slain of 2026-11-26:
     # five sales, fair 1,299,999, an identical copy listed at 949,999): the list fair stays the fair; step 3's cut
     # (pricing.cut) takes the copy up
-    slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [299_999, "e", "05"]],
+    slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [949_999, "e", "05"]],
              "a": [[1_049_999, "SkyJ", "05"]], "w": [[1_049_999, "SkyJ", "05"]]}   # (949,999 that day: under our line now)
     p = price(slain, "Growths", "06")
     assert round(p["fair"]) == 1_299_999 and p["sell"] == p["fair"] and p["value"] == 1_299_999
@@ -382,12 +379,12 @@ def self_check():
     # the buy value by age: each sale weighs half as much every HALF_D days; N the weights summed (the seller's own sale and
     # copy left out); a table without times: each 1
     H_, D_ = 3_600_000, 86_400_000
-    g = {"s": [[100_000, "a", "01", 0], [220_000, "b", "02", 3 * D_], [180_000, "c", "03", 6 * D_], [210_000, "d", "04", 6 * D_],
+    g = {"s": [[150_000, "a", "01", 0], [220_000, "b", "02", 3 * D_], [180_000, "c", "03", 6 * D_], [210_000, "d", "04", 6 * D_],
                [50_000, "x", "05", 6 * D_]], "a": []}
     key = key_of({"WATK": 7}, 0)
     tab = {"items": {"1": {key: g}}}
     st_ = {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
-    p = price(g, "x", None, now_ms=6 * D_)   # (the 100,000 six days old, the 220,000 three: half the weight reached at 210,000)
+    p = price(g, "x", None, now_ms=6 * D_)   # (the 150,000 six days old, the 220,000 three: half the weight reached at 210,000)
     n6 = 0.5 ** (6 / HALF_D) + 0.5 ** (3 / HALF_D) + 2
     assert p["value"] == 210_000 and abs(p["N"] - n6) < 1e-12 and abs(p["chance"] - ch(n6, p["fair_formula"])) < 1e-12
     assert abs(p["base"] - p["fair"] * ch(n6, p["fair_formula"])) < 1e-6 and round(p["sell"]) == 210_000
@@ -451,11 +448,11 @@ def self_check():
         assert abs(q["s_n"] - 10) < 1e-9 and q["n"] == 3 and round(q["s_med"]) == 100_000
     assert price(four, "y", None, now_ms=0)["n"] == 4
     # a busy group (N 200: H 10): the table's rows before its last 20 ("s0") count for the sales median,
-    # so 9 bargains among the last 20 don't halve it (Work Gloves, order 1834, 2026-12-07: 505k by 20 rows, 836k by 120);
+    # so 9 lower ones among the last 20 don't take it down (Work Gloves, order 1834, 2026-12-07: 505k by 20 rows, 836k by 120);
     # the chance on the group's N, not the 20 rows'
-    busy = {"s": [[800_000, "a", f"{i:02d}", 0] for i in range(11)] + [[250_000, "b", f"{i:02d}", 0] for i in range(11, 20)],
+    busy = {"s": [[800_000, "a", f"{i:02d}", 0] for i in range(11)] + [[550_000, "b", f"{i:02d}", 0] for i in range(11, 20)],
             "a": [], "ns": 200.0, "nt": 0}
-    assert round(price(busy, "x", None, now_ms=0)["s_med"]) == 250_000
+    assert round(price(busy, "x", None, now_ms=0)["s_med"]) == 550_000
     busy["s0"] = [[800_000, "c", f"1{i:02d}", 0] for i in range(100)]
     p = price(busy, "x", None, now_ms=0)
     assert round(p["s_med"]) == 800_000 and p["n"] == 20 and abs(p["N"] - 200) < 1e-9 and abs(p["chance"] - ch(200, p["fair_formula"])) < 1e-12

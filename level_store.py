@@ -33,6 +33,7 @@ import zlib
 
 import buy_level as B
 import equip_feed as EF
+import fair_formula as F
 import low_offers
 import pricing as P
 import trade_items
@@ -60,6 +61,13 @@ THIN_S = 300
 # 2026-12-21: "lets just keep the buy trigger line to be the generalized logic we have for all items. which is the formula.
 # so even the held items list will show that line", then "so redraw the lines for the 3 held items"). The points before
 # stay (the formula's already)
+# Once (meta "cut"): every line drawn again from its first sale by the rules of 2026-12-25, one pair of medians without the
+# outliers for the fair and the bid (owner: "Redraw all fair lines with this new formulation. Including it in the bid line as
+# well ... And keep the old line for now so I can visually look at them. Then when ready I'll tell you to turn the old line off
+# for good"; OWNER_DECISIONS 331). The lines as drawn until then stay in the table was, up to fair_formula.OLD_UNTIL_MS (the
+# first refresh that had the cut in the fair), for the charts' dashed ones; to go, with them, on the owner's word. The Fair tab's items are in fr:
+# their fair as every refresh would have shown it (fair_formula.line), the refresh's own points going on after it.
+SIGMA_LAST, SIGMA_LEAST, SIGMA_NONE = 50, 10, 0.1   # (the band: research/lean/sales_fair.sigma)
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = ("pricing.py", "equip_feed.py", "fair_formula.py", "low_offers.py", "trade_items.py", "buy_level.py")
 SCHEMA = """CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -70,7 +78,9 @@ CREATE INDEX IF NOT EXISTS sa_item ON sa(item, upto);
 CREATE TABLE IF NOT EXISTS lv (key TEXT PRIMARY KEY, shape TEXT, state BLOB, new TEXT);
 CREATE TABLE IF NOT EXISTS at (key TEXT PRIMARY KEY, item INTEGER, li INTEGER, sa INTEGER, od INTEGER, made INTEGER, look INTEGER);
 CREATE TABLE IF NOT EXISTS old (key TEXT PRIMARY KEY, pts BLOB);
-CREATE TABLE IF NOT EXISTS few (key TEXT PRIMARY KEY, n INTEGER, top REAL);"""
+CREATE TABLE IF NOT EXISTS few (key TEXT PRIMARY KEY, n INTEGER, top REAL);
+CREATE TABLE IF NOT EXISTS was (key TEXT PRIMARY KEY, pts BLOB);
+CREATE TABLE IF NOT EXISTS fr (key TEXT PRIMARY KEY, upto INTEGER, pts BLOB);"""
 LISTINGS = """SELECT l.id, l.scan_id, l.item_id, l.price, l.bundle_size, l.sold, l.stats, l.expires_at IS NOT NULL,
  l.listed_quantity IS NOT NULL, l.serial, julianday(c.scanned_at), c.seller, c.seller_id, c.shop_id
  FROM listings l CROSS JOIN scans c ON c.id = l.scan_id WHERE """
@@ -184,7 +194,7 @@ def fill(db, s, rest=0.0, log=print, most=None):
     """Every whole CHUNK of new listings and sales into the store (the first time all there are); rest: seconds slept for
     each second worked (the server's two processors answer the orders); most: chunks at most (a test's)."""
     if meta(s, "version") != VERSION:
-        s.executescript("DELETE FROM li; DELETE FROM sa; DELETE FROM meta;")
+        s.executescript("DELETE FROM li; DELETE FROM sa; DELETE FROM meta WHERE k != 'cut';")
         set_meta(s, "version", VERSION)
     k, n = Packer(db), 0
     for tab, add, sql in (("sales", "sale", SALES + "x.id > ? AND x.id <= ? ORDER BY x.id"), ("listings", "offer", LISTINGS + "l.id > ? AND l.id <= ? ORDER BY l.id")):
@@ -760,12 +770,106 @@ def advance(db, s, ops, items, rules=False, log=print):
     log(f"{n:,} of {sum(map(len, lines.values())):,} lines gone on with, {made} new: {new.li - new.li0:,} listings, {new.sa - new.sa0:,} sales in {time.time() - t0:.1f} s")
 
 
-def update(db, s, st, ops, rows, rest=0.0, log=print, again=False):
+def anew(s, log=print):
+    """OWNER_DECISIONS 331's start, once: the lines as drawn kept in was, and all of them to be made again."""
+    if meta(s, "cut"):
+        return
+    keys = [k for (k,) in s.execute("SELECT key FROM at WHERE key != ?", (FLOOR,))]
+    s.execute("BEGIN IMMEDIATE")
+    try:
+        for k in keys:
+            pts = [[p[0], p[1], p[5] if len(p) > 5 else None] for p in points(s, k) or () if p[0] < F.OLD_UNTIL_MS]
+            if pts:
+                s.execute("INSERT OR REPLACE INTO was VALUES (?, ?)", (k, pack(pts)))
+        for t in ("lv", "at", "old", "few"):
+            s.execute(f"DELETE FROM {t}")
+        s.execute("DELETE FROM meta WHERE k IN ('todo', 'until', 'thin')")
+        set_meta(s, "cut", int(time.time() * 1000))
+        s.execute("COMMIT")
+    except BaseException:
+        s.execute("ROLLBACK")
+        raise
+    log(f"{len(keys):,} lines kept as they were drawn, all of them to be made again (OWNER_DECISIONS 331)")
+
+
+def _bands(line, sales):
+    """The line [(t, log fair)] with its band (research/lean/sales_fair.sigma: half the 16th-84th percentile gap of the last misses of the
+    sales [(t, log price)] against the fair before them): [[t, fair, low, high]], a point where it moved (buy_level.NEAR)."""
+    out, miss, i, was, sg = [], collections.deque(maxlen=SIGMA_LAST), 0, None, SIGMA_NONE
+
+    def at(v, q):
+        x = (len(v) - 1) * q
+        lo = int(x)
+        return v[lo] + (x - lo) * (v[min(lo + 1, len(v) - 1)] - v[lo])
+    r = lambda x: float(f"{10 ** x:.6g}")   # noqa: E731
+    for t, f in line:
+        n = i
+        while i < len(sales) and sales[i][0] < t:
+            if was is not None:
+                miss.append(sales[i][1] - was)
+            i += 1
+        if i > n and len(miss) >= SIGMA_LEAST:
+            v = sorted(miss)
+            sg = max(0.005, (at(v, .84) - at(v, .16)) / 2)
+        was = f
+        if not out or abs(f - math.log10(out[-1][1])) > math.log10(1 + B.NEAR):
+            out.append([t, r(f), r(f - sg), r(f + sg)])
+    return out
+
+
+def fairs(db, s, items, folder, rest, log=print):
+    """The Fair tab's items' fair drawn again once, an item at a time (meta "fr": those still to do, so a stop goes on where it was).
+    folder: its files (sales_fair's fair_web). An equipment item's sales are its file's (each at its normal copy's price)."""
+    todo = meta(s, "fr")
+    if todo is None:
+        try:
+            todo = sorted((n[:-6] for n in os.listdir(os.path.join(folder, "hist")) if n.endswith(".jsonl") and n[:-6].isdigit()),
+                          key=lambda k: os.path.getsize(os.path.join(folder, "hist", f"{k}.jsonl")))
+        except OSError:
+            return
+        set_meta(s, "fr", todo)
+    if not todo:
+        return
+    t0, n, k = time.time(), 0, len(todo)
+    while todo:   # (the last first: the busiest)
+        t1, key = time.time(), todo.pop()
+        try:
+            t, upto = items.get(int(key)), int(time.time() * 1000)
+            if t is not None:
+                top, quotes = tops(db), []
+                if t["equip"]:
+                    with open(os.path.join(folder, "hist", f"{key}.jsonl"), encoding="utf-8") as fh:
+                        sales = [(r[0], math.log10(r[3])) for x in fh if x.endswith("\n") for r in json.loads(x).get("s", ()) if r[3] and r[3] > 0]
+                else:
+                    got, _ = sales_of(rows_of(db, s, "sa", t["name"], t["ids"], 0, top[1]), None, items.perm)
+                    once = {e[6] if e[6] is not None else i: e for i, e in enumerate(sorted(got, key=lambda e: e[0]))}   # (a slot read again: the later sale)
+                    sales = [(e[0], math.log10(e[3])) for e in once.values()]
+                    offers, _ = offers_of(rows_of(db, s, "li", t["name"], t["ids"], 0, top[0]), t["iid"], None, items.perm)
+                    quotes = sorted((e[0], e[4]) for e in offers if e[2] == "quote")
+                sales.sort()
+                pts = _bands(F.line(sales, quotes, P.KINDS[t["kind"]]["premium"], F.SALES_HALF_FIXED.get(key)), sales) if sales else []
+                if pts:
+                    s.execute("INSERT OR REPLACE INTO fr VALUES (?, ?, ?)", (key, upto, pack(pts)))
+                    n += 1
+        except Exception as e:   # noqa: BLE001  (one item's: it stays as it was drawn)
+            log(f"{key}: its fair not drawn again: {type(e).__name__}: {e}")
+        set_meta(s, "fr", todo)
+        if len(todo) % 200 == 0:
+            log(f"{n:,} items' fair drawn again, {len(todo):,} to go, {time.time() - t0:.0f} s")
+        time.sleep(rest * (time.time() - t1))
+    log(f"the Fair tab's lines by the rule of now: {n:,} of {k:,} items in {time.time() - t0:.0f} s")
+
+
+def update(db, s, st, ops, rows, rest=0.0, log=print, again=False, folder=None):
     """After each refresh. The first time (or again: the owner's word): the store filled and every line worked out."""
     if again:
         s.executescript("DELETE FROM lv; DELETE FROM at; DELETE FROM old; DELETE FROM few; DELETE FROM meta WHERE k IN ('todo', 'until', 'thin');")
+    anew(s, log)
     items, rules, was = Items(db, st, rows), rules_now(), meta(s, "rules", [])
     renumbered(db, s, log)
+    if folder:
+        fill(db, s, rest, log)
+        fairs(db, s, items, folder, rest, log)
     if meta(s, "todo") is None or meta(s, "todo"):
         fill(db, s, rest, log)
         make(db, s, ops, items, rest, log)
@@ -793,6 +897,40 @@ def points(s, key):
     return r and (unpack(r[1]) if r[1] else []) + json.loads(r[0])
 
 
+def drawn_before(s, key):
+    """The line of a key as it was drawn before 331, [[t, pay, fair]] up to fair_formula.OLD_UNTIL_MS; None: none kept (or the owner's word came)."""
+    try:
+        r = s.execute("SELECT pts FROM was WHERE key = ?", (key,)).fetchone()
+    except sqlite3.Error:   # (a store from before)
+        return None
+    return r and unpack(r[0])
+
+
+def redrawn(path, d):
+    """The Fair tab's item (fair_item.assemble's) with its fair drawn again (fr) up to when that was done and the refresh's own points
+    after it, each sale's fair before it the new line's, and the line as it was drawn before beside it ("fair_old", up to
+    fair_formula.OLD_UNTIL_MS). Not drawn again yet: as it is. In place; returns d."""
+    if not d or not os.path.exists(path):
+        return d
+    try:
+        s = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            r = s.execute("SELECT upto, pts FROM fr WHERE key = ?", (str(d["key"]),)).fetchone()
+        finally:
+            s.close()
+    except sqlite3.Error:
+        return d
+    if r is None:
+        return d
+    d["fair_old"] = [p[:2] for p in d["fair"] if p[0] < F.OLD_UNTIL_MS]
+    d["fair"] = unpack(r[1]) + [p for p in d["fair"] if p[0] > r[0]]
+    ts = [p[0] for p in d["fair"]]
+    for x in d["sales"]:
+        i = bisect.bisect_right(ts, x[0]) - 1
+        x[8] = d["fair"][i][1] if i >= 0 else None
+    return d
+
+
 def progress(s):
     """None once every line has been made; else how far it is, in words."""
     if meta(s, "until"):
@@ -806,6 +944,7 @@ def main():
     for x in ("db", "store", "ops", "state", "feed"):
         a.add_argument("--" + x)
     a.add_argument("--rest", type=float, default=0.0, help="seconds slept for each second worked, while it all is made")
+    a.add_argument("--fair", help="the Fair tab's files (fair_web), their lines drawn again once")
     a.add_argument("--again", action="store_true", help="the whole past again by today's rules: only when the owner says so")
     a = a.parse_args()
     ro = lambda p: sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=30) if p and os.path.exists(p) else None   # noqa: E731
@@ -819,7 +958,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             sys.exit("another update is running")
-        update(ro(a.db), open_store(a.store), ro(a.state), ro(a.ops), rows, a.rest, lambda m: print(time.strftime("%H:%M:%S"), m, flush=True), a.again)
+        update(ro(a.db), open_store(a.store), ro(a.state), ro(a.ops), rows, a.rest, lambda m: print(time.strftime("%H:%M:%S"), m, flush=True), a.again, a.fair)
 
 
 if __name__ == "__main__":

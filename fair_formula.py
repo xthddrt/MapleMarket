@@ -15,13 +15,14 @@ our stores list at (pricing.store_fair) and what step 2 takes when the other sel
 
   S, Q     the sales median and the quote median: the weighted median of the side's kept points (price each, in logs),
            each counting half as much as the one H points newer; H an eighth of that side's N, 2 to 10 for sales and
-           3 to 50 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
+           3 to 25 for quotes; every kept point counts (no window: one 6 H back weighs 1.6%; cutting at the newest
            max(6 H, 20) or at N missed the same). One group's sales H is a fixed 20, a one-off: SALES_HALF_FIXED
   Ns, Nq   the side's points, each 1 when new and halving every HALF_D days, as of now
-  the cut  THE fair's own S and Q since 2026-12-25 (OWNER_DECISIONS 330): the sales under S / CUT and the offers over Q x CUT are
-           left out, each median taken again without them (cut_median), the side's N less their share; looked at anew every
-           refresh, no point is out for good. What we buy on (the lower, the chance) keeps every point. Its Q reads newer
-           offers: H 3 to 25 (CUT_QUOTES)
+  the cut  since 2026-12-25 S and Q are taken without the outliers (OWNER_DECISIONS 330, 331): the sales under S / CUT and the
+           offers over Q x CUT are left out, the median taken again without them (cut_median), the side's N less their share;
+           looked at anew every refresh, no point is out for good. One pair of medians for everything: the fair, what we buy on
+           (the lower), the chance it sells, the bids (owner: "So everywhere the same sales median and offer median outlier
+           logic exist"); until then the fair alone for two hours, and 328's line the day before
   premium  how far quotes run over the next sale, by kind (1.06 / 1.04 / 1.10 / 1.09 since 2026-12-15, fitted with the
            3x ask cap of then; every quote counts, whatever its price, since 2026-12-16: OWNER_DECISIONS 265)
   Q_SAY    what a quote counts for, in sales: 0.05, twenty quotes a sale (C = 20)
@@ -58,7 +59,8 @@ import math
 HALF_D = 1.0                                # (4 until 2026-12-14)
 HALF_MS = HALF_D * 86_400_000
 N_PER = 8.0                                 # half every N / 8 points ...
-SALES, QUOTES = (2.0, 10.0), (3.0, 50.0)    # ... inside these limits (sales 3-20 until 2026-12-14)
+SALES, QUOTES = (2.0, 10.0), (3.0, 25.0)    # ... inside these limits (sales 3-20 until 2026-12-14, quotes 3-50 until 2026-12-25)
+KEEPS = {SALES: 60, QUOTES: 300}            # the points a side keeps: 6 x its longest H at least
 Q_SAY = 0.05                                # a quote's say in the weight, in sales (every kind; 0.1 until 2026-12-14)
 PREMIUM = {"stackable": 1.060, "scroll": 1.040, "NX": 1.100, "equipment": 1.090}   # (stackable: Etc, Use, stars too)
 # (owner, 2026-12-15, with the ask cap: 1.06 1.04 1.1 1.09, its refit on all days; 1.05 / 1.04 / 1.10 / 1.10 before)
@@ -77,7 +79,8 @@ PRICE_MAX = {2040809: 1_000_000}            # item: the most a sale or a quote o
 # owner looked through every equipment: this one alone.
 SALES_HALF_FIXED = {'1082000|[[["CR", 2], ["WDEF", 6]], 5]': 20.0}   # equipment group (item|copy key): its sales H
 SMOOTH_K = 1.0                              # the smoothing's k (owner, 2026-12-18: k = 1; OWNER_DECISIONS 290)
-SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines smoothed from here on
+SMOOTH_FROM_MS = 1797603600000              # 2026-12-18 14:20 UTC, its first refresh: the lines drawn before 331 are smoothed from here on
+OLD_UNTIL_MS = 1798192200000                # 2026-12-25 09:50 UTC, the first refresh with the cut: the charts' old lines end here (331)
 
 
 # THE CREDIBLE LOW (owner, 2026-12-10: "fair = lower of today's and the credible low"; pricing.list_fair): the cheapest
@@ -106,12 +109,11 @@ def kind(item_id, category, is_cash):
     return "scroll" if int(item_id) // 10000 == 204 else "stackable"
 
 
-# THE CUT (owner, 2026-12-25: "cut anything below sales median/1.5 and offer above offer median*1.5", then "implement that and
-# refit everything with it"; OWNER_DECISIONS 330; it took the place of 328's sales at or under 0.80 x the lower median x the chance).
-# High sales and low offers stay in: leaving them out never missed less. Refitted with it by rolling cross-validation
-# (research/bt/rolling_cv.py; ~/mm-review-7d/band): the premiums and Q_SAY stay, the fair's offers H 25 at most, not 50.
+# THE CUT (owner, 2026-12-25: "cut anything below sales median/1.5 and offer above offer median*1.5", then of what we buy by
+# too: "So everywhere the same sales median and offer median outlier logic exist"; OWNER_DECISIONS 330, 331). High sales and low
+# offers stay in: leaving them out never missed less. Refitted with it by rolling cross-validation (research/bt/rolling_cv.py;
+# ~/mm-review-7d/band): the premiums and Q_SAY stay, the offers' H 25 at most, not 50.
 CUT = 1.5
-CUT_QUOTES = (3.0, 25.0)                    # the H of the fair's own offer median, inside these limits
 
 
 def cut_median(lps, half, high):
@@ -137,18 +139,18 @@ def cut_median(lps, half, high):
 
 
 def cut_sales(lps, half):
-    """cut_median of a group's sales (log prices, oldest first) at its sales median's H."""
+    """cut_median of a group's sales (log prices, oldest first) at its H (half_n of its N, or its one-off)."""
     return cut_median(lps, half, False)
 
 
 def cut_quotes(lps, nq):
-    """cut_median of a group's offers at the fair's own H (CUT_QUOTES), nq their N as of the newest."""
-    return cut_median(lps, half_n(nq, CUT_QUOTES), True)
+    """cut_median of a group's offers (log prices, oldest first), nq their N as of the newest."""
+    return cut_median(lps, half_n(nq, QUOTES), True)
 
 
 def keep(limits):
-    """The points a side keeps: 6 x its longest half (a point 6 halves back weighs 1.6%, the rest of them 3% in all)."""
-    return int(6 * limits[1])
+    """The points a side keeps (KEEPS; a point 6 halves back weighs 1.6%, the rest of them 3% in all)."""
+    return KEEPS[limits]
 
 
 def half_n(n, limits):
@@ -229,13 +231,41 @@ def smooth(was, raw, n, n_before, floor=None):
     return floor if floor is not None and f < floor else f
 
 
+def line(sales, quotes, premium, half=None, last=None, step=900_000):
+    """The fair (log10) as every refresh since the first point would have shown it by the rule of now: (the refresh's time, fair) for
+    each quarter hour (step, ms) that brought something, the medians after the cut of what was known then, smoothed (smooth). sales,
+    quotes: [(t ms, log price)], each in time order; half: the group's one-off H (SALES_HALF_FIXED). last: only its last so many
+    refreshes, begun at the blend of then (a start 100 back is forgotten by the end)."""
+    st, sl, qt, ql = [t for t, _ in sales], [p for _, p in sales], [t for t, _ in quotes], [p for _, p in quotes]
+    bins = sorted({t // step for t in st} | {t // step for t in qt})
+    i = j = 0
+    ns, nst, nq, nqt, f, before, S, Q, was = 0.0, None, 0.0, None, None, 0.0, None, None, None
+    for b in bins[-last:] if last else bins:
+        T, si, qj = (b + 1) * step, i, j
+        while i < len(st) and st[i] < T:
+            ns, nst = add_n(ns, nst, st[i])
+            i += 1
+        while j < len(qt) and qt[j] < T:
+            nq, nqt = add_n(nq, nqt, qt[j])
+            j += 1
+        if i > si:
+            S = cut_sales(sl[max(0, i - KEEPS[SALES]):i], half or half_n(ns, SALES))
+        if j > qj:
+            Q = cut_quotes(ql[max(0, j - KEEPS[QUOTES]):j], nq)
+        s, q, n = S and S[0], Q and Q[0], (i - si) + Q_SAY * (j - qj)
+        raw = fair(s, n_at(ns, nst, T) * S[1] if S else 0.0, q, n_at(nq, nqt, T) * Q[1] if Q else 0.0, premium)
+        f = smooth(f, raw, n, before if was == b - 1 else 0.0, fair_min(s, q, premium))   # (a refresh in between read nothing: 0)
+        before, was = n, b
+        yield T, f
+
+
 def fair_of(kind_, s, ns, q, nq):
     """The fair (log10) of a group of this kind (kind: NX, scroll, stackable, equipment): the blend on its premium."""
     return fair(s, ns, q, nq, PREMIUM[kind_])
 
 
 def self_check():
-    assert half_n(1.0, SALES) == 2.0 and half_n(40.0, SALES) == 5.0 and half_n(1e4, SALES) == 10.0 and half_n(1e4, QUOTES) == 50.0
+    assert half_n(1.0, SALES) == 2.0 and half_n(40.0, SALES) == 5.0 and half_n(1e4, SALES) == 10.0 and half_n(1e4, QUOTES) == 25.0
     assert keep(SALES) == 60 and keep(QUOTES) == 300
     glove = next(iter(SALES_HALF_FIXED))
     assert half_fixed(glove) == {"sh": 20.0} and half_fixed("1082000") == {} and half_fixed(glove.replace("5]", "4]")) == {}
@@ -251,6 +281,11 @@ def self_check():
     m, k, out = cut_quotes([a, a, b, b, math.log10(500)], 3.0)   # (the median of all five b, the four left a on the older side)
     assert out == 1 and abs(k - (1 - 1 / sum(0.5 ** (i / 3) for i in range(5)))) < 1e-12 and m == b
     assert cut_sales([a, a, a, 1.0, 1.0], 2.0)[0] == 1.0   # (most of the weight at the low price: that is the price, nothing cut)
+    step, pts = 900_000, [(i * 900_000 + 5, 2.0) for i in range(300)]
+    whole = list(line(pts, [(t, 2.1) for t, _ in pts], 1.1))
+    assert len(whole) == 300 and whole[0][0] == step and abs(whole[-1][1] - list(line(pts, [(t, 2.1) for t, _ in pts], 1.1, last=100))[-1][1]) < 1e-9
+    assert abs(list(line([(5, 2.1), (step + 5, 2.0), (step + 6, 2.0)], [], 1.1))[-1][1] - (2.1 - 2 / 4 * 0.1)) < 1e-12   # (two new sales after one)
+    assert abs(list(line([(5, 2.1), (3 * step + 5, 2.0)], [], 1.1))[-1][1] - (2.1 - 1 / 2 * 0.1)) < 1e-12   # (nothing read in between)
     day = 86_400_000
     n, t = add_n(0.0, None, 0)
     n, t = add_n(n, t, day)                # (the first one a day old: half)

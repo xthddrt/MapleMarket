@@ -102,6 +102,12 @@ const payAt = (d, t) => { const a = d.pay; if (!a || !a.length || t < a[0][0]) r
 const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">loading…</span></div>`;
 const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay now: loading…</span>`;   // (an embed's one line)
 const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay (no line: no buy)</span>`;
+// The fair and bid lines as they were drawn before the outlier cut of 2026-12-25, dashed beside the new ones, up to that day
+// (the item's "fair_old", /api/buy-level's "was"; owner: "keep the old line for now so I can visually look at them. Then when ready
+// I'll tell you to turn the old line off for good"; OWNER_DECISIONS 331). S.old false: the "Old lines" button off.
+const oldOn = () => S.old !== false;
+const hasOld = d => !!((d.fair_old && d.fair_old.length) || (d.payOld && d.payOld.length));
+const OLD_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="4" x2="21" y2="4" stroke="var(--fair)" stroke-width="1.5" stroke-dasharray="4 3"/><line x1="1" y1="9" x2="21" y2="9" stroke="var(--buy)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>dashed: the old fair and bid lines, up to Dec 25</span>`;
 const askPay = key => {
   const had = PAYS[key];
   if (had && Date.now() - had.asked < PAY_EVERY) return Promise.resolve(had);
@@ -114,6 +120,7 @@ function takePay(d, got) {   // the answer into the chart's data; false: none
   d.pay = got.pts.filter(p => p[0] < got.live[0][0]).concat(got.live);   // (since it was asked: each live level)
   d.payNow = got.live[got.live.length - 1]; d.payRule = got.rule; d.payLabel = got.label; d.payNote = got.note;
   d.ours = got.ours || [];   // (our own buys: drawChart's red dots, "Our buy")
+  d.payOld = got.was || [];   // (the bid line as drawn before 2026-12-25's redraw)
   d.payHeld = got.held || null;   // (a held item's real bid [pay, blend]: the line is the formula's, this a note beside it)
   return true;
 }
@@ -307,6 +314,14 @@ function drawChart(d) {
       fair ${each(b.fair_chart)}${sameFair ? "" : ` (run's ${esc(runFair)}: ${each(b.fair)})`} · threshold ${each(b.threshold)}<br>
       next best ${each(b.next_best)} · planned ask ${each(b.planned_ask)}<br>our edge ${signed(b.edge)} · lot P&amp;L ${signed(b.lot_pnl)}${E ? copyNote(b.cf, b.stats, b.price, b.t) : ""}<br><span class="h">${when(b.t)}</span>`});
     return `<path d="M${f1(x)} ${f1(y - 7)} L${f1(x + 6.5)} ${f1(y + 5)} L${f1(x - 6.5)} ${f1(y + 5)} Z" fill="var(--buy)" stroke="var(--panel)" stroke-width="1.5"/>`; }).join("");
+  // the old lines first, under the new ones: the fair a step line as it was drawn, the bid broken where there was no buy
+  const oldRuns = (pts, v) => { const out = []; let run = null;
+    (pts || []).forEach((p, i, a) => { const t0 = Math.max(p[0], x0), t1 = Math.min(i + 1 < a.length ? a[i + 1][0] : p[0], x1);
+      if (!(p[1] > 0) || t1 < x0 || t0 > x1) { if (!(p[1] > 0)) run = null; return; }
+      if (!run) out.push(run = []);
+      run.push(`${f1(X(t0))},${f1(Y(p[1]))}`, `${f1(X(Math.max(t0, t1)))},${f1(Y(p[1]))}`); });
+    return out.map(r => `<polyline points="${r.join(" ")}" fill="none" stroke="${v}" stroke-width="1.5" stroke-dasharray="5 4" stroke-linejoin="round" opacity=".85"/>`).join(""); };
+  if (oldOn()) svg += oldRuns(d.fair_old, "var(--fair)") + oldRuns(d.payOld, "var(--buy)");
   // the fair line over everything, with a dark outline so it reads over the points
   if (fair.length) svg += `<polyline points="${fairPts}" fill="none" stroke="var(--panel)" stroke-width="5" stroke-linejoin="round"/>
     <polyline points="${fairPts}" fill="none" stroke="var(--fair)" stroke-width="2" stroke-linejoin="round"/>`;
@@ -332,6 +347,10 @@ function drawChart(d) {
     return log ? 10 ** (Math.log10(lo) + k * (Math.log10(hi) - Math.log10(lo))) : lo + k * (hi - lo); };
   const fairAt = t => { if (!fair.length || t < fair[0][0]) return null;
     let a = 0, b = fair.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (fair[m][0] <= t) a = m; else b = m - 1; } return fair[a]; };
+  // (an old line's value at the cursor, gray; none after its end)
+  const oldAt = (a, t, name) => { if (!a || !a.length || t < a[0][0] || t > a[a.length - 1][0]) return "";
+    let i = 0, j = a.length - 1; while (i < j) { const m = (i + j + 1) >> 1; if (a[m][0] <= t) i = m; else j = m - 1; }
+    return `<span class="h">${name}: ${a[i][1] > 0 ? each(a[i][1]) : "no buy"}</span><br>`; };
   const hide = () => { tip.style.display = "none"; [cross, crossy, hl].forEach(l => l.setAttribute("visibility", "hidden")); };
   const move = e => {
     const rc = sv.getBoundingClientRect(), k = W / rc.width, px = (e.clientX - rc.left) * k, py = (e.clientY - rc.top) * k;
@@ -350,6 +369,7 @@ function drawChart(d) {
     //  gray not bold", the date and time gray too; a sale above it, "no sold on first sight language or other descriptors")
     const pp = payAt(d, t), row = (name, v) => `<span class="h">${name}:</span> <b>${v}</b><br>`;
     tip.innerHTML = (best ? best.html + "<br>" : "") + row("Fair", fp ? each(fp[1]) : "–") + row("Bid", !pp ? "–" : pp[1] > 0 ? each(pp[1]) : "no buy")
+      + (oldOn() && hasOld(d) ? oldAt(d.fair_old, t, "Old fair") + oldAt(d.payOld, t, "Old bid") : "")
       + `<span class="h">Cursor: ${fmt(Math.round(priceAt(py)))}<br>${when(t)}</span>`;
     // (measured at the left, its full width: left where it last was, near the right edge, it shrank to a column of words,
     //  and below the cursor it hung out of the Buyers tab's embedded chart, scrollbars and all; owner, 2026-12-17)

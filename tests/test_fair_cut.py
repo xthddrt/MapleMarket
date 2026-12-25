@@ -1,15 +1,15 @@
-"""THE fair without the sales under the sales median / 1.5 and the offers over the offer median x 1.5 (owner, 2026-12-25: "cut
-anything below sales median/1.5 and offer above offer median*1.5", "implement that and refit everything with it";
-OWNER_DECISIONS 330; fair_formula.CUT).
+"""One pair of medians for everything, the fair, what we buy by, the chance and the bids: without the sales under the sales median / 1.5
+and the offers over the offer median x 1.5 (owner, 2026-12-25: "cut anything below sales median/1.5 and offer above offer
+median*1.5", "So everywhere the same sales median and offer median outlier logic exist"; OWNER_DECISIONS 330, 331; fair_formula.CUT).
 
 Through the server's refresh (research/lean/sales_fair.run) on made-up sales and offers in a temp folder, a cap (sales at 2.1M
 to 2.5M, offers at 2.5M), an ore and a held ring:
-  - two giveaways between ordinary sales and two offers far over: the fair stays; the medians we buy by, the bid and the chance
-    count every one
+  - two giveaways between ordinary sales and two offers far over: the fair, the medians and the bid go without them
   - its limit: two newest sales at about one low price are most of the median's weight, and the price goes with them
   - nothing is out for good: once most sales are at the low price, that is the price
   - the traders price it the same from the buyers' table (equip_feed.price), the chart's replay (buy_level.Copy) as well
-  - a state of the rule before (328: marked sales, no cut offers): every fair worked out again once, at its blend
+  - a state of the rules before (328's marks; 330's own columns, every fair restarted at its blend): the medians cut again once and
+    every fair where the rule's own history leaves it, as a state that never had them
   - what was only offered: its fair by the offers left
 Ends with "FAILURES: n".
 
@@ -33,6 +33,7 @@ import equip_feed as EF  # noqa: E402
 import fair_formula as F  # noqa: E402
 import feed as FEED  # noqa: E402
 import never_sold  # noqa: E402
+import pricing as P  # noqa: E402
 import sales_fair as SF  # noqa: E402
 
 TMP, lg, checks = tempfile.mkdtemp(), math.log10, []
@@ -58,13 +59,12 @@ def run():
 
 
 e0, p0, r0 = run()
-checks.append(("nothing to cut: the fair's medians are the ones we buy by",
-               (p0["l_med"] == p0["s_med"], near(p0["lq_med"], p0["q_med"], 1e-9), e0["kf"], "l_med" in r0[str(ORE)]), (True, True, 1.0, False)))
+checks.append(("nothing to cut: the plain medians", (near(p0["s_med"], 10 ** F.wmedian([lg(r[0]) for r in e0["s"]], p0["s_half"]), 1e-9), e0["q"], p0["s_out"], "s_out" in r0[str(ORE)]), (True, 2_500_000, 0, False)))
 # two giveaways and two offers far over, ordinary ones after them
 for i, p in ((40, 418_888), (60, 650_000)):
     T.sale(db, i, CAP, p, seller=f"g{i}", stats=T.STATS, serial=f"c{i:015x}")
 _, pw, _ = run()
-checks.append(("the two newest sales the giveaways: the median 650,000, 418,888 out, and again without it: the ordinary sales'", (round(pw["l_med"]), round(pw["s_med"]), pw["l_used"]), (2_200_000, 650_000, 7)))
+checks.append(("the two newest sales the giveaways: the median 650,000, 418,888 out, and again without it: the ordinary sales'", (round(pw["s_med"]), pw["s_used"], pw["s_out"]), (2_200_000, 7, 1)))
 two = [round(10 ** F.cut_sales([lg(x) for x in (2_300_000,) * 6 + (650_000, p)], 2.0)[0]) for p in (418_888, 600_000)]
 checks.append(("... two of about one price are most of the weight: the price goes with them (the rule's limit)", two, [2_300_000, 650_000]))
 T.sale(db, 70, CAP, 2_300_000, seller="o1", stats=T.STATS, serial=f"c{70:015x}")
@@ -77,20 +77,20 @@ for item, x in ((ORE, 100_000), (RING, 8_000_000)):
     for i, p in ((62, x * 3), (63, x * 3), (64, x * 1.1), (65, x * 1.1)):
         T.listing(db, i, item, p, f"h{i}", None, None)
 e1, p1, r1 = run()
-checks.append(("two giveaways of ten sales, two offers of ten far over: the fair's medians without them",
-               (near(e1["bl0"], p0["blend"], 0.05), p1["l_used"], p1["s_used"], round(p1["lq_med"]), e1["kf"] < 0.9), (True, 8, 10, 2_500_000, True)))
-every = {k: v for k, v in e1.items() if k not in ("qf", "kf")}
-pe = EF.price(every, None, None, now_ms=e1["nt"], min_n=1)
-checks.append(("... the bid, the chance and the medians we buy by as if none were out",
-               [p1[k] for k in ("bid", "chance", "fair_formula", "s_med", "q_med", "s_n", "q_n", "n")], [pe[k] for k in ("bid", "chance", "fair_formula", "s_med", "q_med", "s_n", "q_n", "n")]))
+checks.append(("two giveaways of ten sales, two offers of ten far over: the medians without them",
+               (near(e1["bl0"], p0["blend"], 0.05), p1["s_used"], p1["s_out"], e1["q"], e1["nq"] < 9), (True, 8, 2, 2_500_000, True)))
 lps = [lg(r[0]) for r in e1["s"]]
-checks.append(("... the numbers are fair_formula's", (near(p1["l_med"], 10 ** F.cut_sales(lps, p1["s_half"])[0], 1e-9), near(p1["l_n"], p1["s_n"] * F.cut_sales(lps, p1["s_half"])[1], 1e-9)), (True, True)))
+m, kept, _ = F.cut_sales(lps, p1["s_half"])
+f = min(10 ** m, e1["q"] / 1.09)
+c = P.chance(e1["ns"] * kept, e1["nq"], f)
+checks.append(("... the floor, the chance and the bid on the same two", (near(p1["fair_formula"], f, 1e-6), near(p1["chance"], c, 1e-4), near(p1["bid"], P.bid("Equipment", p1["sell"], c, fair=p1["fair_formula"]), 1e-4), p1["n"]), (True, True, True, 10)))
 for item, kind in ((ORE, "Etc"), (RING, "NX, held")):
     a, b = r0[str(item)], r1[str(item)]
-    checks.append((f"item {item} ({kind}): the same, and the page says both medians", (near(b["fair"], a["fair"], 0.05), b["s_n"] > 9.5, b.get("l_out"), near(b.get("l_med", 0), a["s_med"], 0.001) or b["s_med"]), (True, True, 2 if "l_med" in b else None, True if "l_med" in b else b["s_med"])))
+    checks.append((f"item {item} ({kind}): the same, the page says how many are out", (near(b["fair"], a["fair"], 0.05), b["s_out"], near(b["s_med"], a["s_med"], 0.001), 6.5 < b["s_n"] < 8), (True, 2, True, True)))
     fr = {x["item_id"]: x for x in FEED.build(db, st, os.path.join(out, "fair_web"))["items"]}[item]
-    checks.append(("... our store lists at the fair, we buy on the lower of the whole medians",
-                   (near(fr["blend"], b["fair"], 0.01), near(fr["fair"], 10 ** F.fair_min(lg(b["s_med"]), lg(b["q_med"]), 1.06 if item == ORE else 1.10), 0.01)), (True, True)))
+    checks.append(("... our store lists at the fair, we buy on the lower of the two",
+                   (near(fr["blend"], b["fair"], 0.01), near(fr["fair"], 10 ** F.fair_min(lg(b["s_med"]), lg(b["q_med"]), 1.06 if item == ORE else 1.10), 0.01),
+                    near(fr["chance"], P.chance(b["chance_n"], 0.0, fr["fair"]), 1e-3)), (True, True, True)))
 # only offered: four at 1,000, two at 90,000
 nv = {r["key"]: r for r in never_sold.item_rows(st, set(r1), {NEW: ("New Ore", "Etc", 0)}, {}, e1["nt"])}[str(NEW)]
 checks.append(("never sold, four offers at 1,000 and the newest two at 90,000: its fair by the offers left, its line ends there",
@@ -105,7 +105,7 @@ B.replay(m, ev, e1["nqt"] + 1)
 v = m.price(e1["nqt"])
 pq = EF.price(e1, None, None, now_ms=e1["nqt"], min_n=1)
 checks.append(("the chart's replay: the same two medians, the same fair (unsmoothed) and lower median",
-               (near(v["l_med"], pq["l_med"], 1e-6), near(v["lq_med"], pq["lq_med"], 1e-6), near(v["blend"], e1["bl0"], 0.001), round(v["fair_formula"])), (True, True, True, round(pq["fair_formula"]))))
+               (near(v["s_med"], pq["s_med"], 1e-6), near(v["q_med"], pq["q_med"], 1e-6), near(v["blend"], e1["bl0"], 0.001), near(v["fair_formula"], pq["fair_formula"], 1e-5), near(v["bid"], pq["bid"], 1e-4)), (True,) * 5))
 it = B.Item({"item_id": ORE, "group": "Etc", "fair_kind": "Etc", "first_seen_ms": None})
 g = json.loads(st.execute("SELECT g FROM grp WHERE key = ?", (str(ORE),)).fetchone()[0])
 pts = json.loads(st.execute("SELECT pts FROM quote WHERE key = ?", (str(ORE),)).fetchone()[0])
@@ -116,8 +116,7 @@ checks.append(("... an item's as well", near(it.row(pts[-1][0])["blend"], max(10
 old = pickle.loads(pickle.dumps(m))   # (a line saved under the rule before: a 7th field in its sales, its own numbers)
 old.g.s = [r + [r[1] < 1_000_000] for r in old.g.s]
 old.g.__dict__.update(kind="Equipment", ln=5.0)
-for k in ("_sl", "_ql"):
-    old.g.__dict__.pop(k)
+old.g._s = old.g._q = 6.0   # (its medians of then: a number, not a pair)
 old = pickle.loads(pickle.dumps(old))
 old.sale(e1["nqt"] + 1000, 2_300_000, "w", "e1")
 m.sale(e1["nqt"] + 1000, 2_300_000, "w", "e1")
@@ -126,32 +125,41 @@ checks.append(("... a line saved under the rule before goes on the same", near(o
 for i in range(12):
     T.sale(db, 100 + i, CAP, 700_000, seller=f"f{i}", stats=T.STATS, serial=f"f{i:015x}")
 _, p2, _ = run()
-checks.append(("twelve sales at 700,000: that is the sales median, none of them out", (round(p2["l_med"]), p2["l_med"] == p2["s_med"]), (700_000, True)))
-# a state of the rule before
+checks.append(("twelve sales at 700,000: that is the sales median, only the 418,888 out", (round(p2["s_med"]), p2["s_out"]), (700_000, 1)))
+# a state of the rules before
 keys = [k for k, in st.execute("SELECT key FROM grp")]
 want = {k: json.loads(st.execute("SELECT g FROM grp WHERE key = ?", (k,)).fetchone()[0]) for k in keys}
-own = dict(st.execute("SELECT key, ql FROM quote"))
+own = {k: v for k, *v in st.execute("SELECT key, q, k FROM quote")}
+st.execute("UPDATE quote SET q = 3.3")
 for k in keys:
     g = json.loads(json.dumps(want[k]))
     g["s"] = [r + [1] * (j % 3 == 0) for j, r in enumerate(g["s"])]
-    for x in ("SL", "kL", "cL"):
-        g.pop(x, None)
-    g.update(SL=5.0, NL=3.0, NLt=g["Nt"], sf=5.5)
+    for x in ("k", "c"):
+        g.pop(x)
+    g.update(S=4.4, SL=5.0, kL=0.5, cL=1, NL=3.0, NLt=g["Nt"], sf=5.5)
     st.execute("UPDATE grp SET g = ? WHERE key = ?", (json.dumps(g), k))
-st.executescript("DELETE FROM meta WHERE k = 'cut'; INSERT INTO meta VALUES ('cheap', '1'); CREATE TABLE q2 (key TEXT PRIMARY KEY, pts TEXT, q REAL, n REAL, nt INTEGER) WITHOUT ROWID; "
-                 "INSERT INTO q2 SELECT key, pts, q, n, nt FROM quote; DROP TABLE quote; ALTER TABLE q2 RENAME TO quote;")
-checks.append(("a state no refresh with the cut has written: the pages read its plain median", (never_sold.read(st, lambda k: k != str(NEW))[0][6] == never_sold.read(st, lambda k: k != str(NEW))[0][1]), True))
+st.executescript("UPDATE meta SET v = '1.5' WHERE k = 'cut'; CREATE TABLE q2 (key TEXT PRIMARY KEY, pts TEXT, q REAL, n REAL, nt INTEGER, ql REAL, kl REAL) WITHOUT ROWID; "
+                 "INSERT INTO q2 SELECT key, pts, q, n, nt, q, 1.0 FROM quote; DROP TABLE quote; ALTER TABLE q2 RENAME TO quote;")
 st.close()
 st = SF.open_state(os.path.join(TMP, "st"))
 e3, p3, r3 = run()
 now = {k: json.loads(g) for k, g in st.execute("SELECT key, g FROM grp")}
-same = lambda k: ([now[k].get(x) for x in ("SL", "kL", "cL", "S", "N")] == [want[k].get(x) for x in ("SL", "kL", "cL", "S", "N")] and "NL" not in now[k]   # noqa: E731
+same = lambda k: (all(near(now[k][x], want[k][x], 1e-9) for x in ("S", "k", "N")) and now[k]["c"] == want[k]["c"] and not {"SL", "NL", "kL"} & set(now[k])   # noqa: E731
                   and all(len(r) == 7 for r in now[k]["s"]))
-checks.append(("a state of the rule before: its marks gone, both sides cut again, as a state that never had them", ([k for k in keys if not same(k)], dict(st.execute("SELECT key, ql FROM quote")) == own), ([], True)))
-checks.append(("... the fair at its blend, not smoothed there from the old one", (e3["bl"] == e3["bl0"], SF.meta(st, "cut"), SF.meta(st, "cheap")), (True, 1.5, None)))
+got_q = {k: v for k, *v in st.execute("SELECT key, q, k FROM quote")}
+checks.append(("a state of the rules before: its marks gone, both sides cut again, as a state that never had them",
+               ([k for k in keys if not same(k)], all(near(got_q[k][0], own[k][0], 1e-9) and near(got_q[k][1], own[k][1], 1e-9) for k in own), [r[1] for r in st.execute("PRAGMA table_info(quote)")]),
+               ([], True, ["key", "pts", "q", "n", "nt", "k"])))
+half = lambda k: F.SALES_HALF_FIXED.get(k)   # noqa: E731
+prem = lambda k: 1.09 if "|" in k else 1.10 if k == str(RING) else 1.09 if k == str(CAP) else 1.06   # noqa: E731
+ends = {k: [f for _, f in F.line([(r[0], r[1]) for r in now[k]["s"]], [(q[0], q[2]) for q in json.loads((st.execute("SELECT pts FROM quote WHERE key = ?", (k,)).fetchone() or ("[]",))[0])], prem(k), half(k))][-1]
+        for k in keys if want[k]["s"]}
+checks.append(("... every fair where refresh after refresh of its own history leaves it, not at its blend, nor smoothed from the old one",
+               ([k for k in ends if abs(now[k]["sf"] - ends[k]) > 1e-9], e3["bl"] > 1.05 * e3["bl0"], e3["bl"] < 1.2 * e3["bl0"]), ([], True, True)))
+checks.append(("... said once", (SF.meta(st, "cut"), SF.meta(st, "cheap")), ([1.5, 2], None)))
 before = st.execute("SELECT key, g FROM grp ORDER BY key").fetchall()
 run()
-checks.append(("... once: the next run changes nothing", st.execute("SELECT key, g FROM grp ORDER BY key").fetchall() == before, True))
+checks.append(("... the next run changes nothing", st.execute("SELECT key, g FROM grp ORDER BY key").fetchall() == before, True))
 
 bad = 0
 for name, got, want_ in checks:

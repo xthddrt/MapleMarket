@@ -42,7 +42,7 @@ def classes(req_job):
 def q_used(g, kept=None):
     """(quotes the quote median read, its half: each quote counts half as much as the one `half` newer) of a group: every
     one kept, the newest fair_formula.keep(QUOTES) (300) at most since 2026-12-14, half = an eighth of its quote N at its
-    newest quote, 3 to 50 (fair_formula.half_n, wmedian; owner, 2026-12-12: "the number of data points used, so the min
+    newest quote, 3 to 25 (fair_formula.half_n, cut_quotes; owner, 2026-12-12: "the number of data points used, so the min
     3, max 20 and 50. what exactly is the number used"). At an N of 300 or more that many were kept (each counts 1 at
     its time, less later); under it the count kept is needed (kept: the refresh's state's, None: not known)."""
     if not g.get("q"):
@@ -89,11 +89,8 @@ def index(table, names, kept=None, level=None, now_ms=None, jobs=None, life=None
                          "low": min((a[0] for a in g.get("a") or ()), default=None),
                          "s_n": own and round(own["s_n"], 2), "s_med": own and round(own["s_med"]),
                          "q_n": own and own["q_n"] and round(own["q_n"], 2),
-                         # (the medians the fair goes by where they are others, without the sales under the median / 1.5, l_out
-                         #  of them, and the offers over it x 1.5: fair_formula.CUT, OWNER_DECISIONS 330)
-                         "l_med": own and round(own["l_med"]) if own and abs(own["l_med"] - own["s_med"]) >= 1 else None,
-                         "l_out": own and own["s_used"] - own["l_used"] or None,
-                         "lq_med": own and round(own["lq_med"]) if own and own["q_med"] and abs(own["lq_med"] - own["q_med"]) >= 1 else None,
+                         # (the sales out of the median, under it / 1.5: fair_formula.CUT)
+                         "s_out": own and own["s_out"] or None,
                          "s_used": own and own.get("s_used"), "s_half": own and own.get("s_half") and round(own["s_half"], 2),
                          "q_used": qu, "q_half": qh and round(qh, 2), "pay": lv and round(lv["pay"]), "pay_why": lv and lv["why"]})
     return rows
@@ -111,12 +108,10 @@ def fair_line(sales, quotes, key=None):
     def now(t):
         if not known:
             return None
-        lps = q_lps[-F.keep(F.QUOTES):]
-        q = 10 ** F.wmedian(lps, F.half_n(nq, F.QUOTES)) if lps else None
-        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, "q": q, "nq": nq, "nqt": nqt, **F.half_fixed(key)}
-        if lps:   # (the fair's own offer side: sales_fair.quote_fields)
-            ql, kl, _ = F.cut_quotes(lps, nq)
-            g.update(qf=10 ** ql, kf=kl)
+        g = {"s": known, "a": [], "w": [], "ns": ns, "nt": nt, **F.half_fixed(key)}
+        if q_lps:   # (sales_fair.quote_fields)
+            q, kept, _ = F.cut_quotes(q_lps[-F.keep(F.QUOTES):], nq)
+            g.update(q=10 ** q, nq=nq * kept, nqt=nqt)
         p = EF.price(g, None, None, t, (), min_n=1)
         return p and p.get("blend")
 
@@ -148,12 +143,6 @@ def offers_line(quotes, premium):
     return out
 
 
-def fair_q(st):
-    """The state's quote table's column of the offer median the fair goes by (sales_fair.quote_side), as SQL; a state no refresh with
-    the cut has written yet: the plain median."""
-    return "COALESCE(ql, q)" if "ql" in {r[1] for r in st.execute("PRAGMA table_info(quote)")} else "q"
-
-
 def steps(line):
     """A line [[t, fair, ...]] as a step line: each holds until the next."""
     out = []
@@ -165,6 +154,13 @@ def steps(line):
 
 
 STEP = 15 * 60_000   # (the server's refresh: every 15 minutes)
+
+
+def drawn_before(was, sales, quotes):
+    """A variant's fair line as its chart had it before 2026-12-25's redraw, for the dashed one: [[t, fair]] up to fair_formula.OLD_UNTIL_MS.
+    was: level_store.drawn_before's; sales, quotes: rows with their time first."""
+    line = [[p[0], p[2]] for p in was or () if p[2]]
+    return smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], F.OLD_UNTIL_MS)
 
 
 def smoothed(line, sales_t, quotes_t, now, start=None):
@@ -235,11 +231,12 @@ def chart(st, table, key, names, now_ms=None, hist=None):
     now = time.time() * 1000 if now_ms is None else now_ms
     if offers_only:
         premium = EF.P.KINDS[EF.K]["premium"]
-        qn = st.execute(f"SELECT {fair_q(st)}, n FROM quote WHERE key = ?", (key,)).fetchone()
+        qn = st.execute("SELECT q, n FROM quote WHERE key = ?", (key,)).fetchone()
         p = {"blend": 10 ** F.fair(None, 0.0, qn[0], qn[1], premium)}
         line = offers_line([(t, lp) for t, _, lp, *_ in json.loads(q[0])], premium)
-    elif now > F.SMOOTH_FROM_MS:   # (smoothed from then on, each sale's fair before it the smoothed one's)
-        line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now)
+    elif line:   # (smoothed from its first point on, as the rule of now would have it (OWNER_DECISIONS 331; from 2026-12-18 on
+        #          before), each sale's fair before it the smoothed one's)
+        line = smoothed(line, [x[0] for x in sales], [x[0] for x in quotes], now, line[0][0])
         ts = [x[0] for x in line]
         before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, x[0]) for x in sales)]
     if p and p.get("blend"):
@@ -250,7 +247,7 @@ def chart(st, table, key, names, now_ms=None, hist=None):
             "now": now, "fair_now": p and p.get("blend"), "near": near, "offers_only": offers_only, "q": [[t, price, 1] for t, price in quotes],
             "s": [[t, None, price, qty, "ours" if seller in ours else "s", fv, "", 0, 0]
                   for (t, price, seller, _, qty), fv in zip(sales, before)],
-            "fair": step, "buys": [], "fills": [],
+            "fair": step, "fair_old": steps(drawn_before(hist.get("was"), sales, quotes)) if hist else [], "buys": [], "fills": [],
             "sales": [{"t": t, "price": price, "qty": qty, "ours": seller in ours, "fair": fv}
                       for (t, price, seller, _, qty), fv in zip(sales, before)]}
 
@@ -278,7 +275,7 @@ def selfcheck():
     assert r["cls"] == "Warrior, Thief" and r["m_all"] == 21000 and r["lvl"] == 35, r
     assert index(tab, {}, levels={1002128: 0})[0]["lvl"] == 0   # (0: no level needed, not "not known")
     assert classes(0) == "All" and classes(2) == "Magician" and classes(None) is None
-    assert q_used({"q": 1, "nq": 100.0}) == (None, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 50)
+    assert q_used({"q": 1, "nq": 100.0}) == (None, 12.5) and q_used({"q": 1, "nq": 900.0}) == (300, 25)
     assert q_used({"q": 1, "nq": 100.0}, 120) == (120, 12.5) and q_used({"q": 1, "nq": 5.0}, 400) == (300, 3)
     assert q_used({}) == (0, None)
     # the whole past (central_server._variant_history): the saved line's fair, every sale's fair before it from it; a
@@ -287,13 +284,15 @@ def selfcheck():
     st = sqlite3.connect(":memory:")
     st.executescript("CREATE TABLE grp (key TEXT, g TEXT); CREATE TABLE quote (key TEXT, pts TEXT);")
     k = '1002128|[[["INT", 3]], 7]'
-    T = F.SMOOTH_FROM_MS - 1   # (the saved line's own numbers: before the smoothing)
+    T = F.SMOOTH_FROM_MS - 1   # (the smoothed line: 4,000 to 4,100 half way with the sale, a twentieth's share more with the offer)
     st.execute("INSERT INTO grp VALUES (?, ?)", (k, json.dumps({"s": [[T - 1e8, math.log10(5000), 1, "b", "y"]]})))
     hs = [(T - 4e8, 4000.0, "a", "w"), (T - 3e8, 4200.0, "c", "x"), (T - 1e8, 5000.0, "b", "y")]
     pts = [[T - 5e8, 0, "sales", None, None, None], [T - 4e8, 0, "sales", None, None, 4000], [T - 3e8, 0, "sales", None, None, 4100], [T - 1e8, 3000, "cap", 4500, 0.9, 4500]]
     d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [(T - 2e8, 4800.0)], "pts": pts})
-    assert [x["price"] for x in d["sales"]] == [4000, 4200, 5000] and [x["fair"] for x in d["sales"]] == [None, 4000, 4100], d["sales"]
-    assert d["q"] == [[T - 2e8, 4800, 1]] and d["fair"][0][:2] == [T - 4e8, 4000], d
+    assert [x["price"] for x in d["sales"]] == [4000, 4200, 5000] and [x["fair"] and round(x["fair"]) for x in d["sales"]] == [None, 4000, 4052], d["sales"]
+    assert d["q"] == [[T - 2e8, 4800, 1]] and round(d["fair"][0][1]) == 4000 and d["fair_old"] == [], d
+    d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [(T - 2e8, 4800.0)], "pts": pts, "was": [[T - 4e8, 0, 3900], [T - 3e8, 0, 4300]]})
+    assert d["fair_old"][0] == [T - 4e8, 3900] and round(d["fair_old"][-1][1]) == 4300, d["fair_old"]   # (as it was drawn, unsmoothed then)
     d = chart(st, tab, k, {}, now_ms=T, hist={"sales": hs, "quotes": [], "pts": [p[:5] for p in pts]})
     assert [x["price"] for x in d["sales"]] == [5000], d["sales"]
     return True
