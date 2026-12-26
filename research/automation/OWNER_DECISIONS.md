@@ -3810,3 +3810,12 @@ this file behind the live code); each cites the commit that carries the owner's 
        (290's share and the start times gone). Every kept fair where the rule's own history leaves it now (sales_fair.refit, once).
      - The bid lines stay as they are: they go by the lower of the two medians, not by the smoothed fair, and 331 drew them by it.
      tests/test_fair_smoothing.py, test_buy_level.py, test_fair_cut.py.
+338. **The store's slots: equipment and stars, NX, Use, Etc (2026-12-26, HOME-2-NA).** Owner: "Ok let's change the order of what items get
+     listed. It's still equipments and stars first, then it's nx, then it's use and etc"; then "Storage can only hold equip etc and
+     use. Not nx. So you need to not withdrawal use or etc item if your not going to list them or deposit them".
+     - store.list_order: the NX (the ones held in the most copies first: 288) go from last (317) to second; within each kind the dearest
+       first, as before (326). The order shown in the store is as it was.
+     - Storage: each NX item the store would list takes a slot (storage_policy.nx_slots) before the Use tab's and the Etc come out. The
+       rest of a stack we hold, and a swap for a dearer scroll, only when that item is among the next 18 listed (listed_next); until now
+       they came out whether or not a slot was left. Storing a tab over 20 down to 15 is as before: it makes room for buys.
+     Runs on each trader from its next start. tests/test_store_plan.py, tests/test_storage.py, tests/test_etc_trading.py.

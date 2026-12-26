@@ -270,11 +270,15 @@ checks.append(("... equipment and star sets aren't stacks: an identical copy sto
 _mix = {"use": [{"item_id": 2430045, "units": 1}] + [{"item_id": 2040300 + k, "units": 1} for k in range(6)],   # NX, 6 scrolls
         "etc": [{"item_id": 4000000 + k, "units": 5} for k in range(10)]}                                     # 10 Etc
 gfree = lambda i, rec=None: 1000 * (i % 100)   # noqa: E731  (the NX coupon the cheapest of all: the order still holds)
-checks.append(("nothing held, no equipment stored: the 6 scrolls, then 10 Etc, then the NX: 17 out",
-               [sp.take_kind(x[2]) for x in sp.to_take({}, _mix, gfree)], ["use"] * 6 + ["other"] * 10 + ["NX"]))
-checks.append(("... 5 held: the 6 scrolls, then the 7 dearest Etc (to 18), no NX",
+import nx_trade  # noqa: E402
+import store  # noqa: E402
+nx_trade.SHARE = False   # (never the server's labels here)
+checks.append(("nothing held, no equipment stored: the NX coupon (before them since 2026-12-26, OWNER_DECISIONS 338), then the 6 "
+               "scrolls, then 10 Etc: 17 out",
+               [sp.take_kind(x[2]) for x in sp.to_take({}, _mix, gfree)], ["NX"] + ["use"] * 6 + ["other"] * 10))
+checks.append(("... 5 held: the coupon, the 6 scrolls, then the 6 dearest Etc (to 18)",
                [x[2] for x in sp.to_take(inv(5, "etc"), _mix, gfree)],
-               [2040300 + k for k in range(5, -1, -1)] + [4000000 + k for k in range(9, 2, -1)]))
+               [2430045] + [2040300 + k for k in range(5, -1, -1)] + [4000000 + k for k in range(9, 3, -1)]))
 checks.append(("... 30 scrolls stored, nothing held: 18 scrolls, the dearest, no Etc",
                [sp.take_kind(x[2]) for x in sp.to_take({}, {"use": [{"item_id": 2040300 + k, "units": 1} for k in range(30)],
                                                             "etc": _mix["etc"]}, gfree)], ["use"] * 18))
@@ -296,6 +300,51 @@ checks.append(("... no equipment, 15 Etc held, 20 Use stored: 18 Use out (the Et
                [sp.take_kind(x[2]) for x in sp.to_take(inv(15, "etc", 4000300), {"use": _bst["use"][:20]}, gfair)], ["use"] * 18))
 checks.append(("... 16 Use held, 10 Etc held: 2 more Use out, no Etc", [sp.take_kind(x[2]) for x in sp.to_take(
                {"use": {k + 1: [2040700 + k, 1] for k in range(16)}, **inv(10, "etc", 4000300)}, _bst, gfair)], ["use"] * 2))
+
+# (owner, 2026-12-26: "equipments and stars first, then it's nx, then it's use and etc"; "Storage can only hold equip etc and use.
+# Not nx. So you need to not withdrawal use or etc item if your not going to list them"; OWNER_DECISIONS 338): the NX in the bag
+# take a slot an item after the equipment, so only what fills the rest comes out of storage
+_nxb = lambda n, base=1702500: {"deco": {k + 1: [base + k, 1] for k in range(n)}}   # noqa: E731  (n NX pieces in the bag)
+_gst = {"equip": [{"item_id": 1000050 + k, "units": 1} for k in range(20)]}            # 20 pieces stored
+_out = lambda held, kept, **k: [sp.take_kind(x[2]) for x in sp.to_take(held, kept, gfair, **k)]   # noqa: E731
+checks.append(("10 pieces and 8 NX held, 43 Use and 5 Etc stored: nothing out; 5 NX: 3 Use; 0 NX: 8 Use",
+               (_out({**eq(10), **_nxb(8)}, _bst), _out({**eq(10), **_nxb(5)}, _bst), _out(eq(10), _bst)),
+               ([], ["use"] * 3, ["use"] * 8)))
+checks.append(("... the equipment still first: 4 pieces and 25 NX held, 20 pieces stored: 14 pieces out, no Use",
+               _out({**eq(4), **_nxb(25)}, {**_gst, **_bst}), ["gear"] * 14))
+checks.append(("... no equipment, 30 NX held: no Use or Etc out", _out(_nxb(30), _bst), []))
+checks.append(("... 6 copies of one NX piece take one slot; one more in our standing store is the same slot, two others two more",
+               (len(_out({"deco": {k: [1702500, 1] for k in range(6)}, **eq(10)}, _bst)),
+                len(_out({"deco": {1: [1702500, 1]}, **eq(10)}, _bst, nx=[1702500])),
+                len(_out({"deco": {1: [1702500, 1]}, **eq(10)}, _bst, nx=[1702501, 1702502]))), (7, 7, 5)))
+checks.append(("... the held ring and scepter and an NX piece without a price take none",
+               len(sp.to_take({"deco": {1: [1112223, 1], 2: [1702048, 1], 3: [1702999, 1]}, **eq(10)}, _bst,
+                              lambda i, rec=None: None if i == 1702999 else gfair(i, rec))), 8))
+_nxt, _nxw = nx_trade.untradable, store.nx_waiting
+nx_trade.untradable = lambda i: i == 1702500
+_nxr = [len(_out({**_nxb(5), **eq(10)}, _bst))]
+nx_trade.untradable, store.nx_waiting = _nxt, lambda now=None: time.time() + 60
+_nxr.append(len(_out({**_nxb(5), **eq(10)}, _bst)))
+store.nx_waiting = _nxw
+checks.append(("... one that can't be traded takes none; during the first-NX-charge wait none does", _nxr, [4, 8]))
+_half = {"use": [{"item_id": 2040500, "units": 4}], "etc": [{"item_id": 4000100, "units": 9}]}      # more of what's held
+_hold = {"use": {1: [2040500, 1]}, "etc": {1: [4000100, 3]}}
+checks.append(("the rest of a stack we hold comes out only when it's listed: 10 pieces and 8 NX held: neither; 7 NX: the scroll's; 6 NX: "
+               "both; 18 pieces: neither",
+               [[x[2] for x in sp.to_take({**_hold, **eq(g), **_nxb(n)}, _half, gfair)] for g, n in ((10, 8), (10, 7), (10, 6), (18, 0))],
+               [[], [2040500], [2040500, 4000100], []]))
+_swh = {"use": {k + 1: [2040010 + k, 1] for k in range(5)}}                                         # 5 scrolls, 10k-14k
+_sws = {"use": [{"item_id": 2040050 + k, "units": 1} for k in range(3)] + [{"item_id": 2070900, "units": 1000}]}   # 3 dearer, a star set
+_swn = lambda held: [x[5] for x in sp.to_swap(held, _sws, gfair)]   # noqa: E731
+checks.append(("a swap takes a dearer scroll out only when it's listed: 12 pieces and 6 NX: the star set alone; 12 and 3: the star set and "
+               "2 scrolls",
+               (_swn({**_swh, **eq(12), **_nxb(6)}), _swn({**_swh, **eq(12), **_nxb(3)})), ([2070900], [2070900, 2040052, 2040051])))
+checks.append(("... and is no trip of its own for scrolls that wouldn't be listed (best_stored: the pieces and NX fill the store)",
+               (sp.best_stored({**_swh, **eq(12), **_nxb(6)}, {"use": _sws["use"][:3]}, gfair),
+                sp.best_stored({**_swh, **eq(12), **_nxb(3)}, {"use": _sws["use"][:3]}, gfair)), (0, 3)))
+checks.append(("... the NX in the bag are never put in storage, nor taken for equipment",
+               (sp.to_store({**_nxb(40), **eq(5)}, gfair), sp.take_kind(1702500, "deco"), sp.take_kind(1002000, "equip")),
+               ([], "NX", "gear")))
 
 # at storage anyway, a tab over 15 stored down to 15, not swapped one for one (owner, 2026-12-10: "Yes, fix both"; 00:48
 # Counterfeits took 5 scrolls out with Use at 25 and stored all 5 again at 00:50, after one more buy)
@@ -578,7 +627,8 @@ def _short(listed, held=_sd_held, kept=_sd_kept, nx=(), slots=50):
     return sp.short(None)
 
 
-checks.append(("short: 6 held, 12 pieces still in our store: 0; one sold: 1; 6 sold: 6; its 12 rows NX pieces: 12",
+checks.append(("short: 6 held, 12 pieces still in our store: 0; one sold: 1; 6 sold: 6; its 12 rows NX pieces: 12 (the equipment before "
+               "the NX)",
                [_short(_sd_store), _short(_sd_store[1:]), _short(_sd_store[6:]), _short(_sd_store[:12], nx=_sd_store[:12])],
                [0, 1, 6, 12]))
 checks.append(("short: no equipment stored, 10 pieces and 3 scrolls to list, 5 other scrolls stored: 5 of the 5 taken; the rest "
@@ -605,6 +655,16 @@ sp.standing = _sd_saved
 _nx = set()
 checks.append(("tick, a seller at its start, 12 NX pieces in our standing store: they aren't equipment, take 12 as with none",
                (_got and _got[0], _logs[0][:21] if _logs else None), ("take", "=== storage: take 12 ")))
+# ... and they keep their slots before the Use tab's: 10 pieces held, 8 or 5 NX standing, 5 scrolls stored (decision 338)
+_st_got = []
+for _n in (8, 5):
+    _nx = {1702500 + k for k in range(_n)}
+    sp.standing = lambda hwnd: sorted(_nx)
+    _got, _logs = _trip(eq(10), {"use": [{"item_id": 2040001 + k, "units": 1} for k in range(5)]}, listing=True)
+    _st_got.append(_logs[0][:20] if _logs else None)
+sp.standing, _nx = _sd_saved, set()
+checks.append(("tick, a seller at its start, 10 pieces held: 8 NX in our standing store: no trip for the scrolls; 5 NX: 3 out",
+               _st_got, [None, "=== storage: take 3 "]))
 # the summoning sacks out ahead of the scrolls (owner, 2026-12-11: "the sacks like stumpy or whatever sacks go above
 # scrolls. not under it"; decision 197): 16 pieces held, room for 2 more: the 11k sack, then the 5k scroll
 _sk_held = {"equip": {k + 1: [1000100 + k, 1] for k in range(16)}}

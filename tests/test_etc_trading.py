@@ -204,17 +204,17 @@ try:
                              {"slot": 1, "name": "Black Crystal Ore", "count": 45, "item_id": ORE2}]}
     try:
         store._BOUGHT_FOR["mtime"] = -1
-        # (now: by kind, each the cheapest by fair first; owner, 2026-12-09 22:20: "1. all the equipments ... AND any
-        #  non-stackable use tab. so like stars 2. then scrolls, etc 3. then NX"; "we try to list the cheapest items first")
+        # (now: by kind, each the dearest by fair first; owner, 2026-12-26: "equipments and stars first, then it's nx, then it's
+        #  use and etc" (OWNER_DECISIONS 338); 2026-12-24: "list most expensive first rather than cheapest" (326))
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         ids_ = [e["item_id"] for e in got]
-        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, Use, Etc, NX; the cheapest first)" in n)
-        check("equipment and stars first, then scrolls, then Etc, each the cheapest first (owner, 2026-12-09 22:20): the stars "
-              "and the 17 cheapest scrolls take the 18 slots; the dearest scroll and the Mushmom Spore (Etc, though more back "
-              "than any) left out, saying why; the NPC buy none",
-              (STARS in ids_, sorted(i for i in ids_ if i in B) == B[:17], SPORE in ids_, ORE2 in ids_,
+        out_ = sorted(n.split(":")[0] for n in notes if "(by kind: equipment and stars, NX, Use, Etc; the dearest first)" in n)
+        check("equipment and stars first, then scrolls, then Etc, each the dearest first: the stars and the 17 dearest scrolls "
+              "take the 18 slots; the cheapest scroll and the Mushmom Spore (Etc, though more back than any) left out, saying "
+              "why; the NPC buy none",
+              (STARS in ids_, sorted(i for i in ids_ if i in B) == sorted(B[1:18]), SPORE in ids_, ORE2 in ids_,
                len(got), out_),
-              (True, True, False, False, 18, ["Mushmom Spore", "Scroll 17"]))
+              (True, True, False, False, 18, ["Mushmom Spore", "Scroll 0"]))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
               sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))
