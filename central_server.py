@@ -1725,8 +1725,8 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   in at its first shift. Before: mini-3.1, mini-3.2, mini-3.3 (mini-3 :8; :5 deleted 12-05))
     "mini-4": ("mini-4-9", "mini-4-10", "mini-4-11"),   # mini-4.2, mini-4.3, mini-4.4 (mini-4 :11)
     "mini-5": ("mini-5-12", "mini-5-11", "mini-5-14"),   # mini-5.5, mini-5.4, mini-5.7 (mini-5 :13, machine mini-5-14, a new
-    #   account built from nothing 2026-12-27 in the empty third slot, :12's sign-in borrowed; owner: "hdhdgsh074@gmail.com Gmail
-    #   is this, so update PC tab with it"). Before: mini-5.6 (:13, mini-5-13, defunct 2026-12-22, PCS_RETIRED)
+    #   account built from nothing 2026-12-27 in the empty third slot, :12's sign-in borrowed; owner: "[its Gmail] is this, so
+    #   update PC tab with it"). Before: mini-5.6 (:13, mini-5-13, defunct 2026-12-22, PCS_RETIRED)
     "mini-6": ("mini-6-2", "mini-6", "mini-6-6"),   # mini-6.1 (:7), mini-6 (:5), mini-6.2 (mini-6 :6)
     "mini-7": ("mini-7-5", "mini-7-6", None),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
