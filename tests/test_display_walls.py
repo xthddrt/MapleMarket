@@ -484,8 +484,13 @@ check("new_display.sh: a rebuild's dry run shows every step (the old prefix stil
       sum(ln.startswith("if [ -n \"$PLAN\" ] ||") for ln in nd.splitlines()), 5)
 vn = open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()
 check("new_display.sh: the VPN sign-in and the installer's download checked before the old prefix is set aside (Mini-1, 2026-12-02)",
-      nd.index("# -- 6. the launcher's prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; case" in nd[:nd.index("# -- 7.")]
+      nd.index("# -- 6. the launcher's prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; r=$?" in nd[:nd.index("# -- 7.")]
       and nd.index('vpn fetch "$N"') < nd.index("# -- 7."), True)
+check("new_display.sh: a tunnel with no sign-in takes a stopped display's here, then joins its shift group, before asking the owner (owner, 2026-12-27: \"you shift the 2 mysterium VPN across displays\")",
+      ("borrow_sign_in && r=0" in nd[:nd.index("# -- 7.")], '[ "$run" = stopped ]' in nd, 'vpn take "$N" "$m"' in nd.split("borrow_sign_in() {")[1],
+       "add_to_shift_group\n" in nd.split("# -- 11.")[1]), (True, True, True, True))
+check("shift_follow.sh: a starting display may take the sign-in of a down one the server names no shift for (a new display's borrowed one)",
+      'grep -q "^$m [^ ]* [^ ]* [0-] " <<< "$PLAN"' in open(os.path.join(ROOT, "linux", "shift_follow.sh")).read(), True)
 check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which every PC's sudo allows), no plain sudo test",
       ('signed_in "$N"' in nd, 'signed_in) [ -s "$CONF/mystvpn/$TOKEN" ] && echo yes || echo no ;;' in vn,
        [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, []))

@@ -293,7 +293,9 @@ while read -r n machine kind run since _ <&3; do
         for m in ${GROUP[$n]}; do
             # (not a held one's: shift_hold.txt leaves it and its sign-in alone; owner, 2026-12-18: "just keep it with 1
             #  runner for now", Mini-2's :10 held with no account while :7 would have taken its sign-in at 04:00)
-            [ "$m" != "$n" ] && [ ! -e "${CO[$m]}/shift_hold.txt" ] && grep -q "^$m [^ ]* [^ ]* 0 " <<< "$PLAN" && ! up_in "$m" "${CO[$m]}" &&
+            # (or one the server names no shift for yet, down: a new display that took a stopped one's sign-in for its build,
+            #  linux/new_display.sh borrow_sign_in; owner, 2026-12-27: "you shift the 2 mysterium VPN across displays")
+            [ "$m" != "$n" ] && [ ! -e "${CO[$m]}/shift_hold.txt" ] && grep -q "^$m [^ ]* [^ ]* [0-] " <<< "$PLAN" && ! up_in "$m" "${CO[$m]}" &&
                 [ "$(vpn signed_in "$m" 2>/dev/null)" = yes ] && { from=$m; break; }
         done
         [ -n "$from" ] || { note "vpn$n" ":$n should run, but mm$n holds no Mysterium sign-in and no stopped display of its group (${GROUP[$n]}) has one: not started (the owner: sudo linux/vpn_netns.sh auth $n)"; rc=1; continue; }

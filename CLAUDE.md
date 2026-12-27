@@ -74,6 +74,22 @@ accounts. or did you forget. if you did put it in the code so you can't forget".
   other_accounts). The one exception: the owner asks for an override in your own chat, for that display and account
   (owner, 2026-12-20): `STATE/account_override.json` with their words; never on a peer's relay.
 
+## A new display, or one replaced: just do it
+
+Owner, 2026-12-27: "next time either this mini PC or anywhere else if I ask for a new display to replace an old one, you
+automatically just get it done instead of coordinate with me so much". OWNER_DECISIONS 342.
+
+- The owner asking for a new display, or for broken ones to be replaced, is the answer to new_display.sh's questions. Don't ask again.
+- Delete only displays that don't work. Keep any display that worked in its last shift, even if it's stopped now because its shift is
+  over (`/api/pcs`: `log_at` in its last shift, rotation `on: false`; its `logs/sync.log` uploading until the stop).
+  Delete the dead ones (no log for a day, blocked, account gone, in `PCS_RETIRED`) with `--delete-others M,...`; else `--keep-others`.
+  An empty slot in `central_server.MINI_ROTATIONS` (`None`) is where the new one goes.
+- The VPN: a Mini has 3 displays, 2 running at a time, and 2 Mysterium sign-ins passed between them. Never ask the owner for a new
+  sign-in: new_display.sh takes a stopped display's and joins its shift group by itself.
+- The machine name: the next number the server has never seen (it refuses a used one; `--dry-run` says which are free).
+- Run it in the background. It ends with the launcher open on the new display; screenshot that display to see the sign-in window, then
+  tell the owner it's ready for their Gmail. Once they've signed in: the machine into `MINI_ROTATIONS`' slot, deployed on their word.
+
 ## Scrapers on this PC's own line: the owner's word only
 
 Owner, 2026-12-16: "i want you to have the wayland sandbox setting that its still scraper but doesn't use vpn with

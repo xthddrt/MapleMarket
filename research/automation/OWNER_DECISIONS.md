@@ -3836,3 +3836,13 @@ this file behind the live code); each cites the commit that carries the owner's 
        panel open counts whatever a look reads; not seen, set_minimap answers False. A new game client (login.restart_client) sets the
        panel up again, M allowed until it is in place.
      Runs on each pinned display (scrapers and traders) from its next start. tests/test_minimap_pinned.py.
+342. **A new display's VPN: the PC's sign-ins passed round, never a new one (2026-12-27, Mini-5).** Owner: "you don't need any new
+     mysterium VPN. there is 2 per mini-pc which the 2 active displays use"; "the set up is there is 3 scrapers. and 2 is active at any
+     one point in time. so you shift the 2 mysterium VPN across displays ... put that in the code so next set up you don't ask me this
+     same stupid question again". Now:
+     - linux/new_display.sh (borrow_sign_in): a new display's tunnel with no sign-in takes the one of a stopped display on the PC (not a
+       held one), then joins that display's group in the shift_follow timer (add_to_shift_group: 11+12 -> 11+12+13). The owner's
+       browser approval only when no stopped display holds one.
+     - linux/shift_follow.sh: a display starting its shift may take the sign-in of a down display the server names no shift for yet (the
+       new one, before central_server.MINI_ROTATIONS lists it), as it did from one resting.
+     Built so: mini-5 :13, machine mini-5-14 (mini-5's empty third slot, mini-5.6's), :12's sign-in borrowed. tests/test_display_walls.py.

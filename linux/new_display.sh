@@ -100,6 +100,45 @@ vpn_signed_in() {   # 0: mmN's mystvpn is signed in; 1: it isn't; 2: can't tell
     case "$out" in yes) return 0 ;; no) return 1 ;; esac
     return 2
 }
+# (a PC's sign-ins are passed around, never bought for a new display: owner, 2026-12-27, mini-5: "you don't need any new
+#  mysterium VPN. there is 2 per mini-pc which the 2 active displays use" and "the set up is there is 3 scrapers. and 2 is active
+#  at any one point in time. so you shift the 2 mysterium VPN across displays ... put that in the code so next set up you don't
+#  ask me this same stupid question again". A new display's tunnel with none takes the sign-in of a stopped display here, as
+#  linux/shift_follow.sh does at each turn, and joins that display's shift group (add_to_shift_group); the owner's browser
+#  approval only when no stopped display here holds one)
+LENT=
+borrow_sign_in() {   # 0: mmN signed in with a stopped display's sign-in (LENT: that display)
+    local m co run
+    while IFS=$'\t' read -r m _ _ co _ _ run; do
+        [ "$m" != "$N" ] && [ "$run" = stopped ] && [ ! -e "$co/shift_hold.txt" ] || continue
+        [ "$(vpn signed_in "$m" 2>/dev/null)" = yes ] || continue
+        say "mm$N has no Mysterium sign-in: :$m's taken (:$m is stopped; this PC's shifts pass it back at its turn)"
+        vpn take "$N" "$m" 2>&1 | while read -r l; do say "  $l"; done
+        vpn_signed_in && { LENT=$m; return 0; }
+    done < <(python3 "$WALLS" others "$N")
+    return 1
+}
+add_to_shift_group() {   # :N into the shift_follow timer's group of the display whose sign-in it took, so the sign-ins go round
+    # all of them (5+6+7: three displays, two sign-ins); the server gives :N its shift (central_server.MINI_ROTATIONS)
+    local unit=$HOME/.config/systemd/user/mm-shift-follow.service
+    [ -n "$LENT" ] && [ -f "$unit" ] || return 0
+    python3 - "$unit" "$LENT" "$N" <<'EOF' && systemctl --user daemon-reload && say "shift timer: :$N in the group of :$LENT ($unit)"
+import re, sys
+unit, lent, n = sys.argv[1:]
+text = open(unit).read()
+def fix(line):
+    out = []
+    for t in line.split(" "):
+        if re.fullmatch(r"\d+(\+\d+)*", t) and lent in t.split("+") and n not in t.split("+"):
+            t += "+" + n
+        out.append(t)
+    return " ".join(out)
+new = "\n".join(fix(l) if l.startswith("ExecStart=") else l for l in text.split("\n"))
+if new == text:
+    sys.exit(1)
+open(unit, "w").write(new)
+EOF
+}
 wine_running() { pgrep -f "^[A-Z]:.*$1" >/dev/null; }   # (a Windows program in a prefix: its command line starts with its drive;
 # a pattern without the anchor matched this script's own caller, whose command line named the installer: 5 min lost, 2026-12-03)
 
@@ -250,8 +289,11 @@ PLAN=; [ -n "$DRY" ] && [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ] && PLAN=1
 [ -n "$DRY" ] || { mkdir -p "$STATE" && chmod 700 "$STATE"; }
 if [ -n "$PLAN" ] || [ "$MODE" = rebuild ] || [ ! -f "$PREFIX/$LAUNCHER/bin/nexon_client/nexon_client.exe" ]; then
     if [ "$VPN" = 1 ]; then
-        vpn_signed_in; case $? in
-            1) die "mm$N's VPN isn't signed in; nothing was set aside or built. The owner: sudo linux/vpn_netns.sh up $N, then sudo linux/vpn_netns.sh auth $N (approve the link it prints); or a deleted display's: sudo linux/vpn_netns.sh take $N OLD. Then run this again" 4 ;;
+        vpn_signed_in; r=$?
+        if [ $r = 1 ] && [ -z "$DRY" ] && [ "$MODE" = new ]; then borrow_sign_in && r=0
+        elif [ $r = 1 ] && [ -n "$DRY" ]; then say "  would: take the sign-in of a stopped display here, if one holds one"; r=0; fi
+        case $r in
+            1) die "mm$N's VPN isn't signed in and no stopped display here holds a sign-in to take; nothing was set aside or built. The owner: sudo linux/vpn_netns.sh up $N, then sudo linux/vpn_netns.sh auth $N (approve the link it prints). Then run this again" 4 ;;
             2) die "can't tell whether mm$N's VPN is signed in (sudo -n linux/vpn_netns.sh signed_in $N didn't answer: pull main into $MAIN first); nothing was set aside or built" 4 ;;
         esac
     fi
@@ -393,6 +435,7 @@ if [ "$MODE" = new ] && [ "$VPN" = 1 ]; then
     vpn forget "$N" >/dev/null 2>&1 && say "mm$N's build exits forgotten: its first start makes its own connection" ||
         say "mm$N's build exits couldn't be forgotten (sudo linux/vpn_netns.sh forget $N): its first start may take one of them"
 fi
+add_to_shift_group
 python3 "$WALLS" birth "$N" "$PREFIX" "$INSTALLER" | while read -r l; do say "$l"; done   # (the installer's sha256 recorded: one file for two displays shows)
 rm -f "$BUILDING"
 rm -rf "$BUILD"
