@@ -1724,7 +1724,9 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   Nexon 2026-12-22 and deleted; :10 (albertopena4810) in the FM 17:13, in slot 2 as it runs now; :9's account signed
     #   in at its first shift. Before: mini-3.1, mini-3.2, mini-3.3 (mini-3 :8; :5 deleted 12-05))
     "mini-4": ("mini-4-9", "mini-4-10", "mini-4-11"),   # mini-4.2, mini-4.3, mini-4.4 (mini-4 :11)
-    "mini-5": ("mini-5-12", "mini-5-11", None),   # mini-5.5, mini-5.4, mini-5.6 (mini-5 :13)
+    "mini-5": ("mini-5-12", "mini-5-11", "mini-5-14"),   # mini-5.5, mini-5.4, mini-5.7 (mini-5 :13, machine mini-5-14, a new
+    #   account built from nothing 2026-12-27 in the empty third slot, :12's sign-in borrowed; owner: "hdhdgsh074@gmail.com Gmail
+    #   is this, so update PC tab with it"). Before: mini-5.6 (:13, mini-5-13, defunct 2026-12-22, PCS_RETIRED)
     "mini-6": ("mini-6-2", "mini-6", "mini-6-6"),   # mini-6.1 (:7), mini-6 (:5), mini-6.2 (mini-6 :6)
     "mini-7": ("mini-7-5", "mini-7-6", None),   # mini-7, mini-7.1, mini-7.2 (mini-7 :7)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
@@ -3767,6 +3769,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                           sign-in, the two taking 12 h turns; owner: "this one should be named mini-7.1")
     "mini-5-10": "mini-5.3",   # (mini-5 :10, built from nothing 2026-12-05 for a new account after :8's was blocked and deleted;
     #                            owner: "save it as mini-5.3" "to the pc tab")
+    "mini-5-14": "mini-5.7",   # (mini-5 :13, built from nothing 2026-12-27 for hdhdgsh074's account: MINI_ROTATIONS' slot 2)
     "mini-5-11": "mini-5.4",   # (mini-5 :11, built from nothing 2026-12-06 for a second account on mini-5; owner: "call this mini-5.4")
     "mini-5-12": "mini-5.5",   # (mini-5 :12, built from nothing 2026-12-10 for a new account in place of :10's crestendo168;
     #                            set 1 as :10 was; its account the owner's to add)
