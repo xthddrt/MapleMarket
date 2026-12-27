@@ -3823,3 +3823,6 @@ this file behind the live code); each cites the commit that carries the owner's 
      it later but I don't want it shown or use computaitons anymore". Its link is hidden on every page (data-retired, as Deviation's),
      /gear and /api/gear answer 404, and no set is worked out (central_server.GEAR_ON = False). gear.py, review/gear.html and the test
      stay; back on: GEAR_ON = True and the links un-hidden. Replaces 335. tests/test_gear.py.
+340. **The ring, the scepter and GFA 60% bought at 0.95 x the smoothed blend (2026-12-27, HOME-2-NA).** Owner: "lets set ink name gfa and
+     scepter bid from .9 to .95x push and deploy". pricing.HOLD_BID and HOLD_BIDS, 0.90 since 325; the Work Gloves copy 1082000 stays
+     0.97 (298). Where and how as 323. tests/test_hold_list_buy.py, pricing self-check.
