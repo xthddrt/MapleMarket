@@ -149,6 +149,8 @@ def restart_client(why, log=print, pause_s=0, fresh=False, new_exit=False, force
         hwnd = account_recover.run(log, why, pause_s=pause_s, **fresh_kw)
         if hwnd:
             _forget_place()   # (a new game: it may come up already in the game, its login screens never seen)
+            import room_mover
+            room_mover.minimap_new_game()   # (its minimap panel set up again: top left, maybe collapsed)
         return hwnd
     except Exception as e:   # noqa: BLE001  (Stuck is alerted inside run; anything else here: alerted the same way)
         account_recover._alert(f"{why}; the restart hit an error ({type(e).__name__}: {e})", log)

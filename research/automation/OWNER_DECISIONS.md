@@ -3826,3 +3826,13 @@ this file behind the live code); each cites the commit that carries the owner's 
 340. **The ring, the scepter and GFA 60% bought at 0.95 x the smoothed blend (2026-12-27, HOME-2-NA).** Owner: "lets set ink name gfa and
      scepter bid from .9 to .95x push and deploy". pricing.HOLD_BID and HOLD_BIDS, 0.90 since 325; the Work Gloves copy 1082000 stays
      0.97 (298). Where and how as 323. tests/test_hold_list_buy.py, pricing self-check.
+341. **The minimap is never toggled once it is in the bottom right (2026-12-27, Mini-5).** Owner: "in the brown background fm rooms, the
+     minimap is being toggled. with m press ... functionally all scrapers after making sure minimap is in the bottom right shouldn't toggle
+     the minimap ever". Why: the brown rock rooms (7-12, 17-20) draw a sun emblem in the full header, which the Entrance's emblem picture
+     doesn't match; their full state was told by the header's band only, which the rocks behind it leave at a spread of 37-43 (limit 45)
+     and every fade darkens: read "compact", and set_minimap pressed M (10 of 56 such looks on mini-5 :11). Now:
+     - The sun is a header emblem too (templates/minimap_header_icon_sun.png): all 56 read full, faded ones as well.
+     - (pinned) Once the panel has been seen in the bottom right in its full state (room_mover.MINIMAP_PLACED), M is never pressed: the
+       panel open counts whatever a look reads; not seen, set_minimap answers False. A new game client (login.restart_client) sets the
+       panel up again, M allowed until it is in place.
+     Runs on each pinned display (scrapers and traders) from its next start. tests/test_minimap_pinned.py.

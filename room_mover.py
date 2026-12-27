@@ -117,6 +117,13 @@ MINIMAP_TITLEBAR = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_titleb
 # FM1, whole template 0.64, 2026-11-08).
 MINIMAP_TITLEBARS = [MINIMAP_TITLEBAR] + ([np.ascontiguousarray(MINIMAP_TITLEBAR[:, :70])] if sr.gio.WINE else [])
 MINIMAP_HEADER_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_header_icon.png"), cv2.IMREAD_GRAYSCALE)
+# The brown rock rooms' emblem (a sun: rooms 7-12 and 17-20), cut from room 17's full header on mini-5 :11, 2026-12-27.
+# Without it their full state was told by the header's band only, which the rocks behind the see-through header leave at
+# a spread of 37-43 (limit 45) and every fade darkens: read "compact", M pressed (owner: "in the brown background fm rooms,
+# the minimap is being toggled"). Matched at 1.00 on 13 of 14 such frames, faded ones too (0.93 on one nearly black);
+# 0.19 on the Entrance's emblem.
+MINIMAP_HEADER_ICONS = [MINIMAP_HEADER_ICON,
+                        cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_header_icon_sun.png"), cv2.IMREAD_GRAYSCALE)]
 MINIMAP_BOTTOM_EDGE = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_bottom_edge.png"), cv2.IMREAD_GRAYSCALE)
 BOTTOM_EDGE_BELOW = {"compact": 93, "full": 137}   # bottom edge template's y minus the title bar's y
 LAST_PANEL_X = 4   # where the panel's title bar was last seen (the game's default spot)
@@ -200,13 +207,14 @@ def minimap_panel(frame):
 
 
 def _has_header(frame, px, py):
-    """The full state's header with the map's emblem, under the title bar at (px, py). The emblem picture is the
-    Entrance's; other maps have their own (room 17's a sun, 2026-11-12: the pinned minimap's full state read as compact,
-    and M was pressed on and on), so also the header's band beside it: an even light blue (B, G, R about 205, 189, 159)
-    on every map, where the compact state shows the map picture (dark and uneven, about 96, 100, 97)."""
+    """The full state's header with the map's emblem, under the title bar at (px, py). The emblem pictures: the
+    Entrance's and the brown rooms' sun (MINIMAP_HEADER_ICONS; room 17's sun, 2026-11-12: the pinned minimap's full state
+    read as compact, and M was pressed on and on). Another map's emblem: the header's band beside it, an even light blue
+    (B, G, R about 205, 189, 159) on every map, where the compact state shows the map picture (dark and uneven, about 96,
+    100, 97); a fade darkens the band, not the emblem's match."""
     header = cv2.cvtColor(frame[py:py + 70, px:px + 60], cv2.COLOR_BGR2GRAY)
-    if header.shape[0] >= MINIMAP_HEADER_ICON.shape[0] and \
-            cv2.matchTemplate(header, MINIMAP_HEADER_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.8:
+    if header.shape[0] >= MINIMAP_HEADER_ICON.shape[0] and header.shape[1] >= MINIMAP_HEADER_ICON.shape[1] and \
+            any(cv2.matchTemplate(header, icon, cv2.TM_CCOEFF_NORMED).max() >= 0.8 for icon in MINIMAP_HEADER_ICONS):
         return True
     band = frame[py + 18:py + 58, px + 44:px + 150].reshape(-1, 3).astype(np.float32)
     return band.shape[0] == 40 * 106 and band[:, 0].mean() > 170 and band.std(axis=0).max() < 45
@@ -254,6 +262,17 @@ def minimap_state(frame, ocr=True):
 QUICK_PRESS_WAIT_S = 0.35   # after an M press, how long the quick way looks for the wanted state (it shows in 0.03 s)
 PINNED_SHOW_S = 1.0         # (PINNED) after a fade ends, up to this long for the panel to show before any M
 PINNED_WAIT_MAX_S = 5.0     # ... and at most this long in all (a loading screen that doesn't end)
+# (PINNED) The panel seen in the bottom right in its full state once: from then on M is never pressed, whatever a look
+# reads (owner, 2026-12-27: "functionally all scrapers after making sure minimap is in the bottom right shouldn't toggle
+# the minimap ever"). Before that (a fresh game: the panel top left, maybe collapsed) M may set it up; a new game client
+# (login.restart_client) starts over.
+MINIMAP_PLACED = False
+
+
+def minimap_new_game():
+    """A new game client: its panel isn't known to be in place yet (MINIMAP_PLACED)."""
+    global MINIMAP_PLACED
+    MINIMAP_PLACED = False
 
 
 def keep_minimap_bottom_right(hwnd, log=print, frame=None):
@@ -292,7 +311,10 @@ def set_minimap(hwnd, want):
     """Press M until the minimap is in the wanted state. M cycles compact -> full -> collapsed -> compact, each
     press showing within 0.03 s (2026-10-11 probe). The quick way first: after each press only the picture checks
     (no OCR: in a room, whose own minimap panel the pictures don't know, every look fell back to OCR, 0.5-1.3 s,
-    and collapsing took 2.4 s a room); if that doesn't get there, the careful way (_set_minimap_careful)."""
+    and collapsing took 2.4 s a room); if that doesn't get there, the careful way (_set_minimap_careful).
+    PINNED: the full state in the bottom right, and once it's been seen there (MINIMAP_PLACED) no M ever: True while the
+    panel is open, whichever state a look reads."""
+    global MINIMAP_PLACED
     if PINNED:   # (always the full state: a look, and M only if it isn't; no toggling)
         want = "full"
         # M only once the panel could show: right after a channel change or a portal the game is still fading in, the
@@ -316,10 +338,16 @@ def set_minimap(hwnd, want):
         # (the loop's last look, not two more screenshots of the same still screen, when the panel is already in the
         #  bottom right in the wanted state: 2 of a room's ~12 minimap screenshots a call; 2026-12-12)
         if twice and seen == want and _panel_in_corner(f):
+            MINIMAP_PLACED = True
             return True
         keep_minimap_bottom_right(hwnd)
-        if minimap_state(sr.grab(hwnd), ocr=False) == want:
+        f = sr.grab(hwnd)
+        state = minimap_state(f, ocr=False)
+        if state == want:
+            MINIMAP_PLACED = MINIMAP_PLACED or _panel_in_corner(f)
             return True
+        if MINIMAP_PLACED:   # (never toggled once in place: a misread or a covered panel isn't fixed by M)
+            return state in ("full", "compact")
     for _ in range(4):
         if minimap_state(sr.grab(hwnd), ocr=False) == want:
             time.sleep(0.04)
