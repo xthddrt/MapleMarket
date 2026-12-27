@@ -5768,7 +5768,7 @@ class Handler(review_server.Handler):
             except (ValueError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
             return self.send(gzip.compress(json.dumps(d).encode(), 5), gzipped=True) if d else self.send({"error": "no such variant"}, code=404)
-        if url.path in ("/gear", "/api/gear"):   # the Gear tab (gear.py; owner, 2026-12-25)
+        if GEAR_ON and url.path in ("/gear", "/api/gear"):   # the Gear tab (gear.py; owner, 2026-12-25; off since 2026-12-27)
             if not self.authorized():
                 return None
             if url.path == "/gear":
@@ -5817,6 +5817,9 @@ class Handler(review_server.Handler):
 VARIANTS_PAGE = os.path.join(review_server.CODE, "review", "variants.html")
 WHISPERS_PAGE = os.path.join(review_server.CODE, "review", "whispers.html")
 GEAR_PAGE = os.path.join(review_server.CODE, "review", "gear.html")
+GEAR_ON = False   # (owner, 2026-12-27: "hide the gear tab now and defunct that. we can keep the code if I want it later but I don't want
+#   it shown or use computaitons anymore"; OWNER_DECISIONS 339: /gear and /api/gear answer 404, no set is worked out. Back on: True
+#   here, and data-retired hidden off its link on the pages' bars)
 LEAN_STATE = "/srv/market/lean/sales_fair.db"   # (the refresh's kept state: deploy/setup_refresh_server.LEAN)
 _VARIANTS = {"mtime": None, "body": None, "life": {}, "lock": threading.Lock()}
 _ITEM_NAMES = {"names": None, "jobs": None, "levels": None, "at": 0.0}

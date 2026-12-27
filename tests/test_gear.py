@@ -1,6 +1,7 @@
 """The Gear tab (owner, 2026-12-25: "What is the most expensive item per slot per class? ... make a progression chart based on
 per level"; "Just add that as a new tab in the website"): gear.py's sets, served over HTTP from the buyers' table and
-game_items; the tab on every page's bar. Temp folder, no network. Run: python tests/test_gear.py      ends with FAILURES: n"""
+game_items. Off since 2026-12-27 (owner: "hide the gear tab now and defunct that. we can keep the code if I want it later"): no page
+shows it, nothing is worked out; the rest is tried with it switched on. Temp folder, no network. Run: python tests/test_gear.py      ends with FAILURES: n"""
 import http.server
 import json
 import os
@@ -47,7 +48,6 @@ def ask(path):
         return e.code
 
 
-checks.append(("no equipment table yet: said so", ask("/api/gear"), 404))
 feed = os.path.join(TMP, "equip_deviation_web", "equip_feed.json")
 os.makedirs(os.path.dirname(feed), exist_ok=True)
 
@@ -60,6 +60,12 @@ def put(price, at):
 
 
 put(100, 1_800_000_000)
+checks.append(("off: neither the page nor its data, and nothing worked out", (cs.GEAR_ON, ask("/gear"), ask("/api/gear"), ask("/api/gear?min=2"), cs._GEAR["every"]),
+               (False, 404, 404, 404, None)))
+cs.GEAR_ON = True   # (as if the owner wanted it back)
+os.rename(feed, feed + ".x")
+checks.append(("on, no equipment table yet: said so", ask("/api/gear"), 404))
+os.rename(feed + ".x", feed)
 d = ask("/api/gear")
 checks.append(("every class; the shield from its level on; no NX", {c: [(s["lvl"], [p["name"] for p in s["set"]]) for s in st] for c, st in d["classes"].items()},
                {c: [(0, ["Sword"]), (5, ["Sword", "Lid"])] for c in ("Warrior", "Mage", "Bowman", "Thief", "Beginner")}))
@@ -71,7 +77,7 @@ checks.append(("the page", "Gear · MapleStory Market" in ask("/gear"), True))
 srv.shutdown()
 for name in ("fair", "variants", "pcs", "buyers", "market", "deviation", "equip_deviation", "spots", "whispers"):
     src = open(os.path.join(ROOT, "review", name + ".html"), encoding="utf-8").read()
-    checks.append((f"{name}.html: the tab is on its bar", len(re.findall(r'<a href="/gear">Gear</a>', src)), 1))
+    checks.append((f"{name}.html: its link is hidden", re.findall(r'<a [^>]*href="/gear"[^>]*>', src), ['<a data-retired hidden href="/gear">']))
 src = open(os.path.join(ROOT, "deploy", "push_server.py"), encoding="utf-8").read()
 checks.append(("both files go with a deploy", ('"gear.py"' in src, '"review/gear.html"' in src), (True, True)))
 

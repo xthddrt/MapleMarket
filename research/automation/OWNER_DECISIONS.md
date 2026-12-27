@@ -3819,3 +3819,7 @@ this file behind the live code); each cites the commit that carries the owner's 
        rest of a stack we hold, and a swap for a dearer scroll, only when that item is among the next 18 listed (listed_next); until now
        they came out whether or not a slot was left. Storing a tab over 20 down to 15 is as before: it makes room for buys.
      Runs on each trader from its next start. tests/test_store_plan.py, tests/test_storage.py, tests/test_etc_trading.py.
+339. **The Gear tab is off (2026-12-27, HOME-2-NA).** Owner: "you can hide the gear tab now and defunct that. we can keep the code if I want
+     it later but I don't want it shown or use computaitons anymore". Its link is hidden on every page (data-retired, as Deviation's),
+     /gear and /api/gear answer 404, and no set is worked out (central_server.GEAR_ON = False). gear.py, review/gear.html and the test
+     stay; back on: GEAR_ON = True and the links un-hidden. Replaces 335. tests/test_gear.py.
