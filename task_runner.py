@@ -60,18 +60,6 @@ run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%
                encoding="utf-8", buffering=1)                                             # kept per run
 
 
-def _server_down(e):
-    """The central server not answering (money_swap.ServerDown, after its own 90 s of retries): said, alerted, a minute's
-    wait; the runner goes on, never a client restart or a stop for it (owner, 2026-10-16)."""
-    print(f"=== the server isn't answering ({e}): waiting a minute, then going on (not counted as a failure)", flush=True)
-    try:
-        import alerts
-        alerts.record("server_down", f"the central server isn't answering ({e}); the runner waits and goes on")
-    except Exception:   # noqa: BLE001
-        pass
-    time.sleep(60)
-
-
 OFFLINE_FILE = os.path.join(ROOT, "logs", "offline_until")   # (epoch seconds: linux/keep_runner.sh reads it)
 
 
@@ -253,15 +241,13 @@ try:
         # --repeat: pass after pass (the scraping PC's normal mode), until stop_after_pass.txt appears
         # (removed when seen).
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
-        quick_failures, n, stop_file_seen, server_down = 0, 0, False, None
+        quick_failures, n, stop_file_seen = 0, 0, False
         stuck_rounds = 0   # quick_failures reaching 3, in a row with no pass of 2 min+ between (ask_claude)
         import login
         import orders
-        import money_swap
         import shop_reader as sr
-        dual = orders.is_money() and money_swap.dual()   # money_swap.py's accounts (not used any more)
         if orders.scrape_only():
-            print("=== scrape-only (config scrape_only): scraping and sending buy orders; no buying, store or swaps",
+            print("=== scrape-only (config scrape_only): scraping and sending buy orders; no buying, no store",
                   flush=True)
         # (its account by name at every start, for the website's PCs tab (central_server.pc_accounts reads "the
         #  account X" from each PC's log): a run that finds the game open never signs in, so wouldn't name it)
@@ -271,26 +257,7 @@ try:
             _account = None
         if _account:
             print(f"  this display plays the account {_account} (config google_account)", flush=True)
-        turn_errors = 0
-        if dual:
-            # (our heartbeat kept fresh in the background, whatever the runner is doing; no trade window left over)
-            try:
-                hwnd = sr.find_game_window()
-            except RuntimeError:
-                # (no game open, e.g. the runner started during a maintenance: the login loop starts it through the
-                # launcher and keeps trying)
-                print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
-                try:
-                    login.ensure_in_game(None, print)
-                except login.GameRestarted:
-                    pass
-                hwnd = sr.find_game_window()
-            money_swap.start_heartbeat()
-            try:
-                money_swap.clean_start(hwnd, print)
-            except Exception:   # noqa: BLE001
-                traceback.print_exc()
-        if orders.is_money() and not dual:
+        if orders.is_money():
             # The store may be open already (the money account can't walk then): watch it until buying is worth more
             # (store_policy.py), close it and count the stock; no store window: straight to scraping.
             import store_watch
@@ -306,75 +273,10 @@ try:
                 room_mover.main(args[1:])
                 break
             import buyer
-            if dual:
-                # (the shop holds the stock: its store until a swap makes it the giver; then it scrapes)
-                hwnd = login._game_window()   # (each turn: the game may have been started again, a new window)
-                if hwnd is None:
-                    # (no game open, e.g. a relaunch that broke half way: the login loop starts it through the
-                    # launcher, once a round, for as long as it takes)
-                    print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
-                    try:
-                        login.ensure_in_game(None, print)
-                    except login.GameRestarted:
-                        pass
-                    continue
-                try:
-                    money_swap.run_turn(hwnd, print)
-                    turn_errors = 0
-                except login.GameRestarted:
-                    continue
-                except money_swap.Stop as e:
-                    print(f"=== {e}: stopping (alert shown)", flush=True)
-                    break
-                except money_swap.SwapFailed as e:
-                    # (the swap failed for good: alerted; each side goes on in its role, the next swap in an hour)
-                    print(f"=== {e}: going on in our role (alert shown)", flush=True)
-                    continue
-                except money_swap.ServerDown as e:
-                    _server_down(e)
-                    continue
-                except Exception:   # (an unexpected error: wait, try the turn again)
-                    traceback.print_exc()
-                    turn_errors += 1
-                    if turn_errors == 3:   # (stuck: the client restarted before giving up, owner 2026-10-14)
-                        try:
-                            login.restart_or_stop("the two-account runner failed 3 times in a row", print)
-                        except login.GameRestarted:
-                            continue
-                    if turn_errors >= 5:
-                        money_swap._alert(f"{money_swap.account()}: the two-account runner failed 5 times in a row "
-                                          "(see crawler.log); stopping", kind="money_account_stopped")
-                        print("=== the two-account runner failed 5 times in a row (above): stopping", flush=True)
-                        break
-                    money_swap._alert(f"{money_swap.account()}: the two-account runner hit an error (see crawler.log); "
-                                      "trying again in a minute", kind="money_runner_error")
-                    print("=== the two-account runner hit an error (above): trying again in a minute", flush=True)
-                    time.sleep(60)
-                    continue
             try:
                 # Pass n starts n-1 channels into the list (wrapping): were every pass to start from the first
                 # channel, one stuck channel would end each pass before the ones after it.
                 room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
-            except money_swap.SwapTime as e:
-                # (two money accounts: a swap with us in it: give or take the stock; after taking it, the store)
-                try:
-                    hwnd = sr.find_game_window()
-                    money_swap.handle(e.swap, hwnd, print)   # (give/receive fail their own swap on any error)
-                except money_swap.Stop as e2:
-                    print(f"=== {e2}: stopping (alert shown)", flush=True)
-                    break
-                except money_swap.SwapFailed as e2:
-                    print(f"=== {e2}: going on in our role (alert shown)", flush=True)
-                except login.GameRestarted:   # (the game was started again: the next turn with its new window)
-                    pass
-                except Exception:   # (after the swap: the shop's store or loop; the next turn sorts it out)
-                    traceback.print_exc()
-                    money_swap._alert(f"{money_swap.account()}: an error after swap {e.swap['id']} (see crawler.log); "
-                                      "going on", kind="money_runner_error")
-                    time.sleep(30)
-                continue
-            except money_swap.ShopTime:
-                continue   # (we hold the stock: the next turn goes to the store)
             except login.GameRestarted:
                 continue   # (the game was started again: the next turn with its new window)
             except login.Disconnected as e:
@@ -389,12 +291,6 @@ try:
                         login.restart_or_stop(why, print, fresh=True)
                     except login.GameRestarted:
                         pass
-                continue
-            except money_swap.Stop as e:
-                print(f"=== {e}: stopping (alert shown)", flush=True)
-                break
-            except money_swap.SwapFailed as e:
-                print(f"=== {e}: going on in our role (alert shown)", flush=True)
                 continue
             except buyer.StoreTime:
                 # The money account at or under buyer.STORE_AT_MESOS (owner, 2026-10-12; turned off in room_mover.sweep):
@@ -416,8 +312,6 @@ try:
                     break   # (no store window, or it didn't close: stop here)
                 print("=== store closed and stock counted: back to scraping and buying", flush=True)
                 continue
-            except money_swap.ServerDown as e:   # (between rooms: waited out below, not a quick failure)
-                server_down = e
             except Exception:
                 # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
                 traceback.print_exc()
@@ -427,10 +321,6 @@ try:
                 os.remove(stop_file)
                 print(f"stop_after_pass.txt found: stopping after pass {n}")
                 break
-            if server_down is not None:
-                _server_down(server_down)
-                server_down = None
-                continue
             if room_mover.ROOMS_TODO[0] == 0 and time.time() - started < 120:
                 # (no room to do: nothing due, not stuck, so no restart for it. Without a room memory (OWNER_DECISIONS
                 #  202) only a setup patrol stop with no room left can do this)
@@ -461,14 +351,12 @@ try:
             print(f"=== pass {n} done ({(time.time() - started) / 60:.0f} min); starting pass {n + 1}", flush=True)
             time.sleep(30 if quick_failures else 5)
     elif args[:1] == ["--orders-only"]:
-        # Buy orders and our own store; no scraping but the buyer's patrol (no channel claimed), no swap asked for. Every
+        # Buy orders and our own store; no scraping but the buyer's patrol (no channel claimed). Every
         # buy order served as it comes (room_mover.serve_orders), one we can't afford opened again (traders.release).
         import login
-        import money_swap
         import orders
         import room_mover
         import shop_reader as sr
-        money_swap.NO_SWAPS = True
         import buyer
         buyer.ORDERS_RUNNER = True   # (the one process that may buy)
         sr.HUMAN = True   # (a person's pace but on the way to a purchase and at the storage: shop_reader.human)
@@ -477,31 +365,26 @@ try:
         try:
             hwnd = sr.find_game_window()
         except RuntimeError:   # (no game open yet, e.g. a display just started: the login loop starts it, as --mover's)
-            if not money_swap.dual():   # (no game window: out of the game from now; a record left "in" by a runner
-                online.note(False)      #  stopped made the wait below count itself as in, forever: 2026-12-05)
-            while not money_swap.dual() and online.available() < online.NEED_S:
+            online.note(False)   # (no game window: out of the game from now; a record left "in" by a runner stopped made
+            #                       the wait below count itself as in, forever: 2026-12-05)
+            while online.available() < online.NEED_S:
                 print(f"=== {online.why()}: the game not started before "
                       f"{time.strftime('%H:%M', time.localtime(online.back_at()))}", flush=True)
                 time.sleep(max(60.0, online.back_at() - time.time()))
             print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
-            if not money_swap.dual():
-                online.note(True)
+            online.note(True)
             try:
                 login.ensure_in_game(None, print)
             except login.GameRestarted:
                 pass
             hwnd = sr.find_game_window()
         sr.GAME_HWND = hwnd
-        if money_swap.dual():   # (the heartbeat is the two-account setup's: a lone buyer has no account name to send, a 400)
-            money_swap.start_heartbeat()
         orders.start_polling()
         buyer.feed()   # (pulled now, or the runner's first buy waits ~0.7 s for it)
         print("=== buy orders only (no scraping): waiting in the Entrance", flush=True)
-        last_beat = 0.0
         # Our own store between buy orders (owner, 2026-11-25): set up when no order waits and we hold something with a
         # fair price, closed the moment an order comes (what it holds back in the inventory), set up again after the
-        # trip; its sales logged from the game's own messages while it stands (store_policy.record_packet_sales). Not
-        # for money_swap's accounts: they hand the store over by their swaps.
+        # trip; its sales logged from the game's own messages while it stands (store_policy.record_packet_sales).
         import store
         import store_policy
         import traders
@@ -530,7 +413,7 @@ try:
             # (two or more buyer/seller accounts, traders.py: what our beat tells the server, from this thread: our
             #  mesos and items by the game server's data, the store, and whether we can take an order now)
             traders.STATUS.update(store_open=own_store, in_game=not room_mover.LOGGED_OUT[0],
-                                  available=money_swap.dual() or online.available() >= online.NEED_S)
+                                  available=online.available() >= online.NEED_S)
             buyer.mesos_from_server()
             traders.note_held()
         if traders.account():
@@ -540,19 +423,18 @@ try:
             traders.start(print)
         last_online, capped = 0.0, None   # (capped: logged out at the login limit, True holding something to sell)
         offline = False   # (the client closed for the login limit: the runner ends, the keeper brings it back)
-        if not money_swap.dual():
-            # (started on the game's login screens, e.g. after a logout at the limit: out, not counted in the game; back
-            #  in for an order, or for our store once BACK_S of the limit is free. The game's messages first, else its
-            #  screen: a login screen named, no status bar and no shop window)
-            import packet_shop
-            out = packet_shop.at_login_server()
-            if out is None:
-                f = sr.grab(hwnd)
-                out = not login.in_game(f) and sr.find_anchor(f) is None and login.screen(login.words(f)) is not None
-            if out:
-                room_mover.LOGGED_OUT[0], capped = True, True
-                online.note(False)
-                print("=== on the game's login screens: out of the game", flush=True)
+        # (started on the game's login screens, e.g. after a logout at the limit: out, not counted in the game; back
+        #  in for an order, or for our store once BACK_S of the limit is free. The game's messages first, else its
+        #  screen: a login screen named, no status bar and no shop window)
+        import packet_shop
+        out = packet_shop.at_login_server()
+        if out is None:
+            f = sr.grab(hwnd)
+            out = not login.in_game(f) and sr.find_anchor(f) is None and login.screen(login.words(f)) is not None
+        if out:
+            room_mover.LOGGED_OUT[0], capped = True, True
+            online.note(False)
+            print("=== on the game's login screens: out of the game", flush=True)
         STORE_RETRY_S = 5 * 60   # after a store that didn't come up (nothing to list, no spot in 5 rooms; owner, 2026-12-07)
 
         def log_back_in(wanted=None):   # (room_mover.LOG_IN: before the trip of an order that came while logged out)
@@ -563,9 +445,8 @@ try:
             finally:
                 login.TARGET_CHANNEL[0] = None
             room_mover.LOGGED_OUT[0] = False
-        if not money_swap.dual():
-            store.STOP_SEARCH, store.SEARCH_ROOMS, store.ROOMY_ONLY = orders.pending, 5, True
-            room_mover.LOG_IN[0] = log_back_in
+        store.STOP_SEARCH, store.SEARCH_ROOMS, store.ROOMY_ONLY = orders.pending, 5, True
+        room_mover.LOG_IN[0] = log_back_in
         note_sell_mode()
         kick_failed = False
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
@@ -586,8 +467,7 @@ try:
                     print("=== the game window is gone (closed, or the game's maintenance popup): signing in again"
                           + (", our store gone with it" if own_store else ""), flush=True)
                     had_store, own_store, next_store = own_store, False, 0.0
-                    if not money_swap.dual():
-                        online.note(False)
+                    online.note(False)
                     if traders.account():
                         traders.STATUS.update(store_open=False, in_game=False, available=False)
                         traders.beat_now()
@@ -596,8 +476,7 @@ try:
                     try:
                         login.ensure_in_game(None, print)
                     finally:
-                        if not money_swap.dual():
-                            online.note(True)
+                        online.note(True)
                     hwnd = login._game_window() or hwnd   # (still there after all: back in on it)
                     sr.GAME_HWND = hwnd
                     last_trader = 0.0
@@ -637,7 +516,7 @@ try:
                     last_trader = time.time()
                     note_sell_mode()
                     trader_tick()
-                if not money_swap.dual() and time.time() - last_online >= 30:
+                if time.time() - last_online >= 30:
                     # The login limit (online.LIMIT_S; None: the hours are only counted): in the game, noted every 30 s;
                     # out (the store closed first) with under online.NEED_S of it left; back in for a store that had
                     # something to sell once online.BACK_S is free again (an order logs in itself, online.NEED_S free)
@@ -668,12 +547,6 @@ try:
                         room_mover.LOGGED_OUT[0], capped, next_store = False, None, 0.0
                         online.note(True)
                         continue
-                if money_swap.dual() and time.time() - last_beat >= money_swap.BEAT_EVERY_S:
-                    last_beat = time.time()
-                    try:
-                        money_swap.beat("buyer", buyer.LAST_MESOS[0], "buy orders only", force=True, retry=False)
-                    except Exception as e:   # noqa: BLE001  (the next beat in BEAT_EVERY_S)
-                        print(f"(heartbeat not sent: {type(e).__name__}: {e})", flush=True)
                 if orders.pending():
                     # (in the Free Market by the game server's own messages: the trip starts at once; the look at the
                     #  screen for a login reads the whole frame, ~0.8 s, and stays for when the recording can't tell)
@@ -732,7 +605,7 @@ try:
                     if traders.account():
                         trader_tick()
                         traders.beat_now()
-                elif not money_swap.dual() and os.path.exists(os.path.join(ROOT, RELIST_FULL)):
+                elif os.path.exists(os.path.join(ROOT, RELIST_FULL)):
                     # (a full relist asked for, tools/relist.py N --full or the runner itself, short of items to list:
                     #  our store closed, then as after a buy trip: the storage step and a new store's plan from what's
                     #  held (the branch below), in another room than the one it stood in (OWNER_DECISIONS 299). The quick
@@ -758,7 +631,7 @@ try:
                     if traders.account():
                         trader_tick()
                         traders.beat_now()
-                elif not money_swap.dual() and not own_store and time.time() >= next_store:
+                elif not own_store and time.time() >= next_store:
                     if room_mover.LOGGED_OUT[0]:
                         orders.wait(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
                         continue
@@ -833,7 +706,7 @@ try:
                               f"=== no store now: waiting for buy orders, the store tried again in {STORE_RETRY_S // 60} min",
                               flush=True)
                     next_store = time.time() + STORE_RETRY_S
-                elif (not own_store and not money_swap.dual() and time.time() >= next_patrol and traders.account()
+                elif (not own_store and time.time() >= next_patrol and traders.account()
                       and traders.no_store() and not room_mover.LOGGED_OUT[0]):
                     # (the buyer's patrol, OWNER_DECISIONS 99 and 203: the buyer, waiting for orders with no store, goes
                     #  back to the shops the scrapers saw being set up half their revisit ago, while the server's switch
@@ -852,7 +725,7 @@ try:
                         if not orders.pending():
                             room_mover.to_wait_spot(hwnd, print)
                             print("=== back to waiting for buy orders", flush=True)
-                elif own_store and not money_swap.dual() and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):
+                elif own_store and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):
                     # (the quick relist, by hand or the runner itself: our store closed, and a new one set up at once by
                     #  the set-up branch above, in another room than the one it stood in (OWNER_DECISIONS 299). The full
                     #  one, store_relist_full.txt, also tries storage again at once after a failed try)
@@ -867,7 +740,7 @@ try:
                     store.close_inventory(hwnd)
                     own_store = not gone
                     next_store = 0.0
-                elif own_store and not money_swap.dual() and time.time() >= next_full_look:
+                elif own_store and time.time() >= next_full_look:
                     # (storage runs only with no store up, and a full tab gets no buy order for it to close the store:
                     #  closed here, the storage step and our store's set-up above run as after a buy trip; owner,
                     #  2026-12-10)
@@ -916,9 +789,6 @@ try:
                 own_store, next_store = False, 0.0   # (a game started again has no store)
                 last_trader = 0.0   # (told at once: in the game again)
                 room_mover.LOGGED_OUT[0] = False   # (... and is in the game)
-            except (money_swap.SwapTime, money_swap.ShopTime) as e:   # (no swaps here: noted, waiting on)
-                print(f"=== {type(e).__name__} ignored in orders-only mode", flush=True)
-                time.sleep(5)
             except Exception:   # (the server out of reach, an error on a trip: logged, waiting on)
                 traceback.print_exc()
                 time.sleep(3)

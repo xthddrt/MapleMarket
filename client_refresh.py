@@ -2,8 +2,7 @@
 
 The hours count from the game client's own start (its process; owner: any restart, this one, a stuck-recovery or one
 by hand, starts them again). Done only at a safe point: a scraper between rooms (room_mover.sweep, after any buy orders),
-a shop at its hourly check when it keeps its store another hour (money_swap.shop_loop: the store closed first; with three
-money accounts a shop is never restarted, OWNER_DECISIONS 28), never in a swap or an order trip. The restart is
+never on an order trip. The restart is
 login.restart_or_stop (account_recover / account_recover_mac: close the game and the launcher, sign in with Google, PLAY,
 log in) with a PAUSE_S wait after closing; then login.GameRestarted and the runner's next turn does what it would do now
 (a shop opens its store again).

@@ -8,7 +8,7 @@ config.local.json, per PC (never print it: it holds the upload token):
                                 none, but on the buyer's patrol (PATROL)
     "send_buy_orders"           a scraping PC without the mesos: its buys become orders (the default; false: dry runs only)
     "scrape_only": true         scrape and send buy orders, nothing else (owner, 2026-10-25): overrides the keys above
-                                and "account" (never the money account, never buys, no store, no swaps)
+                                (never the money account, never buys, no store)
     "money_channel_retry_min"   how long a full or busy channel is tried (default 30), for channel changes without a
                                 limit of tries (e.g. the store's); an order's has one (room_mover.ORDER_CHANNEL_TRIES)
 
@@ -319,34 +319,21 @@ def wait(timeout):
 
 
 def _for_me():
-    """The pending count's ?account=: this money account's own orders (for_account) count for it; racing (two buyers,
-    no shop) also &race=1&machine=: an order the other buyer claimed still counts while this one can race for it, or the
-    poll drops to 0 at that claim and this one never goes (order 334, 2026-10-14)."""
-    import money_swap
+    """The pending count's ?account=: only the orders routed to this buyer/seller account count (traders.py)."""
     import traders
     from urllib.parse import quote
-    a = money_swap.account() or traders.account()   # (a buyer/seller account: only the orders routed to it count)
-    q = f"&account={quote(a)}" if a else ""
-    if money_swap.races_orders():
-        q += f"&race=1&machine={quote(str(_cfg().get('machine') or ''))}"
-    return q
+    a = traders.account()
+    return f"&account={quote(a)}" if a else ""
 
 
 def pending():
-    """True if orders are waiting (the money account only; with two money accounts, the one that takes the orders now:
-    money_swap.serves_orders)."""
+    """True if orders are waiting (the money account only)."""
     return (_state["open"] > 0 or bool(LATER)) and is_money() and _serves()
 
 
-FORCE_SERVE = [False]   # (money_swap: both accounts shops, the richer serves the buy orders: its store closed meanwhile)
-
-
 def _serves():
-    import money_swap
     import traders
-    if traders.sell_only():   # (shop sell only mode: no buy order for this account, none claimed; traders.sell_only)
-        return False
-    return FORCE_SERVE[0] or money_swap.serves_orders()
+    return not traders.sell_only()   # (shop sell only mode: no buy order for this account, none claimed)
 
 
 def noticed_note():
@@ -398,10 +385,8 @@ def claim(shop=None):
         return []
     while True:
         try:
-            import money_swap
             import traders
-            body = {"machine": _cfg().get("machine"), "race": money_swap.races_orders(), "max_age_s": max_age_s(),
-                    "account": money_swap.account() or traders.account() or None}
+            body = {"machine": _cfg().get("machine"), "max_age_s": max_age_s(), "account": traders.account()}
             if shop:
                 body["shop"] = shop
             r = sync_client.post(sync_client.load_config(), "/api/orders/claim", body, timeout=CLAIM_TIMEOUT_S)
@@ -432,20 +417,15 @@ def claim(shop=None):
             return fresh
 
 
-def report(batch, results, passing=False, to_account=None, units=None, release=False, retry=False):
-    """results: {order id: text}. passing: this account couldn't afford them and leaves them to the other buyer (two
-    buyers, neither the shop: the orders stay open for it; central_server.order_results). Returns {order id (str):
-    [machines that have passed it]} for orders passed or open again ({} otherwise, or if the server couldn't be told).
-    release: not got, the offer maybe still up (still_open): open again for any account that can take it
+def report(batch, results, release=False, retry=False):
+    """results: {order id: text}. Returns {order id (str): [machines that have passed it]} for orders open again ({}
+    otherwise, or if the server couldn't be told). release: not got, the offer maybe still up (still_open): open again for any account that can take it
     (central_server._goes_to). retry: our own trip was cut short (a restart, an error) before it could look: open again
     for every account, this one too (owner, 2026-12-06: no order is dropped before someone went for it), and sent as a
     release too, which the server takes it for after MAX_RETRIES."""
-    extra = {**({"pass": True} if passing else {}), **({"to_account": to_account} if passing and to_account else {}),
-             **({"release": True} if release or retry else {}), **({"retry": True} if retry else {})}
-    units = units or {}   # ({order id: units left}: a partly bought order's whole bundles handed on)
-    body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra,
-                             **({"units": units[o["id"]]} if o["id"] in units else {})) for o in batch],
-            "machine": _cfg().get("machine")}   # (to_account: handed to that account, open for it only)
+    extra = {**({"release": True} if release or retry else {}), **({"retry": True} if retry else {})}
+    body = {"results": [{"id": o["id"], "result": results.get(o["id"], "no result"), **extra} for o in batch],
+            "machine": _cfg().get("machine")}
     for _ in range(3):
         try:
             r = sync_client.post(sync_client.load_config(), "/api/orders/result", body)

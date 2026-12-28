@@ -37,7 +37,6 @@ store.store_name = lambda: "Items"
 store.store_location = lambda: None
 store.open_somewhere = lambda hwnd, *a, **k: True
 store.stop_now = lambda: False
-store.MIN_LISTINGS = None
 store.taken_out = lambda *a, **k: []
 store.verify_listings = lambda *a, **k: (True, [])
 store.open_store = lambda *a, **k: False

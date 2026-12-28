@@ -1,5 +1,5 @@
 r"""Set up and open our store on this PC's account (store.py). Not a test: the runners run it (store.open_own,
-money_swap.py, task_runner.py) and read its `opened`; a stop is a SystemExit whose text they read. By hand:
+task_runner.py) and read its `opened`; a stop is a SystemExit whose text they read. By hand:
 
     task_args.txt: --script tests\store_open_live.py            (the whole thing)
     plan only: create store_plan_only.txt first (then only the inventory is read and the plan printed)
@@ -22,7 +22,6 @@ import shop_reader as sr
 import store
 import sync_client
 
-PREREAD_MAX_S = 10 * 60   # logs/store_preread.json older than this isn't used (the stock may have changed)
 LISTING_RETRIES = 2   # a listing that didn't go in is tried again this many times, after the others
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,15 +35,13 @@ def lap(what):
     T0[1] = now
 plan_only = os.path.exists(os.path.join(ROOT, "store_plan_only.txt"))
 store.SPACE_ONLY = os.path.exists(os.path.join(ROOT, "store_space_only.txt"))   # (the space test, above)
-# (on the owner's spot, or the old store's in a handover: store_here_only.txt, used once: the permit there, no walking)
+# (on the owner's spot: store_here_only.txt, used once: the permit there, no walking)
 here_only = os.path.exists(os.path.join(ROOT, "store_here_only.txt"))
 if here_only:
     os.remove(os.path.join(ROOT, "store_here_only.txt"))
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
-_h = getattr(store, "HANDOVER", None) or {}   # (a handover, from money_swap: the room known, the permit found already;
-#   getattr: a running runner's store module can be older than this file, 2026-10-16 Brahma: both tries failed)
-time.sleep(0.1 if _h else 0.5)   # (a handover: the runner had the game in front already)
+time.sleep(0.5)
 reopened, _prices = False, None
 if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (a relist at today's prices, used once)
     os.remove(os.path.join(ROOT, "store_reprice.txt"))
@@ -105,7 +102,7 @@ elif store_window is not None:
     if not (reopened or _owner_said) and _age is not None and _age > 30 * 60 and store.store_location() is not None:
         store.set_store_location(None, None, "a store window found up; the location recorded is older than 30 min")
     if store.store_location() is None:   # (a store set up by hand: its channel and room read in the game, by clicks
-        import channel                   #  only, so a handover finds it; owner, 2026-10-16)
+        import channel                   #  only; owner, 2026-10-16)
         import room_mover
         _room = room_mover.room_by_clicks(hwnd)
         _ch = channel.read_by_clicks(hwnd)
@@ -114,13 +111,8 @@ elif store_window is not None:
         else:
             print(f"the store's location couldn't be read (channel {_ch}, room {_room}): tell me '<channel> <room>' in "
                   "store_location.txt", flush=True)
-            try:
-                import money_swap
-                money_swap._alert(f"{money_swap.account()}: the store's location couldn't be read (channel {_ch}, room "
-                                  f"{_room}): it prices at fair - 6% and a handover can't find it",
-                                  kind="store_location_unknown")
-            except Exception:   # noqa: BLE001  (an alert only)
-                pass
+            import alerts
+            alerts.record("store_location_unknown", f"the store's location couldn't be read (channel {_ch}, room {_room})")
     store.store_box(hwnd)                                # (a box or an item on the cursor left from a stopped fill)
     inv_now = store.ensure_open(hwnd)
     if inv_now is not None:
@@ -159,10 +151,6 @@ elif not plan_only:
     # 2026-11-29): every look on the way parks for itself (room_crawler.park_for_room_shot)
     if here_only:
         print("here only: the store permit tried where we stand (the owner's spot), no rule, no walking", flush=True)
-    _here = (lambda: store.open_right_here(hwnd, room=_h["room"], ready=_h.get("ready"), given_at=_h.get("given_at"))
-             if _h else store.open_right_here(hwnd))
-    _room_only = getattr(store, "ROOM_ONLY", None)   # (the pre-shop's spot seen while scraping: money_swap.space_check)
-
     # (config.local.json's "store_skip_rooms", store.skip_places, read here too: this file is read afresh at each
     #  opening, so a runner started on older code keeps out of them without a restart)
     try:
@@ -171,9 +159,7 @@ elif not plan_only:
         _out = set()
     if _out and not hasattr(store, "skip_places"):
         print("  kept out of (store_skip_rooms): " + ", ".join(f"ch {c} room {r}" for c, r in sorted(_out)), flush=True)
-    if _room_only:
-        print(f"room only: the free spots seen in room {_room_only[0]} as we came in", flush=True)
-    if not (_here() if here_only else store.open_in_room(hwnd) if _room_only else store.open_somewhere(hwnd, skip=_out)):
+    if not (store.open_right_here(hwnd) if here_only else store.open_somewhere(hwnd, skip=_out)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
 
@@ -190,19 +176,7 @@ if not already_open and store.stop_now():
     stop_for_order("set up")
 if not already_open:
     inventory = {}
-    pre = os.path.join(ROOT, "logs", "store_preread.json")   # (read before the store window came up: a handover reads
-    try:                                                    #  the stock before the old store closes; fresh only, used
-        with open(pre, encoding="utf-8") as _f:             #  once)
-            _p = json.load(_f)
-        os.remove(pre)
-        if time.time() - float(_p["at"]) < PREREAD_MAX_S:
-            inventory = {tab: _p["inventory"][tab] for tab in store.STOCK_TABS}
-            lap("inventory read before the store opened: used")
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
     for tab in store.STOCK_TABS:
-        if tab in inventory:
-            continue
         inventory[tab] = store.read_tab(hwnd, tab)
         lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
     # (the Equip tab: by the game server's data only: each copy's stats price it, store.equip_fair; a copy read on the
@@ -237,12 +211,6 @@ if not already_open:
         raise SystemExit(0)
     if not (listings or listed):
         raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
-    if store.MIN_LISTINGS is not None and len(listings) + len(listed) <= store.MIN_LISTINGS:
-        # (the money accounts' store: back to scraping and buying, the set-up store closed again; owner, 2026-10-13)
-        closed = store.close_store(hwnd)
-        store.close_inventory(hwnd)
-        raise SystemExit(f"STOPPED: too few to list: {len(listings) + len(listed)} listings ({store.MIN_LISTINGS} or "
-                         f"fewer); the store closed again: {closed}")
     store.LAST_TAB[0] = None
     t_fill = time.time()
     added = []

@@ -119,12 +119,12 @@ class Opened:
         return True
 
 
-saved = (rc.wait_for_shop, sr.react, sr.RUSH, sr.FAST)
+saved = (rc.wait_for_shop, sr.react, sr.RUSH)
 try:
     ps.FEED = Opened()
     rc.wait_for_shop = lambda hwnd, open_=True, timeout=3.0, **k: calls.append("window") or (100, 100)
     sr.react = lambda: calls.append("react")
-    sr.RUSH, sr.FAST = True, False
+    sr.RUSH = True
     t0 = time.time()
     rc.REACTED_AT[0] = 0.0
     got = rc.shop_answer(None, t0)
@@ -140,7 +140,7 @@ try:
                    "if REACTED_AT[0] < t0:   # (made already from the server's list" in open(rc.__file__, encoding="utf-8").read(),
                    True))
 finally:
-    rc.wait_for_shop, sr.react, sr.RUSH, sr.FAST = saved
+    rc.wait_for_shop, sr.react, sr.RUSH = saved
     ps.FEED = None
 
 conclude(checks)

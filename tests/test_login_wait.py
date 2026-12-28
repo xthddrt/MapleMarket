@@ -17,8 +17,8 @@ def check(name, got, want):
     checks.append((name, got, want))
 
 
-import money_swap  # noqa: E402
-money_swap._alert = lambda *a, **k: None   # (a test: no alert to the server)
+import alerts  # noqa: E402
+alerts.record = lambda *a, **k: None   # (a test: no alert to the server)
 saved = (login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_client)
 import maintenance  # noqa: E402
 real_close = maintenance.close
@@ -174,7 +174,6 @@ def pass_of_loop(gone_, logged_out=False, again=None):
           "room_mover": types.SimpleNamespace(LOGGED_OUT=[logged_out]), "sr": types.SimpleNamespace(GAME_HWND=5),
           "login": types.SimpleNamespace(window_gone=lambda h: gone_, _game_window=lambda: again,
                                          ensure_in_game=lambda h, log: did.append(("login", h))),
-          "money_swap": types.SimpleNamespace(dual=lambda: False),
           "online": types.SimpleNamespace(note=lambda on: did.append(("in" if on else "out",))),
           "store_policy": types.SimpleNamespace(record_packet_sales=lambda log: did.append(("sales",)))}
     loop = ast.Module([ast.For(target=ast.Name("_", ast.Store()), iter=ast.parse("range(1)", mode="eval").body,

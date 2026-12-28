@@ -159,5 +159,3 @@ the SSH key `~/.ssh/maple-lightsail.pem` must be `chmod 600`.
   `--ozone-platform=x11` for that; Firefox would need `MOZ_ENABLE_WAYLAND=0`.
 - **Scaling**: the game must be drawn 1:1. Under Wayland fractional scaling, XWayland may scale X windows; keep the
   display at 100 % (or integer scaling with XWayland's native scaling).
-- **Machine roles**: `money_swap.py` names the scrape-only machine `"mac"` (`MAC = "mac"`). If a PC takes the
-  Mac's role under another name, that's the owner's change to make there.

@@ -231,8 +231,8 @@ the screen only when that list can't tell). Between orders those accounts run ou
 
 - **Mesos are never traded between our accounts** (each trade loses the fee; OWNER_DECISIONS).
 
-The first design (three accounts trading stock, `money_swap.py`, desk1 / desk2 / the Mac) isn't used any more:
-`research/automation/DESIGN.md`.
+The first design (accounts trading their stock and mesos, `money_swap.py`) was taken out on 2026-12-28 (OWNER_DECISIONS 346;
+the code: commit bc4414e): `research/automation/DESIGN.md`.
 
 ---
 
@@ -301,7 +301,7 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@maplestory-market.com "sudo jour
   (keeps the token and password).
 - Data: `central.db`, the same tables as the scraper's, a shop read, room visit and channel log line also with its PC and that
   PC's row id (`machine`, `local_id`), and `uploads` (last upload per machine). Beside it: `ops.db` (buy orders, channel claims,
-  the traders), `money.db` (the October swaps), `buy_level.db`, `low_history.db`. No screenshots are kept but the PCs' failure
+  the traders), `money.db` (who was scraping when), `buy_level.db`, `low_history.db`. No screenshots are kept but the PCs' failure
   shots (a week) and the picture of a buy order's row (3 days, in `ops.db`).
 - Sales are worked out every 10 minutes from the scans at least 10 minutes old, in visit order, each once; everything again
   only on a start with `MARKET_SALES_REBUILD=1`.

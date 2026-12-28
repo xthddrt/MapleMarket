@@ -71,10 +71,10 @@ checks.append(("check: exit 0 with no mark, 3 with one for its account", (free, 
 
 # -- login._login_try: the box read: AccountBlocked, nothing clicked from then, one alert, the mark written
 import login  # noqa: E402
-import money_swap  # noqa: E402
+import alerts as alerts_mod  # noqa: E402
 import shop_reader as sr  # noqa: E402
 saved = (sr.grab, sr.click, sr.capture_path, login.words, login.in_game, login._forget_place, login.time.sleep,
-         login._at_login_server, login.cv2.imwrite, money_swap._alert, ab.ROOT, login._login_try, login._game_window)
+         login._at_login_server, login.cv2.imwrite, alerts_mod.record, ab.ROOT, login._login_try, login._game_window)
 lr = os.path.join(TMP, "login_root")
 os.makedirs(lr)
 json.dump({"google_account": "blocked.one@example.com"}, open(os.path.join(lr, "config.local.json"), "w"))
@@ -91,7 +91,7 @@ try:
     login.time.sleep = lambda s: None
     login._at_login_server = lambda: True
     login.cv2.imwrite = lambda path, frame: True
-    money_swap._alert = lambda msg, kind="": alerts.append(kind)
+    alerts_mod.record = lambda kind, msg: alerts.append(kind)
     ab.ROOT = lr
     lines = []
     try:
@@ -130,7 +130,7 @@ try:
     checks.append(("ensure_in_game: AccountBlocked goes through after one try", (got, len(tries)), ("AccountBlocked", 1)))
 finally:
     (sr.grab, sr.click, sr.capture_path, login.words, login.in_game, login._forget_place, login.time.sleep,
-     login._at_login_server, login.cv2.imwrite, money_swap._alert, ab.ROOT, login._login_try, login._game_window) = saved
+     login._at_login_server, login.cv2.imwrite, alerts_mod.record, ab.ROOT, login._login_try, login._game_window) = saved
 
 # -- task_runner.py: the start check before anything, and the end of a run on AccountBlocked
 src = open(os.path.join(ROOT, "task_runner.py")).read()

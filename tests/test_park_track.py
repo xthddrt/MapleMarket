@@ -23,7 +23,7 @@ top, bottom = anchor[1] + sr.SCROLL_TRACK[0], anchor[1] + sr.SCROLL_TRACK[1]
 tx = anchor[0] + sr.SCROLL_DOWN[0]
 checks = []
 
-sr.RUSH, sr.FAST = True, False
+sr.RUSH = True
 pts = []
 for _ in range(400):
     sr.park_cursor(None, anchor)

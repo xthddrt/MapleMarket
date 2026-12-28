@@ -9,7 +9,6 @@ from conclude import conclude
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import buyer  # noqa: E402
 import channel  # noqa: E402
-import money_swap  # noqa: E402
 import orders  # noqa: E402
 import packet_shop as ps  # noqa: E402
 import room_mover  # noqa: E402
@@ -41,7 +40,6 @@ O = {"id": 9, "machine": "pc", "seen_at": "2026-11-25T00:00:00-06:00", "channel"
      "slot": 1, "item_id": 4000001, "item_name": "Item", "price": 90, "bundle_size": 1, "units": 1, "sign_x": 1, "sign_y": 2}
 orders.report = lambda batch, results, **k: {}
 buyer.order_units = lambda o: (None, "")
-money_swap.dual = lambda: False
 ps.mesos_now = lambda: None
 
 def trip(hwnd, batch, log, db):   # (the trip leaves us in the order's channel)

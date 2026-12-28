@@ -204,18 +204,16 @@ checks.append(("... a broken line before the last: that sale alone, in the same 
 
 # one money account: an order it can't afford gets no trip, by the server's own number (room_mover.serve_orders)
 import buyer  # noqa: E402
-import money_swap  # noqa: E402
 import orders  # noqa: E402
 import room_mover  # noqa: E402
 O = {"id": 9, "machine": "pc", "seen_at": "2026-11-25T00:00:00-06:00", "channel": 5, "room": 2, "seller": "Bo", "slot": 1,
      "item_id": ITEM, "item_name": "Item", "price": 400, "bundle_size": 1, "units": 1, "sign_x": 1, "sign_y": 2}
 claims, reported, trips = [[O], [dict(O, id=10, price=90)], []], [], []
-saved = (orders.claim, orders.report, buyer.order_units, money_swap.dual, ps.mesos_now, room_mover.order_trip,
+saved = (orders.claim, orders.report, buyer.order_units, ps.mesos_now, room_mover.order_trip,
          room_mover.back_to_entrance, buyer.LAST_MESOS[0], buyer._MESOS_OK[0])
 orders.claim = lambda: claims.pop(0) if claims else []
 orders.report = lambda batch, results, **k: reported.append(dict(results)) or {}
 buyer.order_units = lambda o: (None, "")
-money_swap.dual = lambda: False
 ps.mesos_now = lambda: (time.time_ns(), 100)
 room_mover.order_trip = lambda hwnd, batch, log, db: trips.append([o["id"] for o in batch]) or {o["id"]: "bought" for o in batch}
 backs, logins = [], []
@@ -235,7 +233,7 @@ try:
     del trips[1:], reported[2:]
 finally:
     room_mover.LOGGED_OUT[0], room_mover.LOG_IN[0] = False, None
-    (orders.claim, orders.report, buyer.order_units, money_swap.dual, ps.mesos_now, room_mover.order_trip,
+    (orders.claim, orders.report, buyer.order_units, ps.mesos_now, room_mover.order_trip,
      room_mover.back_to_entrance, buyer.LAST_MESOS[0], buyer._MESOS_OK[0]) = saved
 checks.append(("logged out: an order we can't afford: no login, no trip, no walk back; one we can: a login into its "
                "channel, then the trip", (out_still, back_in), (([], 1, 1, True), ([23], [12], 2, False))))

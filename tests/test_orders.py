@@ -92,24 +92,15 @@ results(h, "failed: couldn't get into room 3")
 h2 = post(seller="Ann", slot=5, sign_x=900)
 checks.append(("...and after a failed one: a new order again", h2 not in (h, c), True))
 results(h2, "not seen")
-# two money accounts, neither the shop: both go for an order (a race); each takes it once; the bought result stays
+# a claimed order isn't given out again; a bought result is never replaced (a high-profit room's race: test_traders.py)
 results(d, "not seen")   # (every earlier order done)
 g = post(channel=5, room=2, seller="Gus")
-r1 = claim("desk2", race=True)
-r2 = claim("desk1", race=True)
-checks.append(("race: both money accounts get the same order", ([o["id"] for o in r1], [o["id"] for o in r2]), (g, g)))
-checks.append(("race: each only once", (claim("desk2", race=True), claim("desk1", race=True)), ([], [])))
-checks.append(("not racing: an order another account took isn't given out again", claim("desk3"), []))
+checks.append(("claimed once, by one account", ([o["id"] for o in claim("desk2")], claim("desk1")), (g, [])))
 results(g, "bought 1 at 5000")
 results(g, "not bought: gone")
-checks.append(("race: the one that bought it counts, the other's 'not bought' doesn't replace it",
+checks.append(("the one that bought it counts, a later 'not bought' doesn't replace it",
                cs.ops().execute("SELECT status, result FROM buy_orders WHERE id = ?", (g[0],)).fetchone(),
                ("done", "bought 1 at 5000")))
-h = post(channel=6, room=2, seller="Hal")
-claim("desk2", race=True)
-results(h, "not bought: gone")
-checks.append(("race: done (not bought) before the other got to it: not taken again",
-               claim("desk1", race=True), []))
 try:
     post(channel=None)
     refused = False
@@ -139,15 +130,8 @@ except urllib.error.HTTPError as err:
     code = err.code
 checks.append(("pending without the token: refused", code, 401))
 
-# Racing (two buyers, no shop; owner, 2026-10-14, order 334): an order the other buyer claimed still counts for this
-# one until it has raced for it too; without race=1 (one buyer) only open ones count
-claim("desk2", race=True, max_age_s=600)
-checks.append(("race: claimed by desk2, still pending for desk1 (not for desk2; not without race)",
-               (pending("?max_age_s=600&race=1&machine=desk1"), pending("?max_age_s=600&race=1&machine=desk2"),
-                pending("?max_age_s=600")), (1, 0, 0)))
-got = claim("desk1", race=True, max_age_s=600)
-checks.append(("race: desk1 claims it too, then it's no longer pending for desk1",
-               (len(got), pending("?max_age_s=600&race=1&machine=desk1")), (1, 0)))
+claim("desk2", max_age_s=600)
+checks.append(("claimed: no longer pending", pending("?max_age_s=600"), 0))
 
 
 # The buyer's poll held by the server and answered the moment an order comes (owner, 2026-11-25): ?wait=S
@@ -278,31 +262,6 @@ json.dump({"accept_test_orders": True}, open(os.path.join(TMP, "config.local.jso
 on = buyer.accepts_test_orders()
 buyer.ROOT = root
 checks.append(("test orders: off without the config key, on only with \"accept_test_orders\": true", (off, on), (False, True)))
-
-# A pass with to_account (owner, 2026-10-15): the first pass hands the order to that account (open again, for it only);
-# the partner passing it back doesn't bounce it again
-h = post(channel=15, room=2, seller="Hal")[0]
-claim("desk2", account="AMWF", max_age_s=3600)
-cs.order_results({"machine": "desk2", "results": [{"id": h, "result": "not bought: AMWF can't afford it",
-                                                    "pass": True, "to_account": "Thrifty"}]})
-row1 = cs.ops().execute("SELECT status, for_account, claimed_by FROM buy_orders WHERE id = ?", (h,)).fetchone()
-n_thrifty = claim("desk1", account="Thrifty", max_age_s=3600)
-p2 = cs.order_results({"machine": "desk1", "results": [{"id": h, "result": "not bought: Thrifty can't afford it",
-                                                         "pass": True, "to_account": "AMWF"}]})
-row2 = cs.ops().execute("SELECT status, for_account FROM buy_orders WHERE id = ?", (h,)).fetchone()
-checks.append(("pass to_account: handed to Thrifty (open, for it, unclaimed), its claim takes it; passed back: not "
-               "bounced (claimed, both in passed_by)",
-               (row1, [o["id"] for o in n_thrifty], p2["passed"][str(h)], row2[0]),
-               (("open", "Thrifty", None), [h], ["desk2", "desk1"], "claimed")))
-
-# partial buys: the remainder handed on with its units (whole bundles), on the same order
-q = post(channel=16, room=3, seller="Quin", units=3)[0]
-claim("desk2", account="AMWF", max_age_s=3600)
-cs.order_results({"machine": "desk2", "results": [{"id": q, "result": "bought 2 at 5000; 1 more handed to Thrifty",
-                                                    "pass": True, "to_account": "Thrifty", "units": 1}]})
-checks.append(("partial buy: the order reopened for Thrifty with units 1",
-               cs.ops().execute("SELECT status, for_account, units FROM buy_orders WHERE id = ?", (q,)).fetchone(),
-               ("open", "Thrifty", 1)))
 
 # our own buys are never a sale (owner, 2026-12-10): our_units finds our done orders behind a read's sold slot
 _o = cs.ops()

@@ -142,20 +142,6 @@ def open_db():
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, -- owner, 2026-10-12: when the store closes, for the buy rule's
             taken_at TEXT NOT NULL, reason TEXT,           -- stacks): items = [{item_id, name, units, where, slot}]
             mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
-        -- The two money accounts' shop swap (owner, 2026-10-12; money_swap.py; not used any more): one account holds
-        -- the stock and runs the store, the other scrapes and buys; when the buyer runs low (or can't afford an order)
-        -- the shop closes and trades it every stock item, and they swap.
-        CREATE TABLE IF NOT EXISTS money_accounts (   -- each money account's latest heartbeat
-            account TEXT PRIMARY KEY, machine TEXT, role TEXT, mesos INTEGER, note TEXT, at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS money_shop (       -- who holds the stock and runs the store: the latest row
-            id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
-        CREATE TABLE IF NOT EXISTS swaps (            -- a swap: the giver trades every stock item to the receiver
-            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, receiver TEXT NOT NULL, giver TEXT NOT NULL,
-            reason TEXT, order_json TEXT,             -- the order the receiver couldn't afford (the giver buys it if fresh)
-            status TEXT NOT NULL DEFAULT 'open',      -- open, done, failed
-            receiver_step TEXT, receiver_at TEXT, giver_step TEXT, giver_at TEXT,
-            info TEXT,                                -- {"receiver": {...}, "giver": {...}}: what each side posted
-            result TEXT, done_at TEXT);
         -- Each PC's runner log and failure screenshots, as they're written, and notes between the PCs' Claude
         -- sessions (owner, 2026-10-12: "share logs and communicate over the server"; pc_share.py).
         CREATE TABLE IF NOT EXISTS pc_log (
@@ -171,9 +157,9 @@ def open_db():
         CREATE INDEX IF NOT EXISTS idx_nx_trade_reads ON nx_trade_reads(item_id);
     """)
     for tbl, col in (("scans", "machine"),            # which PC scraped it
-                     ("buy_orders", "raced_by"),      # the money accounts that took it in a race
-                     ("buy_orders", "passed_by"),     # the money accounts that couldn't afford it
-                     ("buy_orders", "for_account")):  # only this money account may take it
+                     ("buy_orders", "raced_by"),      # the machines that took it in a race (_hot_claims)
+                     ("buy_orders", "passed_by"),     # the machines that tried it and handed it back
+                     ("buy_orders", "for_account")):  # (not used any more: money_swap.py's)
         if col not in columns(db, tbl):
             db.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} TEXT")
     own_keys(db)
@@ -911,13 +897,13 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
-            holds TEXT, alt INTEGER, setup INTEGER, channel INTEGER, backup INTEGER);
+            alt INTEGER, setup INTEGER, channel INTEGER, backup INTEGER);
     """)
     db.executescript(buyers.SCHEMA)   # (the Buyers tab: order verdicts, the buyer PCs' reports)
     # The columns added since their table was first made
     for table, added in (
             ("traders", (
-                ("chosen_at", "TEXT"), ("top", "INTEGER"), ("holds", "TEXT"), ("alt", "INTEGER"), ("setup", "INTEGER"),
+                ("chosen_at", "TEXT"), ("top", "INTEGER"), ("alt", "INTEGER"), ("setup", "INTEGER"),
                 ("channel", "INTEGER"),
                 ("fullest", "INTEGER"),     # the slots used in its fullest tab
                 ("chosen_why", "TEXT"),     # why the buyer was made it
@@ -981,15 +967,13 @@ def _central_ro():
 
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
-              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image",
+              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "ref_image",
               "serial", "purpose", "seller_id", "low_key")
 # serial: an equipment copy's (owner, 2026-11-29): the buyer buys only that copy; purpose: "npc" for a buy to sell to an
 # NPC (the only things ever sold there: store.npc_sell); seller_id: the shop owner's account number from the shop's header
 # packet, the key of the room's shop list, so the buyer finds the shop by packets alone (order 1655, 2026-12-06: two
 # "stuff" shops in one room); None from a screen read
 # low_key: an equipment order's copy, as the lowest-offer store names it ("item id|copy key"; _judge_order)
-# for_account: an order for one account only (money_swap.py's, not used any more; owner, 2026-10-14): only a claim
-# naming that account takes it, and only its pending count shows it.
 
 
 # ---------- the lowest other offers of the last hour (low_offers.py; owner, 2026-12-09) ----------
@@ -1370,25 +1354,6 @@ def orders_changed():
         ORDERS_CHANGED.notify_all()
 
 
-def _account_machine(account):
-    """The machine a money account runs on (its latest heartbeat), or None. A buyer/seller account (traders) too."""
-    if not account:
-        return None
-    try:
-        row = ops().execute("SELECT machine FROM traders WHERE account = ?", (str(account),)).fetchone()
-    except sqlite3.Error:
-        row = None
-    if row and row[0]:
-        return row[0]
-    if MONEY is None:
-        return None
-    try:
-        row = MONEY.execute("SELECT machine FROM money_accounts WHERE account = ?", (str(account),)).fetchone()
-    except sqlite3.Error:
-        return None
-    return row[0] if row and row[0] else None
-
-
 # ---------- buyer/seller accounts (traders.py; owner, 2026-12-01 and 2026-12-05) ----------
 # Every account that buys on orders and runs our store beats here (POST /api/traders/beat, every traders.BEAT_S and right
 # after each trip): its mesos (the game server's number), whether it can take an order now, its store's slots, how many
@@ -1444,7 +1409,7 @@ BUYER_HOLD_S = 600   # the buyer stays the buyer, no store, this long after the 
 def _live_traders(db):
     """[{account, machine, mesos, held, chosen_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "chosen_at",
-            "holds", "setup", "channel", "fullest", "tabs", "stock", "trip_at", "role_set")
+            "setup", "channel", "fullest", "tabs", "stock", "trip_at", "role_set")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1452,10 +1417,6 @@ def _live_traders(db):
         return []
     out = [dict(zip(cols, r)) for r in rows]
     for t in out:
-        try:
-            t["holds"] = [str(k) for k in json.loads(t["holds"] or "[]")]
-        except (TypeError, ValueError):
-            t["holds"] = []
         try:
             t["tabs"] = dict(json.loads(t["tabs"] or "{}"))
         except (TypeError, ValueError):
@@ -1492,9 +1453,6 @@ SHORT_GAP_S = 30 * 60  # the short-stock swap (_swap_if_short) waits this long a
 #                        closed and opened again costs minutes, and the mesos swap mustn't be undone on the next beat
 
 
-def _held_by(db, account):
-    """The kinds this buyer/seller account holds back (its beat's holds; none: not a live one)."""
-    return set(next((t["holds"] for t in _live_traders(db) if t["account"] == account), []))
 _GROUPS = {"groups": None, "at": 0.0}
 
 
@@ -2021,7 +1979,7 @@ def reopen_stale_claims(db):
                       "< julianday('now') - ? / 86400.0", (CLAIM_STALE_S,)).fetchall()
     for oid, by, passed in rows:
         who = json.loads(passed or "[]") + ([by] if by else [])
-        db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, claimed_at = NULL, for_account = NULL, "
+        db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, claimed_at = NULL, "
                    "passed_by = ?, result = ? WHERE id = ?",
                    (json.dumps(who), f"open again: its trip never reported (claimed {by})", oid))
     return len(rows)
@@ -2037,9 +1995,8 @@ def _hot_claims(db, account, live, max_age_s):
     cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "claimed_by",
             "passed_by", "seller")
     rows = [dict(zip(cols, r)) for r in db.execute(
-        f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'claimed' AND claimed_by != ? AND (for_account IS NULL "
-        "OR for_account = ?) AND julianday(created_at) >= julianday('now') - ? / 86400.0 ORDER BY id",
-        (me["machine"], account, max_age_s))]
+        f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'claimed' AND claimed_by != ? AND "
+        "julianday(created_at) >= julianday('now') - ? / 86400.0 ORDER BY id", (me["machine"], max_age_s))]
     rooms = {}
     for r in rows:
         rooms.setdefault((r["channel"], r["room"]), []).append(r)
@@ -2082,13 +2039,13 @@ def route_room(orders, live):
 
 
 def with_rooms(db, rows, live):
-    """rows, each with "room_to": the accounts its whole room goes to (route_room over every open order there not handed
-    to one account); empty: no one account can take the room (each order alone, route_order). Two or more live."""
+    """rows, each with "room_to": the accounts its whole room goes to (route_room over every open order
+    there); empty: no one account can take the room (each order alone, route_order). Two or more live."""
     if len(live) < 2:
         return rows
     cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit", "raced_by", "passed_by")
     rooms = {}
-    for r in db.execute(f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND for_account IS NULL"):
+    for r in db.execute(f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open'"):
         o = dict(zip(cols, r))
         rooms.setdefault((o["channel"], o["room"]), []).append(o)
     to = {k: route_room(v, live) for k, v in rooms.items()}
@@ -2098,10 +2055,8 @@ def with_rooms(db, rows, live):
 
 
 def route_order(o, live):
-    """The accounts an open order goes to now (a set); None: anyone's (fewer than two live). One handed to an account
-    (for_account) stays its; its whole room's accounts (with_rooms); a room nobody takes whole: this order alone."""
-    if o.get("for_account"):
-        return {o["for_account"]}
+    """The accounts an open order goes to now (a set); None: anyone's (fewer than two live). Its whole room's
+    accounts (with_rooms); a room nobody takes whole: this order alone."""
     if len(live) < 2:
         return None
     return o.get("room_to") or route_room([o], live)
@@ -2184,16 +2139,15 @@ def trader_beat(body):
         fullest = max(tabs.values()) if tabs else num("fullest")
         tabs = json.dumps(tabs, sort_keys=True) if tabs else None
         setup = int(bool(body.get("store_setup")))
-        holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))   # (the old race's, claim_orders)
         role_set = body.get("role_set") if body.get("role_set") in PC_ROLES else None   # (its PC's own role: PC_ROLES)
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, "
-                   "holds, setup, channel, fullest, tabs, stock, store_since, moved_at, role_set, live_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
-                   "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END, "
+                   "setup, channel, fullest, tabs, stock, store_since, moved_at, role_set, live_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, "
+                   "?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END, "
                    "strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END) "
                    "ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
-                   "held = excluded.held, note = excluded.note, holds = excluded.holds, setup = excluded.setup, "
+                   "held = excluded.held, note = excluded.note, setup = excluded.setup, "
                    "channel = excluded.channel, fullest = excluded.fullest, tabs = excluded.tabs, stock = excluded.stock, "
                    "role_set = excluded.role_set, live_at = COALESCE(excluded.live_at, traders.live_at), "
                    "store_since = CASE WHEN excluded.store_open = 1 THEN COALESCE(traders.store_since, excluded.at) END, "
@@ -2206,7 +2160,7 @@ def trader_beat(body):
                    "ELSE traders.moved_at END",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    holds, setup, num("channel"), fullest, tabs, num("stock"), int(bool(body.get("store_open"))),
+                    setup, num("channel"), fullest, tabs, num("stock"), int(bool(body.get("store_open"))),
                     role_set, int(bool(body.get("available", True))), TRADER_LIVE_S))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
@@ -2313,74 +2267,55 @@ def _in_shop(shop):
 
 
 def claim_orders(body):
-    """The money account takes the open orders of the channel and room they together are expected to make the most in
-    (_best_room), one trip: {"machine": name} -> {"orders": [...]} (none: []). With "race": true (two money accounts,
-    neither the shop; owner, 2026-10-13) an order another account has already taken can be taken too, once per account,
-    while it isn't done.
+    """An account takes the open orders of the channel and room they together are expected to make the most in (_best_room),
+    one trip: {"machine": name, "account": name} -> {"orders": [...]} (none: []).
     With "shop": {"channel", "room", "seller"} (a buyer in that shop with nothing left to buy: room_crawler.more_here)
     only that shop's orders, by the same rules: the ones made for it since the trip's claim are bought before it leaves
     (owner, 2026-12-07)."""
     machine = str(body.get("machine") or "")
-    race = bool(body.get("race"))
     here = _in_shop(body.get("shop"))
-    account = body.get("account")   # (an order for one account, for_account, goes only to a claim naming it)
-    mine = lambda r: r["for_account"] is None or r["for_account"] == account
+    account = body.get("account")
     with ops_lock:
         db = ops()
         db.row_factory = sqlite3.Row
         try:
-            if race:
-                taken = lambda r: machine == r["claimed_by"] or machine in json.loads(r["raced_by"] or "[]")
-                # (one another account took: only while young enough to chase, max_age_s; an open one always)
-                open_ = [dict(r) for r in db.execute(
-                    "SELECT * FROM buy_orders WHERE status = 'open' OR (status = 'claimed' AND julianday(created_at) >= "
-                    "julianday('now') - ? / 86400.0) ORDER BY id", (float(body.get("max_age_s") or 180),))]
-                held = _held_by(db, account)   # (a buyer/seller account racing: never a kind it holds back)
-                open_ = [r for r in open_ if not taken(r) and mine(r) and item_group(r.get("item_id")) not in held
-                         and here(r)]
-                if not open_:
-                    return {"orders": []}
-                rows = _best_room(open_)
-            else:
-                live = _live_traders(db)
-                if live:
-                    # (buyer/seller accounts live: only the orders that go to this one now, route_order (anyone's, None,
-                    #  when fewer than two are live); with two or more, a claim naming no account, or one not live,
-                    #  gets none of them. Only the columns routing needs read first: an order nobody can take waits open)
-                    cand = [dict(r) for r in db.execute(
-                        "SELECT id, channel, room, for_account, price, bundle_size, units, item_id, expected_profit, "
-                        "raced_by, passed_by, seller FROM buy_orders WHERE status = 'open' AND (for_account IS NULL OR "
-                        "for_account = ?) ORDER BY id", (account,))]
-                    cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account) and here(r)]
-                    # (a room whose orders another account claimed make HOT_PROFIT together: raced at once when it pays
-                    #  more than what's routed here, _hot_claims)
-                    hot = [r for r in _hot_claims(db, account, live, float(body.get("max_age_s") or 180)) if here(r)]
-                    room = _best_room(cand) if cand else []
-                    if hot and (not room or _total(hot) > _total(room)):
-                        ids = [r["id"] for r in hot]
-                    elif room:
-                        ids = [r["id"] for r in room]
-                        # (the buyer's mesos don't cover them and ours do: we are the buyer from now)
-                        _swap_for_mesos(db, live, account, sum(order_cost(r) for r in room))
-                    else:
-                        return {"orders": []}
-                    rows = [dict(r) for r in db.execute(
-                        f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY id", ids)]
+            live = _live_traders(db)
+            if live:
+                # (buyer/seller accounts live: only the orders that go to this one now, route_order (anyone's, None,
+                #  when fewer than two are live); with two or more, a claim naming no account, or one not live,
+                #  gets none of them. Only the columns routing needs read first: an order nobody can take waits open)
+                cand = [dict(r) for r in db.execute(
+                    "SELECT id, channel, room, price, bundle_size, units, item_id, expected_profit, raced_by, passed_by, seller "
+                    "FROM buy_orders WHERE status = 'open' ORDER BY id")]
+                cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account) and here(r)]
+                # (a room whose orders another account claimed make HOT_PROFIT together: raced at once when it pays
+                #  more than what's routed here, _hot_claims)
+                hot = [r for r in _hot_claims(db, account, live, float(body.get("max_age_s") or 180)) if here(r)]
+                room = _best_room(cand) if cand else []
+                if hot and (not room or _total(hot) > _total(room)):
+                    ids = [r["id"] for r in hot]
+                elif room:
+                    ids = [r["id"] for r in room]
+                    # (the buyer's mesos don't cover them and ours do: we are the buyer from now)
+                    _swap_for_mesos(db, live, account, sum(order_cost(r) for r in room))
                 else:
-                    first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
-                                       "OR for_account = ?) GROUP BY channel, room ORDER BY SUM(COALESCE(expected_profit, "
-                                       "0)) DESC, MIN(id) LIMIT 1", (account,)).fetchone() if not body.get("shop") else \
-                        {"channel": int(body["shop"]["channel"]), "room": int(body["shop"]["room"])}
-                    if first is None:
-                        return {"orders": []}
-                    rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
-                                                        "room = ? AND (for_account IS NULL OR for_account = ?) ORDER BY id",
-                                                        (first["channel"], first["room"], account))]
-                    rows = [r for r in rows if here(r)]
+                    return {"orders": []}
+                rows = [dict(r) for r in db.execute(
+                    f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY id", ids)]
+            else:
+                first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' GROUP BY channel, room "
+                                   "ORDER BY SUM(COALESCE(expected_profit, 0)) DESC, MIN(id) LIMIT 1"
+                                   ).fetchone() if not body.get("shop") else \
+                    {"channel": int(body["shop"]["channel"]), "room": int(body["shop"]["room"])}
+                if first is None:
+                    return {"orders": []}
+                rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
+                                                    "room = ? ORDER BY id", (first["channel"], first["room"]))]
+                rows = [r for r in rows if here(r)]
         finally:
             db.row_factory = None
         for r in rows:
-            raced = json.loads(r.get("raced_by") or "[]") + ([machine] if race or r["status"] == "claimed" else [])
+            raced = json.loads(r.get("raced_by") or "[]") + ([machine] if r["status"] == "claimed" else [])
             db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = COALESCE(claimed_by, ?), claimed_at = "
                        "COALESCE(claimed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), raced_by = ? WHERE id = ?",
                        (machine, json.dumps(raced) if raced else None, r["id"]))
@@ -2457,11 +2392,8 @@ def cancelled_orders(ids, hold=0.0):
 
 
 def order_results(body):
-    """{"results": [{"id": order id, "result": text, "pass": bool}], "machine": name}: the orders are done. A "bought"
-    result is never replaced by a later one that isn't (two money accounts racing for an order: the one that got it
-    counts). "pass": this account couldn't afford it and leaves it to the other buyer (owner, 2026-10-13): the order stays
-    claimed (the other can still take it), the account added to its passed_by; with "to_account" (one that
-    hasn't passed it itself): open again for that account only (for_account), shop or buyer (owner, 2026-10-15).
+    """{"results": [{"id": order id, "result": text}], "machine": name}: the orders are done. A "bought" result is never
+    replaced by a later one that isn't (two accounts racing for an order: the one that got it counts).
     "release": this account didn't get it, its offer maybe still up (orders.still_open: it can't afford it, an error): open
     again for any account (_goes_to: one whose mesos cover it), done at MAX_TRIES.
     "retry": this account's own trip was cut short before it could look (a restart, an error): open again for every
@@ -2480,7 +2412,7 @@ def order_results(body):
                 if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
                     continue
                 if r.get("retry") and old and old[0] != "done" and (old[3] or 0) < MAX_RETRIES:
-                    db.execute("UPDATE buy_orders SET status = 'open', for_account = NULL, claimed_by = NULL, "
+                    db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, "
                                "claimed_at = NULL, result = ?, retries = ? WHERE id = ?",
                                (new, (old[3] or 0) + 1, int(r["id"])))
                     passed[str(r["id"])] = json.loads(old[2] or "[]")
@@ -2493,28 +2425,8 @@ def order_results(body):
                         db.execute("UPDATE buy_orders SET status = 'done', result = ?, passed_by = ?, done_at = "
                                    f"{UTC_NOW} WHERE id = ?", (f"{new} ({len(who)} tries)", json.dumps(who), int(r["id"])))
                         continue
-                    db.execute("UPDATE buy_orders SET status = 'open', for_account = NULL, claimed_by = NULL, claimed_at = "
+                    db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, claimed_at = "
                                "NULL, result = ?, passed_by = ? WHERE id = ?", (new, json.dumps(who), int(r["id"])))
-                    passed[str(r["id"])] = who
-                    continue
-                if r.get("pass") and not (old and old[0] == "done"):
-                    who = json.loads((old[2] if old else None) or "[]")
-                    first = not [m for m in who if m != machine]   # (nobody else has passed it yet)
-                    if machine and machine not in who:
-                        who.append(machine)
-                    target = _account_machine(r.get("to_account"))   # (three accounts: handed on while the account
-                    fresh = first if target is None else target not in who   # it goes to hasn't passed it itself)
-                    if r.get("to_account") and fresh:
-                        # (handed to the other account: open again, for it only, so its poll counts it and its claim takes
-                        # it at once, shop or not; owner, 2026-10-15)
-                        # ("units": what's left of a partly bought order, whole bundles; owner, 2026-10-15)
-                        db.execute("UPDATE buy_orders SET status = 'open', for_account = ?, claimed_by = NULL, claimed_at = "
-                                   "NULL, result = ?, passed_by = ?, units = COALESCE(?, units) WHERE id = ?",
-                                   (str(r["to_account"]), new, json.dumps(who),
-                                    int(r["units"]) if r.get("units") else None, int(r["id"])))
-                    else:
-                        db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
-                                   (new, json.dumps(who), int(r["id"])))
                     passed[str(r["id"])] = who
                     continue
                 db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
@@ -3188,80 +3100,32 @@ def room_spots():
             "FROM room_spots ORDER BY channel, room")]}
     finally:
         db.close()
-SWAP_COLS = ("id", "created_at", "receiver", "giver", "reason", "order_json", "status", "receiver_step", "receiver_at",
-             "giver_step", "giver_at", "info", "result", "done_at", "both_shops")
 
 
-def _swap(r):
-    d = dict(zip(SWAP_COLS, r))
-    d["order"] = json.loads(d.pop("order_json")) if d.get("order_json") else None
-    d["info"] = json.loads(d["info"]) if d.get("info") else {}
-    d["both_shops"] = bool(d.get("both_shops"))
-    return d
-
-
-# The money accounts' tables live in their own database (money.db) with their own lock: the sales worker can hold
-# write_lock 90 s and more (record_sales), and every swap step and heartbeat waited behind it (swap 12 failed on a 90 s
-# timeout, 2026-10-13).
+# money.db: the activity record, with its own lock: the sales worker can hold write_lock 90 s and more (record_sales). (Its
+# name and its other, empty tables: the October account swap's, money_swap.py, taken out 2026-12-28; OWNER_DECISIONS 346.)
 MONEY_DB_PATH = os.environ.get("MARKET_MONEY_DB") or os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "money.db")
-MONEY_TABLES = ("money_accounts", "money_shop", "swaps")
 money_lock = threading.Lock()
 MONEY = None
 
 
-def open_money_db(main=None):
-    """The money database (created with its tables; the first time, what the main database holds of them copied in)."""
+def open_money_db():
+    """The activity database, created with its tables."""
     db = sqlite3.connect(MONEY_DB_PATH, timeout=30, check_same_thread=False)
     db.execute("PRAGMA journal_mode=WAL")
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS money_accounts (
-            account TEXT PRIMARY KEY, machine TEXT, role TEXT, mesos INTEGER, note TEXT, at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS money_shop (id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
-        CREATE TABLE IF NOT EXISTS money_preshop (    -- the pre-shop (OWNER_DECISIONS 43): the latest row; account NULL: none
-            id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
-        CREATE TABLE IF NOT EXISTS money_maxshops (   -- how many shops may stand (OWNER_DECISIONS 44): the latest row
-            id INTEGER PRIMARY KEY, n INTEGER NOT NULL, at TEXT NOT NULL, why TEXT);
-        CREATE TABLE IF NOT EXISTS swaps (
-            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, receiver TEXT NOT NULL, giver TEXT NOT NULL,
-            reason TEXT, order_json TEXT, status TEXT NOT NULL DEFAULT 'open',
-            receiver_step TEXT, receiver_at TEXT, giver_step TEXT, giver_at TEXT, info TEXT, result TEXT, done_at TEXT);
-    """)
-    for table, col, typ in (("money_shop", "shops", "TEXT"), ("swaps", "both_shops", "INTEGER")):
-        if col not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
-            db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     db.executescript(ACTIVITY_SCHEMA)
-    db.execute("CREATE TABLE IF NOT EXISTS money_copied (at TEXT NOT NULL)")   # (the copy below: once)
-    first = main is not None and db.execute("SELECT 1 FROM money_copied").fetchone() is None
-    if first:
-        db.execute(f"INSERT INTO money_copied (at) VALUES ({UTC_NOW})")
-    if first and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in MONEY_TABLES):
-        for t in MONEY_TABLES:
-            try:
-                rows = main.execute(f"SELECT * FROM {t}").fetchall()
-            except sqlite3.OperationalError:
-                continue
-            if rows:
-                cols = [d[0] for d in main.execute(f"SELECT * FROM {t} LIMIT 0").description]
-                db.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
     db.commit()
     return db
 
 
-# ---------- who was doing what, when: how many scrapers there were at any time, for backtests (owner, 2026-10-17); shops
-# and swaps only of the old money accounts (money_swap.py), none of today's buyers/sellers (traders.py) ----------
+# ---------- who was doing what, when: how many scrapers there were at any time, for backtests (owner, 2026-10-17) ----------
 # activity: one row per stretch of one thing done without a break.
-#   kind 'account' (a money account, from its heartbeats, source 'beat'): activity 'scraping' (role buyer: scraping and
-#     buying), 'shop_open' (detail: its store's channel/room/floor), 'shop_setup' (a shop without its store open yet:
-#     searching, opening, listing; detail: its note), 'swap' (detail: the note), or the role as sent.
-#   kind 'machine' (any PC that uploads scans, money account or data scraper, source 'scans'): activity 'scraping',
-#     from the scans' own times (scanned_at), not their arrival.
+#   kind 'machine' (any PC that uploads scans, source 'scans'): activity 'scraping', from the scans' own times (scanned_at),
+#     not their arrival. (Source 'backfill:scans': worked out once from the scans kept before this table.)
 #   started_at / last_at: UTC 'YYYY-MM-DDTHH:MM:SSZ'; a stretch ends at last_at. A new row starts when the activity or
-#   its detail changes, or after a break longer than the gap (heartbeats ACTIVITY_BEAT_GAP_S, scans ACTIVITY_SCAN_GAP_S):
-#   so a stopped PC shows as no row, never as a guess.
-#   Backfilled once from what was kept before this table (sources 'backfill:scans', 'backfill:money_shop' (an account
-#   on the shop list, its store open or not: activity 'shop'), 'backfill:swaps'), so the earlier data has a reference too.
+#   its detail changes, or after a break longer than ACTIVITY_SCAN_GAP_S: so a stopped PC shows as no row, never as a guess.
 # GET /api/activity?since=&until= -> the rows overlapping the window and the timeline: the stretches of time with the
-# same set of scrapers and shops (counts and names), gaps included.
+# same scrapers, gaps included.
 ACTIVITY_SCHEMA = """
     CREATE TABLE IF NOT EXISTS activity (
         id INTEGER PRIMARY KEY, who TEXT NOT NULL, kind TEXT NOT NULL, machine TEXT, activity TEXT NOT NULL,
@@ -3270,7 +3134,6 @@ ACTIVITY_SCHEMA = """
     CREATE INDEX IF NOT EXISTS activity_time ON activity (last_at, started_at);
     CREATE TABLE IF NOT EXISTS activity_meta (key TEXT PRIMARY KEY, value TEXT);
 """
-ACTIVITY_BEAT_GAP_S = 180    # heartbeats come every ~30 s (a background thread on each PC): a longer break = stopped
 ACTIVITY_SCAN_GAP_S = 900    # scans: a room takes ~6 s, a channel change ~5 s, a login a few min; longer = not scraping
 _TS = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -3292,21 +3155,6 @@ def _secs(a, b):
     return (datetime.strptime(b, _TS) - datetime.strptime(a, _TS)).total_seconds()
 
 
-def beat_activity(role, note):
-    """(activity, detail) of a heartbeat."""
-    note = str(note or "")
-    if role == "shop":
-        m = re.search(r"channel (\d+) room (\d+)(?: floor (\w+))?", note)
-        if note.startswith("store open") and m:
-            return "shop_open", f"ch{m.group(1)} r{m.group(2)}" + (f" {m.group(3)}" if m.group(3) else "")
-        return "shop_setup", note[:120] or None
-    if role == "swap":
-        return "swap", note[:120] or None
-    if role == "buyer":
-        return "scraping", None
-    return str(role or "unknown"), note[:120] or None
-
-
 def record_activity(db, who, kind, machine, activity, detail, at, source, gap_s):
     """One sighting of who doing activity at `at` (UTC _TS): the latest stretch of who (of this source) extended if it's
     the same activity and detail within gap_s; else a new stretch. A sighting older than that stretch (a late upload) is
@@ -3326,77 +3174,9 @@ def record_activity(db, who, kind, machine, activity, detail, at, source, gap_s)
                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)", (who, kind, machine, activity, detail, at, at, source))
 
 
-def backfill_activity():
-    """The backfill told of above ACTIVITY_SCHEMA: once (activity_meta 'backfilled'), in the background at start."""
-    try:
-        with money_lock:
-            if MONEY.execute("SELECT 1 FROM activity_meta WHERE key = 'backfilled'").fetchone():
-                return
-            first = MONEY.execute("SELECT MIN(started_at) FROM activity WHERE source IN ('beat', 'scans')").fetchone()[0]
-        until = first or datetime.now(timezone.utc).strftime(_TS)   # (only before the live rows began)
-        db = _central_ro()
-        try:
-            scans = db.execute("SELECT machine, scanned_at FROM scans WHERE machine IS NOT NULL AND scanned_at IS NOT "
-                               "NULL ORDER BY machine, scanned_at").fetchall()
-        finally:
-            db.close()
-        spans, cur = [], None   # (machine, start, last, n)
-        for machine, ts in scans:
-            at = _utc(ts)
-            if at is None or at >= until:
-                continue
-            if cur and cur[0] == machine and _secs(cur[2], at) <= ACTIVITY_SCAN_GAP_S:
-                cur = (machine, cur[1], at, cur[3] + 1)
-            else:
-                if cur:
-                    spans.append(cur)
-                cur = (machine, at, at, 1)
-        if cur:
-            spans.append(cur)
-        with money_lock:
-            MONEY.executemany("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
-                              "VALUES (?, 'machine', ?, 'scraping', NULL, ?, ?, ?, 'backfill:scans')",
-                              [(m, m, a, b, n) for m, a, b, n in spans])
-            shop_rows = MONEY.execute("SELECT at, account, shops FROM money_shop ORDER BY id").fetchall()
-            now = datetime.now(timezone.utc).strftime(_TS)
-            out = []
-            for i, (at, account, shops) in enumerate(shop_rows):
-                start, end = _utc(at), _utc(shop_rows[i + 1][0]) if i + 1 < len(shop_rows) else now
-                if start is None or end is None or start >= until:
-                    continue
-                end = min(end, until)
-                try:
-                    names = list(json.loads(shops)) if shops else ([account] if account else [])
-                except ValueError:
-                    names = [account] if account else []
-                out += [(a, start, end) for a in names]
-            MONEY.executemany("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
-                              "VALUES (?, 'account', NULL, 'shop', 'on the shop list (store open or not)', ?, ?, 1, "
-                              "'backfill:money_shop')", out)
-            sw = MONEY.execute("SELECT id, receiver, giver, created_at, COALESCE(done_at, created_at), status FROM swaps "
-                               "ORDER BY id").fetchall()
-            rows = []
-            for sid, rec, giv, c0, d0, status in sw:
-                a, b = _utc(c0), _utc(d0)
-                if a is None or a >= until:
-                    continue
-                for who in (rec, giv):
-                    rows.append((who, f"swap {sid} ({status})", a, min(b or a, until)))
-            MONEY.executemany("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
-                              "VALUES (?, 'account', NULL, 'swap', ?, ?, ?, 1, 'backfill:swaps')", rows)
-            MONEY.execute("INSERT OR REPLACE INTO activity_meta (key, value) VALUES ('backfilled', ?)",
-                          (f"{now}: {len(spans)} scan stretches, {len(out)} shop-list stretches, {len(rows)} swap rows; "
-                           f"before {until}",))
-            MONEY.commit()
-        print(f"activity backfilled: {len(spans)} scan stretches, {len(out)} shop-list stretches, {len(rows)} swap rows",
-              flush=True)
-    except Exception as e:   # noqa: BLE001  (a record only: the server runs on)
-        print(f"activity backfill failed: {type(e).__name__}: {e}", flush=True)
-
-
 def activity_view(db, since=None, until=None):
-    """{"rows": the activity rows overlapping [since, until], "timeline": the stretches of time with the same set of
-    who-is-doing-what (scraping accounts, scraping machines, open shops, shops being set up, swaps), each with counts}.
+    """{"rows": the activity rows overlapping [since, until], "timeline": the stretches of time with the same
+    scraping machines, each with their count}.
     since/until: ISO times (default: the last 24 h, now)."""
     until = _utc(until) or datetime.now(timezone.utc).strftime(_TS)
     since = _utc(since) or (datetime.strptime(until, _TS) - timedelta(hours=24)).strftime(_TS)
@@ -3409,14 +3189,8 @@ def activity_view(db, since=None, until=None):
     timeline = []
     for a, b in zip(edges, edges[1:]):
         live = [r for r in rows if r["started_at"] <= a and r["last_at"] >= b]
-        pick = lambda kind, act: sorted({r["who"] for r in live if r["kind"] == kind and r["activity"] == act})
-        seg = {"from": a, "to": b, "seconds": int(_secs(a, b)),
-               "scraping_accounts": pick("account", "scraping"), "scraping_machines": pick("machine", "scraping"),
-               "shops_open": sorted({f"{r['who']} {r['detail']}" for r in live if r["activity"] == "shop_open"}),
-               "shops_setup": pick("account", "shop_setup"), "shops_listed": pick("account", "shop"),
-               "swaps": pick("account", "swap")}
-        seg["n_scrapers"] = len(seg["scraping_machines"]) or len(seg["scraping_accounts"])
-        seg["n_shops_open"] = len(seg["shops_open"])
+        names = sorted({r["who"] for r in live})
+        seg = {"from": a, "to": b, "seconds": int(_secs(a, b)), "scraping_machines": names, "n_scrapers": len(names)}
         if timeline and all(timeline[-1][k] == seg[k] for k in seg if k not in ("from", "to", "seconds")):
             timeline[-1]["to"], timeline[-1]["seconds"] = b, timeline[-1]["seconds"] + seg["seconds"]
         else:
@@ -3841,154 +3615,6 @@ def _pcs_make():
     return view
 
 
-SWAP_COOLDOWN_S = 3600   # owner (OWNER_DECISIONS 8): at least 1 hour between switches, counted from the last swap that
-                         # closed (done, or failed for good); a live test's ("live test") swaps don't count or wait
-SWAP_STALE_S = 30 * 60   # an open swap with no step from either side for this long is failed: both runners gone
-
-
-def _cooldown_s(db):
-    """Seconds until a new swap may start (0: now)."""
-    row = db.execute("SELECT (julianday('now') - julianday(done_at)) * 86400.0 FROM swaps WHERE status != 'open' "
-                     "AND done_at IS NOT NULL AND COALESCE(reason, '') != 'live test' ORDER BY id DESC LIMIT 1").fetchone()
-    return 0 if row is None or row[0] is None else max(0, round(SWAP_COOLDOWN_S - row[0]))
-
-
-def _expire_stale(db):
-    """Fail the open swap if neither side has posted a step for SWAP_STALE_S (call with money_lock held)."""
-    for (sid,) in db.execute("SELECT id FROM swaps WHERE status = 'open' AND (julianday('now') - julianday(MAX("
-                             "created_at, COALESCE(receiver_at, created_at), COALESCE(giver_at, created_at)))) "
-                             "* 86400.0 > ?", (SWAP_STALE_S,)).fetchall():
-        db.execute(f"UPDATE swaps SET status = 'failed', result = ?, done_at = {UTC_NOW} WHERE id = ?",
-                   (f"expired: no step from either side for {SWAP_STALE_S // 60} min", sid))
-        _shop_follows_stock(db, sid)
-    db.commit()
-
-
-def _shops_now(db):
-    """The current shops: {account: since} (owner, 2026-10-14: both accounts can be shops at once), from the latest
-    money_shop row (an older row without shops: its account alone)."""
-    row = db.execute("SELECT account, at, shops FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
-    if row is None:
-        return {}
-    if row[2]:
-        return json.loads(row[2])
-    return {row[0]: row[1]} if row[0] else {}
-
-
-def _set_shops(db, shops, why):
-    """A new money_shop row: shops {account: since} (account: the first of them, for older clients)."""
-    first = min(shops, key=lambda a: (shops[a], a)) if shops else None
-    before = len(_shops_now(db))
-    db.execute(f"INSERT INTO money_shop (account, at, why, shops) VALUES (?, {UTC_NOW}, ?, ?)",
-               (first, why, json.dumps(shops)))
-    if before >= 2 and len(shops) <= 1 and _max_shops(db) > 1:   # (back to one shop, it stays so: OWNER_DECISIONS 44)
-        _set_max_shops(db, 1, f"back to {len(shops)} shop(s): {why}"[:300])
-    if shops and _preshop_now(db)[0] is not None:   # (a shop now: the pre-shop's wait is over, whoever opened it)
-        _set_preshop(db, None, f"a shop now ({', '.join(sorted(shops))}): {why}"[:300])
-
-
-def _max_shops(db):
-    """How many shops may stand: 1; 2 only on the owner's word (OWNER_DECISIONS 44)."""
-    try:
-        row = db.execute("SELECT n FROM money_maxshops ORDER BY id DESC LIMIT 1").fetchone()
-    except sqlite3.OperationalError:   # (money.db can't be read now)
-        return 1
-    return int(row[0]) if row else 1
-
-
-def _set_max_shops(db, n, why):
-    db.execute(f"INSERT INTO money_maxshops (n, at, why) VALUES (?, {UTC_NOW}, ?)", (int(n), why))
-
-
-def _preshop_now(db):
-    """(the pre-shop account or None, since): the latest money_preshop row (OWNER_DECISIONS 43: three runners, no shop,
-    the poorest at or under 100k holds the top 18 and takes the first store spot it sees while scraping)."""
-    try:
-        row = db.execute("SELECT account, at FROM money_preshop ORDER BY id DESC LIMIT 1").fetchone()
-    except sqlite3.OperationalError:   # (money.db can't be read now)
-        return None, None
-    return (row[0], row[1]) if row else (None, None)
-
-
-def _set_preshop(db, account, why):
-    db.execute(f"INSERT INTO money_preshop (account, at, why) VALUES (?, {UTC_NOW}, ?)", (account, why))
-
-
-def _now(db):
-    return db.execute(f"SELECT {UTC_NOW}").fetchone()[0]
-
-
-def _swap_row(db, where="", args=()):
-    """The latest swap (as _swap) that `where` lets through, or None."""
-    row = db.execute(f"SELECT {', '.join(SWAP_COLS)} FROM swaps {where} ORDER BY id DESC LIMIT 1", args).fetchone()
-    return _swap(row) if row else None
-
-
-def _shop_follows_stock(db, sid):
-    """A failed swap whose giver had given everything: the receiver holds the stock now, and the shops follow as after a
-    done swap (_shops_after; call with money_lock held). Failed earlier, the shops stay; what the receiver got is in its
-    buy log round by round."""
-    giver, both_shops, giver_step, receiver, info, reason = db.execute(
-        "SELECT giver, both_shops, giver_step, receiver, info, reason FROM swaps WHERE id = ?", (sid,)).fetchone()
-    if reason == "live test":
-        return   # (a live test closed its swaps as failed: who is the shop is left to the owner)
-    info = json.loads(info) if info else {}
-    g = info.get("giver") or {}
-    gave_all = re.match(r"^given \d+ all$", giver_step or "")
-    if info.get("mode") in ("handover", "take") and g.get("receiver_came") is False:
-        # (the receiver never got under the old store, which closed after its wait: the old shop is out, and the receiver
-        # isn't one; it was made one once, a stopped account counted as a shop, 2026-10-16)
-        if gave_all:
-            cur = _shops_now(db)
-            if cur.pop(giver, None) is not None:
-                _set_shops(db, cur, f"swap {sid} (handover) failed: {giver}'s store closed, {receiver} never came")
-        return
-    manifest, given = g.get("manifest") or [], g.get("given") or []
-    if gave_all or (manifest and len(given) >= len(manifest)):
-        new = _shops_after(db, {"receiver": receiver, "giver": giver, "both_shops": both_shops}, info.get("mode"), info)
-        if new is not None:
-            _set_shops(db, new, f"swap {sid} failed after the giver gave everything")
-
-
-def money_state(db):
-    """{"now", "shop": the account holding the stock (None: none), "shop_at", "shop_why", "accounts": {account:
-    {machine, role, mesos, note, at, age_s}}, "swap": the open swap or None, "last_swap": the latest swap,
-    "cooldown_s": seconds until a new swap may start, "scraping": the machines scraping now (scraping_now)}."""
-    shop = db.execute("SELECT account, at, why FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
-    shops = _shops_now(db)
-    accounts = {a: {"machine": m, "role": ro, "mesos": me, "note": n, "at": at, "age_s": round(age, 1)}
-                for a, m, ro, me, n, at, age in db.execute(
-                    "SELECT account, machine, role, mesos, note, at, (julianday('now') - julianday(at)) * 86400.0 "
-                    "FROM money_accounts")}
-    open_, last = _swap_row(db, "WHERE status = 'open'"), _swap_row(db)
-    now = _now(db)
-    pre, pre_at = _preshop_now(db)
-    return {"now": now, "preshop": pre, "preshop_at": pre_at, "max_shops": _max_shops(db),
-            "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
-            "shop_why": shop[2] if shop else None, "accounts": accounts, "swap": open_,
-            "last_swap": last, "cooldown_s": _cooldown_s(db),
-            "shops": sorted(shops, key=lambda a: (shops[a], a)), "shops_at": shops, "worth": money_worth(accounts),
-            "scraping": scraping_now()}
-
-
-SCRAPING_S = 10 * 60   # a machine with a room crawl started this recently is scraping (money_swap.target_shops)
-
-
-def scraping_now():
-    """The machines of the latest 400 room crawls, if started in the last SCRAPING_S (sorted); None if it can't be read."""
-    try:
-        db = _central_ro()
-        try:
-            return sorted(m for (m,) in db.execute(
-                "SELECT DISTINCT c.machine FROM crawls c "
-                "WHERE c.id > (SELECT MAX(id) - 400 FROM crawls) AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
-                (SCRAPING_S,)) if m)
-        finally:
-            db.close()
-    except Exception:   # noqa: BLE001
-        return None
-
-
 _FEED_CACHE = {"mtime": None, "fair": {}}
 
 
@@ -4032,628 +3658,6 @@ def with_prices(answer):
     except Exception:   # noqa: BLE001  (the order goes out all the same)
         pass
     return answer
-
-
-def money_worth(accounts):
-    """Each money account's net worth and all together (owner, 2026-10-14): mesos = its heartbeat's (None: 0, flagged),
-    stock = its machine's latest inventory record (store rows included) x our list price (_feed_fair). {"accounts": {A:
-    {mesos, mesos_known, stock_value, stock_at, net_worth}}, "mesos", "stock_value", "net_worth", "listings"}; None if it
-    can't be worked out."""
-    try:
-        fair = _feed_fair()
-        db = _ops_ro()   # (the stock records live in ops.db)
-        try:
-            inv = {m: (t, json.loads(it)) for m, t, it in db.execute(
-                "SELECT machine, taken_at, items FROM inventory i WHERE id = (SELECT MAX(id) FROM inventory j "
-                "WHERE j.machine = i.machine AND (reason IS NULL OR reason NOT LIKE 'store rows%'))")}   # (a 'store rows' record: the store's list only)
-        finally:
-            db.close()
-        out = {"accounts": {}}
-        for a, v in accounts.items():
-            taken, items = inv.get(v.get("machine"), (None, []))
-            stock = sum(int(r.get("units") or 0) * fair.get(int(r["item_id"]), 0.0) for r in items
-                        if r.get("item_id") is not None)
-            mesos = v.get("mesos")
-            out["accounts"][a] = {"mesos": int(mesos or 0), "mesos_known": mesos is not None,
-                                  "stock_value": round(stock), "stock_at": taken,
-                                  "net_worth": round(stock + int(mesos or 0))}
-        for k in ("mesos", "stock_value", "net_worth"):
-            out[k] = sum(x[k] for x in out["accounts"].values())
-        try:   # the listings the stocks make together (money_swap.target_shops: enough for two shops?), store rows too;
-            # None if the feed's items can't be read
-            feed_items = _FEED_CACHE.get("items") or []   # (read with the fair above)
-            rows = [[dict(r, where=None) for r in inv.get(v.get("machine"), (None, []))[1]] for v in accounts.values()]
-            out["listings"] = (listable_count(rows[0], sum(rows[1:], []), feed_items)
-                               if feed_items and len(rows) >= 2 else None)
-        except Exception:   # noqa: BLE001
-            out["listings"] = None
-        return out
-    except Exception:   # noqa: BLE001  (no feed / inventory table yet: no worth)
-        return None
-
-
-def money_beat(body):
-    """A money account's heartbeat: {"account", "machine", "role", "mesos", "note"} -> money_state."""
-    account = str(body.get("account") or "")
-    if not account:
-        raise ValueError("a heartbeat needs the account")
-    with money_lock:
-        _expire_stale(MONEY)
-        MONEY.execute(f"INSERT OR REPLACE INTO money_accounts (account, machine, role, mesos, note, at) VALUES "
-                   f"(?, ?, ?, ?, ?, {UTC_NOW})", (account, body.get("machine"), body.get("role"), body.get("mesos"),
-                                                  body.get("note")))
-        try:   # (who was doing what: a record only, never in the way of the heartbeat)
-            act, detail = beat_activity(body.get("role"), body.get("note"))
-            record_activity(MONEY, account, "account", body.get("machine"), act, detail,
-                            datetime.now(timezone.utc).strftime(_TS), "beat", ACTIVITY_BEAT_GAP_S)
-        except Exception as e:   # noqa: BLE001
-            print(f"activity (beat) not recorded: {type(e).__name__}: {e}", flush=True)
-        MONEY.commit()
-        return money_state(MONEY)
-
-
-def money_swap(body):
-    """A swap asked for by the account that will hold the stock: {"account" (the receiver), "giver", "reason",
-    "order"} -> {"swap", "created"}. One swap at a time: with one open, that one is returned (created False). Within
-    SWAP_COOLDOWN_S of the last closed one: {"swap": None, "created": False, "cooldown_s": seconds left}."""
-    receiver, giver = str(body.get("account") or ""), str(body.get("giver") or "")
-    if not receiver or not giver or receiver == giver:
-        raise ValueError("a swap needs two different accounts")
-    with money_lock:
-        _expire_stale(MONEY)
-        open_ = _swap_row(MONEY, "WHERE status = 'open'")
-        if open_:
-            return {"swap": open_, "created": False}
-        # ("owner": true: the owner ordered it: no wait for the hour, but it counts for the next one, unlike a live test)
-        mode = body.get("mode") if body.get("mode") in SWAP_MODES else None   # (its plan: SWAP_MODES)
-        wait = 0 if body.get("reason") == "live test" or body.get("owner") else _cooldown_s(MONEY)
-        if wait and mode == "handover":   # (right after this receiver's own top-18 trade: one rotation, no hour between)
-            last = MONEY.execute("SELECT receiver, status, info, (julianday('now') - julianday(done_at)) * 86400.0 FROM "
-                                 "swaps WHERE status != 'open' ORDER BY id DESC LIMIT 1").fetchone()
-            if (last and last[0] == receiver and last[1] == "done" and last[3] is not None
-                    and last[3] < HANDOVER_AFTER_TOP18_S and (json.loads(last[2] or "{}").get("mode") == "top18")):
-                wait = 0
-        if wait and mode == "top18" and body.get("then") == "store":   # (the trade before a NEW store: nothing closes,
-            wait = 0   # so no hour before it; the hour then counts from it; owner, 2026-10-16)
-        if wait:
-            return {"swap": None, "created": False, "cooldown_s": wait}
-        if mode == "handover":   # (only from a shop to an account that isn't one: a state seconds old once asked one
-            now_shops = _shops_now(MONEY)   # from a store that had just closed, and it opened again, 2026-10-16)
-            if giver not in now_shops or receiver in now_shops:
-                return {"swap": None, "created": False, "cooldown_s": 0,
-                        "refused": f"handover {giver} -> {receiver}: {giver} isn't a shop" if giver not in now_shops
-                        else f"handover {giver} -> {receiver}: {receiver} is a shop already"}
-        cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops, info) "
-                         f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?, ?)",
-                         (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None,
-                          1 if body.get("both_shops") else 0,
-                          json.dumps({"mode": mode, **({"then": str(body["then"])[:60]} if body.get("then") else {})})
-                          if mode else None))   # ("then": a top-18 trade's next step, "store" / "handover:<shop>")
-        MONEY.commit()
-        return {"swap": _swap_row(MONEY, "WHERE id = ?", (cur.lastrowid,)), "created": True}
-
-
-SWAP_NX = True     # NX pieces count among the shop's items (owner, 2026-10-16); False: they are no candidates
-HOLD_IDS = trade_items.HOLD_IDS   # held, never sold (owner, 2026-12-16: the two NX; 12-23: GFA 60%): never moved nor listed
-                   # by a swap. (HOLD_COPIES, the Work Gloves variant, is held by the copy, not here)
-SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15)
-
-
-TOP_ACCOUNT = "AMWF"   # holds the 1st 18 (ranks 1-18), the other money account the 2nd 18 (19-36); owner, 2026-10-16
-
-
-def _swap_candidates(receiver_stock, giver_stock, feed_items, first_side="receiver", with_store=False):
-    """The two stocks (store.record_inventory rows: where, slot, name, item_id, units) merged into candidates, the most
-    mesos first: a stackable item is one candidate (all its units, both sides', fair x units: whole stacks move, never
-    split), a piece (NX, equipment) one candidate per unit (fair each). Held items (HOLD_IDS) are no candidates. An item
-    the feed doesn't price is worth 0. A tie: first_side's own rows first (picked first, so they needn't move).
-    with_store: a store's listed rows (where "store") count too (a shop's listings are its stock). -> (feed {item_id: row},
-    cands [(value, item_id, [(side, row), ...])], stackables {item_id: [(side, row), ...]})."""
-    feed = {int(r["item_id"]): r for r in feed_items if r.get("item_id") is not None}
-    fair = lambda iid: float((feed.get(iid) or {}).get("fair") or 0.0)
-    stackable = lambda iid: (feed.get(iid) or {}).get("kind") == "stackable"
-    rows = [("receiver", r) for r in receiver_stock] + [("giver", r) for r in giver_stock]
-    rows = [(side, r) for side, r in rows if (with_store or r.get("where") != "store") and int(r.get("units") or 0) > 0]
-    cands = []
-    by_item = {}
-    for side, r in rows:
-        if r.get("item_id") is not None and stackable(int(r["item_id"])):
-            by_item.setdefault(int(r["item_id"]), []).append((side, r))
-    for iid, rs in by_item.items():
-        if iid in HOLD_IDS:
-            continue
-        cands.append((fair(iid) * sum(int(r["units"]) for _, r in rs), iid, rs))
-    for side, r in rows:   # pieces: each row (one unit each; units > 1 counted as that many) its own candidate
-        iid = int(r["item_id"]) if r.get("item_id") is not None else None
-        if iid in by_item or iid in HOLD_IDS:
-            continue
-        if (feed.get(iid) or {}).get("kind") == "NX piece" and not SWAP_NX:
-            continue
-        for _ in range(int(r["units"])):
-            cands.append((fair(iid), iid if iid is not None else -1, [(side, r)]))
-    cands.sort(key=lambda c: (-c[0], 0 if all(sd == first_side for sd, _ in c[2]) else 1, c[1]))
-    return feed, cands, by_item
-
-
-def _store_pick(cands, feed, slots):
-    """The first `slots` priced candidates one store lists, one of each NX item (OWNER_DECISIONS 16)."""
-    chosen, nx_seen = [], set()
-    for c in cands:
-        if len(chosen) >= slots or c[0] <= 0:
-            break
-        if (feed.get(c[1]) or {}).get("kind") == "NX piece":
-            if c[1] in nx_seen:
-                continue
-            nx_seen.add(c[1])
-        chosen.append(c)
-    return chosen
-
-
-def listable_count(stock_a, stock_b, feed_items):
-    """How many listings the two stocks make together, one of each NX item (money_swap's two-shops rule)."""
-    feed, cands, _ = _swap_candidates(stock_a, stock_b, feed_items)
-    return len(_store_pick(cands, feed, 10 ** 6))
-
-
-def _listed(cands):
-    """A plan's "listings": each candidate whole, both sides' units."""
-    return [{"item_id": c[1], "name": c[2][0][1].get("name"), "units": sum(int(r["units"]) for _, r in c[2]),
-             "value": round(c[0])} for c in cands]
-
-
-def _top_for_rest(receiver_stock, top, feed):
-    """The trade of a top-18 plan: every item of the giver's in `top` to the receiver, and every other row of the receiver's
-    to the giver: of items in the feed, not held (HOLD_IDS), not in a store. (A second copy of an NX item in the top goes
-    back too: only the picked one stays.)"""
-    gives = [r for c in top for side, r in c[2] if side == "giver"]
-    kept = {id(r) for c in top for side, r in c[2] if side == "receiver"}
-    back = [r for r in receiver_stock if id(r) not in kept and r.get("where") != "store" and int(r.get("units") or 0) > 0
-            and r.get("item_id") is not None and int(r["item_id"]) in feed and int(r["item_id"]) not in HOLD_IDS]
-    return {"receiver_gives": back, "giver_gives": gives, "trade": bool(gives or back)}
-
-
-def swap_plan(receiver_stock, giver_stock, feed_items, receiver, slots=SWAP_KEEP):
-    """Who gives what in a swap that leaves two shops (OWNER_DECISIONS 17). Both stocks ranked (_swap_candidates):
-    TOP_ACCOUNT's tier is the first `slots` (_store_pick: one of each NX item), the other account's the next `slots` (an NX
-    item's 2nd copy can be there); every candidate goes, whole, to its tier's owner, from whichever side holds it. Outside
-    both tiers nothing moves, except a stackable item split between the two sides: all of it to the other account. Held
-    items (HOLD_IDS) never move. receiver: the receiver's account name. -> {"receiver_gives", "giver_gives", "trade"
-    (anything to move), "listings" (the receiver's tier, its store)}."""
-    top_side = "receiver" if receiver == TOP_ACCOUNT else "giver"
-    feed, cands, by_item = _swap_candidates(receiver_stock, giver_stock, feed_items, top_side)
-    first = _store_pick(cands, feed, slots)
-    taken = {id(c) for c in first}
-    other_side = "giver" if top_side == "receiver" else "receiver"   # (the 2nd tier: a tie, its owner's own rows first)
-    rest = sorted((c for c in cands if id(c) not in taken),
-                  key=lambda c: (-c[0], 0 if all(sd == other_side for sd, _ in c[2]) else 1, c[1]))
-    second = _store_pick(rest, feed, slots)
-    moving = {"receiver": [], "giver": []}
-    seen = set()
-
-    def move(side, r):
-        if id(r) not in seen:
-            seen.add(id(r))
-            moving[side].append(r)
-    for tier, owner in ((first, top_side), (second, other_side)):
-        for c in tier:
-            for side, r in c[2]:
-                if side != owner:
-                    move(side, r)
-    in_tiers = {c[1] for c in first + second}
-    for iid, rs in by_item.items():   # (outside the tiers: a scroll split between the two sides)
-        if iid in HOLD_IDS or iid in in_tiers or len({side for side, _ in rs}) < 2:
-            continue
-        for side, r in rs:
-            if side == top_side:
-                move(side, r)
-    mine = first if top_side == "receiver" else second
-    return {"receiver_gives": moving["receiver"], "giver_gives": moving["giver"],
-            "trade": bool(moving["receiver"] or moving["giver"]),
-            "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
-                          "units": sum(int(r["units"]) for _, r in c[2]) if c[1] in by_item else 1,
-                          "value": round(c[0])} for c in mine]}
-
-
-NX_BIG = 100_000   # NX at or over this fair: listed only in slots left (owner, 2026-10-16; OWNER_DECISIONS 20)
-
-
-def fill_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
-    """A one-store swap: what the new shop lists and what (little) moves to it (OWNER_DECISIONS 19 and the 20 of 2026-10-16
-    evening). It lists NX under NX_BIG (one of each), then scrolls (stackables; the receiver's part of a scroll split
-    between the two counts), each group by mesos (fair x units). `slots` of them: no trade. Else, a store open now (either
-    side lists: its rows in the stock) and the receiver's NX at NX_BIG or more make up the rest: no trade either. Else a
-    trade: the giver's NX under NX_BIG, then its scrolls (held by it alone), until the receiver has `slots`; the
-    receiver's NX at NX_BIG or more only in slots left. Held items never count or move. -> {"receiver_gives": [],
-    "giver_gives", "trade": anything to move, "listings" (the receiver's, in that order)}."""
-    feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver", with_store=True)
-    cands = [c for c in cands if c[0] > 0]
-    scroll = lambda c: (feed.get(c[1]) or {}).get("kind") == "stackable"
-    big = lambda c: not scroll(c) and float((feed.get(c[1]) or {}).get("fair") or 0) >= NX_BIG
-    small_nx = lambda c: not scroll(c) and not big(c)
-    own = lambda c: all(side == "receiver" for side, _ in c[2])
-    has = lambda c: any(side == "receiver" for side, _ in c[2])
-    active = any(r.get("where") == "store" for r in list(receiver_stock) + list(giver_stock))
-    nx_seen = set()
-
-    def pick(test, limit, out):
-        for c in cands:
-            if len(out) >= limit:
-                break
-            if not test(c) or c in out:
-                continue
-            if not scroll(c):
-                if c[1] in nx_seen:
-                    continue
-                nx_seen.add(c[1])
-            out.append(c)
-        return out
-    base = pick(lambda c: own(c) and small_nx(c), slots, [])
-    base = pick(lambda c: scroll(c) and has(c), slots, base)
-    big_own = pick(lambda c: own(c) and big(c), slots, [])
-    gives, added = [], []
-    if len(base) < slots and not (active and len(base) + len(big_own) >= slots):
-        added = pick(lambda c: not own(c) and small_nx(c), slots - len(base), [])
-        added = pick(lambda c: scroll(c) and not has(c), slots - len(base), added)
-        gives = [r for c in added for side, r in c[2] if side == "giver"]
-    group = lambda c: 0 if small_nx(c) else 1
-    chosen = sorted((base + added)[:slots], key=lambda c: (group(c), -c[0]))
-    chosen += big_own[:slots - len(chosen)]
-    moved = {id(c) for c in added}
-    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
-            "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
-                          "units": sum(int(r["units"]) for side, r in c[2] if side == "receiver" or id(c) in moved),
-                          "value": round(c[0])} for c in chosen]}
-
-
-def top_scrolls_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
-    """The owner's one-off swap of 2026-10-16: the `slots` most valuable scrolls of both stocks (stackables, fair x units,
-    whole stacks, listed rows counted) all to the receiver; nothing else moves. Held items never count."""
-    feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver", with_store=True)
-    top = [c for c in cands if c[0] > 0 and (feed.get(c[1]) or {}).get("kind") == "stackable"][:slots]
-    gives = [r for c in top for side, r in c[2] if side == "giver"]
-    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives), "listings": _listed(top)}
-
-
-def top18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
-    """Two buyers, before the receiver becomes a shop (three money accounts, OWNER_DECISIONS 19): the top `slots` of the two
-    stocks together to the receiver: NX under NX_BIG, one of each, by fair; then scrolls by fair x units (both sides' units
-    of one scroll together, whole stacks); NX at NX_BIG or more only in slots left. In the same trade every other item of
-    the receiver's goes to the giver (the scraping account), so the new shop holds just its 18 and the giver has the most to
-    choose from for its next swap or store (_top_for_rest). Held items never count or move."""
-    feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver")
-    cands = [c for c in cands if c[0] > 0]
-    scroll = lambda c: (feed.get(c[1]) or {}).get("kind") == "stackable"
-    big = lambda c: not scroll(c) and float((feed.get(c[1]) or {}).get("fair") or 0) >= NX_BIG
-    chosen, nx_seen = [], set()
-    for group in ([c for c in cands if not scroll(c) and not big(c)], [c for c in cands if scroll(c)],
-                  [c for c in cands if big(c)]):
-        for c in group:
-            if len(chosen) >= slots:
-                break
-            if not scroll(c):
-                if c[1] in nx_seen:
-                    continue
-                nx_seen.add(c[1])
-            chosen.append(c)
-    return {**_top_for_rest(receiver_stock, chosen, feed), "listings": _listed(chosen)}
-
-
-def handover_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
-    """The spot handover (three money accounts, OWNER_DECISIONS 19): nothing moves (the old shop keeps its unsold
-    stock), the old shop closes and the new one opens on its spot; the new shop's listings from its own stock."""
-    return fill_plan(receiver_stock, [], feed_items, slots)
-
-
-# ---- the three-runner chain (OWNER_DECISIONS 28, 44, 45): when a runner has at most half the shop's mesos and at most 50k,
-# the poorer such runner R1 becomes the shop, in steps of two kinds, give18 and take (money_chain). The server opens each
-# step as the one before is done (info "chain"); a failed step ends the chain. With no shop, the start chain (money_start):
-# one give18 per other running account, the last one making the receiver the shop.
-
-
-def liquidation_top(sides, feed_items, slots=SWAP_KEEP):
-    """The top `slots` listings of several accounts' stock together by liquidation value (owner, 2026-10-17): a scroll is
-    one candidate (all sides' units of it: whole stacks), worth units x fair; any other item one copy (one of each NX item
-    per store), worth its fair. Held items (HOLD_IDS) and items the feed doesn't price don't count.
-    sides: {side: [rows (store.record_inventory rows: where, name, item_id, units)]}. -> [(value, item_id,
-    [(side, row), ...])], the most valuable first."""
-    feed = {int(r["item_id"]): r for r in feed_items if r.get("item_id") is not None}
-    fair = lambda iid: float((feed.get(iid) or {}).get("fair") or 0.0)
-    by_item = {}
-    for side, rows in sides.items():
-        for r in rows:
-            if r.get("item_id") is None or int(r.get("units") or 0) <= 0:
-                continue
-            iid = int(r["item_id"])
-            if iid in HOLD_IDS or fair(iid) <= 0:
-                continue
-            by_item.setdefault(iid, []).append((side, r))
-    cands = []
-    for iid, rs in by_item.items():
-        if feed[iid].get("kind") == "stackable":
-            cands.append((fair(iid) * sum(int(r["units"]) for _, r in rs), iid, rs))
-        else:   # (one copy listed, the receiver's first, so the fewest move)
-            cands.append((fair(iid), iid, [min(rs, key=lambda x: x[0] != "receiver")]))
-    cands.sort(key=lambda c: (-c[0], c[1]))
-    return cands[:slots]
-
-
-def give18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP, shop_stock=()):
-    """A give18 step: every item of the giver's in the top `slots` by liquidation value of the receiver's and giver's
-    stock (and shop_stock, a third account's latest record: the start chain's step 1); the other way, every item of the
-    receiver's NOT in that top (_top_for_rest; owner, 2026-10-18: a full Use tab had failed swap 68's second round)."""
-    top = liquidation_top({"receiver": receiver_stock, "giver": giver_stock, "shop": shop_stock}, feed_items, slots)
-    feed = {int(r["item_id"]) for r in feed_items if r.get("item_id") is not None}
-    return {**_top_for_rest(receiver_stock, top, feed),
-            "top": [{"item_id": c[1], "value": round(c[0])} for c in top], "listings": []}
-
-
-def take_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
-    """A take step: the spot handover, nothing moves; the receiver opens on the giver's spot with the top `slots` of its own
-    stock by liquidation value."""
-    top = liquidation_top({"receiver": receiver_stock}, feed_items, slots)
-    return {"receiver_gives": [], "giver_gives": [], "trade": False, "listings": _listed(top)}
-
-
-SWAP_MODES = {"top_scrolls": top_scrolls_plan, "top18": top18_plan, "handover": handover_plan,
-              "give18": give18_plan, "take": take_plan}
-HANDOVER_AFTER_TOP18_S = 30 * 60   # a handover this soon after the same receiver's top-18 trade: one rotation, no wait
-
-
-def _shops_after(db, sw, mode, info=None):
-    """Who the shops are once swap sw is over with the receiver holding the stock (call with money_lock held), or
-    None (no change). The two-account swaps: the receiver alone (+ the giver for both_shops); "handover" and "take": the
-    giver out, the receiver in, any other shop stays; "top18" and "give18": no change, except two give18s. The
-    start chain's last (info "opens"): the receiver is the one shop. The two-shop chain's first (info "r2_closes"): the
-    giver is out."""
-    now = _now(db)
-    if mode == "give18" and (info or {}).get("opens"):
-        return {sw["receiver"]: now}
-    if mode == "give18" and (info or {}).get("r2_closes"):   # (two shops, OWNER_DECISIONS 44: the richer shop closed its
-        cur = _shops_now(db)                                    #  store to give the runner the top 18: a runner now)
-        cur.pop(sw["giver"], None)
-        return cur
-    if mode in ("top18", "give18"):
-        return None
-    if mode in ("handover", "take"):
-        cur = _shops_now(db)
-        cur.pop(sw["giver"], None)
-        cur[sw["receiver"]] = now
-        return cur
-    return {sw["receiver"]: now, **({sw["giver"]: now} if sw["both_shops"] else {})}
-
-
-def _add_plan(info, sw):
-    """Once both sides of a swap have posted their stock (info[side]["stock"]): info["plan"], by the swap's mode
-    (SWAP_MODES); without one, swap_plan for two stores (sw "both_shops"), else fill_plan. No plan: {"error": why} (the sides
-    then use the old one-way swap, or fail one with a mode)."""
-    rs, gs = (info.get(side, {}).get("stock") for side in ("receiver", "giver"))
-    if rs is None or gs is None or "plan" in info:
-        return
-    try:
-        with open(_feed_path(), encoding="utf-8") as fh:
-            feed_items = json.load(fh)["items"]
-        mode, extra = SWAP_MODES.get(info.get("mode")), {}
-        if info.get("mode") == "give18":   # (a third account's stock counted too: "third", None: nobody's)
-            extra["shop_stock"] = _latest_stock(info.get("third", info.get("shop")))
-        plan = (mode(rs, gs, feed_items, **extra) if mode else swap_plan(rs, gs, feed_items, sw["receiver"])
-                if sw.get("both_shops") else fill_plan(rs, gs, feed_items))
-        info["plan"] = {**plan, "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    except Exception as e:   # noqa: BLE001  (no plan: the old one-way swap)
-        info["plan"] = {"error": f"{type(e).__name__}: {e}"}
-
-
-def money_step(body):
-    """A swap side's step: {"swap_id", "account", "step", "info": {...} (kept as that side's), "status": "done" |
-    "failed" (closes it; done: the receiver now holds the stock), "result"} -> {"swap"}. A closed swap is returned as
-    it is (nothing changes)."""
-    sid, account, step = int(body["swap_id"]), str(body.get("account") or ""), str(body.get("step") or "")
-    status = body.get("status")
-    if status not in (None, "done", "failed"):
-        raise ValueError(f"bad status {status!r}")
-    with money_lock:
-        sw = _swap_row(MONEY, "WHERE id = ?", (sid,))
-        if sw is None:
-            raise ValueError(f"no swap {sid}")
-        if sw["status"] != "open":
-            return {"swap": sw}
-        if account not in (sw["receiver"], sw["giver"]):
-            raise ValueError(f"{account} isn't in swap {sid}")
-        side = "receiver" if account == sw["receiver"] else "giver"
-        info = sw["info"]
-        if isinstance(body.get("info"), dict):
-            info[side] = {**info.get(side, {}), **body["info"]}
-            _add_plan(info, sw)
-        MONEY.execute(f"UPDATE swaps SET {side}_step = ?, {side}_at = {UTC_NOW}, info = ? WHERE id = ?",
-                   (step, json.dumps(info), sid))
-        if status:
-            MONEY.execute(f"UPDATE swaps SET status = ?, result = ?, done_at = {UTC_NOW} WHERE id = ?",
-                       (status, str(body.get("result") or step)[:500], sid))
-            if status == "done":
-                mode = info.get("mode")
-                new = _shops_after(MONEY, sw, mode, info)
-                if new is not None:
-                    _set_shops(MONEY, new, f"swap {sid}" + (" (both shops)" if sw["both_shops"] else
-                                                            f" ({mode})" if mode else ""))
-                if info.get("chain"):   # (the three-runner chain: its next step at once)
-                    _chain_next(MONEY, sw, info)
-            else:
-                _shop_follows_stock(MONEY, sid)
-        MONEY.commit()
-        return {"swap": _swap_row(MONEY, "WHERE id = ?", (sid,))}
-
-
-def _latest_stock(account):
-    """An account's latest stock record (ops.db inventory: its machine's last record, its store's rows included), or []."""
-    if not account or MONEY is None:
-        return []
-    row = MONEY.execute("SELECT machine FROM money_accounts WHERE account = ?", (str(account),)).fetchone()
-    if not row or not row[0]:
-        return []
-    try:
-        db = _ops_ro()
-        try:
-            r = db.execute("SELECT items FROM inventory WHERE machine = ? AND (reason IS NULL OR reason NOT LIKE 'store rows%') "
-                           "ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()   # (a 'store rows' record: the store's list only)
-        finally:
-            db.close()
-        return json.loads(r[0]) if r and r[0] else []
-    except Exception:   # noqa: BLE001  (no record: only the two sides' stock is ranked)
-        return []
-
-
-def _insert_swap(db, receiver, giver, reason, info):
-    cur = db.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, "
-                     f"both_shops, info) VALUES ({UTC_NOW}, ?, ?, ?, NULL, 'requested', {UTC_NOW}, 0, ?)",
-                     (receiver, giver, reason, json.dumps(info)))
-    return cur.lastrowid
-
-
-def _start_chain(receiver, giver, reason, info):
-    """A chain's first step opened (call with money_lock held); the chain's id (info "chain_id") is this swap's.
-    -> {"swap", "created"}."""
-    sid = _insert_swap(MONEY, receiver, giver, reason, info)
-    MONEY.execute("UPDATE swaps SET info = ? WHERE id = ?", (json.dumps({**info, "chain_id": sid}), sid))
-    MONEY.commit()
-    return {"swap": _swap_row(MONEY, "WHERE id = ?", (sid,)), "created": True}
-
-
-def _chain_next(db, sw, info):
-    """The chain's next step as a new open swap (call with money_lock held, sw just done)."""
-    nxt, rest = info["chain"][0], info["chain"][1:]
-    base = (sw.get("reason") or "chain").split(" [step")[0]
-    _insert_swap(db, nxt["receiver"], nxt["giver"], f"{base} [step {nxt['step']}: {nxt['mode']}]",
-                 {"mode": nxt["mode"], "chain": rest, "chain_id": info.get("chain_id"), "chain_step": nxt["step"],
-                  "r1": info.get("r1"), "r2": info.get("r2"), "shop": info.get("shop"),
-                  **{k: nxt[k] for k in ("third", "opens", "start") if k in nxt}})
-
-
-def money_chain(body):
-    """The three-runner chain (OWNER_DECISIONS 28; its order OWNER_DECISIONS 45): {"r1", "r2" (None: one runner, the
-    take alone), "shop", "reason", "r2_shop"} -> {"swap", "created"}: its first step opened, the rest to follow, each the
-    moment the one before is done. One shop:
-      1 give18  R2 -> R1: R1 takes the top 18 of R1's and R2's stock, gives R2 the rest
-      2 take    shop -> R2: R2 opens on the shop's spot, holding it (the old shop closes: a runner with its stock)
-      3 give18  shop -> R1: R1 takes the top 18 of its and the old shop's stock, gives it the rest
-      4 take    R2 -> R1: R1 opens on that spot with the top 18 of all three (R2's store closes: a runner again)
-    Every give18 ranks its two sides only ("third": None). Two shops (r2_shop, OWNER_DECISIONS 44): give18 R2 -> R1 (R2
-    the richer shop, closing), then take shop -> R1. Refused (swap None, "refused") with the shop not the shop, or a
-    runner a shop; with a swap open, that one is returned (created False)."""
-    r1, r2, shop = (str(body.get(k) or "") for k in ("r1", "r2", "shop"))
-    if not r1 or not shop or r1 == shop or r2 in (r1, shop):
-        raise ValueError("a chain needs R1 and the shop, and R2 (optional) a third account")
-    with money_lock:
-        _expire_stale(MONEY)
-        open_ = _swap_row(MONEY, "WHERE status = 'open'")
-        if open_:
-            return {"swap": open_, "created": False}
-        now_shops = _shops_now(MONEY)
-        r2_shop = bool(body.get("r2_shop"))   # (two shops, OWNER_DECISIONS 44: R2 the richer shop, closing its store)
-        if shop not in now_shops or r1 in now_shops or (r2 and (r2 in now_shops) != r2_shop) \
-                or (r2_shop and (not r2 or len(now_shops) != 2)):
-            return {"swap": None, "created": False, "refused": f"chain: {shop} must be the shop, {r1} a runner and {r2} "
-                                                             + ("the other shop" if r2_shop else "a runner")
-                                                             + f" (shops now: {sorted(now_shops)})"}
-        reason = str(body.get("reason") or "chain")[:300]
-        if not r2:   # (one runner active: the handover alone)
-            return _start_chain(r1, shop, f"{reason} [step 1: take]",
-                                {"mode": "take", "chain": [], "chain_step": 1, "r1": r1, "r2": None, "shop": shop})
-        if r2_shop:
-            steps = [{"step": 2, "mode": "take", "receiver": r1, "giver": shop}]
-        else:
-            steps = [{"step": 2, "mode": "take", "receiver": r2, "giver": shop},
-                     {"step": 3, "mode": "give18", "receiver": r1, "giver": shop, "third": None},
-                     {"step": 4, "mode": "take", "receiver": r1, "giver": r2}]
-        return _start_chain(r1, r2, f"{reason} [step 1: give18]",
-                            {"mode": "give18", "chain": steps, "chain_step": 1, "r1": r1, "r2": r2, "shop": shop,
-                             "third": None, "r2_closes": r2_shop})
-
-
-def money_maxshops(body):
-    """How many shops may stand (OWNER_DECISIONS 44): {"n": 1 | 2, "why"} -> money_state. Set to 2 only on the owner's
-    word; back to 1 by itself when two shops become one (_set_shops)."""
-    n = int(body.get("n") or 0)
-    if n not in (1, 2):
-        raise ValueError("max shops is 1 or 2")
-    with money_lock:
-        _set_max_shops(MONEY, n, str(body.get("why") or "set")[:300])
-        MONEY.commit()
-        return money_state(MONEY)
-
-
-def money_preshop(body):
-    """The pre-shop (OWNER_DECISIONS 43): {"account", "op": "set" | "clear", "why"} -> money_state. "set" is refused
-    (state unchanged, "refused") while there's a shop; "clear" clears it only if it's that account's (account None:
-    whoever's)."""
-    op, account = body.get("op") or "set", body.get("account") or None
-    if op not in ("set", "clear") or (op == "set" and not account):
-        raise ValueError(f"bad op {op!r} (set needs the account)")
-    with money_lock:
-        out = {}
-        if op == "set":
-            if _shops_now(MONEY):
-                out["refused"] = f"preshop: a shop already ({sorted(_shops_now(MONEY))})"
-            else:
-                _set_preshop(MONEY, account, str(body.get("why") or "set")[:300])
-        elif _preshop_now(MONEY)[0] is not None and account in (None, _preshop_now(MONEY)[0]):
-            _set_preshop(MONEY, None, str(body.get("why") or "cleared")[:300])
-        MONEY.commit()
-        return {**money_state(MONEY), **out}
-
-
-def money_start(body):
-    """No shop: the shop to be takes the top 18 from the other accounts first (OWNER_DECISIONS 28): {"account" (the poorest
-    running: the shop to be), "givers" (the other running accounts, 1 or 2), "reason", "pre"} -> {"swap", "created"}. One
-    give18 per giver, each giving its items in the top 18 of all three stocks (step 1 counts the other giver's latest stock
-    record; step 2 needs no third stock: what the first giver kept wasn't in the top 18); the last step done makes the
-    receiver the shop, or not with "pre" (OWNER_DECISIONS 43). Refused (swap None, "refused") with a shop already; with a
-    swap open, that one is returned (created False)."""
-    me = str(body.get("account") or "")
-    givers = [str(g) for g in (body.get("givers") or []) if g]
-    if not me or not givers or len(givers) > 2 or len({me, *givers}) != len(givers) + 1:
-        raise ValueError("a start chain needs the receiver and one or two other givers")
-    with money_lock:
-        _expire_stale(MONEY)
-        open_ = _swap_row(MONEY, "WHERE status = 'open'")
-        if open_:
-            return {"swap": open_, "created": False}
-        now_shops = _shops_now(MONEY)
-        if now_shops:
-            return {"swap": None, "created": False, "refused": f"start: a shop already ({sorted(now_shops)})"}
-        reason = str(body.get("reason") or "start")[:300]
-        pre = bool(body.get("pre"))
-        steps = [{"step": i + 1, "mode": "give18", "receiver": me, "giver": g, "start": True, "pre": pre,
-                  "third": (givers[1] if i == 0 and len(givers) == 2 else None),
-                  "opens": i == len(givers) - 1 and not pre}
-                 for i, g in enumerate(givers)]
-        if pre:   # (the pre-shop from now on, so no other account starts one meanwhile)
-            _set_preshop(MONEY, me, reason)
-        first = steps[0]
-        return _start_chain(me, first["giver"], f"{reason} [step 1: give18]",
-                            {"mode": "give18", "chain": steps[1:], "chain_step": 1, "start": True, "pre": pre,
-                             "third": first["third"], "opens": first["opens"]})
-
-
-def money_shop(body):
-    """Who runs a store: {"account", "why", "op"} -> money_state. op "set" (the default: that account the only
-    shop; account None: no shop), "add" (that account a shop too), "remove" (that account no longer a shop). "set" is
-    refused while a swap is open (it decides who holds the stock)."""
-    op = body.get("op") or "set"
-    account = body.get("account") or None
-    if op not in ("set", "add", "remove") or (op != "set" and not account):
-        raise ValueError(f"bad op {op!r} (add and remove need the account)")
-    with money_lock:
-        if op == "set" and MONEY.execute("SELECT 1 FROM swaps WHERE status = 'open'").fetchone():
-            raise ValueError("a swap is open")
-        shops, now = _shops_now(MONEY), _now(MONEY)
-        if op == "set":
-            shops = {account: now} if account else {}
-        elif op == "add":
-            shops.setdefault(account, now)
-        else:
-            shops.pop(account, None)
-        _set_shops(MONEY, shops, body.get("why") or f"{op} by hand")
-        MONEY.commit()
-        return money_state(MONEY)
 
 
 # ---------- the PCs' logs, failure screenshots and notes (pc_share.py) ----------
@@ -4853,10 +3857,8 @@ JSON_POSTS = {   # path: the function that takes the JSON body and gives the ans
     "/api/lows": post_lows, "/api/orders/claim": claim_orders, "/api/orders/result": order_results,
     "/api/orders/closed": order_closes, "/api/channels/claim": claim_channel, "/api/patrol/buyer": buyer_patrol,
     "/api/inventory": post_inventory, "/api/rooms/spots": put_room_spots, "/api/vpn/exits": put_vpn_exits,
-    "/api/vpn/plans": put_vpn_plans, "/api/shift/trade": set_trade_schedule, "/api/money/beat": money_beat,
-    "/api/money/swap": money_swap, "/api/money/step": money_step, "/api/money/shop": money_shop,
-    "/api/money/chain": money_chain, "/api/money/start": money_start, "/api/money/preshop": money_preshop,
-    "/api/money/maxshops": money_maxshops, "/api/notes": post_note, "/api/nx_trade": post_nx_trade,
+    "/api/vpn/plans": put_vpn_plans, "/api/shift/trade": set_trade_schedule,
+    "/api/notes": post_note, "/api/nx_trade": post_nx_trade,
     "/api/traders/beat": trader_beat, "/api/traders/spot": claim_spot, "/api/reference": replace_reference,
 }
 
@@ -5036,12 +4038,10 @@ class Handler(review_server.Handler):
             if not self.from_pc():
                 return
             q = parse_qs(url.query)
-            # ?max_age_s=N: only the orders seen (?for= and raced ones: made) in the last N seconds count (owner,
-            # 2026-10-12: the money account doesn't chase stale orders; they're closed as skipped when claimed)
+            # ?max_age_s=N: only the orders seen in the last N seconds count (owner, 2026-10-12: no stale order is chased;
+            # they're closed as skipped when claimed)
             max_age = q.get("max_age_s", [None])[0]
-            # ?account=A: A's own orders (for_account) count too; ?for=A: only those, listed (the shop: money_swap)
             account = q.get("account", [None])[0]
-            only = q.get("for", [None])[0]
             # ?wait=S (orders.py's poll; owner, 2026-11-25): none waiting, the answer is held up to S seconds (at most 25)
             # and given the moment an order comes (orders_changed)
             hold = min(25.0, max(0.0, float(q.get("wait", ["0"])[0])))
@@ -5050,45 +4050,22 @@ class Handler(review_server.Handler):
                 gen = ORDERS_GEN[0]
                 db = _ops_ro()   # (the orders live in ops.db)
                 try:
-                    if only:
-                        db.row_factory = sqlite3.Row
-                        rows = [dict(r) for r in db.execute(
-                            "SELECT * FROM buy_orders WHERE status = 'open' AND for_account = ? AND julianday(created_at) >= "
-                            "julianday('now') - ? / 86400.0 ORDER BY id", (only, float(max_age or 1800)))]
-                        return self.send({"orders": rows})
-                    mine = "(for_account IS NULL OR for_account = ?)"
-                    n_all, oldest = db.execute(f"SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open' AND "
-                                               f"{mine}", (account,)).fetchone()
+                    n_all, oldest = db.execute("SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open'").fetchone()
                     n = n_all if max_age is None else db.execute(
-                        f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(COALESCE(seen_at, created_at)) >= "
-                        "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
+                        "SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND julianday(COALESCE(seen_at, created_at)) >= "
+                        "julianday('now') - ? / 86400.0", (float(max_age),)).fetchone()[0]
                     live = _live_traders(db)
                     if live:
                         # (buyer/seller accounts live: only the orders that go to this account now count: route_order)
-                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id", "channel", "room",
-                                "expected_profit", "raced_by", "passed_by")
+                        cols = ("id", "created_at", "price", "bundle_size", "units", "item_id", "channel", "room", "expected_profit",
+                                "raced_by", "passed_by")
                         age = "" if max_age is None else (" AND julianday(COALESCE(seen_at, created_at)) >= julianday('now') - "
                                                           "? / 86400.0")   # (its hour from its last sighting)
                         rs = with_rooms(db, [dict(zip(cols, r)) for r in db.execute(
-                            f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
-                            (account,) + (() if max_age is None else (float(max_age),)))], live)
+                            f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open'{age}",
+                            () if max_age is None else (float(max_age),))], live)
                         n = sum(1 for r in rs if _goes_to(r, live, account))
                         n += len(_hot_claims(db, account, live, float(max_age or 180))) if account else 0
-                    # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
-                    # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet),
-                    # or the slower buyer's poll drops to 0 the moment the other claims and it never goes (order 334, 2026-10-14)
-                    machine = q.get("machine", [None])[0]
-                    if q.get("race", [None])[0] == "1" and machine and max_age is not None:
-                        # (the old two-money-account race, money_swap: every open order counts for it, not only the
-                        #  ones routed to it, but never a kind it holds back; owner, 2026-12-04)
-                        held = _held_by(db, account) if live else set()
-                        rows = db.execute(
-                            f"SELECT item_id, status FROM buy_orders WHERE {mine} AND julianday(created_at) >= julianday('now') "
-                            "- ? / 86400.0 AND (status = 'open' OR (status = 'claimed' AND claimed_by != ? AND (raced_by IS "
-                            "NULL OR NOT EXISTS (SELECT 1 FROM json_each(raced_by) WHERE value = ?))))",
-                            (account, float(max_age), machine, machine)).fetchall()
-                        rows = [r for r in rows if not held or item_group(r[0]) not in held]
-                        n = (sum(1 for r in rows if r[1] == "open") if live else n) + sum(1 for r in rows if r[1] == "claimed")
                 except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
                     n, n_all, oldest = 0, 0, None
                 finally:
@@ -5147,7 +4124,7 @@ class Handler(review_server.Handler):
                 return self.send({"labels": {}})
             finally:
                 db.close()
-        if url.path == "/api/activity":   # who was scraping / a shop / swapping, when (activity_view)
+        if url.path == "/api/activity":   # who was scraping when (activity_view)
             if not self.from_pc():
                 return
             q = parse_qs(url.query)
@@ -5172,14 +4149,6 @@ class Handler(review_server.Handler):
             db = _ops_ro()
             try:
                 return self.send(trader_state(db))
-            finally:
-                db.close()
-        if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)
-            if not self.from_pc():
-                return
-            db = sqlite3.connect(f"file:{MONEY_DB_PATH}?mode=ro", uri=True)
-            try:
-                return self.send(money_state(db))
             finally:
                 db.close()
         if url.path == "/api/inventory":   # for the PCs: each machine's latest stock record (post_inventory)
@@ -5925,8 +4894,7 @@ def main():
     if state["rebuild"]:   # (every sale worked out again by new rules: the website's saved lists have the old ones)
         shutil.rmtree(review_server.LIST_DIR, ignore_errors=True)
     global MONEY, OPS
-    MONEY = open_money_db(DB)
-    threading.Thread(target=backfill_activity, daemon=True).start()   # (once: activity_meta 'backfilled')
+    MONEY = open_money_db()
     ops()   # (buy_orders, channel_claims: ops.db, copied from here the first time unless a request opened it first)
     lows_start()   # (before READY: no upload is taken while it reads, so no scan is counted twice)
     threading.Thread(target=lows_loop, daemon=True).start()

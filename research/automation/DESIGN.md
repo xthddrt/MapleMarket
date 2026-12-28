@@ -3,7 +3,8 @@
 > **Never built as written; kept as a record.** There is no `trader/` package, `trader.db` or `/api/trader/*`. What was
 > built instead: `pricing.py` (the prices), `buyer.py` and `orders.py` (buying), `store.py` (our store), `traders.py` with
 > the server's `/api/traders/*` (who buys and who sells; no items change hands between those accounts), and before it
-> `money_swap.py` and `trade.py` (one shop, its stock traded to the next host). The pricing below (b 0.5 / 0.5 / 0.75,
+> `money_swap.py` and `trade.py` (one shop, its stock traded to the next host; taken out 2026-12-28).
+> The pricing below (b 0.5 / 0.5 / 0.75,
 > selling at fair + b/2 sigma, the 20,000 mesos cap) was replaced on 2026-10-10 and 10-11:
 > [OWNER_DECISIONS.md](OWNER_DECISIONS.md) 5.
 

@@ -1381,14 +1381,6 @@ def shops_left_behind(room):
         db.execute("UPDATE crawls SET finished_all = 0 WHERE id = ?", (crawl_id,))
         db.commit()
     return len(missed)
-SPACE_CHECK = None        # the pre-shop (room_mover; money_swap.space_check): called with (hwnd, db, room, look) right after
-                          # the room is looked at, before any shop: may open our store there (money_swap.ShopTime) or try
-                          # its spots and come back to the entrance (SpaceTried); None: nothing
-
-
-class SpaceTried(Exception):
-    """The pre-shop tried the room's free store spots and none took: back at its entrance, the room crawled from a fresh
-    look (room_mover)."""
 TARGET_NEAR_PX = 40       # a buy order's shop: the sign found within this of the sign point the order was seen at
 
 
@@ -1964,8 +1956,6 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                                     ids=skip_ids(view, shops))
         except Exception as e:   # noqa: BLE001  (never the crawl's problem)
             print(f"  (the room's free spots weren't counted: {type(e).__name__}: {e})")
-    if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
-        SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
     listed = view if view is not None else packet_shop.room_shops()
     if listed is not None:
         print(f"  the server lists {len(listed)} shops in this room"

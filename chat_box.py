@@ -1,7 +1,6 @@
 """The chat box kept minimized: a login opens it (owner, 2026-10-13). The toggle at the right end of the chat bar: "-"
 while it's expanded (the pink box of chat lines above the bar, over the bottom of the map), "+" while it's minimized
-(one grey line). Called after every login and before each pass (login.ensure_in_game) and by the shop at each look at
-its store (money_swap.shop_loop). The quick slots' button works the same way (quick_slots.py)."""
+(one grey line). Called after every login and before each pass (login.ensure_in_game). The quick slots' button works the same way (quick_slots.py)."""
 import os
 import time
 

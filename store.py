@@ -441,21 +441,6 @@ HOVER_POINTS = [(0, 0), (8, -7), (-8, 7), (11, 9), (-11, -9), (0, 11), (0, -11),
 HOVER_TRIES = len(HOVER_POINTS)
 
 
-def _gliding(fn):
-    """fn with the cursor gliding, whatever sr.FAST: a tooltip only shows for a cursor that moves over the slot, and a
-    drag only takes with the cursor moving (owner, 2026-10-17; FAST jumps it: the listing stuck)."""
-    import functools
-
-    @functools.wraps(fn)
-    def run(*a, **k):
-        fast, sr.FAST = sr.FAST, False
-        try:
-            return fn(*a, **k)
-        finally:
-            sr.FAST = fast
-    return run
-
-
 def judge_tooltip(f, line, box, bx, by, hx, hy):
     """(name, title OCR, why, box used) of a tooltip found at the cursor (hx, hy) (box at bx, by; line its title line): the
     item's name, or None (cut short, or not a traded item)."""
@@ -492,7 +477,6 @@ def judge_tooltip(f, line, box, bx, by, hx, hy):
     return name, title, why, box
 
 
-@_gliding
 def hover_name(hwnd, anchor, i, ref):
     """(name, title OCR, why) of slot i's item, from its tooltip. ref: the tab as seen without a tooltip (one screenshot
     for the whole tab, the cursor not parked between hovers: owner, 2026-10-11)."""
@@ -817,7 +801,6 @@ def is_permit(frame, anchor, i):
             and cv2.matchTemplate(cell, PERMIT_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.85)
 
 
-@_gliding
 def read_tab(hwnd, tab):
     """[{slot, count, name, title_ocr, why}] of a tab's occupied slots (the shown page; on the Cash tab, the store
     permit left out: it's never listed or traded). From the game server's data when it has the tab (server_tab: then
@@ -905,48 +888,6 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     return rec
 
 
-STORE_ROWS_LOG = os.path.join(sr.ROOT, "logs", "store_rows.jsonl")
-
-
-def record_store_rows(rows, why, log=print):
-    """The store's own sales tracker (owner, 2026-10-17): every row of our store's list (store_all_rows: name, units
-    left, price, sold out) with its item id and the feed's fair now, appended to STORE_ROWS_LOG and sent to the server as
-    a stock record whose reason starts "store rows" (all the server's latest-stock lookups but the Buyers tab's skip
-    those: they hold the store's list only). Two records in a row tell which listing sold how many units, at what
-    price / fair, over how long. Never raises."""
-    try:
-        import buyer
-        import sync_client
-        feed = buyer.feed() or {}
-        items = []
-        for r in rows:
-            iid = r.get("item_id") or item_id_of_row(r["item_name"], r.get("price"), feed)   # (the server's rows have it)
-            items.append({"where": "store", "name": r["item_name"], "item_id": iid, "units": int(r.get("quantity") or 0),
-                          "sold": bool(r.get("sold")), "price": r.get("price"), "bundle": r.get("bundle_size"),
-                          "fair": (feed.get(iid) or {}).get("fair") if iid is not None else None})
-        cfg = sync_client.load_config()
-        try:   # (when this store opened, so a restart's record isn't taken for an opening: time listed exact)
-            import store_policy
-            with open(store_policy.OPEN_ROWS, encoding="utf-8") as fh:
-                opened_at = float(json.load(fh)["opened_at"])
-            opened_at = datetime.fromtimestamp(opened_at).astimezone().isoformat(timespec="seconds")
-        except Exception:   # noqa: BLE001
-            opened_at = None
-        rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-               "reason": f"store rows ({why})", "mesos": None, "items": items, "where": list(store_location() or []),
-               "opened_at": opened_at}
-        with open(STORE_ROWS_LOG, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(rec) + "\n")
-        def send():
-            try:
-                sync_client.post(cfg, "/api/inventory", rec, timeout=30)
-            except Exception as e:   # noqa: BLE001  (kept in STORE_ROWS_LOG)
-                log(f"  (store rows not sent to the server: {type(e).__name__}: {e})")
-        threading.Thread(target=send, daemon=True).start()   # (a swap's close never waits on the server)
-    except Exception as e:   # noqa: BLE001  (the tracker never stops the store)
-        log(f"  (store rows not recorded: {type(e).__name__}: {e})")
-
-
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18          # listings a store gets (task_runner sets the account's own: traders.slots); which stock: list_order
 STORE_NAME = "Items"   # our store's name (store_name)
@@ -975,10 +916,6 @@ def note_plan(listings):
             return "star"
         return "NX" if e["kind"] == "NX" else "scroll" if lo <= e["item_id"] <= hi else "other"
     PLANNED_KINDS[0] = {kind(e) for e in listings} or None
-
-
-MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
-                      # or fewer isn't opened (tests/store_open_live.py); None: any number (open_own's, or one by hand)
 
 
 def _could_be(row, price):
@@ -1017,40 +954,6 @@ def note_list_rule(listings, now=None):
                                separators=(",", ":")) + "\n")
     except (OSError, TypeError, ValueError, KeyError):
         pass
-
-
-PREREAD_MAX_S = 10 * 60   # a stock read (logs/store_preread.json) this fresh is used again, not read anew
-
-
-def count_listable(hwnd):
-    """How many listings plan() would make from the stock held now (the stock tabs read, the feed fetched): a store
-    with too few isn't looked for at all (money_swap.open_store)."""
-    import sync_client
-    inventory = None
-    try:   # (read once: a shop searching for a spot neither buys nor trades, so a fresh read is still right)
-        with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), encoding="utf-8") as fh:
-            pre = json.load(fh)
-        if time.time() - float(pre["at"]) < PREREAD_MAX_S:
-            inventory = {tab: pre["inventory"][tab] for tab in STOCK_TABS}
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    fresh = inventory is None
-    if fresh:
-        inventory = {tab: read_tab(hwnd, tab) for tab in STOCK_TABS}
-    feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-    import store_policy
-    buys = store_policy._buys()
-    listings, _ = plan(inventory, feed, buys)
-    note_plan(listings)
-    if not fresh:
-        return len(listings)
-    close_inventory(hwnd)
-    try:   # (tests/store_open_live.py takes it: the tabs aren't read again after the store window opens)
-        with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:
-            json.dump({"at": time.time(), "inventory": inventory}, fh)
-    except OSError:
-        pass
-    return len(listings)
 
 
 UNTRADABLE = set()   # (item_id, tab, slot) the game refused to list: "This item is unavailable to trade with others.":
@@ -1338,7 +1241,7 @@ def is_gear(e):
 # ---------- stage 3: filling the store (before it's opened) ----------
 def _template(name):
     # (on the Mac, and Linux unless its "look" is "win", the Mac's picture first, <name>_mac.png: the game's boxes are
-    # drawn differently by Wine, as trade._tpl; MM_PICTURES=windows for tests of Windows recordings)
+    # drawn differently by Wine; MM_PICTURES=windows for tests of Windows recordings)
     if sr.gio.LOOK == "mac" and os.environ.get("MM_PICTURES") != "windows":
         mac = os.path.join(sr.ROOT, "templates", name.replace(".png", "_mac.png"))
         if os.path.exists(mac):
@@ -1358,7 +1261,7 @@ TO_SELL_BTN_JITTER = (16, 3)  # the TO SELL box's OK and CANCEL (x 127..169 and 
 FIELD_CLICK_DX, FIELD_JITTER = 37, (13, 4)   # its count and price fields (x 113..219; the digits end before +22)
 STORE_BTN_JITTER = (30, 4)    # OPEN STORE (x 4..79, y 32..45) and CLOSE STORE (y 52..65) from the store's anchor
 TAB_JITTER = (10, 4)          # an inventory tab (~32 x 19 px around its point)
-DIALOG_OK_JITTER = (9, 3)     # a game box's OK pressed once lit (trade._click_rel): its lit check reads 3..20 px left of
+DIALOG_OK_JITTER = (9, 3)     # a game box's OK pressed once lit (click_lit): its lit check reads 3..20 px left of
                               # the point, so the point stays 20 px or more inside the button's left edge
 TO_SELL_FIELD = (112, 26, 108, 15)                       # the count field's box from the title (x, y, w, h); price +20
 CANT_OPEN_OK = (180, 52)
@@ -1383,6 +1286,35 @@ def find(frame, tpl):
     r = cv2.matchTemplate(frame, tpl, cv2.TM_CCOEFF_NORMED)
     _, best, _, at = cv2.minMaxLoc(r)
     return at if best >= MATCH else None
+
+
+BUTTON_HOVER_S = 1.0   # how long a button gets to light up under the cursor before it's pressed anyway
+BUTTON_HOLD_S = 0.25    # the press held this long before it's let go
+BUTTON_LIT = 6         # its colour change (a channel's mean, 0-255) that says it's lit (10-25; unlit: 0)
+
+
+def click_lit(hwnd, a, off, jitter_x=2, jitter_y=1):
+    """Press the button at a + off: the cursor rests on it until the game lights it up, then the click. In a crowded,
+    laggy Free Market a press after the usual short hover could come before the game had the cursor on the button, and
+    did nothing (2026-10-12). The light is measured just left of the cursor's point, which its
+    hand doesn't cover; a button too small for that just gets the full BUTTON_HOVER_S."""
+    x = a[0] + off[0] + random.randint(-jitter_x, jitter_x)
+    y = a[1] + off[1] + random.randint(-jitter_y, jitter_y)
+    patch = lambda f: f[y - 2:y + 3, max(0, x - 20):max(1, x - 3)].reshape(-1, 3).astype(float).mean(axis=0)
+    before = patch(sr.grab(hwnd))
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + x, top + y)
+    end = time.time() + BUTTON_HOVER_S
+    while time.time() < end:
+        time.sleep(0.1)
+        if float(np.abs(patch(sr.grab(hwnd)) - before).max()) >= BUTTON_LIT:
+            break
+    # (pressed and let go deliberately, the cursor still on it: it registers better; owner, 2026-10-13)
+    sr.require_game_in_front()
+    sr.gio.mouse_down()
+    time.sleep(BUTTON_HOLD_S * random.uniform(0.9, 1.3))   # (not the same hold every press)
+    sr.gio.mouse_up()
+    time.sleep(random.uniform(0.08, 0.15))
 
 
 def wait_for(hwnd, tpls, timeout=BOX_WAIT_S):
@@ -1636,7 +1568,6 @@ def _miss_moved(before, after, inv, slot):
     return True
 
 
-@_gliding
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK, or checked by the client's own message
     after it (PUT_CHECK): (ok, why). The store's list is checked once, after the last one (verify_listings; owner,
@@ -2079,8 +2010,7 @@ def _box_by_text(hwnd, wait_s=2.0):
             if "name" in text:
                 return "named", None
             if "open a store" in text or "can't" in text or "cannot" in text or "cant" in text:
-                import trade
-                trade._click_rel(hwnd, (ok[0] - CANT_OPEN_OK[0], ok[1] - CANT_OPEN_OK[1]), CANT_OPEN_OK, jitter_x=2,
+                click_lit(hwnd, (ok[0] - CANT_OPEN_OK[0], ok[1] - CANT_OPEN_OK[1]), CANT_OPEN_OK, jitter_x=2,
                                  jitter_y=1)
                 time.sleep(0.3)
                 return "refused", None
@@ -2138,8 +2068,7 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
         return "named", at
     if k == 1:
         if sr.gio.WINE:   # (the Mac, and Linux: OK hovered until lit, then pressed)
-            import trade
-            trade._click_rel(hwnd, at, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
+            click_lit(hwnd, at, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
         else:
             sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
         time.sleep(0.3)
@@ -2190,9 +2119,6 @@ def store_opened(frame, anchor):
     return float(r - b) < OPENED_RB_MAX
 
 
-ON_GONE = [None]   # a callable run the moment close_store sees our booth gone (money_swap's handover: "given" posted)
-
-
 CLOSE_OK_AGAIN_S = 0.6   # a buy trip's OK clicked if the box is still up this long after its Enter (not taken)
 CLOSE_TIMES = []         # the last close's steps: [(what, seconds from its start)] (task_runner logs them)
 
@@ -2204,8 +2130,7 @@ def _press_close_ok(hwnd, at, enter=False):
     if enter:
         sr.press_key("enter")
     elif sr.gio.WINE and not sr.rush():
-        import trade
-        trade._click_rel(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
+        click_lit(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
     else:
         sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
 
@@ -2259,11 +2184,6 @@ def close_store(hwnd):
         f = sr.grab(hwnd)
         if sr.find_anchor(f) is None:
             CLOSE_TIMES.append(("gone", time.time() - t0))
-            if ON_GONE[0] is not None:   # (a handover: the new shop told the moment our booth is gone, before the pause
-                try:                      #  and the picture below; owner, 2026-10-17: the gap is when the spot can be lost)
-                    ON_GONE[0]()
-                except Exception:   # noqa: BLE001  (not told now: the caller tells it after)
-                    pass
             if not sr.RUSH:   # (a buy order waits: no pause, the picture as it is)
                 time.sleep(0.4)   # (the booth gone from the view)
                 f = sr.grab(hwnd)
@@ -2344,8 +2264,7 @@ def name_store(hwnd, at, log=print):
         box = find(f, CANT_OPEN)
         if box is not None:
             if sr.gio.WINE:
-                import trade
-                trade._click_rel(hwnd, box, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
+                click_lit(hwnd, box, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
             else:
                 sr.click(hwnd, box[0] + CANT_OPEN_OK[0], box[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
             time.sleep(0.3)
@@ -2380,8 +2299,8 @@ def open_store(hwnd):
         return False
     for _ in range(3):
         if sr.gio.WINE:   # (the Mac, Linux: a plain click on the box's OK didn't take, Brahma 2026-10-16: hovered
-            import trade  #  until lit, then pressed and held, as the trade's buttons)
-            trade._click_rel(hwnd, at, CONFIRM_OK, *DIALOG_OK_JITTER)
+            #  until lit, then pressed and held: click_lit)
+            click_lit(hwnd, at, CONFIRM_OK, *DIALOG_OK_JITTER)
         else:
             sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
         end = time.time() + 0.6   # (our store's sign opened, by the game server's own message: done; else the box
@@ -2404,7 +2323,7 @@ def open_store(hwnd):
 # for no reason we saw, and never took, is skipped after (bad_places).
 def _tag_picture(n):
     """n's name-tag picture: on the Mac (and Linux, game_io.LOOK) its own first (name_tag_<n>_mac.png), else the shared
-    one (trade._known_tag's rule; MM_PICTURES=windows: the Windows ones)."""
+    one (MM_PICTURES=windows: the Windows ones)."""
     mac = sr.gio.LOOK == "mac" and os.environ.get("MM_PICTURES") != "windows"
     for fname in ([f"name_tag_{n}_mac.png"] if mac else []) + [f"name_tag_{n}.png"]:
         p = os.path.join(sr.ROOT, "templates", fname)
@@ -2777,15 +2696,13 @@ def _server_signs(room):
         return None
 
 
-def look_for_space(hwnd, room, log=print, look=None, door_only=False):
+def look_for_space(hwnd, room, log=print, door_only=False):
     """At the room's entrance: (free spots [(sign x, the floor's sign height)] in the order to try: the floor we're
     on, then the room's others (floors), those with a player near last on each; our tag; the signs) or
-    ([], tag, signs). look: a look at the room just taken (room_crawler.look_round: the crawl's, for the pre-shop's
-    space_check), else one is taken. door_only: door spots only (a room tried for its door spot, door_places)."""
+    ([], tag, signs). door_only: door spots only (a room tried for its door spot, door_places)."""
     import room_crawler
-    if look is None:
-        room_crawler.park_for_room_shot(hwnd)
-        look = room_crawler.look_round(hwnd)
+    room_crawler.park_for_room_shot(hwnd)
+    look = room_crawler.look_round(hwnd)
     if look is None:
         return [], None, []
     tag = name_tag(look["frame"])
@@ -2870,8 +2787,6 @@ def look_for_space(hwnd, room, log=print, look=None, door_only=False):
 
 
 SPACE_ONLY = False   # a test: try the permit at the free spots; the store the game takes is closed again at once
-ROOM_ONLY = None     # (room, the crawl's look of it): tests/store_open_live.py tries that room's free spots only (the
-                     # pre-shop's space_check, OWNER_DECISIONS 43); None: the usual search (open_somewhere)
 
 
 CENTRE_TOL_PX = 3   # rooms 7-12: on the planned spot within this many screen px (owner, 2026-10-18; the
@@ -2939,14 +2854,14 @@ def planned_from(x, fy, signs):
     return min(on, key=lambda s: abs(s[0] - x)) if on else None
 
 
-def open_at_free_spot(hwnd, room, log=print, look=None, door_only=False):
+def open_at_free_spot(hwnd, room, log=print, door_only=False):
     """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
     first the game takes. "named", "full" (no free spot taken: the caller tries another room), "error" (a buy order
     came, too) or "space test" (SPACE_ONLY). The spots are turned into minimap positions once, at the entrance (one
     minimap pixel = 16 screen pixels): after the first walk the camera has moved, so the entrance view's screen
     positions no longer apply."""
     import room_mover
-    free, tag, signs = look_for_space(hwnd, room, log, look=look, door_only=door_only)
+    free, tag, signs = look_for_space(hwnd, room, log, door_only=door_only)
     if not free:
         return "full"
     ready = None  # (the inventory left open on the Cash tab with the permit found: ready_permit, kept until a refusal)
@@ -2955,8 +2870,6 @@ def open_at_free_spot(hwnd, room, log=print, look=None, door_only=False):
         log("  can't see our dot on the room's minimap")
         return "error"
     targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free]
-    is_door = lambda x, fy: (fy == floors(room)[0]   # noqa: E731  (look_for_space's door spot)
-                             and abs(x - tag[0] - SIGN_FROM_TAG[0]) <= room_space.DOOR_NEAR)
     # (a spot at a floor's very end: from just inside the end, or the walk falls off it, as in room 11 at 102.6; one well
     # past the end isn't on that floor)
     span = lambda fy: FLOOR_SPAN.get(FLOOR_NAME[fy], (-1e9, 1e9))
@@ -3026,7 +2939,6 @@ def open_at_free_spot(hwnd, room, log=print, look=None, door_only=False):
                 save_try(room, stood, fy, signs, got, None, frame, log)
                 if got == "taken":
                     close_inventory(hwnd)
-                    save_last_spot(room, fy, stood_dot, door=is_door(x, fy))
                     return "named"
                 return "error"
             close_inventory(hwnd)   # (the view clear for the look round)
@@ -3096,7 +3008,6 @@ def open_at_free_spot(hwnd, room, log=print, look=None, door_only=False):
             f"players {(here or {}).get('players_near', [])[:4]}")
         save_try(room, stood, fy, signs, got, here, frame, log)
         if got == "taken":
-            save_last_spot(room, fy, stood_dot, door=is_door(x, fy))
             return "named"
         if got == "error":
             return "error"
@@ -3384,8 +3295,7 @@ def _work_out_chances():
 
 
 def prefetch_space_chances():
-    """The spot chances worked out in the background now if they're missing or old (money_swap.open_store calls it first,
-    while it counts the listings)."""
+    """The spot chances worked out in the background now if they're missing or old."""
     with _chances_lock:
         if _chances["busy"] or (_chances["value"] is not None and time.time() - _chances["at"] < CHANCES_FRESH_S):
             return
@@ -3427,10 +3337,8 @@ TOP_FLOORS = (5, 35)   # the owner's balloon rule there: a player standing near 
 
 def floors(room):
     """The floors (sign heights) we try in a room, in order: the one we arrive on, then the others lowest first (rooms
-    7-12: bottom, middle, top; rooms 1-6: step1, step2, second, third). The top floor (TOP_FLOORS: 'top', 'third') only
-    in the searches after a whole one found no spot (SEARCH_LATER; owner, 2026-10-15)."""
-    fl = [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207, 5] if room >= 7 else [430, 305, 247, 35])
-    return fl if SEARCH_LATER else [f for f in fl if f not in TOP_FLOORS]
+    7-12: bottom, middle; rooms 1-6: step1, step2, second), never the top one (TOP_FLOORS: 'top', 'third')."""
+    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207] if room >= 7 else [430, 305, 247])
 
 
 ROOM_VISIT_S = 8.0   # entering a room, looking, leaving (2026-10-11 logs: entering ~4 s, looking ~1.5 s, leaving ~2.5 s)
@@ -3461,23 +3369,11 @@ CHANNEL_ORDER = tuple(range(10, 21)) + tuple(range(1, 10))   # the channels (own
 #                                                              2026-10 (40 since 2026-11)
 
 
-# After a search found no spot, the next ones, until a spot is found (the runner never stops for want of a spot, owner
-# 2026-10-13): the same channels and rooms again (owner, 2026-10-15), the top floors too (floors). money_swap.open_store
-# sets SEARCH_LATER for them.
-LATER_CHANNEL_ORDER = CHANNEL_ORDER
-LATER_ROOMS = SWEEP_ROOMS
-# Two stores at once (both_shops): the 2nd searches the other way round, channels 9 down to 1 then 20 down to 10, and
-# doesn't wait for the 1st to stand (owner, 2026-10-15). money_swap sets SECOND_STORE.
-SECOND_CHANNEL_ORDER = tuple(range(9, 0, -1)) + tuple(range(20, 9, -1))
-SECOND_STORE = False
-SEARCH_LATER = False
-
-
-def next_place(at, channel, places, chances, order=CHANNEL_ORDER, rooms_order=SWEEP_ROOMS):
-    """The next (channel, room): the first channel in `order` with rooms left, its rooms in `rooms_order`; none of
-    those left: best_place."""
-    for c in order:
-        rooms = [r for r in rooms_order if (c, r) in places]
+def next_place(at, channel, places, chances):
+    """The next (channel, room): the first channel in CHANNEL_ORDER with rooms left, its rooms in SWEEP_ROOMS;
+    none of those left: best_place."""
+    for c in CHANNEL_ORDER:
+        rooms = [r for r in SWEEP_ROOMS if (c, r) in places]
         if rooms:
             return c, rooms[0]
     return best_place(at, channel, places, chances)
@@ -3508,86 +3404,6 @@ def entrance_position(hwnd):
     if dot is None:
         return None
     return dot[0] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[0], dot[1]   # (find_dot's y is the floor's already)
-
-
-LAST_SPOT = os.path.join(sr.ROOT, "logs", "store_last_spot.json")
-def save_last_spot(room, fy, dot, door=None):
-    """Where our store opened (money_swap reads it: a handover's _my_spot, the heartbeat's floor in _store_note): channel,
-    room, the floor's sign height, our dot on the room's minimap, and whether it was a door spot (None: not known)."""
-    try:
-        with open(LAST_SPOT, "w", encoding="utf-8") as f:
-            json.dump({"channel": sr.CHANNEL, "room": room, "sign_y": fy, "dot": [dot[0], dot[1]], "at": time.time(),
-                       "door": door}, f)
-    except Exception:
-        pass
-
-
-def go_to_spot(hwnd, spot, ch, log=print):
-    """To a store spot ({"channel", "room", "sign_y", "dot"}: save_last_spot's, e.g. the other money account's store
-    for a handover, owner 2026-10-16) from anywhere in the Free Market: its channel, room, floor and minimap x. (True |
-    False, the channel now)."""
-    import room_mover as rm
-    lc, room, dot = spot["channel"], spot["room"], spot["dot"]
-    here = rm.where_am_i(hwnd, fresh=True, log=log)
-    if not (here == room and ch == lc):
-        if here != "entrance" and not rm.back_to_entrance(hwnd, log):
-            return False, ch
-        if ch != lc:
-            if not rm.change_channel_persistently(hwnd, lc, log):
-                return False, ch
-            import channel as chan
-            ch = sr.CHANNEL = chan.STATE.get("channel") or lc
-        if not rm.enter_room(hwnd, room, log, keep_minimap=True):
-            return False, ch
-    rm.show_room_minimap(hwnd)
-    floor = rm.floor_of(room, dot)
-    if floor is not None and rm.go_to_floor(hwnd, room, floor, log) is None:
-        log(f"  couldn't get to its floor ({floor})")
-        return False, ch
-    got = (rm.fast_walk_to_x if room in rm.JUMP_ROOMS else rm.walk_to_x)(hwnd, dot[0], log)
-    if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
-        log(f"  couldn't get onto it ({got} for {dot})")
-        return False, ch
-    return True, ch
-
-
-ALIGN_TOL_PX = 2      # a handover's spot: our sign point this close (screen px) to the old store's sign point
-ALIGN_MAX_DX = 80     # the old store: the sign within this far aside of ours, on our floor (ALIGN_MAX_DY)
-ALIGN_MAX_DY = 30
-
-
-def align_under_store(hwnd, log=print, tol=ALIGN_TOL_PX, tries=10):
-    """Stand exactly where the store just above us was set up (a handover, before the old shop closes; owner,
-    2026-10-17: 11 px beside it was refused twice). go_to_spot gets onto the spot's minimap x, 16 screen px a pixel:
-    this then matches our sign point (our name tag + SIGN_FROM_TAG) to that store's sign point (room_crawler.find_shops)
-    on the same screen, with short taps (a tap's length from the gap at WALK_SPEED; halved after an overshoot). Name
-    tags can't be used: ours and the old owner's overlap there. (True, dx) within tol px; (False, dx or None) if the
-    store or our tag isn't seen, or it didn't get within tol."""
-    import room_crawler as rc
-    import room_mover as rm
-    best, scale, last_sign = None, 1.0, 0
-    for _ in range(tries):
-        f = sr.grab(hwnd)
-        me = name_tag(f)
-        if me is None:
-            time.sleep(0.2)
-            continue
-        ox, oy = me[0] + SIGN_FROM_TAG[0], me[1] + SIGN_FROM_TAG[1]
-        near = [x - ox for x, y in rc.find_shops(f) if abs(y - oy) <= ALIGN_MAX_DY and abs(x - ox) <= ALIGN_MAX_DX]
-        if not near:
-            log(f"  lining up: no store sign within {ALIGN_MAX_DX} px of ours on our floor")
-            return False, None
-        dx = min(near, key=abs)
-        best = dx if best is None or abs(dx) < abs(best) else best
-        if abs(dx) <= tol:
-            return True, dx
-        sign = 1 if dx > 0 else -1
-        if last_sign and sign != last_sign:
-            scale *= 0.5   # (overshot: shorter taps)
-        last_sign = sign
-        sr.hold_key("right" if dx > 0 else "left", max(0.01, min(0.6, scale * abs(dx) / rm.WALK_SPEED)))
-        time.sleep(0.35)   # (stopped, the camera settled)
-    return False, best
 
 
 def try_here(hwnd, ch, log=print):
@@ -3621,87 +3437,32 @@ def try_here(hwnd, ch, log=print):
     save_try(room, None, fy, [], got, m, frame, log)
     log(f"  here: {got}")
     if got == "taken":
-        dot = rm.room_dot(sr.grab(hwnd))   # (only if the room's minimap is open: it isn't toggled for this)
-        if dot is not None:
-            save_last_spot(room, fy, dot)
         return "named", room
     return "refused", room
 
 
-HANDOVER = None   # set by money_swap._open_here for tests/store_open_live.py: {"room": the old store's, "ready": ready_permit's,
-                  #   "given_at": when the old store was seen closed}
-HANDOVER_FIRST_S = 0.5    # a handover's first permit double-click: this long after the old store closed, or
-                          # the game may refuse it (owner, 2026-10-17)
-HANDOVER_SETTLE_S = 0.3   # ... and after a refusal, the popups closed, this long before the next try
-
-
-def _handover_tries(hwnd, ready, given_at, log, tries=3):
-    """A handover's quick tries (try_open_here's result): HANDOVER_FIRST_S after the old store closed, the
-    double-click on the readied permit; refused (or nothing came), the popups closed, HANDOVER_SETTLE_S more, again, up
-    to `tries` times. The inventory stays open between them and is closed after the last refusal (the usual way starts
-    clean)."""
-    import room_crawler
-    time.sleep(max(0.0, (given_at or 0) + HANDOVER_FIRST_S - time.time()))
-    for k in range(tries):
-        last = k == tries - 1
-        got, at = try_open_here(hwnd, ready=ready, keep_inventory=not last)
-        if got in ("named", "window") or last:
-            return got, at
-        log(f"  the old store's spot: {got} at try {k + 1}: popups closed, again in {HANDOVER_SETTLE_S:.1f} s")
-        try:
-            room_crawler.dismiss_popup(hwnd)
-        except Exception as e:   # noqa: BLE001  (a box left open: the try below shows it)
-            log(f"  (a popup didn't close: {type(e).__name__}: {e})")
-        time.sleep(HANDOVER_SETTLE_S)
-
-
-def open_right_here(hwnd, log=print, room=None, ready=None, given_at=None):
+def open_right_here(hwnd, log=print):
     """The store permit where we stand, whatever our rules say (the owner chose the spot): named there -> True. Nothing
     walked or toggled; the try saved like the others (save_try: what the game said, what stood around) so the rules
-    learn from it. A handover (room given: the old store's, just closed) goes straight to the permit (ready: already
-    found, the inventory open on it), to keep the gap between the two stores short (owner, 2026-10-16): the room isn't
-    read again and what stands around isn't measured."""
+    learn from it."""
     import room_mover as rm
-    here = room if room is not None else rm.where_am_i(hwnd, fresh=True, log=log)
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
     if not isinstance(here, int):
         log(f"  not in a room ({here}): not tried")
         return False
-    m, frame, me = None, None, None
-    if room is None:
-        m, frame = measure_here(hwnd)
-        me = name_tag(frame) if frame is not None else None
-    got, at = _handover_tries(hwnd, ready, given_at, log) if room is not None else try_open_here(hwnd, ready=ready)
+    m, frame = measure_here(hwnd)
+    me = name_tag(frame) if frame is not None else None
+    got, at = try_open_here(hwnd)
     if got == "nothing":
         log("  no store permit found on the Cash tab")
     if got == "named":
         got = named_store(hwnd, at, log)
-    if room is not None:   # (a handover: nothing measured around us, so no try saved: one with no shops or players
-        log(f"  room {here}, the old store's spot: {got}")   # near it would teach the rules a wrong "space here")
-    else:
-        near = (m or {}).get("stores_near_dx_dy", [])[:4]
-        log(f"  room {here}, where we stand: {got}; around us: shops (dx, dy) {near}, players {(m or {}).get('players_near', [])[:4]}")
-        save_try(here, None, (me[1] + SIGN_FROM_TAG[1]) if me else None, [], got, m, frame, log)
+    near = (m or {}).get("stores_near_dx_dy", [])[:4]
+    log(f"  room {here}, where we stand: {got}; around us: shops (dx, dy) {near}, players {(m or {}).get('players_near', [])[:4]}")
+    save_try(here, None, (me[1] + SIGN_FROM_TAG[1]) if me else None, [], got, m, frame, log)
     if got == "taken":
-        dot = rm.room_dot(sr.grab(hwnd))
-        if dot is not None and me is not None:
-            save_last_spot(here, me[1] + SIGN_FROM_TAG[1], dot)
         import channel as chan
-        set_store_location(chan.STATE.get("channel"), here, "the old store's spot" if room is not None else "the owner's spot", log)
-        return True
-    return False
-
-
-def open_in_room(hwnd, log=print):
-    """ROOM_ONLY's room, where we stand at its entrance: its free spots in the crawl's look (open_at_free_spot), the
-    store named at the first the game takes. True when the store window is up."""
-    import channel as chan
-    room, look = ROOM_ONLY
-    crawl_db(central=False)   # (as in _open_somewhere)
-    got = open_at_free_spot(hwnd, room, log, look=look)
-    if got == "named":
-        ch = chan.STATE.get("channel") or sr.CHANNEL
-        log(f"  store up in channel {ch} room {room} (a spot seen while scraping)")
-        set_store_location(ch, room, "a spot seen while scraping (the pre-shop)", log)
+        set_store_location(chan.STATE.get("channel"), here, "the owner's spot", log)
         return True
     return False
 
@@ -3714,8 +3475,8 @@ ROOMY_ONLY = False    # only roomy_places, no "where we stand" first, no other r
 
 
 def open_own(hwnd, log=print):
-    """Our store set up and opened with whatever we hold that has a fair price (tests/store_open_live.py, run as
-    money_swap.open_store runs it; a store already open counts): True when it stands open, False when not (nothing to
+    """Our store set up and opened with whatever we hold that has a fair price (tests/store_open_live.py; a store
+    already open counts): True when it stands open, False when not (nothing to
     list, no spot in SEARCH_ROOMS rooms, a buy order came, a listing that didn't check: logged). A trader's, between buy
     orders (owner, 2026-11-25)."""
     import runpy
@@ -3812,17 +3573,14 @@ def _open_somewhere(hwnd, log=print, skip=()):
         log("  couldn't read the channel")
         return False
     sr.CHANNEL = ch
-    order, rooms_order = (LATER_CHANNEL_ORDER, LATER_ROOMS) if SEARCH_LATER else (CHANNEL_ORDER, SWEEP_ROOMS)
-    if SECOND_STORE:
-        order = SECOND_CHANNEL_ORDER
-    log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
+    log(f"  search order: channels {', '.join(map(str, CHANNEL_ORDER))}; rooms {', '.join(map(str, SWEEP_ROOMS))} in each")
     roomy = [p for p in roomy_places(rooms=only_rooms()) if p not in skip]   # (tried first, then the usual order)
     if roomy:
         log(f"  {len(roomy)} channel-room pairs tried first: a free door spot seen in the last {DOOR_FRESH_MIN} min (rooms "
             f"{DOOR_ROOMS[0]}-{DOOR_ROOMS[-1]}, the best channel first), then {ROOMY[0]}-{ROOMY[1]} free spots seen in the last "
             f"{ROOMY_FRESH_H} h, {ROOMY_FULL:.0%}+ full, the newest look first: "
             + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
-    left = (set(roomy) if ROOMY_ONLY else {(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
+    left = (set(roomy) if ROOMY_ONLY else {(c, r) for c in CHANNEL_ORDER for r in SWEEP_ROOMS} | set(roomy)) - set(skip)
     # (where we stand is no door spot as a rule, so not tried while only those count; a space test only tries free spots)
     if not SPACE_ONLY and not ROOMY_ONLY and not DOOR_ONLY_ROOMS:
         got, here_room = try_here(hwnd, ch, log)
@@ -3866,7 +3624,7 @@ def _open_somewhere(hwnd, log=print, skip=()):
                 log("  can't see our dot on the Entrance's minimap")
                 return False
             nch, room = (next((p for p in roomy if p in left), None)
-                         or next_place(at, ch, left, chances, order, rooms_order))
+                         or next_place(at, ch, left, chances))
             if not claim_room(nch, room, log):   # (another account of ours is on its way there or setting up)
                 left.discard((nch, room))
                 continue

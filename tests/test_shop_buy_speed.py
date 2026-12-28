@@ -241,7 +241,7 @@ gio.mouse_down = lambda: events.append(("press", clock[0]))
 gio.mouse_up = lambda: events.append(("release", clock[0]))
 sr.require_game_in_front = lambda *a: None
 sr.client_rect = lambda hwnd: (0, 0, 1366, 768)
-sr.RUSH, sr.FAST = True, False
+sr.RUSH = True
 for looked, want in ((False, True), (True, False)):
     pos[0], events[:] = [100, 100], []
     t = clock[0]

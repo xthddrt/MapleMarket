@@ -87,7 +87,7 @@ checks.append(("no runner in that checkout: exit 1 (the file written all the sam
 # ---- task_runner: the branch before the store's set-up (never a store set up, then closed for the file)
 src = open(os.path.join(ROOT, "task_runner.py"), encoding="utf-8").read()
 full_at = src.find("os.path.exists(os.path.join(ROOT, RELIST_FULL))")
-setup_at = src.find("elif not money_swap.dual() and not own_store and time.time() >= next_store:")
+setup_at = src.find("elif not own_store and time.time() >= next_store:")
 checks.append(("task_runner: the full relist's branch comes before the store's set-up", 0 < full_at < setup_at, True))
 branch = src[full_at:setup_at]
 checks.append(("... it takes the file, closes the store and sets next_store 0 (storage, then a store in another room)",

@@ -82,12 +82,10 @@ orders_mod.ORDER_LOG = os.path.join(TMP, "orders2.jsonl")
 import room_mover  # noqa: E402
 import shop_reader as sr  # noqa: E402
 import traders  # noqa: E402
-import money_swap  # noqa: E402
 import online  # noqa: E402
 orders = orders_mod
 buyer.BUY_LOG = os.path.join(TMP, "buys_none.jsonl")
 sr.open_db = lambda: None
-money_swap.dual = lambda: False
 online.available = lambda *a, **k: 10 ** 9
 traders.account = lambda: "Illusionists"
 traders.multi = lambda: False

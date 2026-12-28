@@ -288,8 +288,8 @@ def _blocked(frame, text, log):
         f"by Nexon; screenshot: {path}")
     log(f"=== {why}: no more logins, restarts or sign-ins for it; this runner ends, its keeper too")
     try:
-        import money_swap
-        money_swap._alert(f"{money_swap.account() or 'this PC'}: {why}", kind="account_blocked")
+        import alerts
+        alerts.record("account_blocked", f"this PC: {why}")
     except Exception:   # noqa: BLE001
         pass
     raise AccountBlocked(why)
@@ -373,8 +373,8 @@ def ensure_in_game(hwnd, log=print):
                    f"{wait_s // 60} min, then trying again")
         log(f"=== login: {msg}")
         try:
-            import money_swap
-            money_swap._alert(f"{money_swap.account() or 'this PC'}: {msg}", kind="login_waiting")
+            import alerts
+            alerts.record("login_waiting", f"this PC: {msg}")
         except Exception:   # noqa: BLE001
             pass
         time.sleep(wait_s)

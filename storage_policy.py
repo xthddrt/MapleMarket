@@ -672,10 +672,6 @@ def tick(hwnd, log=print, listing=False, stop=None):
             log(f"  storage: closing: {type(e).__name__}: {e}")
         _note(False)
         storage.report(log)
-        try:   # (a stock read from before is out of date now: store.count_listable reads it again)
-            os.remove(os.path.join(storage.sr.ROOT, "logs", "store_preread.json"))
-        except OSError:
-            pass
     log(f"=== storage: {done} {'stored' if kind == 'store' else 'taken out'}"
         + (f", {down} stored to bring a tab down to {DOWN_TO} while there" if down and kind != "store" else "")
         + (f", {took} taken out (equipment and star sets for our store, up to {GEAR_MIN})" if took else "")

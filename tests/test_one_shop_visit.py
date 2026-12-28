@@ -45,10 +45,6 @@ got = cs.claim_orders({"machine": "linux-home-2-E"})["orders"]
 checks.append(("a claim with no shop: the most profitable room first, as before", ids(got), sorted(far)))
 got = cs.claim_orders({"machine": "linux-home-2-E"})["orders"]
 checks.append(("... then the other shop's", ids(got), sorted(other_shop)))
-raced = cs.post_orders({"orders": [order(s, seller="Racer", room=6) for s in (1, 2)]})["ids"]
-cs.post_orders({"orders": [order(4, seller="Elsewhere", room=6)]})
-got = cs.claim_orders({"machine": "linux-home-2-D", "race": True, "shop": {"channel": 32, "room": 6, "seller": "Racer"}})
-checks.append(("racing: that shop's orders only", ids(got["orders"]), sorted(raced)))
 
 # ---- the buyer: room_crawler.fast_order_visit with the game stubbed (as tests/test_order_retry.py) ----
 import buyer  # noqa: E402

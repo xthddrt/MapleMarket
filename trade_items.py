@@ -18,8 +18,7 @@ import os
 
 # Our own stores' sellers (the characters; "Thrift" is Thrifty's name cut short). Their sales and listings count in the
 # market's data as anyone's (OWNER_DECISIONS 251), but are never something for us to buy: no buy orders (buyer.own_store),
-# no rows in the Deviation and Equipment tabs. A new account goes here, not into money_swap.ACCOUNTS: those turn the
-# October swap logic on.
+# no rows in the Deviation and Equipment tabs.
 OUR_SELLERS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits", "Illusionists")
 # Sellers' account numbers (a shop header's seller_id) whose shops are never opened and whose offers are never ordered
 # (owner, 2026-12-04; OWNER_DECISIONS 88): 198114893, the bait-and-switch seller (moobz, then Unpurrbanger; order

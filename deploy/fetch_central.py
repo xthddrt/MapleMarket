@@ -27,7 +27,7 @@ KEY = os.path.expanduser(os.environ.get("MM_SSH_KEY") or os.path.join("~", ".ssh
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(ROOT, "central", "central.db")
 OPS_DEST = os.path.join(ROOT, "central", "ops.db")   # buy orders, channel claims
-MONEY_DEST = os.path.join(ROOT, "central", "money.db")   # the money accounts' swaps (each side's posted stock, costs)
+MONEY_DEST = os.path.join(ROOT, "central", "money.db")   # who was scraping when (central_server's activity)
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
 WHOLE = DEST + ".whole"   # (its time: when the whole file was last copied; --delta copies it whole again after WHOLE_EVERY_H)
 
@@ -254,7 +254,7 @@ def main():
         print(f"saved {OPS_DEST}: {n[0]} buy orders (last id {n[1]})")
     except Exception as e:   # noqa: BLE001  (the feed doesn't read it: only research on the orders)
         print(f"ops.db not copied ({type(e).__name__}: {e}); {OPS_DEST} stays as it was")
-    try:   # (the store-sales analysis, research/optimize/bt_store_sales.py: swaps' posted stocks end store sessions)
+    try:
         _copy("/srv/market/data/money.db", MONEY_DEST)
     except Exception as e:   # noqa: BLE001  (research only)
         print(f"money.db not copied ({type(e).__name__}: {e}); {MONEY_DEST} stays as it was")

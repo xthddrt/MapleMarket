@@ -240,8 +240,6 @@ GAME_HWND = None   # the game window, once found
 MOUSE_MARGIN = 3   # the cursor is sent no closer than this to the game window's edges (1 for a sign cut off there)
 RESUME_IDLE_S = 10   # paused (another window in front): resume after this long without keyboard/mouse use
 PAUSE_LIMIT_S = 30 * 60
-FORCE_FRONT = [0]   # > 0 (a swap or trade is on: money_swap.give/receive): the game brought to the front at once
-                    # when another window is in front, no idle wait (owner, 2026-10-16)
 PAUSES = 0   # how many times a run has paused (someone used the PC): what we knew about the game may be stale
 
 
@@ -282,19 +280,6 @@ def require_game_in_front():
         time.sleep(0.1)
         if _game_is_in_front(GAME_HWND):
             return
-    if FORCE_FRONT[0]:   # (a swap or trade: no waiting for the PC to be idle)
-        for _ in range(5):
-            try:
-                bring_to_front(GAME_HWND)
-            except RuntimeError:
-                pass
-            time.sleep(0.3)
-            if _game_is_in_front(GAME_HWND):
-                print(f"  the game brought to the front (a swap or trade is on; {gio.foreground_title()!r} was)",
-                      flush=True)
-                release_keys()
-                time.sleep(0.3)
-                return
     global PAUSES
     PAUSES += 1
     print(f"  paused: {gio.foreground_title()!r} is in front; resuming after "
@@ -387,10 +372,6 @@ def bring_to_front(hwnd):
 SCRAPER_GLIDE = 0.43   # the scraper's glide: the one distance curve every glide follows (rush_glide_s) times this:
 # 100 px 0.08-0.11 s, 300 px 0.13-0.17 s, 600 px 0.17-0.23 s, 900 px 0.21-0.28 s, 1,400 px 0.27-0.36 s (owner,
 # 2026-12-05)
-FAST = False   # the cursor jumps straight to the point and clicks without jitter or random pauses (owner, 2026-10-12).
-               # Only money_swap._buy_swap_order sets it; other buy trips are humanized (owner, 2026-11-24)
-FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (at 0.05
-                      # a double-click on a shop's row opened no box)
 HUMAN = False   # a person's timings for every glide, click and key, except while RUSH: the buy-order runner (task_runner
 # --orders-only; owner, 2026-11-25), npc_trip and new-to-fm/
 RUSH = False    # on the way to a buy order's purchase (room_mover.serve_orders, until buyer.after_buy_pause), and at the
@@ -445,7 +426,7 @@ def press_pace():
 
 def rush():
     """On the way to a buy order's purchase (RUSH): the fastest people's pace."""
-    return RUSH and not FAST
+    return RUSH
 
 
 def react():
@@ -457,7 +438,7 @@ def react():
 
 def human():
     """A person's pace now: the buy-order runner, not on the way to a purchase."""
-    return HUMAN and not RUSH and not FAST
+    return HUMAN and not RUSH
 
 
 def human_s(lo, hi, floor=0.0):
@@ -472,10 +453,6 @@ def quick_wait(least, typical):
     return least + (typical - least) * random.lognormvariate(0, 0.6)
 
 
-FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
-                                              # (random within: owner, 2026-11-23)
-
-
 def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     """Glide the cursor from where it is to screen point (x, y) along a slightly curved path,
     speeding up then slowing down, with a randomized duration and bend. The point is kept inside
@@ -485,9 +462,6 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
         left, top, w, h = client_rect(GAME_HWND)
         x = min(max(x, left + margin), left + w - 1 - margin)
         y = min(max(y, top + margin), top + h - 1 - margin)
-    if FAST:
-        gio.set_cursor_pos(round(x), round(y))
-        return
     sx, sy = gio.cursor_pos()
     dx, dy = x - sx, y - sy
     dist = math.hypot(dx, dy)
@@ -519,17 +493,6 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
         gio.set_cursor_pos(round(px), round(py))
         time.sleep(duration / steps)
     gio.set_cursor_pos(x, y)
-
-
-def glide_to(x, y):
-    """move_mouse with the cursor gliding, even on a FAST trip: a tooltip only shows for a cursor that moves over the
-    item (owner, 2026-10-17)."""
-    global FAST
-    fast, FAST = FAST, False
-    try:
-        move_mouse(x, y)
-    finally:
-        FAST = fast
 
 
 def press_key(key):
@@ -595,8 +558,8 @@ def press():
     # (a game on a display of its own, with another game running: at 40-90 ms it missed whole double-clicks under load,
     # 2026-11-12)
     nested = getattr(getattr(gio, "linux", None), "NESTED", False)
-    hold = random.uniform(0.08, 0.13) if nested else FAST_PRESS_S if FAST else random.uniform(0.04, 0.09)
-    time.sleep(hold if FAST else hold * press_pace())   # (never shorter at top speed: the game's limit, a person's too)
+    hold = random.uniform(0.08, 0.13) if nested else random.uniform(0.04, 0.09)
+    time.sleep(hold * press_pace())   # (never shorter at top speed: the game's limit, a person's too)
     gio.mouse_up()
 
 
@@ -620,8 +583,6 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     elif not placed and not looked:
         react()   # (a buy trip: the target seen first; a placed point was looked at before the cursor went there)
     left, top, _, _ = client_rect(hwnd)
-    if FAST:
-        jitter_x = jitter_y = 0
     if placed:
         tx, ty = left + x, top + y
         cx, cy = gio.cursor_pos()
@@ -635,7 +596,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
     # (a placed point the cursor already rests on: its hover at HUMAN_PACE too, the game saw it there)
-    time.sleep(FAST_HOVER_S if FAST and not there else press_pace() * (
+    time.sleep(press_pace() * (
         human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
         else random.uniform(*RUSH_HOVER_S) if there and rush()
         else random.uniform(*PLACED_HOVER_S) if there
@@ -650,9 +611,8 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(random.uniform(*FAST_GAP_S) if FAST else press_pace() * (random.uniform(*HUMAN_DOUBLE_S) if human()
-                   else random.uniform(0.06, 0.1)))
-        if not FAST and random.random() < 0.4:
+        time.sleep(press_pace() * random.uniform(*(HUMAN_DOUBLE_S if human() else (0.06, 0.1))))
+        if random.random() < 0.4:
             # (a pixel's drift between the presses, at once: a glide would add ~0.08 s; owner, 2026-11-23)
             drift = random.choice((-1, 1)) if jitter_x else 0
             gio.set_cursor_pos(tx + drift, ty + random.choice((-1, 0, 1)))
@@ -2599,7 +2559,7 @@ def scan_live(hwnd, room=None, db=None):
             hx = anchor[0] + TEXT_X0 + random.randint(5, 120)
             dy = {"upper": (3, 14), "lower": (20, 32)}.get(band, (4, 30))
             hy = anchor[1] + ROW_TOP + it["position"] * ROW_H + random.randint(*dy)
-            glide_to(left + hx, top + hy)   # (gliding even on a FAST buy order trip: no tooltip for a jump)
+            move_mouse(left + hx, top + hy)
             it["hovered_at"] = (hx, hy)
             return wait_for_tooltip(hx, hy)
 

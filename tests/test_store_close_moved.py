@@ -20,7 +20,6 @@ sr.click = lambda hwnd, x, y, **k: clicks.append((x, y))
 store.wait_for = lambda hwnd, tpls, timeout=None: boxes.pop(0) if boxes else (None, None)
 store.is_own_store = lambda f, a: True
 store._closed_shot = lambda *a, **k: None
-store.ON_GONE[0] = None
 import store_policy  # noqa: E402
 store_policy.record_packet_sales = lambda log: None
 cx, cy = store.CLOSE_STORE_BTN
@@ -44,13 +43,12 @@ checks.append(("no box after the second try either: not closed, two clicks only"
 
 # a buy trip (owner, 2026-12-04): Enter on the box, its OK clicked when it is still up CLOSE_OK_AGAIN_S later; the sales
 # logged after the close, not before it
-import trade  # noqa: E402
 order = []
-trade._click_rel = lambda *a, **k: order.append("lit OK")
+store.click_lit = lambda *a, **k: order.append("lit OK")
 store_policy.record_packet_sales = lambda log: order.append("sales")
 sr.click = lambda hwnd, x, y, **k: (clicks.append((x, y)), order.append("click"))
 sr.press_key = lambda key: order.append(key)
-sr.gio.WINE, sr.RUSH, sr.FAST = True, True, False
+sr.gio.WINE, sr.RUSH = True, True
 store.CLOSE_OK_AGAIN_S = 0.0
 store.find = lambda f, tpl: (1, 1)   # (the box still up after the first OK)
 clicks.clear()

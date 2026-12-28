@@ -897,13 +897,12 @@ def _careful_floor(hwnd, key, to, log):
     return go_through_portal(hwnd, key, lambda: _up_here(hwnd, to), log)
 
 
-def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
+def enter_room(hwnd, room, log=print, keep_minimap=False):
     """From the Entrance (minimap open), walk to the room's portal and go in. An upstairs room gets its jump at once (the
     camera settles while the room is confirmed), unless the server's list has no top-row shop that needs it
     (top_row_needs_jump). Then the minimap is collapsed (so it can't cover a shop sign; PINNED: it stays open); the room
     is confirmed by the game server's map, else by its name on the minimap. True if
-    inside the room; "empty" if the game server lists no shop in it (nothing else done: the minimap as it was; not with
-    leave_if_empty False: the pre-shop looks for a free spot). keep_minimap (the store host; owner, 2026-10-11: "never
+    inside the room; "empty" if the game server lists no shop in it (nothing else done: the minimap as it was). keep_minimap (the store host; owner, 2026-10-11: "never
     toggle it"): the minimap stays open; the map change through this room's portal is the confirmation."""
     t0 = time.time()
     if not set_minimap(hwnd, "compact"):
@@ -931,7 +930,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         needs=top_row_needs_jump() if room in JUMP_ROOMS else None)
     if state is not None:   # (the server's map is this room)
         record_entrance(room, arrived, log)
-    if leave_if_empty and state == "empty":
+    if state == "empty":
         set_location(room)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s; the server lists no shops here "
             f"({time.time() - t_in:.1f}s): leaving at once")
@@ -2559,30 +2558,6 @@ def split_affordable(batch, mesos):
     return go, cant, rest
 
 
-def hand_rest(done, results, rest, log=print):
-    """Partly bought orders (bought k bundles of n): the remaining whole bundles handed to the other account on the same
-    order (open again for it, with its units cut: central_server.order_results' units); the other has passed it already
-    -> done ("neither can afford the rest")."""
-    import money_swap
-    import orders
-    me = orders._cfg().get("machine")
-    if money_swap.three():   # (three accounts: each order to the richest other that hasn't passed it)
-        return _hand_on_three(done, lambda o: f"{results.get(o['id'])}; {rest[o['id']]} more",
-                              lambda o: f"{results.get(o['id'])}; the other {rest[o['id']]}: no account can afford them",
-                              log, units={o["id"]: rest[o["id"]] for o in done})
-    partner = money_swap.partner()
-    passed = orders.report(done, {o["id"]: f"{results.get(o['id'])}; {rest[o['id']]} more handed to {partner}"
-                                  for o in done}, passing=True, to_account=partner, units={o["id"]: rest[o["id"]] for o in done})
-    both = [o for o in done if any(m != me for m in passed.get(str(o["id"]), []))]
-    for o in done:
-        log(f"  order {o['id']} ({o['item_name']}): {results.get(o['id'])}; "
-            + (f"the other {rest[o['id']]}: {partner} couldn't afford them either" if o in both
-               else f"the other {rest[o['id']]} handed to {partner}"))
-    if both:
-        orders.report(both, {o["id"]: f"{results.get(o['id'])}; the other {rest[o['id']]}: neither account can afford them"
-                             for o in both})
-
-
 def order_trip(hwnd, batch, log=print, db=None):
     """One trip for a batch of buy orders in one channel and room: there, buy (room_crawler.fast_order_visit; what it
     can't get to, the room read the old way), back out to the Entrance. {order id: what happened} (orders.outcomes).
@@ -2680,72 +2655,9 @@ def order_trip(hwnd, batch, log=print, db=None):
     return results
 
 
-def _hand_on_three(batch, said, none_said, log, units=None):
-    """Three money accounts: each order handed to money_swap.order_to (the other running account with the most
-    mesos that can pay and hasn't passed it; the server opens it again for that account only); nobody left: reported
-    as no account can afford it. said(o) / none_said(o): the result texts."""
-    import money_swap
-    import orders
-    st = money_swap._last["state"] or {}
-    groups, nobody = {}, []
-    for o in batch:
-        n = (units or {}).get(o["id"]) or o.get("units") or o.get("bundle_size") or 1
-        cost = (o.get("price") or 0) * max(1, n // (o.get("bundle_size") or 1))
-        to = money_swap.order_to(st, cost, money_swap.passed_by(o) | {orders._cfg().get("machine")})
-        (groups.setdefault(to, []) if to else nobody).append(o)
-    for to, os_ in groups.items():
-        passed = orders.report(os_, {o["id"]: f"{said(o)}: handed to {to}" for o in os_}, passing=True, to_account=to,
-                               units={o["id"]: units[o["id"]] for o in os_} if units else None)
-        taken = [o for o in os_ if money_swap.machine_of(st, to) in passed.get(str(o["id"]), [])]   # (it had passed it)
-        nobody += taken
-        for o in os_:
-            log(f"  order {o['id']} ({o['item_name']}): {said(o)}: " + ("no one left to hand it to" if o in taken
-                                                                       else f"handed to {to}"))
-    if nobody:
-        orders.report(nobody, {o["id"]: none_said(o) for o in nobody})
-
-
-def pass_on(hwnd, cant, log=print):
-    """Orders we can't afford are handed to the other money account, shop or buyer (owner, 2026-10-15): open again for it
-    only (central_server.order_results' to_account), so its poll counts it at once. One the other has passed already:
-    reported not bought."""
-    import buyer
-    import money_swap
-    import orders
-    me = orders._cfg().get("machine")
-    mesos = buyer.LAST_MESOS[0]
-    note = f"{mesos:,} mesos" if mesos is not None else "mesos unknown"
-    if money_swap.three():   # (three accounts: each order to the richest other that can pay and hasn't passed it)
-        return _hand_on_three(cant, lambda o: f"not bought: {money_swap.account()} can't afford it ({note})",
-                              lambda o: f"not bought: no account can afford it ({money_swap.account()} {note})", log)
-    passed = orders.report(cant, {o["id"]: f"not bought: {money_swap.account()} can't afford it ({note}): handed to "
-                                         f"{money_swap.partner()}" for o in cant}, passing=True,
-                           to_account=money_swap.partner())
-    both = [o for o in cant if any(m != me for m in passed.get(str(o["id"]), []))]
-    for o in cant:
-        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it ({note}): "
-            + (f"{money_swap.partner()} couldn't either" if o in both else f"handed to {money_swap.partner()}"))
-    if not both:
-        return
-    orders.report(both, {o["id"]: f"not bought: neither account can afford it ({money_swap.account()} {note})"
-                         for o in both})
-    # TURNED OFF (owner, 2026-10-15 rule cleanup: who is the shop is decided by the total-mesos policy alone,
-    # money_swap.target_shops): "neither can afford -> the account with fewer mesos made the shop" (designate_lower,
-    # SWAP_AT_MESOS). Kept here to turn back on:
-    # o = both[0]
-    # theirs = ((money_swap.state().get("accounts") or {}).get(money_swap.partner()) or {}).get("mesos")
-    # low = mesos is not None and mesos <= money_swap.SWAP_AT_MESOS and theirs is not None and theirs <= money_swap.SWAP_AT_MESOS
-    # try:
-    #     money_swap.designate_lower(mesos, f"neither buyer could afford order {o['id']} ({o['item_name']} at "
-    #                                       f"{o['price']:,})", low, log)
-    # except money_swap.ShopTime:
-    #     back_to_entrance(hwnd, log)
-    #     raise
-
-
 def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
     """The money account (orders.py): every waiting buy order, now: a trip to its channel and room to buy it (order_trip;
-    the inputs at shop_reader.RUSH's pace until the purchase, a person's after, never FAST: owner, 2026-11-24; the channel
+    the inputs at shop_reader.RUSH's pace until the purchase, a person's after: owner, 2026-11-24; the channel
     not read after the change, to be sooner at the buy: owner, 2026-10-12), the result reported, and back to the channel
     it was scraping, in the Entrance. False if it couldn't get back there.
     first: a batch claimed already.
@@ -2760,7 +2672,7 @@ def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
     home = channel.STATE["channel"]
     db = sr.open_db()
     import buyer
-    queue = [list(first)] if first else []   # (first: a batch claimed already, e.g. by a shop before closing its store)
+    queue = [list(first)] if first else []
     tripped = False
     while True:
         if not queue and orders.LATER:   # (claimed in a shop on the last trip, not taken there: room_crawler.more_here)
@@ -2769,18 +2681,16 @@ def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
         if not batch:
             break
         import traders
-        import money_swap
         import online   # (the lone buyer's login limit, when one is set (LIMIT_S): no order with under NEED_S of it left)
-        if not money_swap.dual():
-            if online.available() < online.NEED_S:
-                why = online.why()
-                if traders.account() is not None:   # (open again for an account that can go: traders.release)
-                    traders.release(batch, log, {o["id"]: f"{traders.account()}: {why}" for o in batch})
-                    continue
-                orders.report(batch, {o["id"]: f"not bought: {why}" for o in batch})
-                for o in batch:
-                    log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): not bought: {why}")
+        if online.available() < online.NEED_S:
+            why = online.why()
+            if traders.account() is not None:   # (open again for an account that can go: traders.release)
+                traders.release(batch, log, {o["id"]: f"{traders.account()}: {why}" for o in batch})
                 continue
+            orders.report(batch, {o["id"]: f"not bought: {why}" for o in batch})
+            for o in batch:
+                log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): not bought: {why}")
+            continue
         # The buy rule once more first: an order it leaves isn't worth the trip (reported why)
         declined = {}
         for o in batch:
@@ -2803,7 +2713,7 @@ def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
         if buyer.mesos_from_server():
             log(f"  our mesos: {buyer.LAST_MESOS[0]:,} (the game server's)")
         if buyer.LAST_MESOS[0] is not None and buyer.mesos_confirmed():
-            # (as many whole bundles as our mesos cover, the rest handed on (owner, 2026-10-15); with two or more
+            # (as many whole bundles as our mesos cover (owner, 2026-10-15); with two or more
             #  buyer/seller accounts live, traders.py, an order we can't afford whole goes whole to another (owner,
             #  2026-12-01))
             tests = [o for o in batch if buyer.is_test_order(o)]
@@ -2846,7 +2756,7 @@ def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             for o in retry:
                 log(f"  order {o['id']} ({o['item_name']}): {results[o['id']]}: open again, for us too")
             batch = [o for o in batch if o not in retry]
-        if money_swap.dual() or traders.multi():   # (the game said "not enough mesos": that order handed on too)
+        if traders.multi():   # (the game said "not enough mesos": that order handed on too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
             cant += short
             batch = [o for o in batch if o not in short]
@@ -2860,16 +2770,12 @@ def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             orders.report(whole, results)
         for o in whole:
             log(f"  order {o['id']}: {results.get(o['id'])}")
-        if part and money_swap.dual():
-            hand_rest(part, results, rest, log)
-        elif part:   # (one account: nobody to hand the rest to)
+        if part:   # (one account: nobody to hand the rest to)
             orders.report(part, {o["id"]: f"{results.get(o['id'])}; the other {rest[o['id']]}: can't afford them"
                                  for o in part})
             for o in part:
                 log(f"  order {o['id']}: {results.get(o['id'])}; the other {rest[o['id']]}: can't afford them")
-        if cant and money_swap.dual():
-            pass_on(hwnd, cant, log)   # (to the other account, a shop too: it closes for it, money_swap._serve_as_shop)
-        elif cant and traders.account() is not None:   # (open again for any account that can afford it, live now or
+        if cant and traders.account() is not None:   # (open again for any account that can afford it, live now or
             traders.release(cant, log)                  #  back later)
         elif cant:
             orders.report(cant, {o["id"]: "not bought: the money account can't afford it" for o in cant})
@@ -2909,8 +2815,6 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     # The money account (orders.py) serves buy orders the moment they come: between two shops it leaves the room
     # (room_crawler.INTERRUPT), goes and buys, comes back here and does that room again.
     money = crawl is not None and orders.is_money()
-    import money_swap
-    swap_on = money and money_swap.dual()
     if money:
         orders.start_polling()
         room_crawler.INTERRUPT = orders.pending
@@ -2948,31 +2852,17 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
         import client_refresh
-        _in_swap = False
-        if money:   # (OWNER_DECISIONS 28: no restart while a swap names us)
-            try:
-                _in_swap = money_swap.my_swap(money_swap._last.get("state") or {}) is not None
-            except Exception:   # noqa: BLE001
-                _in_swap = False
-        if client_refresh.due() and not _in_swap:   # (client_refresh.REFRESH_H of the game client)
+        if client_refresh.due():   # (client_refresh.REFRESH_H of the game client)
             client_refresh.refresh(log)   # (login.GameRestarted: the runner's next turn; returns only if it couldn't)
             log("  the client restart couldn't be done (alerted): stopping this channel")
             return None
-        if swap_on:
-            # (the money accounts, money_swap.py: the heartbeat; a swap with us in it, or a new one when the shop policy
-            # asks for one; store_policy's timing doesn't apply)
-            sw = money_swap.between_rooms(buyer.LAST_MESOS[0] if buyer.mesos_confirmed() else None, log)   # (only a confirmed reading decides shops: swap 36, 2026-10-15)
-            if sw is not None:
-                log(f"  swap {sw['id']} ({sw['giver']} -> {sw['receiver']}): stopping the scrape for it")
-                raise money_swap.SwapTime(sw)
         # TURNED OFF (owner, 2026-10-15 rule cleanup): the single-money-account store triggers (one account alone:
-        # mesos at or under buyer.STORE_AT_MESOS, or store_policy's store-vs-buying value). With two accounts the
-        # total-mesos policy (money_swap.target_shops) decides; kept here to turn back on:
-        # elif money and buyer.mesos_low():
+        # mesos at or under buyer.STORE_AT_MESOS, or store_policy's store-vs-buying value); kept here to turn back on:
+        # if money and buyer.mesos_low():
         #     log(f"  mesos {buyer.LAST_MESOS[0]:,} (at or under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open "
         #         f"the store")
         #     raise buyer.StoreTime()
-        # if money and not swap_on and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
+        # if money and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
         #     import store_policy
         #     d, rec = store_policy.check_buying(buyer.LAST_MESOS[0], buyer.stock_now(), buyer.feed(), buyer._feed["meta"])
         #     if d == "store":
@@ -2993,9 +2883,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         global WALK_INTERRUPT
         WALK_INTERRUPT = orders.pending if money else None
         try:
-            # (the pre-shop, OWNER_DECISIONS 43, wants a room's free spots: an empty room is looked at as before)
-            entered = enter_room(hwnd, room, log,
-                                 leave_if_empty=not (swap_on and money_swap.preshop_me()))
+            entered = enter_room(hwnd, room, log)
         except WalkInterrupted:
             log(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: going for it now (this room after)"
                 + orders.noticed_note())
@@ -3020,8 +2908,6 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if not PINNED and minimap_state(sr.grab(hwnd)) != "collapsed":
                 problem = "the minimap isn't collapsed"
             else:
-                # (the pre-shop, OWNER_DECISIONS 43: the room's look checked for a free store spot first)
-                room_crawler.SPACE_CHECK = money_swap.space_check if swap_on and money_swap.preshop_me() else None
                 try:
                     crawl(room)
                     for _ in range(LATE_PASSES):
@@ -3033,20 +2919,10 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                         log(f"  the server listed {room_crawler.LATE_SHOPS[0]} more shops after the room's list was "
                             "read: through the room again for them")
                         crawl(room)
-                except (money_swap.ShopTime, money_swap.Stop, room_crawler.login.Disconnected):
-                    raise   # (our store opened in this room: the shop from now; the owner's needed; or disconnected)
-                except room_crawler.SpaceTried:
-                    room_crawler.SPACE_CHECK = None   # (the spots tried, back at the entrance: the room crawled as usual)
-                    try:
-                        crawl(room)
-                    except room_crawler.login.Disconnected:
-                        raise   # (the runner's next pass logs back in)
-                    except Exception as e:   # noqa: BLE001
-                        problem = f"crawling room {room} failed: {e}"
+                except room_crawler.login.Disconnected:
+                    raise   # (the runner's next pass logs back in)
                 except Exception as e:   # (a closed game window fails again below and stops the run)
                     problem = f"crawling room {room} failed: {e}"
-                finally:
-                    room_crawler.SPACE_CHECK = None
         else:
             log(f"  in room {room}")
         if entered:

@@ -192,7 +192,7 @@ orders_off()
 r3 = order(300_000, room=12, profit=500_000)
 claim(I)
 r4 = order(20_000, room=13)
-db.execute("UPDATE buy_orders SET for_account = ? WHERE id = ?", (B, r4))
+db.execute("UPDATE buy_orders SET passed_by = ? WHERE id = ?", (json.dumps([MI]), r4))   # (tried by I: goes to B)
 db.commit()
 checks.append(("a hot room raced before the racer's own lower order, then its own", (claim(B), claim(B)), ([r3], [r4])))
 orders_off()
@@ -270,7 +270,6 @@ import sync_client  # noqa: E402
 sync_client.CONFIG = cfgp
 import traders  # noqa: E402
 import orders  # noqa: E402
-import money_swap  # noqa: E402
 import buyer as buyer_mod  # noqa: E402
 import store  # noqa: E402
 import store_policy  # noqa: E402
@@ -397,8 +396,7 @@ for bad_until in ("soon", True, ""):
 cfg["shop_sell_only_until"] = "soon"
 checks.append(("...and its note says so", "isn't a time" in traders.sell_only_note(), True))
 # no order for it: pending false, claim takes nothing, no claim sent
-_serves_saved, _post_saved, sent_claims = money_swap.serves_orders, sync_client.post, []
-money_swap.serves_orders = lambda: True
+_post_saved, sent_claims = sync_client.post, []
 sync_client.post = lambda *a, **k: sent_claims.append(a[1]) or _post_saved(*a, **k)
 orders._state["open"] = 3
 cfg["shop_sell_only"] = False
@@ -406,7 +404,7 @@ checks.append(("mode off, 3 orders waiting: pending", orders.pending(), True))
 cfg["shop_sell_only"] = True
 checks.append(("mode on: not pending, nothing claimed, no claim sent to the server", (orders.pending(), orders.claim(), sent_claims),
                (False, [], [])))
-money_swap.serves_orders, sync_client.post = _serves_saved, _post_saved
+sync_client.post = _post_saved
 orders._state["open"] = 0
 cfg.pop("shop_sell_only"), cfg.pop("shop_sell_only_until")
 

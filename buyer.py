@@ -399,10 +399,9 @@ def nx_ready(hwnd, anchor, row, item_id, name):
         ref = sr.grab(hwnd)
         a = sr.find_anchor(ref) or anchor
         for dy in (12, 24, 12, 24)[:NX_TOOLTIP_TRIES]:
-            # (the next try glided to straight from the last, the reference kept: owner, 2026-10-18; gliding even on a
-            # FAST buy order trip: the game shows no tooltip for a jump)
+            # (the next try glided to straight from the last, the reference kept: owner, 2026-10-18)
             cx, cy = a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + dy
-            sr.glide_to(left + cx, top + cy)
+            sr.move_mouse(left + cx, top + cy)
             got = None
             end = time.time() + 1.6
             while time.time() < end and got is None:
@@ -851,10 +850,9 @@ def low_key(it, row):
 
 
 def own_store(seller):
-    """True if the seller is one of our own characters (money_swap.ACCOUNTS and trade_items.OUR_SELLERS): its store sells
-    our own stock, buying it back pays the 3% fee for nothing."""
-    import money_swap
-    return (seller or "").strip().lower() in {a.lower() for a in tuple(money_swap.ACCOUNTS) + trade_items.OUR_SELLERS}
+    """True if the seller is one of our own characters (trade_items.OUR_SELLERS): its store sells our own stock, buying it
+    back pays the 3% fee for nothing."""
+    return (seller or "").strip().lower() in {a.lower() for a in trade_items.OUR_SELLERS}
 
 
 def clear_box(hwnd):
@@ -1002,7 +1000,7 @@ MESOS_AGREE = (2_000, 0.03)   # two readings agree within max(2,000, 3%)
 def set_mesos(value, how):
     """LAST_MESOS = value, and whether it's confirmed (mesos_confirmed): how "read" (a reading of the shop window: it
     confirms only when it agrees with the value tracked before it, MESOS_AGREE; the first reading, or one that jumps,
-    waits for the next: one misread must not start a swap), "refused" (the game's own "not enough mesos": the value is
+    waits for the next), "refused" (the game's own "not enough mesos": the value is
     below that cost), "spent" (the tracked value less a buy: as confirmed as the value it came from), "confirmed" (sure
     already, e.g. the store window's cash)."""
     prev, prev_ok = LAST_MESOS[0], _MESOS_OK[0]
@@ -1038,7 +1036,7 @@ def mesos_from_server():
 
 
 def mesos_confirmed():
-    """True if LAST_MESOS is known and confirmed (set_mesos): a low value may then start a swap (money_swap)."""
+    """True if LAST_MESOS is known and confirmed (set_mesos)."""
     return LAST_MESOS[0] is not None and _MESOS_OK[0]
 
 
@@ -1433,7 +1431,7 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     STEPS[:] = [("start", time.time())]
     # The cursor off the list first (after a buy it's on the row bought, and that row's tooltip can cover this one).
     sr.park_cursor(hwnd, anchor)
-    time.sleep(0.05 if sr.FAST else 0.25)
+    time.sleep(0.25)
     f = sr.grab(hwnd)   # sold to someone else since the page was read (the row grey now): not clicked
     if _stopped():
         return f"buying stopped: {_stopped()}"
