@@ -117,8 +117,9 @@ checks.append(("... the same for stop_after_pass.txt", (n >= 1, "stopped on purp
 n, _, log, _ = run(hours=1, nox=True, old_log=STOPPED, stop=True)
 checks.append(("a stop written by the runner this keeper started: the keeper ends after that one start",
                (n, "the runner stopped on purpose (stop_now.txt found)" in log), (1, True)))
-n, _, log, _ = run(hours=1, nox=True)
+n, _, log, at = run(hours=1, nox=True)
 checks.append(("no crawl log at all: started", n >= 1, True))
+checks.append(("... at once, not after a minute's wait (owner, 2026-12-27: \"make it fast\")", at[:1] == [0], True))
 n, _, log, _ = run(hours=1, nox=True, old_log="Started\nDone: 3 of 21 shops logged\n")
 checks.append(("an earlier run's log without a stop: started", (n >= 1, "stopped on purpose" in log), (True, False)))
 

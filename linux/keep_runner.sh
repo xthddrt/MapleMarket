@@ -194,7 +194,9 @@ while [ "$(date +%s)" -lt "$END" ]; do
     runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
     say "$b: not started again; the keeper ends"; exit 0
   fi
-  sleep 60
+  # (no runner at the keeper's start: the first look at once, not a minute on; owner, 2026-12-27, mini-9 :5's keeper
+  #  started for a new account sat 2 min with no runner: "whatever the issue was make it fast")
+  if [ -n "${looked:-}" ] || runner_up; then sleep 60; fi; looked=1
   why=""; display=""; drift=""; newexit=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
   r="$crawl:$(grep -c '^Done: ' "$crawl" 2>/dev/null)"; [ "$r" != "$rooms" ] && { rooms=$r; room_at=$(date +%s); }
@@ -216,7 +218,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
     why="the VPN exit has reached nothing for $dead looks and the runner hasn't restarted for it"; display=1; drift=dead; newexit=1
   elif [ "$dead" -gt 0 ]; then
     say "the VPN exit reaches nothing (look $dead of $DEAD_LOOKS): restarting then unless the runner does first"
-  elif [ -n "$moved" ] && [ "$moved" = "${drift_seen:-}" ]; then
+  elif [ -n "$moved" ] && { [ "$moved" = "${drift_seen:-}" ] || ! runner_up; }; then   # (no runner to restart for it first: at once)
     why="the VPN exit moved ($moved) and the runner hasn't restarted for it"; display=1; drift=moved
   elif [ -n "$moved" ]; then
     say "the VPN exit moved ($moved): restarting in a minute unless the runner does first"; drift_seen=$moved
