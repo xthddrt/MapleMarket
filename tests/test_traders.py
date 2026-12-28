@@ -685,7 +685,7 @@ checks.append(("the plan: a Mini's displays by their 16 h shifts (before their 1
                 ("scraper", "mini-8", 2, False, "2026-12-07T18:00:00Z"), ("scraper", None, None, True, "2026-12-07T14:00:00Z")]))
 with open(cs.MINI_ROTATION_ON, "a") as f:
     f.write("mini-10\n")
-plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-10", "mini-10-6"], at(h))["displays"].values()]
+plan10 = lambda h: [(d["kind"], d.get("slot"), d["run"]) for d in cs.shift_plan(["mini-10-13", "mini-10-6"], at(h))["displays"].values()]
 checks.append(("mini-10's third slot is :9, mini-10.2 (owner, 2026-12-13 13:45 CST: \"the mini-10 that is not in a set should be "
                "in set 3\"; :7 there until 2026-12-17, then :9, then :11 from 2026-12-20, a new account, off 2026-12-22, defunct): its two left keep their 16 h shifts",
                (plan10(9), plan10(17), cs.mini_slot("mini-10-11")),
@@ -703,8 +703,10 @@ checks.append(("mini-10's deleted :8 (machine mini-10-8, blocked by Nexon 2026-1
 checks.append(("mini-10's deleted :5 (machine mini-10-5, an account that didn't work) off the PCs tab; mini-10.3 and slot 0 "
                "(set 1) now :10's (mini-10-10, a new account, 2026-12-20)",
                ("mini-10-5" in cs.PCS_RETIRED, cs.PC_NAMES.get("mini-10-10"), "mini-10-5" in cs.PC_NAMES,
-                cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-10"), "mini-10-10" in cs.SCRAPER_SETS[0],
-                any("mini-10-5" in s for s in cs.SCRAPER_SETS)), (True, "mini-10.3", False, "mini-10-10", 0, True, False)))
+                any("mini-10-5" in s for s in cs.SCRAPER_SETS)), (True, "mini-10.3", False, False)))
+checks.append(("mini-10's slot 0 (set 1) is :13 (mini-10-13, mini-10.5, a new account 2026-12-28) in place of the blocked :10 (mini-10-10)",
+               (cs.MINI_ROTATIONS["mini-10"][0], cs.mini_slot("mini-10-13"), "mini-10-13" in cs.SCRAPER_SETS[0], cs.PC_NAMES.get("mini-10-13"),
+                any("mini-10-10" in s for s in cs.SCRAPER_SETS)), ("mini-10-13", 0, True, "mini-10.5", False)))
 os.remove(cs.SHIFTS_ON)
 checks.append(("... the scrapers' shifts switched off (no shifts_on or scraper_shifts_on): no 16 h shifts either",
                (cs.rotation_shift(M[0], at(9)), cs.shift_plan([M[0]], at(9))["displays"][M[0]]["run"]), (None, None)))

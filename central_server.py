@@ -1483,7 +1483,7 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6   # (half a scraper set's 12 h)
 SCRAPER_SETS = (   # (machines; their names on the PCs tab: PC_NAMES)
-    {"Linux-A", "mini-2-21", "mini-3-9", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-8", "mini-10-10",
+    {"Linux-A", "mini-2-21", "mini-3-9", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-8", "mini-10-13",
      "richard-linux-6", "linux-home-2-G", "linux-D", "linux-F", "linux-G", "linux-home-2-J"},   # set 1
     {"mini-1-12", "mini-2-19", "mini-3-7", "mini-4-10", "mini-5-11", "mini-6", "mini-7-6", "mini-8-7", "mini-9-6",
      "mini-10-6", "richard-linux-5", "linux-home-2-F", "linux", "linux2", "linux9", "linux-home-2-K"})   # set 2
@@ -1530,7 +1530,8 @@ MINI_ROTATIONS = {   # (slots 0, 1, 2; beside each the displays' names on the PC
     "mini-7": ("mini-7-5", "mini-7-6", "mini-7-8"),   # mini-7 (:5), mini-7.1 (:6), mini-7.3 (:8)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1 (:6), mini-8.2 (:7), mini-8.3 (:8)
     "mini-9": ("mini-9-8", "mini-9-6", "mini-9-9"),   # mini-9.3 (:7, no account yet), mini-9.1 (:6), mini-9 (:5)
-    "mini-10": ("mini-10-10", "mini-10-6", "mini-10-12"),   # mini-10.3 (:10), mini-10.1 (:6), mini-10.4 (:12)
+    "mini-10": ("mini-10-13", "mini-10-6", "mini-10-12"),   # mini-10.5 (:13, 2026-12-28, in place of :10, mini-10-10, blocked
+    #   2026-12-21, deleted; owner: "for the blocked one, delete its display and make me a new one"), mini-10.1 (:6), mini-10.4 (:12)
 }
 MINI_ROTATION_ON = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "mini_rotation_on")   # by hand on the server:
 #   the Minis on their 16 h shifts, one name a line (mini-1); the scrapers' switch (SCRAPER_SHIFTS_ON or SHIFTS_ON) on too
@@ -3236,6 +3237,7 @@ PC_NAMES = {
     "mini-2-8": "mini-2.2", "mini-2-9": "mini-2.3", "mini-2-11": "mini-2.4", "mini-2-19": "mini-2.8", "mini-2-20": "mini-2.9",
     "mini-2-21": "mini-2.10", "mini-4-11": "mini-4.4", "mini-6-6": "mini-6.2", "mini-8-8": "mini-8.3", "mini-9-7": "mini-9.2",
     "mini-9-8": "mini-9.3", "mini-3-9": "mini-3.4", "mini-3-10": "mini-3.5", "mini-10-10": "mini-10.3",
+    "mini-10-13": "mini-10.5",   # (mini-10 :13, built from nothing 2026-12-28 for a new account in place of :10, mini-10-10: slot 0, set 1)
     "mini-6-1-buyer": "mini-6.1-buyer"}
 # Machines left off the PCs tab: displays no longer used, their logs and data kept. Not one that only rests: a PC's displays
 # take turns, and all of them stay on the tab (owner, 2026-12-05). In brackets why it went or who said so, and its tab name if
