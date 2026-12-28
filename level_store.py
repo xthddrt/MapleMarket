@@ -300,15 +300,16 @@ def offers_of(packed, iid, ck, perm, after=0):
     return out, other
 
 
-def history(db, s, perm, iid, ck):
+def history(db, s, perm, iid, ck, offers=True):
     """One equipment copy's whole past for the Variants tab: ([(t, price each, seller, serial key)] its sales, [(t, price
-    each)] the quotes), from the packed rows and the newest of the database; None: no such item."""
+    each)] the quotes), from the packed rows and the newest of the database; None: no such item. offers False: no quotes read
+    (most of the time it takes)."""
     got = same_ids(db, iid)
     if got is None:
         return None
     (name, ids), top = got, tops(db)
     sales, _ = sales_of(rows_of(db, s, "sa", name, ids, 0, top[1]), ck, perm)
-    quotes, _ = offers_of(rows_of(db, s, "li", name, ids, 0, top[0]), iid, ck, perm)
+    quotes = offers_of(rows_of(db, s, "li", name, ids, 0, top[0]), iid, ck, perm)[0] if offers else []
     return (sorted(((t, pe, seller, sk) for t, _, _, pe, seller, sk, _ in sales), key=lambda r: r[:2]),   # (a serial or seller may be None)
             sorted((e[0], e[6]) for e in quotes if e[2] == "quote"))
 

@@ -110,7 +110,8 @@ f = get("/api/fair/items")
 rows = {r["key"]: r for r in f["items"]}
 checks.append(("the refresh's own list: the items with a sale alone, as before", sorted(r["key"] for r in own), [str(CAP), str(SOLD)]))
 checks.append(("the Fair tab: every item sold or offered", sorted(rows), sorted(map(str, (SOLD, OFFERED, NX, CAP, HAT)))))
-checks.append(("... those with a sale as the refresh wrote them", [rows[r["key"]] for r in own], own))
+checks.append(("... those with a sale as the refresh wrote them; an equipment item's its most-sold copy's (tests/test_fair_copy.py)",
+               ([rows[r["key"]] for r in own if r["key"] != str(CAP)], [rows[str(CAP)][k] for k in ("copy", "fair", "sales")]), ([r for r in own if r["key"] != str(CAP)], ["STR 3, 5 slots left", 3000, 1])))
 r = rows[str(OFFERED)]
 checks.append(("... one never sold: no sale, its quote median and first offer", (r["name"], r["category"], r["kind"], r["group"], r["sales"],
                r["last_sale"], 5000 <= r["q_med"] <= 7000, r["first_seen"]), ("Dye", "Etc", "stackable", "Etc", 0, None, True, 1_797_897_780_000)))

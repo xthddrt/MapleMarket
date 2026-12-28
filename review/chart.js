@@ -157,7 +157,7 @@ function payTile(d) {
   const p = d.payNow, el = $("#paytile");
   if (el && el.dataset.line) el.innerHTML = `· we'd pay now <b style="color:var(--ink)">${p[1] > 0 ? each(p[1]) : "no buy"}</b> (${payWhy(p, d.payRule)})${d.payHeld ? ` · ${heldNote(d)}` : ""}`;
   else if (el) el.innerHTML = `<b>We'd pay now</b><span>${p[1] > 0 ? each(p[1]) : "no buy"}</span>
-    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br><span title="${esc(d.payLabel)}">for its most-sold copy (${esc(d.payLabel.split(", ").pop())})</span>` : ""}${d.payNote ? `<br>${esc(d.payNote)}` : ""}${d.payHeld ? `<br>${heldNote(d)}` : ""}</div>`;
+    <div class="muted" style="font-size:12px;padding:0">${payWhy(p, d.payRule)}${d.payLabel ? `<br>for its most-sold copy (${esc(d.payLabel)})` : ""}${d.payNote ? `<br>${esc(d.payNote)}` : ""}${d.payHeld ? `<br>${heldNote(d)}` : ""}</div>`;
 }
 
 // ---------- the chart: inline SVG, redrawn on resize ----------

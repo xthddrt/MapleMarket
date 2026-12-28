@@ -66,6 +66,7 @@ import own_sales       # noqa: E402  (our stores' sales, every one, in the marke
 import trade_items     # noqa: E402  (OUR_SELLERS)
 import schema          # noqa: E402
 import buyers          # noqa: E402  (the Buyers tab)
+import fair_item       # noqa: E402  (the Fair tab's item, cut to the days asked for)
 import buy_level       # noqa: E402  (our buy level, the Fair and Variants tabs' line; feed_cl's step 2)
 import level_store     # noqa: E402  (... its history, saved)
 import variants        # noqa: E402  (the Variants tab)
@@ -4271,8 +4272,12 @@ class Handler(review_server.Handler):
             if url.path == "/api/fair/items":
                 body = fair_items()
                 return self.send(body, gzipped=True) if body else super().do_GET()
-            d = fair_item_offered(parse_qs(url.query).get("key", [""])[0])
-            return self.send(d) if d else super().do_GET()   # (one with a sale: review_server's)
+            key = parse_qs(url.query).get("key", [""])[0]
+            try:   # (equipment: its most-sold copy's. Not to be had: an error, never the mixed line of the refresh's file)
+                d = fair_item_offered(key) or fair_item_copy(key, parse_qs(url.query).get("days", [""])[0])
+            except (ValueError, sqlite3.Error, RuntimeError) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+            return self.send(d) if d else super().do_GET()   # (any other with a sale: review_server's)
         if url.path in ("/variants", "/api/variants", "/api/variants/chart"):   # the Variants tab (variants.py)
             if not self.authorized():
                 return None
@@ -4362,7 +4367,9 @@ def _item_names():
     return _ITEM_NAMES["names"]
 
 
-_FAIR_ITEMS = {"mtime": None, "body": None, "offered": {}, "info": {}, "generated_ms": 0, "lock": threading.Lock()}   # "offered": item key -> its row
+_FAIR_ITEMS = {"mtime": None, "body": None, "offered": {}, "info": {}, "generated_ms": 0, "copies": {}, "lock": threading.Lock()}   # "offered": item key -> its
+#   row; "copies": an equipment item's key -> (its row, its most-sold copy's key or None, not to be had: variants.fair_rows)
+_FAIR_COPY = {}   # (the equipment charts last asked for, whole: item key -> (_FAIR_ITEMS["mtime"] it was made at, the chart): fair_item_copy)
 
 
 def _lean_state():
@@ -4371,34 +4378,94 @@ def _lean_state():
 
 
 def fair_items():
-    """The Fair tab's list, gzipped: the refresh's items.json (every item with a sale) and the items offered but never seen
-    sold (never_sold.item_rows; owner, 2026-12-23). Made again only when items.json changes; None: no items.json. No state
-    to read: its own rows alone."""
+    """The Fair tab's list, gzipped: the refresh's items.json (every item with a sale), an equipment item's row its most-sold
+    copy's (variants.fair_rows; owner, 2026-12-28), and the items offered but never seen sold (never_sold.item_rows; owner,
+    2026-12-23). Made again only when items.json or the equipment table changes; None: no items.json. No state to read: its
+    own rows alone, equipment without a fair."""
     path = os.path.join(review_server.FAIR, "items.json")
     try:
         made = os.path.getmtime(path)
     except OSError:
         return None
+    equip = _equip_table()
+    made = (made, _EQUIP_TABLE["mtime"])   # (the table is written after the list and the state, in the same refresh)
     with _FAIR_ITEMS["lock"]:
         if _FAIR_ITEMS["mtime"] != made:
             table = _load_json(path)
             if not table:   # (being replaced this moment: the list of before)
                 return _FAIR_ITEMS["body"]
-            offered = []
+            offered, copies = [], {}
             try:
                 db, st = _central_ro(), _lean_state()
                 try:
                     info = {i: (n, cat, cash) for i, n, cat, cash in db.execute("SELECT item_id, name, category, is_cash FROM game_items")}
                     offered = never_sold.item_rows(st, {r["key"] for r in table["items"]}, info, trade_items.item_records(db), time.time() * 1000)
+                    copies = _fair_copies(st, equip, table)
                 finally:
                     st.close()
                     db.close()
             except (sqlite3.Error, ValueError) as e:
-                print(f"Fair tab: no items never sold: {type(e).__name__}: {e}", flush=True)
+                print(f"Fair tab: no items never sold, no equipment's fair: {type(e).__name__}: {e}", flush=True)
+                for r in table["items"]:
+                    if r.get("kind") == "equipment":
+                        r.update(dict.fromkeys(variants.MIXED))
             table["items"] += offered
             _FAIR_ITEMS.update(body=gzip.compress(json.dumps(table, separators=(",", ":"), ensure_ascii=False).encode(), 5), mtime=made,
-                               offered={r["key"]: r for r in offered}, info={r["key"]: info.get(int(r["key"])) for r in offered}, generated_ms=table["meta"].get("generated_ms") or 0)
+                               offered={r["key"]: r for r in offered}, info={r["key"]: info.get(int(r["key"])) for r in offered}, generated_ms=table["meta"].get("generated_ms") or 0,
+                               copies={r["key"]: (r, copies.get(r["key"])) for r in table["items"] if r.get("kind") == "equipment" and r["sales"]})
         return _FAIR_ITEMS["body"]
+
+
+def _levels_ro():
+    """The saved buy-level lines, read-only; None: none kept yet."""
+    return sqlite3.connect(f"file:{LEVELS_DB}?mode=ro", uri=True, timeout=5) if os.path.exists(LEVELS_DB) else None
+
+
+def _fair_copies(st, equip, table):
+    """variants.fair_rows on the Fair tab's list."""
+    s, m, now = _levels_ro(), table["meta"], time.time() * 1000
+    try:
+        return variants.fair_rows(st, equip, table["items"], lambda k: s and level_store.points(s, k), now, m.get("snapshot_ms") or now)
+    finally:
+        if s:
+            s.close()
+
+
+def fair_item_copy(key, days=""):
+    """The Fair tab's chart of an equipment item with a sale: its most-sold copy's own (variants.fair_chart; owner, 2026-12-28),
+    all of it or what the last `days` need (fair_item.trim). None: not one of them; RuntimeError: its copy isn't to be had. The
+    last 30 asked for are kept until the list is made again: one without a saved line reads all its offers (seconds for a busy
+    one)."""
+    fair_items()
+    row, vk = _FAIR_ITEMS["copies"].get(key, (None, None))
+    if row is None:
+        return None
+    if vk is None:
+        raise RuntimeError("its most-sold copy can't be read right now")
+    made, d = _FAIR_COPY.get(key, (None, None))
+    if made != _FAIR_ITEMS["mtime"]:
+        made, k = _FAIR_ITEMS["mtime"], f"{key}|{vk}"
+        st, s, db = _lean_state(), _levels_ro(), _central_ro()
+        try:
+            perm = set(json.loads((st.execute("SELECT v FROM meta WHERE k = 'perm'").fetchone() or ("[]",))[0]))
+            pts = s and level_store.points(s, k)
+            got = s and level_store.history(db, s, perm, int(key), vk, offers=not pts or pts[-1][2] == "never" or not variants.saved_line(pts))
+            if not got or not got[0]:   # (no packed rows yet: the ones the refresh keeps)
+                g, q = (st.execute(f"SELECT {c} FROM {t} WHERE key = ?", (k,)).fetchone() for c, t in (("g", "grp"), ("pts", "quote")))
+                got = ([(x[0], 10 ** x[1], x[3]) for x in json.loads(g[0])["s"]] if g else [], [(x[0], 10 ** x[2]) for x in json.loads(q[0])] if q else [])
+        finally:
+            for c in (st, s, db):
+                if c:
+                    c.close()
+        d = variants.fair_chart(row, k, *got, pts, _FAIR_ITEMS["generated_ms"])
+        while len(_FAIR_COPY) >= 30:
+            _FAIR_COPY.pop(next(iter(_FAIR_COPY)), None)
+        _FAIR_COPY[key] = made, d
+    try:
+        n = float(days)
+    except ValueError:
+        n = 0
+    return fair_item.trim(dict(d), fair_item.since_for(d, n)) if math.isfinite(n) and n > 0 else d
 
 
 def fair_item_offered(key):
@@ -4647,7 +4714,7 @@ def buy_level_api(query):
     if row is None and name is None:
         return None
     if ck is None and (iid in _equip_ids()):
-        ck = _typical(iid)
+        ck = _FAIR_ITEMS["copies"].get(str(iid), (None, None))[1] or _typical(iid)   # (the copy its chart is)
         now = buy_level_now(iid, ck or "")
     else:
         now = buy_level_now(iid, ck)
@@ -4668,7 +4735,7 @@ def buy_level_api(query):
         note = None   # (never seen sold: no line to wait for)
     return {"key": key, "ck": ck, "label": variants.label(ck) + f", {json.loads(ck)[1]} slots left" if ck and "|" not in key else None,
             "rule": buy_level.rule_of("Equipment" if ck else pricing.kind_of(row or offered or {})), "pts": pts or [], "until": until, "now": now, "note": note,
-            "ours": our_buys(iid, key if "|" in key else None), "held": held_now(iid, ck)}
+            "ours": our_buys(iid, f"{iid}|{ck}" if ck else None), "held": held_now(iid, ck)}
 
 
 _OUR_SALES = {"by": None}   # ({item name: {the second it sold: [price each]}}: our_sales, read once)
@@ -4711,8 +4778,8 @@ def mark_our_sales(d):
 def our_buys(iid, low_key=None):
     """[[t ms, price (a bundle's, for an order of bundles), units, order id]]: our own buys of an item, oldest first, drawn on
     the Fair and Variants tabs' charts as a sale's red dot, "Our buy" on hover. Never a sale and never in the fair (our_units;
-    owner, 2026-12-10); shown so the chart has every trade of the item (owner, 2026-12-21). low_key: a Variants tab's "item
-    id|copy key": only the buys of that copy (its order's low_key)."""
+    owner, 2026-12-10); shown so the chart has every trade of the item (owner, 2026-12-21). low_key: an equipment copy's "item
+    id|copy key": only the buys of that copy (its order's low_key), on both tabs since 2026-12-28."""
     try:   # (the chart's line and points come without them rather than not at all)
         s = sqlite3.connect(f"file:{OPS_DB_PATH}?mode=ro", uri=True, timeout=5)
         try:

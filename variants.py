@@ -10,6 +10,7 @@ import bisect
 import functools
 import json
 import math
+import statistics
 import time
 
 import equip_feed as EF
@@ -224,6 +225,94 @@ def chart(st, table, key, names, now_ms=None, hist=None):
             "fair": step, "buys": [], "fills": [],
             "sales": [{"t": t, "price": price, "qty": qty, "ours": seller in ours, "fair": fv}
                       for (t, price, seller, _, qty), fv in zip(sales, before)]}
+
+
+# ---------- the Fair tab's equipment: an item is its most-sold copy ----------
+# Its numbers and its chart are that copy's own, the ones it is bought and listed by (owner, 2026-12-28, a Bardiche whose bid line
+# stood over its fair line: "How can you have the bid line above fair line"; OWNER_DECISIONS 349). Until then every copy's sales went
+# into one line, each at what the copy most sold until then would have cost, and the line jumped whenever that was another copy.
+MIXED = ("fair", "lo", "hi", "sigma_pct", "chg_24h", "med_24h", "last_sale", "last_price", "s_med", "s_n", "q_med", "q_n", "s_w")   # (a row's numbers: none rather than the mixed ones)
+LAST = 12   # (quarter hours with something new a fair a day ago is worked out over: each moves it a quarter of the way, from the blend of then)
+
+
+def copy_name(vkey):
+    """"WATK 69, 7 slots left": a copy in words, as the Fair tab names it."""
+    stats, left = read_key(vkey)
+    return f"{stats or 'no stats'}, {left} slots left"
+
+
+def own_line(key, sales, quotes, pts, until):
+    """The fair line [[t, fair]] of a copy with a sale ("item id|copy key"), from its first sale up to until: its saved buy-level
+    line's (pts, as the Variants tab draws it), or, with none saved (a copy too cheap to ever buy, or no longer bought), the
+    formula's over all its sales and offers [(t ms, price)] (fair_formula.line)."""
+    saved = pts and pts[-1][2] != "never" and saved_line(pts)
+    if saved:
+        return smoothed(saved, until)
+    logs = lambda rows: [(t, math.log10(p)) for t, p, *_ in rows]   # noqa: E731
+    got = F.line(logs(sales), logs(quotes), EF.P.KINDS[EF.K]["premium"], F.SALES_HALF_FIXED.get(key), until=until)
+    return [[t, 10 ** f] for t, f in got if sales and t > sales[0][0]]
+
+
+def day_ago(key, kept, quotes, pts, at):
+    """The copy's fair at `at` (ms), for the list's 24 h change: own_line's, over the end of the line alone. kept, quotes: the
+    refresh's state's rows (its last 60 sales, 300 offers). None: no sale yet by then, or too few of the rows kept are that old."""
+    saved = pts and pts[-1][2] != "never" and saved_line(pts)
+    if saved:
+        i = bisect.bisect_right([p[0] for p in saved], at - 12 * 3_600_000) - 1
+        line = smoothed([[max(t, at - 12 * 3_600_000), f] for t, f in saved[max(0, i):] if t <= at], at)
+        return line[-1][1] if line else None
+    s, q = [(r[0], r[1]) for r in kept if r[0] <= at], [(r[0], r[2]) for r in quotes if r[0] <= at]
+    if not s or (len(kept) >= F.keep(F.SALES) and len(s) < 20) or (len(quotes) >= F.keep(F.QUOTES) and len(q) < 100):
+        return None
+    line = list(F.line(s, q, EF.P.KINDS[EF.K]["premium"], F.SALES_HALF_FIXED.get(key), last=LAST, until=at))
+    return 10 ** line[-1][1] if line else None
+
+
+def fair_rows(st, table, rows, points, now, snap):
+    """The Fair tab's equipment rows (sales_fair.run's) made their most-sold copy's own, in place: its fair (the Variants tab's), its
+    medians, its sales, "copy" its name. Returns {item key: copy key}. st: the refresh's state; table: the buyers' equipment table;
+    points("item id|copy key"): the copy's saved buy-level line or None; now, snap: ms, the last 24 hours end at snap."""
+    group = lambda k: (r := st.execute("SELECT g FROM grp WHERE key = ?", (k,)).fetchone()) and json.loads(r[0])   # noqa: E731
+    out = {}
+    for r in rows:
+        if r.get("kind") != "equipment":
+            continue
+        r.update(dict.fromkeys(MIXED), sales_24h=0, units_24h=0, mesos_24h=0)
+        r.pop("s_out", None)
+        vk = ((group(r["key"]) or {}).get("top") or [None])[0]
+        key = f"{r['key']}|{vk}"
+        g = vk and group(key)
+        if not g or not g["s"]:
+            continue
+        day = [round(10 ** x[1]) for x in g["s"] if x[0] > snap - 864e5]
+        r.update(copy=copy_name(vk), sales=g["n"], sales_24h=len(day), units_24h=len(day), mesos_24h=sum(day),
+                 med_24h=statistics.median(day) if day else None, last_sale=g["s"][-1][0], last_price=round(10 ** g["s"][-1][1]), first_seen=g["first"])
+        out[r["key"]] = vk
+        p = EF.price_held(((table or {}).get("items") or {}).get(r["key"]) or {}, vk, None, None)
+        if p and not p.get("near"):
+            q = st.execute("SELECT pts FROM quote WHERE key = ?", (key,)).fetchone()
+            was = day_ago(key, g["s"], json.loads(q[0]) if q else [], points(key), now - 864e5)
+            r.update(fair=round(p["blend"]), chg_24h=was and round(100 * (p["blend"] / was - 1), 1) + 0.0, s_med=round(p["s_med"]), s_n=round(p["s_n"], 3),
+                     q_med=p["q_med"], q_n=round(p["q_n"], 3), s_w=round(p["s_w"], 3), **({"s_out": p["s_out"]} if p["s_out"] else {}))
+    return out
+
+
+def fair_chart(row, key, sales, quotes, pts, generated_ms):
+    """The Fair tab's chart of an equipment item (fair_item.assemble's shape), its most-sold copy's (key: "item id|copy key"): each of
+    that copy's sales [(t ms, price, seller, ...)] at its own price, and its fair up to the list's (row, fair_rows'). quotes, pts:
+    own_line's. Its offers aren't drawn: the Variants tab has them."""
+    ours = {s.lower() for s in trade_items.OUR_SELLERS}
+    line = own_line(key, sales, quotes, pts, generated_ms)
+    ts = [t for t, _ in line]
+    before = [line[i - 1][1] if i else None for i in (bisect.bisect_left(ts, s[0]) for s in sales)]
+    if row.get("fair"):
+        line.append([max(generated_ms, ts[-1] if ts else 0), row["fair"]])
+    return {"generated_ms": generated_ms, "key": row["key"], "name": row["name"], "fair_src": "sales", "copy": row["copy"], "variant": key,
+            "q": [], "fair": steps([[t, round(f), round(f), round(f)] for t, f in line]), "buys": [], "fills": [],
+            # (kind "f": a sale's hollow dot on the Fair tab, as another seller's; "o": our own store's)
+            "sales": [[t, None, "f", round(pe), 1, 1, None, None, fv and round(fv), "o" if (seller or "").lower() in ours else ""]
+                      for (t, pe, seller, *_), fv in zip(sales, before)],
+            "quotes": [], "timed": []}
 
 
 def selfcheck():

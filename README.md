@@ -279,9 +279,10 @@ from the data). Which Python and how a backtest is scored: [CLAUDE.md](CLAUDE.md
 | `research/equip_scrolled/` | the equipment model by stats (below) |
 
 **Equipment on the website.** An equipment copy's group is its item, stats and slots left; its fair comes from the sales and
-offers of identical copies by the same formula as every item (`equip_feed.price`, `research/lean/sales_fair.py`). The item's own
-line on the Fair tab is the price of its normal copy (the group sold most): each copy's sale counts as what the normal copy
-would have sold for. The Equipment tab sets each copy offered in the last day against its own group's fair. The models that
+offers of identical copies by the same formula as every item (`equip_feed.price`, `research/lean/sales_fair.py`). On the Fair tab
+an equipment item is its most-sold copy: its row and its chart are that copy's own fair, sales and buys, the Variants tab's
+numbers (`variants.fair_rows`, `fair_chart`; owner, 2026-12-28; OWNER_DECISIONS 349). The refresh's own file of the item still has
+every copy's sales at what the copy most sold until then would have cost; no page, bid or store price reads that. The Equipment tab sets each copy offered in the last day against its own group's fair. The models that
 priced copies without identical ones by their stats (the ladder, `research/equip_scrolled/model.py`; before it `equip_value.py`)
 no longer run on the website. The formula before the ladder (on the website from 2026-11-17 to 11-20,
 `research/equip_scrolled/ledger_price.py`): `research/equip_scrolled/standalone/FORMULA.md`, how it was found

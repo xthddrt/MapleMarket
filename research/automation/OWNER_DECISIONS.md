@@ -3885,3 +3885,12 @@ this file behind the live code); each cites the commit that carries the owner's 
      scrapers to take a new share without a restart: "no its fine, in this case, lets revert the bid to be .97x for all 4 held items".
      The ring and the scepter from 1.00 (344), GFA 60% from 0.95, the Work Gloves copy as it was: pricing.HOLD_BID, HOLD_BIDS. The shares
      still come with the code: the server at once, each display from its next start. tests/test_hold_list_buy.py, pricing self-check.
+349. **The Fair tab's equipment item is its most-sold copy (2026-12-28, HOME-2-NA).** Owner, on a Bardiche whose green bid line stood over
+     its blue fair line: "How can you have the bid line above fair line. The fair line collapsed first. And we bought so many above
+     fair?? Investigate and propose fix", then "Yes" to the proposal. The green line was the most-sold copy's; the blue one every copy's
+     sales, each at what the copy most sold until then would have cost, so it jumped whenever that was another copy (366 of 865 items
+     over 25% off their most-sold copy's fair). No bid or store price went by it: of 935 pieces sold since 12-15 none was bought over what
+     it was judged worth, and none of 6,207 bids stood over its own copy's fair. Now the row, the chart, the boxes and our buys are that
+     copy's own, the Variants tab's numbers, its name beside the item's; another copy the most sold: all of it is that one's. No ±1σ band
+     for equipment. The server and the page alone (central_server.fair_items, fair_item_copy; variants.fair_rows, fair_chart).
+     tests/test_fair_copy.py, test_never_sold.py.
