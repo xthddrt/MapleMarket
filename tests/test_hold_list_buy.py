@@ -100,8 +100,8 @@ checks.append(("... the held ring at the blend a buy here too, the scepter too; 
                 buyer.order_units({"item_id": SCEPTER, "price": 25_000_001, "bundle_size": 1, "units": 1})[0],
                 buyer.order_units({"item_id": OTHER, "price": 10_185_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0, 0)))
 checks.append(("hold list: the 2 NX, GFA 60% and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
-               (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
-               ([1112223, 1702048, 2040801], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'], [1112223, 1702048, 2040801])))
+               (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000])),
+               ([1112223, 1702048, 2040801], ['[[["CR", 2], ["WATK", 10], ["WDEF", 6]], 0]'])))
 # the bid line (buy_level: the Fair and Variants tabs' green line and We'd pay now): the formula's for every item, the held
 # ones too (owner, 2026-12-21; OWNER_DECISIONS 307); what we really pay for them beside it as a note (central_server.held_now)
 import buy_level  # noqa: E402

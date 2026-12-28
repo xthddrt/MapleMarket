@@ -41,8 +41,7 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 NOT_TRADED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "not_traded.json")
 with open(NOT_TRADED_FILE, encoding="utf-8") as _f:
     NOT_TRADED = {int(k): v[0] for k, v in json.load(_f)["excluded"].items()}
-# Bought but never sold: held (the list as it is: OWNER_DECISIONS 252 and 316). Never listed (store.plan) nor among a swap's
-# listings (central_server.HOLD_IDS).
+# Bought but never sold: held (the list as it is: OWNER_DECISIONS 252 and 316). Never listed (store.plan).
 HOLD_IDS = {
             1112223: 'Ink-and-Wash Painting Name Tag Ring',
             1702048: 'Soft Chocolate Fondue Scepter',
