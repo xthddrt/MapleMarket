@@ -87,7 +87,16 @@ agent never types a password or a verification code, never accepts terms for the
      cd ~/Downloads && sha256sum -c mystvpn_0.3.2_amd64.deb.sha256 && sudo apt install ./mystvpn_0.3.2_amd64.deb
      ```
      (`sha256sum -c` must print `OK`; anything else, don't install it.)
-5. **Intel graphics (i915):** a longer GPU preemption timeout (640 ms to 5 s; part 8, "A black display"). After part 2:
+5. **Intel graphics (i915)**, after part 2 (part 8, "A black display").
+   **A Mini:** the GPU's switching between programs every 1 ms off (owner, 2026-12-28; OWNER_DECISIONS 347), and not the longer
+   timeout below (Mini-2 runs this at the driver's own 640 ms):
+   ```bash
+   sudo cp ~/MapleMarket/linux/i915-timeslice.service /etc/systemd/system/ && sudo systemctl enable --now i915-timeslice.service
+   ```
+   Check: `cat /sys/class/drm/card*/engine/rcs0/timeslice_duration_ms` prints `0`. Undo: `sudo systemctl disable --now
+   i915-timeslice.service` (back to 1). It makes the hangs fewer at best, it doesn't end them: `linux/MULTI_DISPLAY_PERFORMANCE.md`,
+   "Mini-2's GPU hangs".
+   **Any other PC:** a longer GPU preemption timeout (640 ms to 5 s):
    ```bash
    sudo cp ~/MapleMarket/linux/i915-preempt-timeout.service /etc/systemd/system/ && sudo systemctl enable --now i915-preempt-timeout.service
    ```
@@ -527,8 +536,9 @@ checked against their published checksums, the same bytes for anyone anywhere).
 - **Keyboard focus:** 4.4's `xdotool windowfocus`.
 - **A black display.** The kernel logs `Xwayland[<pid>] context reset due to GPU hang` (`journalctl -k -b | grep 'GPU hang'`).
   Most pass; when the display stays black, the keeper restarts the runner, the sandbox and the display's Xwayland (each restart
-  means a new Google sign-in, which Google may ask the owner to verify). Part 1.5's timeout alone didn't end them (linux-B: up
-  to 335 a day, worst with the Claude app open beside 2 games: `linux/close_gpu_apps.sh`).
+  means a new Google sign-in, which Google may ask the owner to verify). It stays black from that Xwayland's third hang on: the
+  kernel gives a program no GPU after three. Part 1.5's settings don't end them (linux-B: up to 335 a day at the 5 s timeout,
+  worst with the Claude app open beside 2 games: `linux/close_gpu_apps.sh`; still 8 to 9 an hour with the 1 ms switching off).
 - **`no such table: crawls`** or an empty item table: the database wasn't loaded: `.venv/bin/python sync_client.py --bootstrap`
   in the display's checkout (a name the server has no data from), or `.venv/bin/python build_game_items.py` for the items.
 - **A setup stop in new-to-fm** (the controls guide, the options, the key bindings): each step reads the screen and acts only

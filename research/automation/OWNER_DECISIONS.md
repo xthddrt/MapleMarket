@@ -3875,3 +3875,8 @@ this file behind the live code); each cites the commit that carries the owner's 
        record of who was scraping when (money.db, activity) stays.
      - The prices of before 2026-12-06: research/lean/fair.py, equip.py, fairmodel.py and every way to publish them from a PC gone.
      - Switched-off features stay as they were (Sales and Quotes, Gear, the setup patrol, Scalp and Backtest, ...).
+347. **The GPU's 1 ms switching between programs off on the Minis (2026-12-28, Mini-2-NA).** Owner, after two hours of it on Mini-2 (8.5
+     hangs an hour with two games, 13 and 16 on the two evenings before) and told that it doesn't end the hangs: "No i like the fix we
+     have. Make it permanent and and update our repo for mini pc for this gpu hang fix". linux/i915-timeslice.service sets it at every
+     boot: on Mini-2 now, on another Mini by linux/NEW_PC_SETUP.md part 1, step 5 (its own Claude or the owner; not rolled out to the
+     running ones). A Mini doesn't take the 5 s timeout beside it. The numbers: linux/MULTI_DISPLAY_PERFORMANCE.md, "Mini-2's GPU hangs".

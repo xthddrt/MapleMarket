@@ -119,6 +119,29 @@ tracebacks. Alone (monitor on): the rush pacing took the runner from 26.7 to 18.
 minimap cuts too small to see alone. Fewer screenshots also cost Xwayland less. The monitor off took gnome-shell from
 11-12% of a core to 0.
 
+## Mini-2's GPU hangs (linux-B), 2026-12-28
+
+The kernel's record of a hang: 21 kept (one of 2026-12-21, 20 of 2026-12-28), 17 could be read, all 17 the same job: a
+screenshot, the GPU copying the display's whole picture into normal memory. In 20 of the 21 it's the first of the GPU's three
+blocks that is stuck. Of 3,102 hangs since 2026-11-26, 3,095 were in the programs that make those copies (Xwayland 3,079,
+GNOME's remote desktop 16). After its third hang the kernel gives that Xwayland no GPU any more: black until the keeper
+restarts the display.
+
+| two games on Mini-2 | hangs an hour |
+|---|---|
+| 12-26, 12:00 to 20:00 (1 ms switching, the driver's default) | 13 |
+| 12-27, 12:00 to 20:00 (the same) | 16 |
+| 12-28, 02:59 to 05:18, the switching off (`linux/i915-timeslice.service`) | 8.5 |
+
+- Fewer with the switching off, not gone; two hours against two evenings, partly other displays: not proven yet. Kept on the
+  owner's word (OWNER_DECISIONS 347).
+- Not the cause: the switching itself (the copies stick without it too), the memory (mini-1 has the same single 8 GB stick), the
+  timeout (up to 335 a day at 5 s, 146 at 640 ms), the Claude app or Chrome (neither open).
+- mini-1, the same GPU, driver and settings with two games all day: 27 in a month. What differs: the BIOS (02.25 on Mini-2, 02.22
+  on mini-1; HP has 02.49), the GPU chip itself.
+- Not tried: the GPU at one steady speed (`gt_min_freq_mhz` and `gt_max_freq_mhz`), its sleep (RC6) off, the newer BIOS.
+- Count: `journalctl -k -o short-iso | grep "GPU HANG"`.
+
 ## What did not
 
 - **A frame-rate cap** (`DXVK_FRAME_RATE=30` in the sandbox): the game at its login screen went from 39% to 37% of a

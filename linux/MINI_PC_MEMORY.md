@@ -120,7 +120,12 @@ the other. Its first start answers nothing by itself: run it once in a terminal,
 sign-in, is never touched. Nothing reopens it at login. Opened by hand for a sign-in later, the same command closes it.
 Check: `~/MapleMarket/linux/memtrim.sh | grep 'desktop Chrome'` says `closed`.
 
-## 5. Check all four, and report
+## 5. The GPU's 1 ms switching off (agent, or the owner where sudo asks for a password)
+
+Not memory, but part of every Mini's setup (owner, 2026-12-28; OWNER_DECISIONS 347), against the GPU hangs that turn a display
+black until it's restarted. The commands, the check and the undo: `linux/NEW_PC_SETUP.md` part 1, step 5, "A Mini". No restart of anything.
+
+## 6. Check them all, and report
 
 ```bash
 cd ~/MapleMarket
@@ -128,7 +133,8 @@ linux/memtrim.sh --check && echo "1 extras: off"
 linux/zram.sh --check && echo "2 zram: set"
 systemctl --user is-active -q claude-remote-control && ! pgrep -x claude-desktop >/dev/null && echo "3 Claude: the service, no app"
 linux/memtrim.sh | grep 'desktop Chrome'
+grep -qx 0 /sys/class/drm/card*/engine/rcs0/timeslice_duration_ms && echo "5 GPU switching: off"
 free -m; swapon --show; /usr/sbin/zramctl; cat /proc/pressure/memory
 ```
-Four lines (the last `desktop Chrome ... closed`), then the "after". Each running display still reads rooms: new
+Five lines (the fourth `desktop Chrome ... closed`), then the "after". Each running display still reads rooms: new
 `Room N:` lines in its newest `~/MapleMarket-N/logs/crawl_*.log`. Report the before and after to the owner.

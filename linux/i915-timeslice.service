@@ -1,0 +1,12 @@
+[Unit]
+Description=i915 render engine without the 1 ms switching between programs (MapleMarket Minis: Xwayland GPU hangs)
+
+[Service]
+Type=oneshot
+# (the graphics driver can come up after this: waits up to 60 s; red in systemctl if it couldn't be set)
+ExecStart=/bin/sh -c 'for i in $(seq 60); do set -- /sys/class/drm/card*/engine/rcs0/timeslice_duration_ms; [ -w "$1" ] && break; sleep 1; done; for f; do echo 0 > "$f" || exit 1; done'
+ExecStop=/bin/sh -c 'for f in /sys/class/drm/card*/engine/rcs0/timeslice_duration_ms; do echo 1 > "$f"; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
