@@ -108,8 +108,8 @@ const PAY_TILE = `<div id="paytile"><b>We'd pay now</b><span class="muted">loadi
 const PAY_LINE = ` <span id="paytile" data-line="1" class="muted">· we'd pay now: loading…</span>`;   // (an embed's one line)
 // A sale of our own stores (its flag "o", or the Variants tab's kind), and what the legends call ours
 const oursSold = p => (p[6] || "").includes("o") || p[4] === "ours";
-const OURS_FILL = "var(--fill, #9085e9)";
-const OURS_LEGEND = `<span><svg viewBox="0 0 22 12"><path d="M11 0.5 L16.5 6 L11 11.5 L5.5 6 Z" fill="${OURS_FILL}"/></svg>our sale</span>`;
+const OURS_FILL = "#c01717";   // (a darker red than our buys': owner, 2026-12-28, "just do darker red full circles. don't give me weird colors")
+const OURS_LEGEND = `<span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="${OURS_FILL}"/></svg>our sale</span>`;
 const PAY_LEGEND = `<span><svg viewBox="0 0 22 12"><line x1="1" y1="6" x2="21" y2="6" stroke="var(--buy)" stroke-width="2"/></svg>the most we'd pay (no line: no buy)</span>`;
 const askPay = key => {
   const had = PAYS[key];
@@ -283,14 +283,13 @@ function drawChart(d) {
   svg += q.map(p => { const v = av(p[1], p.cf), x = X(p[0]), y = Y(v);
     marks.push({x, y, r: 2, html: `<span class="h">Quote: ${each(p[1])} × ${fmt(p[2])}, seen ${when(p[0])}</span>`});
     return side(v) ? pin(x, v, "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.4" fill="var(--quote)" opacity=".7"/>`; }).join("");
-  // sales: filled = seen happening (sold, partial), hollow = sold on first sight; our own stores' a diamond, and with our
-  // buys over the lines (owner, 2026-12-28: "I'm not seeing our sales": hollow dots like anyone's, one under the fair line)
+  // sales: filled = seen happening (sold, partial), hollow = sold on first sight; our own stores' filled in a darker red, and
+  // with our buys over the lines (owner, 2026-12-28: "I'm not seeing our sales": hollow dots like anyone's, one under the fair line)
   const sale = p => { const [t, sa, pe, n, k, fv, , mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f" || k === "pf" || S.hollow, own = oursSold(p);
-    marks.push({x, y, r: own ? 5 : 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
+    marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
       html: `<span class="h">${own ? "Our sale" : "Sale"}: ${each(pe)} × ${fmt(n)}, seen ${when(t)}</span>${edgeText(fv, pe, n, mu, mg, t >= w0)}`});
     if (side(v)) return pin(x, v, own ? OURS_FILL : "var(--sale)");
-    return (own ? `<path d="M${f1(x)} ${f1(y - 5.5)} L${f1(x + 5.5)} ${f1(y)} L${f1(x)} ${f1(y + 5.5)} L${f1(x - 5.5)} ${f1(y)} Z" fill="${OURS_FILL}" stroke="var(--panel)" stroke-width="1"/>`
-      : `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="0.9"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`)
+    return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first && !own ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="0.9"` : `fill="${own ? OURS_FILL : "var(--sale)"}" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : ""); };   // (no sale is crossed out: every one counts, owner 2026-10-17)
   svg += s.filter(p => !oursSold(p)).map(sale).join("");
   const over = s.filter(oursSold).map(sale).join("") + mine.map(([t, pe, n]) => { const x = X(t), y = Y(pe);
