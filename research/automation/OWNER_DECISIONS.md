@@ -3850,3 +3850,8 @@ this file behind the live code); each cites the commit that carries the owner's 
      and .97* fair blend is what is the bid level for all 4 held items. push and deploy and update trader with it". The ring, the
      scepter and GFA 60% from 0.95 (340, that morning) to 0.97, as the Work Gloves copy (0.97 since 298): pricing.HOLD_BID, HOLD_BIDS.
      Where and how as 323: the server at once, each display from its next start. tests/test_hold_list_buy.py, pricing self-check.
+344. **The ring and the scepter bought at the whole smoothed blend, GFA 60% at 0.95 x (2026-12-28, HOME-2-NA).** Owner, shown that the
+     cheapest ring and scepter offers of the last 6 h stood at 98.8% and 102.2% of fair: "what i want is to increase the bid to 100x fair
+     blend for those two items and decrease it to .95x for gfa" (taken as 1.00 x, 100%). The ring and the scepter from 0.97 (343) to 1.00,
+     GFA 60% from 0.97 to 0.95, the Work Gloves copy stays at 0.97: pricing.HOLD_BID, HOLD_BIDS. Where and how as 323: the server at
+     once, each display from its next start. tests/test_hold_list_buy.py, pricing self-check.

@@ -1,5 +1,6 @@
 """The owner's hold list (2026-12-16, OWNER_DECISIONS 252): its items (trade_items.HOLD_IDS, HOLD_COPIES; 4 since 2026-12-23, 316) are bought at
-a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291 on: 0.97 x for all four since OWNER_DECISIONS 343; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
+a share of the blend, the smoothed fair (since 2026-12-18, OWNER_DECISIONS 291 on: since 344 the whole blend for the ring and the scepter, 0.95 x
+for GFA 60%, 0.97 x for the Work Gloves copy; pricing.held_bid; a copy's blend equip_feed's, the refresh's smoothing in it), in place of the usual
 rule (cap, minimum profit, chance, sales count, the 12.5% buy line), by the server (_rule, _judge_order), the
 equipment rule (equip_feed.decide_key) and the buyer's own check (buyer.order_units); every other item as before.
 Offline: a temp server database, the feed and the equipment table stood in. Prints each check and ends with "FAILURES: n"."""
@@ -50,14 +51,14 @@ def rule(item, each, key=None):
                     key or str(item), each, {"30": None, "60": None}, NOW)[0]
 
 
-checks.append(("held ring: a buy at 0.97 x the blend (10.185M, under fair here), not a mesos over; another NX at it refused (the 0.80 cap)",
-               (rule(RING, 10_185_000), rule(RING, 10_185_001) is not None, rule(OTHER, 10_185_000) is not None,
+checks.append(("held ring: a buy at the blend (10.5M; OWNER_DECISIONS 344, 0.97 x from 343), not a mesos over; another NX at it refused (the 0.80 cap)",
+               (rule(RING, 10_500_000), rule(RING, 10_500_001) is not None, rule(OTHER, 10_185_000) is not None,
                 rule(OTHER, 7_000_000)), (None, True, True, None)))
-checks.append(("held scepter: a buy at 0.97 x the blend (24.25M; OWNER_DECISIONS 343, 0.95 from 340), not a mesos over",
-               (rule(SCEPTER, 24_250_000), rule(SCEPTER, 24_250_001) is not None), (None, True)))
-checks.append(("held GFA 60%: a buy at 0.97 x the blend (2.134M; OWNER_DECISIONS 343, 0.95 from 340), not a mesos over; a stack of 3 bought whole",
-               (rule(GFA, 2_134_000), rule(GFA, 2_134_001) is not None,
-                P.units(rows[GFA], 3, 2_134_000, item_id=GFA)[0]), (None, True, 3)))
+checks.append(("held scepter: a buy at the blend (25M; OWNER_DECISIONS 344, 0.97 x from 343), not a mesos over",
+               (rule(SCEPTER, 25_000_000), rule(SCEPTER, 25_000_001) is not None), (None, True)))
+checks.append(("held GFA 60%: a buy at 0.95 x the blend (2.09M; OWNER_DECISIONS 344, 0.97 from 343), not a mesos over; a stack of 3 bought whole",
+               (rule(GFA, 2_090_000), rule(GFA, 2_090_001) is not None,
+                P.units(rows[GFA], 3, 2_090_000, item_id=GFA)[0]), (None, True, 3)))
 p0 = EF.price(HELD, "Dave", None, NOW)
 ff, bl = p0["fair_formula"], p0["blend"]
 held_ok = EF.decide_key(TABLE, EQ, KEQ.split("|", 1)[1], 0.97 * bl, "Dave", None, now_ms=NOW)
@@ -90,11 +91,11 @@ buyer.know_item, buyer.is_equip, buyer.traded = lambda i: None, lambda i: i == E
 eqo = {"item_id": EQ, "price": round(0.97 * bl), "bundle_size": 1, "units": 1, "fair": ff, "low_key": KEQ}
 checks.append(("buyer.order_units: held copy at 0.97 x its blend let through; the other copy at it refused by the cap",
                (buyer.order_units(eqo)[0], buyer.order_units(dict(eqo, low_key=KOTHER))[0]), (None, 0)))
-checks.append(("... the held ring at 0.97 x the blend a buy here too, the scepter at 0.97 x; another NX at it not",
-               (buyer.order_units({"item_id": RING, "price": 10_185_000, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": RING, "price": 10_185_001, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": SCEPTER, "price": 24_250_000, "bundle_size": 1, "units": 1})[0],
-                buyer.order_units({"item_id": SCEPTER, "price": 24_250_001, "bundle_size": 1, "units": 1})[0],
+checks.append(("... the held ring at the blend a buy here too, the scepter too; another NX at it not",
+               (buyer.order_units({"item_id": RING, "price": 10_500_000, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": RING, "price": 10_500_001, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": SCEPTER, "price": 25_000_000, "bundle_size": 1, "units": 1})[0],
+                buyer.order_units({"item_id": SCEPTER, "price": 25_000_001, "bundle_size": 1, "units": 1})[0],
                 buyer.order_units({"item_id": OTHER, "price": 10_185_000, "bundle_size": 1, "units": 1})[0]), (1, 0, 1, 0, 0)))
 checks.append(("hold list: the 2 NX, GFA 60% and the Work Gloves WATK 10 / WDEF 6 / CR 2 / 0 slots copy, nothing else",
                (sorted(trade_items.HOLD_IDS), sorted(trade_items.HOLD_COPIES[1082000]), sorted(cs.HOLD_IDS)),
@@ -111,11 +112,11 @@ checks.append(("the bid line: the ring, the scepter and the held copy by the for
                ([lv[i]["why"] == "held" for i in (RING, SCEPTER)], [(round(lv[i]["pay"]), lv[i]["why"]) for i in (RING, SCEPTER)],
                 cv["why"] == "held"),
                ([False, False], [(round(plain[i]["pay"]), plain[i]["why"]) for i in (RING, SCEPTER)], False)))
-checks.append(("...what we really pay beside it: 0.97 x the blend (the ring, the scepter), the held copy 0.97 x its own; none for another item or copy",
+checks.append(("...what we really pay beside it: the blend (the ring, the scepter), the held copy 0.97 x its own; none for another item or copy",
                (cs.held_now(RING), cs.held_now(SCEPTER), cs.held_now(EQ, KEQ.split("|", 1)[1])[0] == round(0.97 * bl),
                 cs.held_now(OTHER), cs.held_now(EQ, KOTHER.split("|", 1)[1])),
-               ([round(0.97 * P.row_blend(rows[RING])), round(P.row_blend(rows[RING]))],
-                [round(0.97 * P.row_blend(rows[SCEPTER])), round(P.row_blend(rows[SCEPTER]))], True, None, None)))
+               ([round(P.row_blend(rows[RING])), round(P.row_blend(rows[RING]))],
+                [round(P.row_blend(rows[SCEPTER])), round(P.row_blend(rows[SCEPTER]))], True, None, None)))
 
 bad = 0
 for name, got, want in checks:
