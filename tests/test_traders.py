@@ -734,9 +734,9 @@ checks.append(("mini-1.1, mini-1.2, mini-2.5, mini-2.6, mini-5.6, mini-3.3, mini
                "no Mini slot; mini-1-8 and mini-1-7 retired before them",
                ([m in cs.PCS_RETIRED for m in GONE], [m in cs.PC_NAMES for m in GONE], [cs.mini_slot(m) for m in GONE[2:]],
                 "mini-1-8" in cs.PCS_RETIRED, "mini-1-7" in cs.PCS_RETIRED), ([True] * 8, [False] * 8, [None] * 6, True, True)))
-checks.append(("work-1.2 back the same day on a new account (owner, 2026-12-22: \"add it to PC tab\"): named, not retired, work-1's slot 2",
-               (cs.PC_NAMES.get("richard-linux-7"), "richard-linux-7" in cs.PCS_RETIRED, cs.mini_slot("richard-linux-7")),
-               ("work-1.2", False, 2)))
+checks.append(("work-1.2 is WORK's :8, built from nothing 2026-12-27 for a new account: named, not retired, work-1's slot 2; :7 deleted, retired",
+               [(cs.PC_NAMES.get(m), m in cs.PCS_RETIRED, cs.mini_slot(m)) for m in ("richard-linux-8", "richard-linux-7")],
+               [("work-1.2", False, 2), (None, True, None)]))
 checks.append(("mini-2's new displays :19 and :16 (2026-12-25): mini-2.8 in slot 1 (4 AM to 8 PM), mini-2.9 in slot 2 (noon to 4 AM); mini-2.7 retired",
                ([(cs.PC_NAMES.get(m), m in cs.PCS_RETIRED, cs.mini_slot(m)) for m in ("mini-2-19", "mini-2-20", "mini-2-17")], cs.mini_of("mini-2.8")),
                ([("mini-2.8", False, 1), ("mini-2.9", False, 2), (None, True, None)], "mini-2")))
