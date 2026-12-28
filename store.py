@@ -196,8 +196,7 @@ TOP_MAX_NOTCHES = 80   # past every row of a 300-slot tab (Counterfeits' Deco ta
 def wheel_to_top(hwnd, anchor, rows=None):
     """The shown tab back to its first rows, fast but as a person does it (owner, 2026-12-12): flicks of the wheel on its
     scrollbar, the first by the rows it was left down (rows, TAB_ROWS; None: not known), a glance (tab_at_top) after each.
-    A flick is one burst, the next waits out game_io's WHEEL_MIN_GAP_S (a notch sooner was lost under Wine). Off Wine no
-    glance: the rows known and a few more, or TOP_MAX_NOTCHES. Not looked at, a Deco tab of 150+ NX stayed 8 rows down
+    A flick is one burst, the next waits out game_io's WHEEL_MIN_GAP_S (a notch sooner was lost under Wine). Not looked at, a Deco tab of 150+ NX stayed 8 rows down
     while TAB_ROW said 0, and every NX pick missed (Counterfeits, 2026-12-12)."""
     left, top, _, _ = sr.client_rect(hwnd)
     sr.move_mouse(left + anchor[0] + BAR_POINT[0] + random.randint(-2, 2),
@@ -209,15 +208,11 @@ def wheel_to_top(hwnd, anchor, rows=None):
         n = min(n, TOP_MAX_NOTCHES - done)
         sr.gio.wheel_up(n)
         done, flicks = done + n, flicks + 1
-        if not sr.gio.WINE:
-            if known:
-                break
-        else:
-            time.sleep(random.uniform(0.08, 0.2))   # (the glance)
-            if tab_at_top(hwnd, anchor):
-                if flicks > 1 or not known:
-                    sr.gio.wheel_up(random.randint(*TOP_NUDGE))
-                break
+        time.sleep(random.uniform(0.08, 0.2))   # (the glance)
+        if tab_at_top(hwnd, anchor):
+            if flicks > 1 or not known:
+                sr.gio.wheel_up(random.randint(*TOP_NUDGE))
+            break
         n = random.randint(*TOP_FLICK)
     TAB_ROW[0] = 0
     time.sleep(random.uniform(0.15, 0.3))
@@ -228,7 +223,7 @@ def tab_to_top(hwnd, anchor):
     if TAB_ROW[0]:   # (scrolled down here: that far back up)
         wheel_to_top(hwnd, anchor, TAB_ROW[0])
         return
-    if sr.gio.WINE and tab_at_top(hwnd, anchor):
+    if tab_at_top(hwnd, anchor):
         return   # (at its top already: no useless move of the mouse, no wheel; owner, 2026-11-27)
     wheel_to_top(hwnd, anchor)
 
@@ -1265,7 +1260,6 @@ DIALOG_OK_JITTER = (9, 3)     # a game box's OK pressed once lit (click_lit): it
                               # the point, so the point stays 20 px or more inside the button's left edge
 TO_SELL_FIELD = (112, 26, 108, 15)                       # the count field's box from the title (x, y, w, h); price +20
 CANT_OPEN_OK = (180, 52)
-NAME_FIELD = (114, 31)
 CONFIRM_OK = (162, 69)   # (OK x 132..174, y 62..75 from the text's top-left, :8 2026-11-28; DIALOG_OK_JITTER)
 OPEN_STORE_BTN = (41, 38)                                # from the store window's anchor (shop_reader.find_anchor)
 STORE_LIST_POINT = (-64, 224)                            # the store's item list (x -138..+65, y 92..332 from the
@@ -1932,8 +1926,8 @@ def permit(hwnd):
 def reopen_here(hwnd, log=print):
     """Close our store and open it again at once on the same spot, before another takes it (owner, 2026-10-12). True with
     the (empty) store window up and named. The permit is readied while the store stands only if the inventory is open
-    already (with a store window up no I is pressed: it goes into the title field); else right after the close. The Mac:
-    the permit may open the store window at once (its name typed in it) instead of the name box."""
+    already (with a store window up no I is pressed: it goes into the title field); else right after the close. The
+    permit may open the store window at once (its name typed in it) instead of the name box."""
     ready = None
     if find_inventory(sr.grab(hwnd)) is not None:
         ready = ready_permit(hwnd)
@@ -1949,7 +1943,7 @@ def reopen_here(hwnd, log=print):
         return True
     if got != "named":
         return False
-    got = name_store(hwnd, box, log)
+    got = name_store(hwnd, log)
     log(f"  named: {got}")
     return got == "open"
 
@@ -1988,7 +1982,7 @@ def _still_ready(hwnd, ready):
 
 
 def _box_by_text(hwnd, wait_s=2.0):
-    """After the permit, when no known picture showed (the Mac: its boxes are drawn a little differently): our store
+    """After the permit, when no known picture showed (Wine draws the boxes a little differently): our store
     window ("window", anchor); a message box read by OCR: the name box ("named", None: the name is typed with no click,
     the field has the keys) or the refusal ("refused", its OK pressed); None (neither within wait_s, or another box)."""
     import room_crawler
@@ -2057,8 +2051,8 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
             click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=8, jitter_y=8)
-    k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0 if sr.gio.WINE else BOX_WAIT_S)
-    if k is None:   # (the Mac, Linux: the store window at once, or a box its pictures don't know: read by its text)
+    k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0)
+    if k is None:   # (the store window at once, or a box its pictures don't know: read by its text)
         got = _box_by_text(hwnd)
         if got is not None:
             if got[0] == "refused" and not keep_inventory:
@@ -2067,10 +2061,7 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
     if k == 0:
         return "named", at
     if k == 1:
-        if sr.gio.WINE:   # (the Mac, and Linux: OK hovered until lit, then pressed)
-            click_lit(hwnd, at, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
-        else:
-            sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
+        click_lit(hwnd, at, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
         time.sleep(0.3)
         if not keep_inventory:
             close_inventory(hwnd)
@@ -2125,11 +2116,11 @@ CLOSE_TIMES = []         # the last close's steps: [(what, seconds from its star
 
 def _press_close_ok(hwnd, at, enter=False):
     """The close box's OK. enter: Enter instead, close_store's first answer on a buy trip (owner, 2026-12-04); only with
-    the box seen up (with none, an Enter opens the chat). Else, on the Mac and Linux, hovered until lit, then pressed,
-    as the open box's; on a buy trip (sr.rush()) and on Windows a plain click (the wait until lit takes up to 1 s)."""
+    the box seen up (with none, an Enter opens the chat). Else hovered until lit, then pressed, as the open box's; on a
+    buy trip (sr.rush()) a plain click (the wait until lit takes up to 1 s)."""
     if enter:
         sr.press_key("enter")
-    elif sr.gio.WINE and not sr.rush():
+    elif not sr.rush():
         click_lit(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
     else:
         sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
@@ -2238,17 +2229,15 @@ def _write_closed_shot(frame, stamp, what, record, closed_at):
         pass
 
 
-def named_store(hwnd, at, log):
+def named_store(hwnd, log):
     """name_store's outcome as a try's: "taken", "refused after naming" or "error"."""
-    return {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+    return {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, log), "error")
 
 
-def name_store(hwnd, at, log=print):
-    """The name box is up (at: its prompt): type store_name(), Enter. "open" once the store window shows; "refused" when
+def name_store(hwnd, log=print):
+    """The name box is up, its field has the keys: type store_name(), Enter. "open" once the store window shows; "refused" when
     the game says "You can't open a store here" only now (its OK clicked: the name box comes for a spot it then
     refuses, 2026-10-12 00:55, booths 167 and 171 px either side); "error" when neither shows."""
-    if at is not None and not sr.gio.WINE:   # (the Mac, Linux, or found by its text: no click, the field has the
-        sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)   # keys already)
     name = store_name()
     log(f"  the store's name: {name}")
     type_text(name, NAME_PACE)
@@ -2263,10 +2252,7 @@ def name_store(hwnd, at, log=print):
             return "open"
         box = find(f, CANT_OPEN)
         if box is not None:
-            if sr.gio.WINE:
-                click_lit(hwnd, box, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
-            else:
-                sr.click(hwnd, box[0] + CANT_OPEN_OK[0], box[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
+            click_lit(hwnd, box, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
             time.sleep(0.3)
             close_inventory(hwnd)
             return "refused"
@@ -2275,7 +2261,7 @@ def name_store(hwnd, at, log=print):
 
 
 def set_title(hwnd, anchor, log=print):
-    """The Mac: the permit opens the store window straight away (no name box) with the keys in its title field: the
+    """The permit opened the store window straight away (no name box) with the keys in its title field: the
     name typed at once, nothing clicked first (the title is set when the store is made: a click on the field and typing
     later changed nothing, 2026-10-16)."""
     name = store_name()
@@ -2298,11 +2284,8 @@ def open_store(hwnd):
     if at is None:
         return False
     for _ in range(3):
-        if sr.gio.WINE:   # (the Mac, Linux: a plain click on the box's OK didn't take, Brahma 2026-10-16: hovered
-            #  until lit, then pressed and held: click_lit)
-            click_lit(hwnd, at, CONFIRM_OK, *DIALOG_OK_JITTER)
-        else:
-            sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
+        # (a plain click on the box's OK didn't take, Brahma 2026-10-16: hovered until lit, then pressed and held)
+        click_lit(hwnd, at, CONFIRM_OK, *DIALOG_OK_JITTER)
         end = time.time() + 0.6   # (our store's sign opened, by the game server's own message: done; else the box
         while time.time() < end:  #  gone from the screen; owner, 2026-11-29: packets first)
             if packet_shop.own_store_sign() == "opened":
@@ -2322,7 +2305,7 @@ def open_store(hwnd):
 # Only the permit tells for sure: every try is saved (SPOT_LOG, with the stores around it), and a place the game refused
 # for no reason we saw, and never took, is skipped after (bad_places).
 def _tag_picture(n):
-    """n's name-tag picture: on the Mac (and Linux, game_io.LOOK) its own first (name_tag_<n>_mac.png), else the shared
+    """n's name-tag picture: with the "mac" look (game_io.LOOK) its own first (name_tag_<n>_mac.png), else the shared
     one (MM_PICTURES=windows: the Windows ones)."""
     mac = sr.gio.LOOK == "mac" and os.environ.get("MM_PICTURES") != "windows"
     for fname in ([f"name_tag_{n}_mac.png"] if mac else []) + [f"name_tag_{n}.png"]:
@@ -2930,8 +2913,8 @@ def open_at_free_spot(hwnd, room, log=print, door_only=False):
                 ready = ready_permit(hwnd)
             got, at = try_open_here(hwnd, ready=ready, keep_inventory=True)
             if got == "named":
-                got = named_store(hwnd, at, log)
-            elif got == "window":   # (the Mac: the permit opens the store window at once: its name typed now)
+                got = named_store(hwnd, log)
+            elif got == "window":   # (the permit opened the store window at once: its name typed now)
                 set_title(hwnd, at, log)
                 got = "taken"
             if got not in ("refused", "nothing"):
@@ -2987,7 +2970,7 @@ def open_at_free_spot(hwnd, room, log=print, door_only=False):
         if got == "named" and SPACE_ONLY:
             # (only the name and Enter confirm a spot (owner, 2026-10-13); the set-up store window is then closed at once:
             # nothing listed, nothing for sale)
-            got = named_store(hwnd, at, log)
+            got = named_store(hwnd, log)
             save_try(room, stood, fy, signs, got, here, frame, log)
             if got == "taken":
                 closed = close_store(hwnd)
@@ -3000,8 +2983,8 @@ def open_at_free_spot(hwnd, room, log=print, door_only=False):
                 return "error"
             continue
         if got == "named":
-            got = named_store(hwnd, at, log)
-        elif got == "window":   # (the Mac: the store window at once, its name typed now)
+            got = named_store(hwnd, log)
+        elif got == "window":   # (the store window at once, its name typed now)
             set_title(hwnd, at, log)
             got = "taken"
         log(f"  {where}: {got}; around us: shops (dx, dy) {(here or {}).get('stores_near_dx_dy', [])[:4]}, "
@@ -3432,7 +3415,7 @@ def try_here(hwnd, ch, log=print):
         return "skip", room
     got, at = try_open_here(hwnd, slot)
     if got == "named":
-        got = named_store(hwnd, at, log)
+        got = named_store(hwnd, log)
     fy = me[1] + SIGN_FROM_TAG[1]   # (our sign's height on screen, from here: not an entrance-view place)
     save_try(room, None, fy, [], got, m, frame, log)
     log(f"  here: {got}")
@@ -3456,7 +3439,7 @@ def open_right_here(hwnd, log=print):
     if got == "nothing":
         log("  no store permit found on the Cash tab")
     if got == "named":
-        got = named_store(hwnd, at, log)
+        got = named_store(hwnd, log)
     near = (m or {}).get("stores_near_dx_dy", [])[:4]
     log(f"  room {here}, where we stand: {got}; around us: shops (dx, dy) {near}, players {(m or {}).get('players_near', [])[:4]}")
     save_try(here, None, (me[1] + SIGN_FROM_TAG[1]) if me else None, [], got, m, frame, log)

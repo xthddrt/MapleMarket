@@ -329,7 +329,7 @@ store.type_text = lambda name, pace: _typed.append(name)
 store.sr.press_key = store.sr.click = lambda *a, **k: None
 store.sr.grab, store.sr.find_anchor, store.time.sleep = (lambda h: "frame"), (lambda f: (0, 0)), (lambda s: None)
 store.note_plan([_L("equip", 1060063), _L("equip", 1040067)])
-_got = [store.name_store(1, (0, 0), log=lambda s: None), store.name_store(1, (0, 0), log=lambda s: None)]
+_got = [store.name_store(1, log=lambda s: None), store.name_store(1, log=lambda s: None)]
 (store.type_text, store.sr.press_key, store.sr.grab, store.sr.find_anchor, store.sr.click, store.time.sleep) = _saved
 checks.append(("... the plan names one store: a reopen with no new plan (a relist) is Items", (_got, _typed),
                (["open", "open"], ["Equips", "Items"])))

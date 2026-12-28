@@ -106,7 +106,7 @@ try:
     saved_list = ar.gio.list_windows
     owner = ar.LAUNCHER_PROCESSES[0]
     ar.gio.list_windows = lambda *a: [{"title": "Error 404", "owner": owner}, {"title": "x", "owner": "chrome"}]
-    checks.append(("the launcher's error window found", ar._launcher_error_window() if ar.LINUX else "Error 404", "Error 404"))
+    checks.append(("the launcher's error window found", ar._launcher_error_window(), "Error 404"))
     ar.gio.list_windows = lambda *a: [{"title": "Error 404", "owner": "chrome"}]
     checks.append(("... only the launcher's own", ar._launcher_error_window(), None))
     ar.gio.list_windows = saved_list

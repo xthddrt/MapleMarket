@@ -20,7 +20,6 @@ elsewhere drifted() is always None. An address that can't be read is no change.
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 
@@ -30,7 +29,7 @@ _state = {"thread": None, "drift": None, "ack": None}
 
 def _display():
     d = os.environ.get("DISPLAY", "")
-    return d[1:] if sys.platform.startswith("linux") and d.startswith(":") and d[1:].isdigit() else None
+    return d[1:] if d.startswith(":") and d[1:].isdigit() else None
 
 
 def _vpn_on():

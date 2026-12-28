@@ -27,7 +27,7 @@ cx, cy = store.CLOSE_STORE_BTN
 # seen at (400, 150); dragged to (300, 100) before the click: no box; found there, clicked, box, OK, gone
 anchors[:] = [(400, 150), (300, 100), None]
 boxes[:] = [(None, None), (0, (500, 300))]
-sr.gio.WINE = False   # (OK clicked plainly)
+store.click_lit = lambda hwnd, at, ok, *j: clicks.append((at[0] + ok[0], at[1] + ok[1]))
 got = store.close_store(0)
 checks.append(("moved: CLOSE STORE clicked again where the window is now, then OK; closed",
                (got, clicks[:2]), (True, [(400 + cx, 150 + cy), (300 + cx, 100 + cy)])))
@@ -48,7 +48,7 @@ store.click_lit = lambda *a, **k: order.append("lit OK")
 store_policy.record_packet_sales = lambda log: order.append("sales")
 sr.click = lambda hwnd, x, y, **k: (clicks.append((x, y)), order.append("click"))
 sr.press_key = lambda key: order.append(key)
-sr.gio.WINE, sr.RUSH = True, True
+sr.RUSH = True
 store.CLOSE_OK_AGAIN_S = 0.0
 store.find = lambda f, tpl: (1, 1)   # (the box still up after the first OK)
 clicks.clear()

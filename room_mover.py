@@ -4,7 +4,7 @@ The Free Market Entrance (map 080002000) has a portal to each of the 20 rooms, o
 floor, 7-12 on the 1st, 13-16 on the 2nd, 17-20 on the 3rd; each floor's up portal at its left end, its down portal at
 its right end. Portal positions come from the game's own map data. The character's position is read from the minimap
 (toggled with M; PINNED: always open): the "MINI MAP" panel draws the map at 1/16 scale with our character as the
-yellow dot. Each portal is entered from the dot position where it has worked best (templates/portal_dots*.json; the
+yellow dot. Each portal is entered from the dot position where it has worked best (templates/portal_dots_linux.json; the
 learning is paused: LEARN_PORTALS). Walking is holding Left/Right; Up at a portal goes through it.
 Entering a room puts the character on that room's exit portal, and crawling doesn't move it, so
 Up again leads back to the Entrance.
@@ -17,7 +17,6 @@ import os
 import random
 import re
 import sqlite3
-import sys
 import time
 
 import cv2
@@ -101,9 +100,8 @@ COLLAPSED_BUTTONS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_colla
 COLLAPSED_BUTTONS_MIN_X = 150   # after a map's name ("Hidden Street : Free Market <1>" is ~200 px)
 MINIMAP_TITLEBAR = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_titlebar.png"), cv2.IMREAD_GRAYSCALE)
 # The title bar's left part too, before the panel's -/+ buttons: on a room with a narrow minimap (FM4, FM1) the buttons sit
-# inside the whole template's width and it scored 0.64-0.66; this part 0.999. macOS and Linux only (not checked on Windows,
-# which may need it too).
-MINIMAP_TITLEBARS = [MINIMAP_TITLEBAR] + ([np.ascontiguousarray(MINIMAP_TITLEBAR[:, :70])] if sr.gio.WINE else [])
+# inside the whole template's width and it scored 0.64-0.66; this part 0.999.
+MINIMAP_TITLEBARS = [MINIMAP_TITLEBAR, np.ascontiguousarray(MINIMAP_TITLEBAR[:, :70])]
 MINIMAP_HEADER_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_header_icon.png"), cv2.IMREAD_GRAYSCALE)
 # The second one: the brown rock rooms' emblem (a sun: rooms 7-12 and 17-20). Without it their full state was told by the
 # header's band only (_has_header), which the rocks behind the see-through header leave at a spread of 37-43 (limit 45) and
@@ -122,10 +120,7 @@ WALK_SPEED = 160     # map pixels per second while an arrow key is held (measure
 TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pixels) left to go
 TAP_MAX_S = 0.4      # a tap grows (1.4x each time the dot didn't move) to this at most: unbounded, 30 taps that never moved
                      # reached hours (2026-11-19: a message box held the keys)
-PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot positions where each portal let us in
-if sr.gio.WINE:   # each platform its own file (_mac, _linux), with its PCs' counts merged
-    PORTAL_DOTS = os.path.join(sr.ROOT, "templates", f"portal_dots_{sr.gio.PLATFORM}.json")   # (started as a copy of
-                                                                                             #  the shared one)
+PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots_linux.json")   # dot positions where each portal let us in
 # Learning which spot lets us in, paused (owner, 2026-11-30): the best spots had settled, and a miss can't tell a bad spot
 # from a lagging or cut connection, so more counts would more likely move a good spot than improve it. The spots are still
 # read (portal_dots); nothing is written. MM_LEARN_PORTALS=1 turns it back on, e.g. after a game update moves the portals.
@@ -442,8 +437,7 @@ def _portal_data():
 
 
 def _write_json(path, data):
-    """data to path whole (a temp file, then replaced); the old way if the replace isn't allowed (Windows: the file
-    open elsewhere)."""
+    """data to path whole (a temp file, then replaced); written in place if the replace fails."""
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -1488,11 +1482,7 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None, room=None):
 #   the entrance on top of the rock.
 # Positions are the character's dot on the room's minimap (minimap pixels): the entrance is recorded as we arrive in a
 # room (record_entrance); JUMP_ROOMS share one layout, ladder included.
-ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots.json")
-if sr.gio.WINE:
-    # Each platform its own file: the Mac saw rooms' entrances elsewhere on the minimap (room 1 at 111.5, not 102.5,
-    # 2026-10-11), and one shared file would flip between the PCs.
-    ROOM_DOTS = os.path.join(sr.ROOT, "templates", f"room_dots_{sr.gio.PLATFORM}.json")
+ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots_linux.json")
 LAYOUT_ENTRANCE = {"downstairs": (102.5, 74.5), "upstairs": (70.5, 72.5)}   # until one is recorded: rooms 1-6, 13-16 /
                                                                            # JUMP_ROOMS
 UPSTAIRS_LADDER = (64.5, 78.5)   # the ladder's foot on JUMP_ROOMS' minimap (shown by the owner, 2026-10-09)
@@ -2204,7 +2194,7 @@ def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
 
 
 MINIMAP_MINUS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_minus_button.png"))   # the minimap's own -
-MINIMAP_PLUS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_plus_button.png"))     # ... and + (Windows)
+MINIMAP_PLUS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_plus_button.png"))     # ... and +
 
 
 def _click_minimap_button(hwnd, template):
@@ -2822,7 +2812,6 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     entry_failures = 0
     back_in = {}   # room -> times gone back in for shops listed as we left (shops_left_behind)
     queue = list(rooms)
-    import buyer
     while queue:
         orders.report_closes(log)   # (the room before is behind us: its orders' shops that closed while we were in it)
         room = queue.pop(0)
@@ -3190,10 +3179,9 @@ def claim_channel(order, wait=None, tries=2, scraped=None, keep_line=True):
                 # (the setup patrol's scraper: only a PC told to, config.local.json "setup_patrol": true, read at
                 #  every claim: on and off without a restart; OWNER_DECISIONS 96)
                 "patrol": keep_line and bool(cfg.get("setup_patrol")),
-                # (the skip rule: every Wayland scraper (on Linux the runner runs only on the sandbox Wayland:
-                #  task_runner) unless its config.local.json says "skip_rooms": false; elsewhere only with "skip_rooms":
-                #  true; read at every claim; OWNER_DECISIONS 98)
-                "skip": keep_line and bool(cfg.get("skip_rooms", sys.platform.startswith("linux")))}
+                # (the skip rule: every scraper unless its config.local.json says "skip_rooms": false, read at every claim;
+                #  OWNER_DECISIONS 98)
+                "skip": keep_line and bool(cfg.get("skip_rooms", True))}
         if keep_line:
             PATROL[0] = SKIP[0] = None
         try:

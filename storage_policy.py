@@ -15,7 +15,6 @@ Items the game won't store (storage.refused) are skipped; a stackable with no kn
 Every step can be cut short by a buy order (stop()), the window closed first; the plan is made again from the game
 server's data after each step.
 """
-import os
 import time
 from collections import Counter
 

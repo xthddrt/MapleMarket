@@ -7,7 +7,6 @@ held ones stay down. Dry runs with made-up shifts: nothing starts.
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -21,9 +20,6 @@ def check(what, ok, more=""):
     print("ok  " if ok else "FAIL", what, "" if ok else more)
 
 
-if not sys.platform.startswith("linux"):
-    print("linux only\nFAILURES: 0")
-    raise SystemExit
 tmp = tempfile.mkdtemp()
 try:
     here, main, binn = (os.path.join(tmp, d) for d in ("linux", "main", "bin"))

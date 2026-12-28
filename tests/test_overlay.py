@@ -24,7 +24,7 @@ ps = ("101 C:\\Nexon\\Library\\maplestorycw\\appdata\\MapleStory.exe -nxl x\n"
       "105 C:\\Nexon\\Library\\maplestorycw\\appdata\\NxOverlay\\DwarfAxe.exe (another display's prefix)\n"
       "106 grep DwarfAxe.exe\n")
 ps_runs = lambda cmd, **kw: types.SimpleNamespace(stdout=ps, returncode=0)  # noqa: E731
-saved = (subprocess.run, os.kill, arm.LINUX, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S)
+saved = (subprocess.run, os.kill, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S)
 sent, logs, alive = [], [], set()
 saved_md = os.environ.get("MM_DISPLAY")
 try:
@@ -43,7 +43,6 @@ try:
             alive.discard(pid)
     os.kill = kill
 
-    arm.LINUX = True
     alive.update({103, 104})
     overlay._LAST[0] = 0.0
     n = overlay.close(logs.append)
@@ -66,12 +65,6 @@ try:
     checks.append(("off (CLOSE False): nothing", overlay.close(logs.append), 0))
     overlay.CLOSE = True
 
-    arm.LINUX = False
-    subprocess.run = ps_runs
-    overlay._LAST[0] = 0.0
-    checks.append(("the Mac: nothing", (overlay.close(logs.append), list(sent)), (0, [])))
-
-    arm.LINUX = True
     subprocess.run = lambda cmd, **kw: (_ for _ in ()).throw(OSError("ps gone"))
     overlay._LAST[0] = 0.0
     checks.append(("an error: logged, not raised", (overlay.close(logs.append), "couldn't close it" in logs[-1]),
@@ -103,6 +96,6 @@ finally:
     os.environ.pop("MM_DISPLAY", None)
     if saved_md is not None:
         os.environ["MM_DISPLAY"] = saved_md
-    subprocess.run, os.kill, arm.LINUX, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S = saved
+    subprocess.run, os.kill, arm._own_prefix, overlay._mb, overlay._alive, overlay.WAIT_S = saved
 
 conclude(checks)

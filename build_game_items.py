@@ -7,8 +7,7 @@ table hasn't (owner, 2026-11-18).
     python build_game_items.py                      # into market.db
     python build_game_items.py --db other.db        # (e.g. to compare first)
 
-The data files: the game's Data folder (Windows: C:\\Nexon\\...; the Mac client keeps them in its Wine bottle), or
-MM_GAME_DATA=<folder>.
+The data files: the game's Data folder in the Wine prefix, or MM_GAME_DATA=<folder>.
 """
 import glob
 import json
@@ -32,11 +31,7 @@ def _linux_data():
     return os.path.join(prefix, "drive_c", "Nexon", "Library", "maplestorycw", "appdata", "Data")
 
 
-DATA = os.environ.get("MM_GAME_DATA") or (
-    os.path.expanduser("~/Library/Application Support/MapleStoryNA/Bottles/maplestory/drive_c/Nexon/Library/"
-                       "maplestorycw/appdata/Data") if sys.platform == "darwin"
-    else _linux_data() if sys.platform.startswith("linux")
-    else r"C:\Nexon\Library\maplestorycw\appdata\Data")
+DATA = os.environ.get("MM_GAME_DATA") or _linux_data()
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # Equipment id ranges (id // 10000) -> what the tooltip calls the item type.

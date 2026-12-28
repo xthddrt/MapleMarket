@@ -78,17 +78,6 @@ def channel_lit(frame, x, y):
     return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
 
 
-def recover_module():
-    """account_recover (Windows) or account_recover_mac (the Mac, and Linux: the same launcher under Wine): the same
-    run(log, why)."""
-    import sys
-    if sys.platform != "win32":
-        import account_recover_mac
-        return account_recover_mac
-    import account_recover
-    return account_recover
-
-
 def _forget_place():
     """The channel and place known before a login are gone (the login puts us on LOGIN_CHANNEL or the first one lit, on
     another map): forgotten, so the next channel read is a fresh read, not a "mismatch" that stops the pass.
@@ -119,36 +108,27 @@ def drop_in_a_row(now=None):
 
 
 def restart_client(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
-    """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
-    new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac. pause_s: a wait between
-    closing and starting again (client_refresh's restart: 2 minutes). fresh: everything restarted before PLAY
-    (Linux, the game's own display: the sandbox and the display; account_recover_mac.restart_everything). new_exit: the
-    VPN tunnel connected again on the way (a moved exit, exit_drift). force: past the restart guard. Any restart while
-    the VPN exit has moved (a stall, a lost connection) is done as that one: on a new exit, past the guard."""
+    """The owner's client restart (account_recover_mac: close the game and the launcher, sign in with Google, PLAY): the
+    new game window, or None (it couldn't: alerted). pause_s: a wait between closing and starting again (client_refresh's
+    restart: 2 minutes). fresh: everything restarted before PLAY (the sandbox and the display; restart_everything).
+    new_exit: the VPN tunnel connected again on the way (a moved exit, exit_drift). force: past the restart guard. Any
+    restart while the VPN exit has moved (a stall, a lost connection) is done as that one: on a new exit, past the guard."""
     if not new_exit:
         d = exit_drift()
         if d:
             log(f"  {why}: {d[0]}")
             log(f"=== {d[0]}: restarting everything now, on a new VPN exit")
             why, fresh, new_exit, force = d[0], True, True, d[1]
+    import account_recover_mac
     try:
-        account_recover = recover_module()
-    except ImportError as e:
-        log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
-        return None
-    try:
-        # (fresh, new_exit and force only where run takes them: account_recover_mac; Windows' account_recover as before)
-        fresh_kw = {}
-        if getattr(account_recover, "__name__", "") == "account_recover_mac":
-            fresh_kw = {k: True for k, v in (("fresh", fresh), ("new_exit", new_exit), ("force", force)) if v}
-        hwnd = account_recover.run(log, why, pause_s=pause_s, **fresh_kw)
+        hwnd = account_recover_mac.run(log, why, pause_s=pause_s, fresh=fresh, new_exit=new_exit, force=force)
         if hwnd:
             _forget_place()   # (a new game: it may come up already in the game, its login screens never seen)
             import room_mover
             room_mover.minimap_new_game()   # (its minimap panel set up again: top left, maybe collapsed)
         return hwnd
     except Exception as e:   # noqa: BLE001  (Stuck is alerted inside run; anything else here: alerted the same way)
-        account_recover._alert(f"{why}; the restart hit an error ({type(e).__name__}: {e})", log)
+        account_recover_mac._alert(f"{why}; the restart hit an error ({type(e).__name__}: {e})", log)
         return None
 
 
@@ -206,10 +186,8 @@ _noshow_forced = []
 def noshow_restart_ok():
     """True (a restart taken) when a game that showed none of its login screens may be restarted now, past the guard:
     on a display of its own, under NOSHOW_FORCED_MAX in NOSHOW_FORCED_S."""
-    try:
-        if not recover_module()._own_display():
-            return False
-    except Exception:   # noqa: BLE001  (Windows' account_recover has none: as before)
+    import account_recover_mac
+    if not account_recover_mac._own_display():
         return False
     now = time.time()
     _noshow_forced[:] = [t for t in _noshow_forced if now - t < NOSHOW_FORCED_S]
@@ -264,7 +242,7 @@ def connection_lost(words_text):
 
 
 class GameRestarted(Exception):
-    """The game was closed and started again (account_recover) and we're back in it: its window is new, so the runner
+    """The game was closed and started again (account_recover_mac) and we're back in it: its window is new, so the runner
     starts its next turn (task_runner) instead of going on with the old window."""
 
 
@@ -319,7 +297,7 @@ def _no_vpn_since(t):
 
 def ensure_in_game(hwnd, log=print):
     """In the game, logging in if needed, and never giving up (owner, 2026-10-15): a try is _login_try (the login
-    screens for up to LOAD_TIMEOUT_S; the first try of each round may also restart the client, within account_recover's
+    screens for up to LOAD_TIMEOUT_S; the first try of each round may also restart the client, within account_recover_mac's
     restart guard); after TRIES_BEFORE_WAIT failed tries in a row, alerted, a wait (WAIT_NO_MAINTENANCE_S or
     WAIT_NO_VPN_S; to :10 or :40 in a maintenance), then the next round. Maintenance seen and no game window left: no
     more tries in that round (only its first one starts the client). True once in the game (GameRestarted when the
@@ -478,8 +456,7 @@ def _close_launcher(log):
     in a map, which runs without it (owner, 2026-11-22). Only this game's (its Wine prefix); a later sign-in opens it
     again (account_recover_mac)."""
     import os
-    import sys
-    if not (sys.platform.startswith("linux") and os.environ.get("MM_SANDBOX")):
+    if not os.environ.get("MM_SANDBOX"):
         return
     try:
         import account_recover_mac
@@ -490,7 +467,7 @@ def _close_launcher(log):
 
 def _login_try(hwnd, log=print, may_restart=True, stop_at=None):
     """One try: if the game is on its login screens, go through them into the game. True when in the game. The game's
-    "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
+    "This account has not been verified" box: the owner's fix (account_recover_mac; owner, 2026-10-14), then the login
     from the new game's screen, and GameRestarted once in; not fixed: False at once. may_restart: stuck at
     the login, the client restarted once (else only when no login screen showed: noshow_restart_ok).
     stop_at="character": True on reaching character select, nothing picked there (a new account has no character yet:

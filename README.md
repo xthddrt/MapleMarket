@@ -14,8 +14,7 @@ You were probably given only this repository's link. Do this, in order:
 
    | Job | Guide |
    |---|---|
-   | A game PC (scrapers, buyer/sellers): Linux, as all of them are now | [linux/NEW_PC_SETUP.md](linux/NEW_PC_SETUP.md): from nothing to running displays, a new or deleted display, troubleshooting |
-   | A scraping PC on Windows or a Mac | [Scraping PC](#scraping-pc) |
+   | A game PC (scrapers, buyer/sellers), always Linux | [linux/NEW_PC_SETUP.md](linux/NEW_PC_SETUP.md): from nothing to running displays, a new or deleted display, troubleshooting |
    | The website, the central server, research | [Website PC](#website-pc) |
 
 2. Read [CLAUDE.md](CLAUDE.md) (the rules every session follows) and [Working rules](#working-rules) before changing anything.
@@ -50,7 +49,7 @@ website PC:     builds the website and the server code; deploys with deploy/push
 | `room_crawler.py` | Finds the shops in a Free Market room and opens those not read in the last 24 h |
 | `room_mover.py`, `channel.py` | Walks between the Entrance and the 20 rooms; changes channel (40; only in the Entrance) and confirms it |
 | `login.py` | Back into the game after a disconnect: Login with the game's saved ID, world Windia, CH.18 or another lit channel, Select a character |
-| `game_io/` | The game's window, screenshots, mouse and keys: `win.py` (Windows), `mac.py` (macOS), `linux.py` (Linux, the game under Wine); see [MAC_PORT.md](MAC_PORT.md), [LINUX_PORT.md](LINUX_PORT.md) |
+| `game_io/` | The game's window, screenshots, mouse and keys (`linux.py`, the game under Wine): [LINUX_PORT.md](LINUX_PORT.md) |
 | `linux/` | The displays on Linux: building, sandbox, VPN, keepers, shifts ([linux/RUN_ON_OWN_DISPLAY.md](linux/RUN_ON_OWN_DISPLAY.md)) |
 | `sync_client.py` | Uploads new and changed rows to the server every minute; deletes old files here |
 | `pc_share.py` | Each PC's log and failure screenshots on the server; notes between the PCs' Claude sessions ([below](#watching-the-pcs)) |
@@ -68,103 +67,20 @@ website PC:     builds the website and the server code; deploys with deploy/push
 
 ## Scraping PC
 
-Every display runs on Linux today: [linux/NEW_PC_SETUP.md](linux/NEW_PC_SETUP.md). Below: Windows (can't get into the
-game since 2026-12-17: `packet_numbers.py` imports `fcntl`, which Windows doesn't have), then the Mac, then what is the
-same everywhere.
-
-The scraper reads the game's messages and its screen and drives its mouse and keyboard, so a Windows PC or a Mac is
-given over to the game while it runs. It pauses whenever another window is in front, and carries on 10 s after the last
-keyboard or mouse use.
-
-### 1. The game (**Owner**)
-- MapleStory installed and logged in on this PC's own character (one character can't be logged in twice) with the usual
-  key settings (M for the minimap, Shift to jump, arrow keys, Esc menu > Change Channel).
-- "Save login ID" and the saved password on: after a disconnect the runner logs back in by itself.
-- Game window **1366 x 768**, windowed, window title "MapleStory". Game windows (minimap etc.) where the game
-  puts them by default.
-
-### 2. Windows settings (**Owner**)
-- Settings > System > Power: screen and sleep **Never**; no lock screen or screensaver (a locked or switched
-  off screen reads as black). Stay logged in.
-
-### 3. Software
-```
-winget install --id Git.Git -e
-winget install --id Python.Python.3.12 -e
-winget install --id GitHub.cli -e
-gh auth login --hostname github.com --git-protocol https --web
-git clone https://github.com/xthddrt/MapleMarket.git maple-market
-cd maple-market
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-```
-
-### 4. Connect to the central server (no data files to copy)
-The central server already has all scraped data and the game's item data the scraper checks against.
-1. **Owner**: give this PC the upload token. It's in `~/.maple-market-secrets.json` (`"token"`) on the
-   website PC; copy it by USB stick or a password manager, never through git or chat.
-2. Create `config.local.json` in the `maple-market` folder (see `config.example.json`; never print or commit it):
-   ```
-   {"machine": "desk2", "server": "https://maplestory-market.com", "token": "<the token>", "interval_s": 60}
-   ```
-   `machine` must be a name **no PC has uploaded with before** (letters, digits, `-` and `_` only): each PC numbers its own
-   rows, and the server tells PCs apart by this name, so a reused name would overwrite that PC's records.
-3. Create this PC's database with the game data from the server:
-   ```
-   .venv\Scripts\python sync_client.py --bootstrap
-   ```
-   (It refuses if `market.db` already has scans or the name is taken.)
-
-The PC's clock must be right (Windows sets it automatically): the server works out sales from each shop's visits in the
-order they happened, whichever PC uploads first.
-
-### 5. Register the scraper task (once; **Owner**, PowerShell as administrator)
-The game runs as administrator, so the scraper must too:
-```
-cd <path to maple-market>
-powershell -ExecutionPolicy Bypass -File setup_admin_task.ps1
-```
-
-### 6. Run
-Pass after pass, the server handing out the channels (below); uploads every minute:
-```
-Set-Content task_args.txt "--mover --channel 1-40 --next oldest --repeat"
-schtasks /Run /TN MapleMarketCrawler
-```
-- Watch: `logs/crawler.log` (the scrape) and `logs/sync.log` (uploads).
-- Stop after the current pass: create an empty file `stop_after_pass.txt` in the folder.
-- Stop now: `schtasks /End /TN MapleMarketCrawler`, or `tools/stop_runner.py`, which also lets go of the keys held.
-- Code updates: stop, `git pull`, start again.
-- One-off runs: `task_args.txt` with e.g. `--mover --channel 6 --rooms 9-11` (rooms route default:
-  `17-20,16-13,7-12,6-1`), or `--script tests/<name>.py` for a live test script.
-- Scraper fixes are made and tested on a PC with the game. Check: `regress.py` (quick mode).
-
-### macOS (a Mac as scraping PC)
-The same scraper with the game's Mac client (CrossOver inside); everything is in [MAC_PORT.md](MAC_PORT.md). In short:
-- **Owner**: System Settings > Displays > Color profile > **sRGB IEC61966-2.1** (exact pixels, and ~5 ms less per
-  screenshot; with another profile the screenshots are converted to sRGB, within +-1).
-- `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-mac.txt` (not requirements.txt).
-- **Owner**: System Settings > Privacy & Security: **Screen Recording** and **Accessibility** (and Input Monitoring
-  for the F8/F10 hotkeys) for the app Python runs from (Terminal, or Claude), then reopen that app.
-- Check: `.venv/bin/python tools/mac_probe.py` (read-only), then `tools/mac_input_test.py --yes` (moves the mouse only).
-- Run from Terminal (no scheduled task, no admin):
-  `.venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat`; `stop_after_pass.txt` works the same.
-
-### Linux (a Linux PC as scraping PC)
-The Windows client under Wine, each game on a display of its own ("Xwayland on :N") in a sandbox, with its own account,
-checkout (`~/MapleMarket-N`) and VPN; the PC stays free. Setup: [linux/NEW_PC_SETUP.md](linux/NEW_PC_SETUP.md). How it works, the
-keepers, and watching it from away: [linux/RUN_ON_OWN_DISPLAY.md](linux/RUN_ON_OWN_DISPLAY.md). The backend and its settings:
-[LINUX_PORT.md](LINUX_PORT.md).
-- Python packages: `python3.12 -m venv .venv && .venv/bin/pip install -r requirements-linux.txt` (not requirements.txt).
+The game's Windows client under Wine, each game on a display of its own ("Xwayland on :N") in a sandbox, with its own account,
+checkout (`~/MapleMarket-N`) and VPN; the PC stays free.
+- Setup, a new display: [linux/NEW_PC_SETUP.md](linux/NEW_PC_SETUP.md). How a display works, the keepers, watching it from away:
+  [linux/RUN_ON_OWN_DISPLAY.md](linux/RUN_ON_OWN_DISPLAY.md). The game's window and input, the settings: [LINUX_PORT.md](LINUX_PORT.md).
 - One look at a checkout's runner: `tools/runner_status.sh`. Check window and templates:
   `DISPLAY=:N MM_NESTED=1 .venv/bin/python tools/linux_probe.py` (read-only).
 - Which displays run now: the server's clock (`central_server.py`, "THE SHIFTS"), asked by each PC's timer
   (`linux/shift_follow.sh`).
+- Scraper fixes are made and tested on a PC with the game. Check: `regress.py` (quick mode).
+- The Windows and Mac scrapers were taken out on 2026-12-28 (OWNER_DECISIONS 346; the code: commit bc4414e).
 
-### How the scraping works, on every PC
-- **Shops from the game server's own data** (`packet_shop.py`). On a Linux display `packet_proxy.py` records the channel
-  servers' messages to `captures/packets/` (inside the game's sandbox, `linux/packet_redirect.sh`, no sudo); Windows and the Mac
-  have no recorder and read the screen. Each shop opened is saved from them instead of scrolling, OCR and hovering: exact
+### How the scraping works
+- **Shops from the game server's own data** (`packet_shop.py`). `packet_proxy.py` records the channel servers' messages
+  to `captures/packets/` (inside the game's sandbox, `linux/packet_redirect.sh`, no sudo). Each shop opened is saved from them instead of scrolling, OCR and hovering: exact
   seller, title, item ids and names, quantities, prices, sold rows and equipment stats (`raw_price` ends "(server data)").
   Anything unsure (no fresh recording, no message after the click, an unknown item or stat) is read from the screen. Settings in
   `config.local.json`: `"packet_shops": false` turns it off, `"packet_capture_dir"` is another folder with
@@ -182,8 +98,7 @@ keepers, and watching it from away: [linux/RUN_ON_OWN_DISPLAY.md](linux/RUN_ON_O
   if needed (`room_mover.back_to_room_entrance`) and carries on.
 
 ### Watching the PCs
-The website's PCs tab shows every display. From any PC (`.venv\Scripts\python` on Windows), a display by its `machine` name
-(`config.local.json`), not the tab's:
+The website's PCs tab shows every display. From any PC, a display by its `machine` name (`config.local.json`), not the tab's:
 ```
 .venv/bin/python pc_share.py log mini-4-9 [n] [text]     its last log lines; follow mini-4-9: as they come
 .venv/bin/python pc_share.py shots mini-4-9              its failure screenshots; shot mini-4-9 <name>: one of them
@@ -242,14 +157,13 @@ Builds the public website and the central server code. It needs no game and no `
 
 ### 1. Software
 ```
-winget install --id Git.Git -e
-winget install --id Python.Python.3.12 -e
-winget install --id GitHub.cli -e
+sudo apt install git gh python3.12
 gh auth login --hostname github.com --git-protocol https --web
 git clone https://github.com/xthddrt/MapleMarket.git maple-market
 ```
-The server code uses only Python's standard library, so the website and its deploys need no pip installs (from
-requirements.txt: `boto3` for Lightsail changes, `numpy` for `tools/market_tape.py`, the rest for `deploy/verify_central.py`).
+The server code uses only Python's standard library, so the website and its deploys need no pip installs
+(`boto3==1.43.111` for Lightsail changes; `numpy` for `tools/market_tape.py` and the rest for `deploy/verify_central.py`:
+`requirements-linux.txt`).
 
 ### 2. Secret files (**Owner**: copy from the PC that set up the server, by USB stick or a password manager)
 - `~/.ssh/maple-lightsail.pem` (`chmod 600`): SSH key for the server (deploying, logs, copies of the data).
@@ -265,7 +179,7 @@ current copy (a consistent snapshot, downloaded to `central/central.db`, kept ou
 python deploy/fetch_central.py             # --delta: only the rows added since the last fetch
 ```
 Open it with any SQLite tool, or run the site locally on it, then http://localhost:8765 (no password locally):
-`MARKET_ROOT=central python central_server.py --port 8765` (not on Windows, which has no `fcntl`).
+`MARKET_ROOT=central python central_server.py --port 8765`.
 
 For research, only the sales and quotes, without the whole database: `tools/market_tape.py pull` (to `central/tape/`).
 

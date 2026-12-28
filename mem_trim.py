@@ -1,14 +1,12 @@
 """Hand memory the process freed back to the system (owner, 2026-12-11).
 
 glibc keeps what Python, OpenCV and onnxruntime free inside its heaps for reuse: an OCR read's large buffers, a feed's
-parsed copy, the frames. A runner held ~60-130 MB of it after a few reads. malloc_trim(0) returns it. Linux (glibc)
-only: elsewhere nothing is done.
+parsed copy, the frames. A runner held ~60-130 MB of it after a few reads. malloc_trim(0) returns it.
 
     trim()            at most once every MIN_GAP_S (a few ms each); force=True: now
     start(every_s)    a daemon thread trimming every every_s (task_runner.py, sync_client.py)
 """
 import ctypes
-import sys
 import threading
 import time
 
@@ -21,8 +19,6 @@ _lock = threading.Lock()
 
 def trim(force=False):
     """Return freed heap memory to the system; True when it ran."""
-    if not sys.platform.startswith("linux"):
-        return False
     with _lock:
         now = time.monotonic()
         if not force and now - _last[0] < MIN_GAP_S:
@@ -41,11 +37,9 @@ _thread = [None]
 
 
 def start(every_s=EVERY_S):
-    """A daemon thread that trims every every_s seconds for the life of the process (Linux only); one a process: a
+    """A daemon thread that trims every every_s seconds for the life of the process; one a process: a
     second call returns the first's. It waits on its own Event, not time.sleep: a test's fake time.sleep
     (tests/test_sync_final.py) would make it spin or send signals."""
-    if not sys.platform.startswith("linux"):
-        return None
     with _lock:
         if _thread[0] is not None and _thread[0].is_alive():
             return _thread[0]

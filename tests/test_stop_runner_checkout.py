@@ -11,7 +11,6 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import stop_runner  # noqa: E402
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "Linux only")
 class CheckoutOf(unittest.TestCase):
     def _run(self, folder, script):
         with open(os.path.join(folder, "task_runner.py"), "w") as f:

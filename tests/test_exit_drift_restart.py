@@ -81,9 +81,8 @@ checks.append(("restart_on_drift: no drift: None (the caller goes on)", login.re
 # -- login.restart_client: any restart while the exit has moved is done as that one (fresh, new exit, past the guard)
 runs = []
 fake = types.ModuleType("account_recover_mac")
-fake.run = lambda log, why, pause_s=0, **kw: runs.append((why, kw)) and None
-saved_rm = login.recover_module
-login.recover_module = lambda: fake
+fake.run = lambda log, why, pause_s=0, **kw: runs.append((why, {k: v for k, v in kw.items() if v})) and None
+sys.modules["account_recover_mac"] = fake
 login._drift_forced.clear()
 logs = []
 drift[0] = ("70.31.31.146", "24.68.170.120")
@@ -98,7 +97,7 @@ drift[0] = None
 login.restart_client("the game lost its connection to the server", lambda m: None)
 checks.append(("no drift: a restart as before (no fresh, new exit or force)", runs[-1],
                ("the game lost its connection to the server", {})))
-login.recover_module = saved_rm
+sys.modules["account_recover_mac"] = arm
 ew.drifted, ew.check_now, ew.acknowledge = saved_ew[2], saved_ew[3], saved_ack
 ew._state.clear()
 ew._state.update(saved_ew[4])

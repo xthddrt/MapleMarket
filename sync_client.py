@@ -29,6 +29,7 @@ Settings in config.local.json (not in git):
 """
 import argparse
 import atexit
+import fcntl
 import glob
 import gzip
 import hashlib
@@ -766,9 +767,7 @@ st.close()
 
 def prune_idle_checkouts(parent=None):
     """The other checkouts next to this one (MapleMarket*: shortcut: found by folder name, list them in config if
-    one is ever elsewhere) pruned by their own sync_client, unless their uploader holds its lock. Not on Windows."""
-    if sys.platform == "win32":
-        return
+    one is ever elsewhere) pruned by their own sync_client, unless their uploader holds its lock."""
     parent = parent or os.path.dirname(os.path.realpath(ROOT))
     for d in sorted(glob.glob(os.path.join(parent, "MapleMarket*"))):
         if os.path.realpath(d) == os.path.realpath(ROOT) or not os.path.isfile(os.path.join(d, "sync_state.db")):
@@ -849,13 +848,10 @@ LAST_ROUND = [None]   # the last round's kind, for the log line
 
 def sync_once(cfg, accept_deletions=False):
     t = time.time()
-    if sys.platform != "win32":
-        # A normal connection, refusing writes: on the Mac a mode=ro one made the crawler's writes fail with "disk I/O
-        # error" (2026-10-11). Linux too (the cause wasn't found, and this way is safe everywhere).
-        db = sqlite3.connect(DB_PATH, timeout=30)
-        db.execute("PRAGMA query_only = ON")
-    else:
-        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30)
+    # (a normal connection, refusing writes: on the Mac a mode=ro one made the crawler's writes fail with "disk I/O error",
+    #  2026-10-11, cause never found)
+    db = sqlite3.connect(DB_PATH, timeout=30)
+    db.execute("PRAGMA query_only = ON")
     st = open_state()
     try:
         try:
@@ -872,26 +868,15 @@ def sync_once(cfg, accept_deletions=False):
 def start_background(log_path):
     """The uploads in their own process at low priority, for as long as this one runs, its output to log_path."""
     args = [sys.executable, os.path.abspath(__file__), "--log", log_path, "--parent", str(os.getpid())]
-    kw = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} \
-        if sys.platform == "win32" else {"preexec_fn": lambda: os.nice(10)}
     err = open(log_path, "a", encoding="utf-8")
-    p = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=err, stderr=err, **kw)
+    p = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=err, stderr=err,
+                         preexec_fn=lambda: os.nice(10))
     atexit.register(lambda: p.poll() is None and p.terminate())
     return p
 
 
 def _alive(pid):
     """Whether process pid still runs."""
-    if sys.platform == "win32":
-        import ctypes
-        k = ctypes.windll.kernel32
-        h = k.OpenProcess(0x00100000, False, pid)   # (SYNCHRONIZE)
-        if not h:
-            return False
-        try:
-            return k.WaitForSingleObject(h, 0) == 0x102   # (WAIT_TIMEOUT: still running)
-        finally:
-            k.CloseHandle(h)
     try:
         os.kill(pid, 0)
         return True
@@ -907,13 +892,7 @@ def _lock(parent=None):
     said = False
     while True:
         try:
-            if sys.platform == "win32":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             return f
         except OSError:
             if parent is not None and not _alive(parent):
@@ -948,7 +927,7 @@ def run(once=False, accept_deletions=False, parent=None):
     lock = _lock(parent)
     if lock is None:
         return
-    if parent is not None and sys.platform != "win32":   # (stopped: a last round, a round cut short is redone whole)
+    if parent is not None:   # (stopped: a last round, a round cut short is redone whole)
         import signal
 
         def _term(*_):

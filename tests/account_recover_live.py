@@ -1,4 +1,4 @@
-"""Live: the 'account has not been verified' fix run once on purpose: account_recover.run (close the game and the
+"""Live: the 'account has not been verified' fix run once on purpose: account_recover_mac.run (close the game and the
 launcher, sign in with Google, PLAY), then login.ensure_in_game on the new game until it's in. Ends with
 "LIVE TEST OK" or "LIVE TEST FAILED: ...". Run it with task_runner.py --script."""
 import os
@@ -6,9 +6,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import account_recover_mac as account_recover
 import login
-
-account_recover = login.recover_module()   # (the Mac: account_recover_mac)
 
 t0 = time.time()
 account_recover._state["last"] = 0.0

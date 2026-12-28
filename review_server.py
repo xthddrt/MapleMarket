@@ -761,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
             if path and url.path.endswith("item") and os.path.isdir(os.path.join(FAIR, "hist")):
                 # (the lean refresh's files: an item's history file and its recent rows, put together here)
                 got = fair_item.assemble(FAIR, os.path.basename(path)[:-5], asks=False)   # (sales only: the Fair tab)
-                import level_store   # (the server's alone: a PC's Windows has no fcntl)
+                import level_store
                 level_store.redrawn(os.path.join(os.path.dirname(os.path.abspath(FAIR)), "buy_level.db"), got)   # (OWNER_DECISIONS 331)
                 self.mark_ours(got)
                 if got is not None and days:

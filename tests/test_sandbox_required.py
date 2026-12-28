@@ -40,7 +40,7 @@ checks.append(("task_runner.py outside the sandbox: exit 2, said so, no run log 
 
 # the client restart: no launcher outside the sandbox
 opened = []
-with mock.patch.multiple(arm, LINUX=True, _open_linux_launcher=lambda log: opened.append(1)), \
+with mock.patch.multiple(arm, _open_linux_launcher=lambda log: opened.append(1)), \
         mock.patch.dict(os.environ, {"DISPLAY": ":0"}):
     os.environ.pop("MM_SANDBOX", None)
     try:

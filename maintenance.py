@@ -1,7 +1,6 @@
 """The game's "You cannot access the game" popup, which a maintenance shows first.
 
-When the game world goes down for maintenance, the game's own window is replaced by a small window of the game app
-(on the Mac: app "MapleStory Classic World", title "MapleStory", 344 x 175 points) saying:
+When the game world goes down for maintenance, the game's own window is replaced by a small window titled "MapleStory" saying:
 
     You cannot access the game for one of the following reasons:
     1)The game world is down for maintenance
@@ -16,11 +15,8 @@ The popup alone doesn't say which of its three reasons it is: it's closed and th
 (login.ensure_in_game; after a PLAY, account_recover_mac._launch). Only the launcher's "The game is currently under
 maintenance" counts as one (seen): the login's next round is then at :10 or :40 of the hour (next_try). Every popup:
 logged, its picture saved (captures/<day>/maintenance/), an alert ("game_popup").
-
-The Mac and Linux only (find() returns None on Windows, which may show the same box in a window of its own).
 """
 import os
-import sys
 import time
 
 import cv2
@@ -60,13 +56,11 @@ def says_maintenance(text):
 
 def find():
     """(window, words, picture) of the maintenance popup if it's up, else None."""
-    if sys.platform == "win32":
-        return None
     import account_recover_mac as arm
     import game_io as gio
     for w in gio.list_windows(True):
         title_ok = w["title"] == "MapleStory" or (not w["title"] and "maplestory" in w["owner"].lower())
-        if not title_ok or "launcher" in w["owner"].lower():   # (no title: macOS hides them without its permission)
+        if not title_ok or "launcher" in w["owner"].lower():
             continue
         if not (100 < w["w"] < MAX_W and 60 < w["h"] < MAX_H):
             continue

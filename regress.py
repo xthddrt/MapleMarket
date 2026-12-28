@@ -36,7 +36,6 @@ MARGIN_S = 15              # stop starting new checks this long before the limit
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
-import no_throttle  # noqa: E402,F401  (Windows slows OCR ~8x for a background process otherwise)
 
 import cv2  # noqa: E402
 

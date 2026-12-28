@@ -17,7 +17,6 @@ import os
 import pickle
 import random
 import re
-import sys
 import sqlite3
 import time
 import unicodedata
@@ -30,7 +29,7 @@ from rapidocr_onnxruntime import RapidOCR
 import nx_trade
 
 import font_reader
-import game_io as gio   # the window, screenshots, mouse and keys (Windows: game_io/win.py; macOS: game_io/mac.py; Linux: game_io/linux.py)
+import game_io as gio   # the window, screenshots, mouse and keys (game_io/linux.py)
 import sales
 import schema
 
@@ -101,9 +100,8 @@ def load_digits():
 
 DIGITS = load_digits()
 FONT = font_reader.load_font()
-# Whose screenshots are read: "mac" (the Mac's own, or a Linux PC's: Wine draws the game there too; game_io.LOOK) or
-# "win" (a Windows PC's). Each PC reads its own; a Linux PC checking a Windows PC's (deploy/verify_central.py) needs
-# MM_READ_AS=win.
+# Whose screenshots are read: "mac" (drawn by Wine, as here and on the Mac; game_io.LOOK) or "win" (the old
+# Windows PCs' and the tests' of them: MM_READ_AS=win).
 READ_AS = os.environ.get("MM_READ_AS") or gio.LOOK
 if READ_AS == "mac":
     # On the Mac the game draws a few shapes differently (a rounder "d", letter pairs that touch). Learned from the Mac's
@@ -169,7 +167,7 @@ def use_ocr_cache(path=os.path.join(ROOT, "ocr_cache.db")):
 
 # CPU threads per OCR engine. Left at the default (one per core), the engines running at once wait on each other and the
 # game lags: a tooltip took 2.6 s on a 20-core PC, 0.56 s at 4 threads. The best number differs by machine
-# (tools/ocr_bench.py measures it; an 8-core Apple M2: 2). Override with "ocr_threads" / "stats_workers" in
+# (tools/ocr_bench.py measures it). Override with "ocr_threads" / "stats_workers" in
 # config.local.json.
 def _local_setting(key, default):
     try:
@@ -179,7 +177,7 @@ def _local_setting(key, default):
         return default
 
 
-OCR_THREADS = {"intra_op_num_threads": int(_local_setting("ocr_threads", 2 if sys.platform == "darwin" else 4)),
+OCR_THREADS = {"intra_op_num_threads": int(_local_setting("ocr_threads", 4)),
                "inter_op_num_threads": 1}
 # One set of OCR models for every reader (owner, 2026-12-11): a copy each cost ~35 MB a reader. A reader is _ENGINE's
 # models with its own detector settings and per-read state (TextDetector keeps its preprocessing on itself for each
@@ -315,7 +313,7 @@ def _window_gone(hwnd):
 
 
 def client_rect(hwnd):
-    """(left, top, width, height) of the game's client area in screen coordinates (macOS: points)."""
+    """(left, top, width, height) of the game's client area in screen coordinates."""
     return gio.client_rect(hwnd)
 
 
@@ -354,7 +352,7 @@ def grab(hwnd):
 
 
 def bring_to_front(hwnd):
-    """Bring the game window to the front (Windows: see game_io.win.activate)."""
+    """Bring the game window to the front (game_io.linux.activate)."""
     if gio.activate(hwnd):
         return
     if not gio.is_foreground(hwnd):
@@ -3201,5 +3199,4 @@ ITEM_TYPES = load_item_types()
 BASE_STATS = load_base_stats()
 
 if __name__ == "__main__":
-    gio.set_dpi_aware()   # (Windows: so window coordinates are real pixels)
     main()

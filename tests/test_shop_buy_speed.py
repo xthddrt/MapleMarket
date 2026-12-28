@@ -145,11 +145,10 @@ for _ in range(60):
 sr.quick_wait = keep
 checks.append(("... the floor is its own: 0.1 s with no settle at all, and not always the same moment",
                (min(soon) >= 0.0999, len({round(x, 3) for x in soon}) > 10), (True, True)))
-if sys.platform.startswith("linux"):
-    from game_io import linux as glin  # noqa: E402
-    gaps = sorted(glin.wheel_gap() for _ in range(5000))
-    checks.append(("the wheel's notches in a burst: 0.05-0.115 s apart, ~0.07 typically, a little more spread than 0.05-0.09",
-                   (gaps[0] >= 0.05, gaps[-1] <= 0.115, 0.069 <= gaps[2500] <= 0.075, gaps[4750] > 0.09), (True,) * 4))
+from game_io import linux as glin  # noqa: E402
+gaps = sorted(glin.wheel_gap() for _ in range(5000))
+checks.append(("the wheel's notches in a burst: 0.05-0.115 s apart, ~0.07 typically, a little more spread than 0.05-0.09",
+               (gaps[0] >= 0.05, gaps[-1] <= 0.115, 0.069 <= gaps[2500] <= 0.075, gaps[4750] > 0.09), (True,) * 4))
 checks.append(("the double-click on the row just checked: no look first", g.click_args.get("looked"), True))
 g = Game()
 out, keys, _f = buy(g, 2)

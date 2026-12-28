@@ -15,7 +15,7 @@ import account_recover_mac as ar  # noqa: E402
 ACCOUNT = "someone@gmail.com"
 saved = {n: getattr(ar, n) for n in ("_launcher_windows", "_windows", "_chrome_signin", "_find_and_click", "_grab",
                                      "_words", "_shot", "_front", "_nudge_if_blank", "_launcher_shows_play",
-                                     "_google_words", "GOOGLE_STALL_S", "LAUNCHER_WAIT_S", "LINUX")}
+                                     "_google_words", "GOOGLE_STALL_S", "LAUNCHER_WAIT_S")}
 real_sleep = ar.time.sleep
 saved_keys = (ar.gio.key_down, ar.gio.key_up, ar.gio.find_window, ar.gio.list_windows)
 
@@ -23,7 +23,7 @@ saved_keys = (ar.gio.key_down, ar.gio.key_up, ar.gio.find_window, ar.gio.list_wi
 def run(pages):
     """pages: the words Google's page shows at each look after the account choice. Returns (clicks, outcome)."""
     clicks, it = [], iter(pages)
-    ar.LINUX = False
+    ar.gio.linux.NESTED = True   # (a display of its own: no Chrome opened first)
     ar._launcher_windows = lambda: [{"title": "Nexon Launcher"}]
     ar._front = ar._shot = ar._nudge_if_blank = lambda *a, **k: None
     ar._grab = lambda wins: (None, 0, 0)
@@ -65,7 +65,6 @@ try:
 
     # play(): Google's page still open while PLAY is waited for (the launcher raised over it hid it, :5 2026-11-29)
     def play_with(page_words, stall_s=40):
-        ar.LINUX = True
         ar.GOOGLE_STALL_S = stall_s
         ar.gio.list_windows = lambda onscreen_only=True: []   # (no PLAY: what else is there, logged; no X display here)
         ar._launcher_windows = lambda: [{"title": "Nexon Global Launcher"}]

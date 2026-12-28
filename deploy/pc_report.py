@@ -4,7 +4,7 @@ Read-only: reads market.db and saved screenshots, changes nothing, prints no sec
     python deploy/pc_report.py                          # the last 12 hours
     python deploy/pc_report.py --since 2026-10-10T01:00 --until 2026-10-10T06:50
 
-Prints: CPU, RAM and system (on Windows also graphics, power plan and disks); then for the room crawls in the
+Prints: CPU, RAM and system; then for the room crawls in the
 window: rooms and shops per hour, seconds per room and per shop (median), how many shops had more than 6 items, how
 many tooltips were saved (since 2026-11-24 only with room_crawler.py --learn-tooltips); and a short OCR speed test
 on saved tooltips (the part of a screen read that depends most on the CPU)."""
@@ -15,21 +15,12 @@ import os
 import platform
 import sqlite3
 import statistics
-import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-
-
-def ps(cmd):
-    try:
-        return subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
-                              timeout=60).stdout.strip()
-    except Exception as e:
-        return f"(unavailable: {e})"
 
 
 def hardware():
@@ -40,19 +31,10 @@ def hardware():
     except (OSError, ValueError):
         pass
     print("machine name:", machine)
-    if sys.platform.startswith("linux"):
-        cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "?")
-        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
-        print(f"CPU: {cpu} | threads {os.cpu_count()}\nRAM: {ram:.1f} GB\nLinux: {platform.freedesktop_os_release().get('PRETTY_NAME', '?')} "
-              f"(kernel {platform.release()}), session {os.environ.get('XDG_SESSION_TYPE', '?')}")
-        return
-    print(ps("Get-CimInstance Win32_Processor | ForEach-Object { 'CPU: ' + $_.Name.Trim() + ' | cores ' + $_.NumberOfCores "
-             "+ ', threads ' + $_.NumberOfLogicalProcessors + ', max ' + $_.MaxClockSpeed + ' MHz' }"))
-    print(ps("'RAM: ' + [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1) + ' GB'"))
-    print(ps("Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU: ' + $_.Name + ' | ' + $_.CurrentHorizontalResolution + 'x' + $_.CurrentVerticalResolution }"))
-    print(ps("$o = Get-CimInstance Win32_OperatingSystem; 'Windows: ' + $o.Caption + ' ' + $o.Version"))
-    print(ps("'Power plan: ' + ((powercfg /getactivescheme) -replace '.*\\((.*)\\).*','$1')"))
-    print(ps("Get-CimInstance Win32_DiskDrive | ForEach-Object { 'Disk: ' + $_.Model + ' ' + [math]::Round($_.Size/1GB) + ' GB' }"))
+    cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "?")
+    ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+    print(f"CPU: {cpu} | threads {os.cpu_count()}\nRAM: {ram:.1f} GB\nLinux: {platform.freedesktop_os_release().get('PRETTY_NAME', '?')} "
+          f"(kernel {platform.release()}), session {os.environ.get('XDG_SESSION_TYPE', '?')}")
 
 
 def speed(since, until):

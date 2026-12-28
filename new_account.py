@@ -131,7 +131,7 @@ def _run(log, args=("--from", "create")):
         env["DISPLAY"] = env["MM_DISPLAY"]
     cmd = [sys.executable, "-u", "-W", "ignore", _path("new-to-fm", "new_to_fm.py"), "--slot", "1", *args]
     p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                         preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None)
+                         preexec_fn=_die_with_parent)
     lines = queue.Queue()
 
     def read():

@@ -43,11 +43,10 @@ from Xlib.protocol import event
 
 from game_io import xshm
 
-PLATFORM = "linux"
-__all__ = ["PLATFORM", "KEYS", "find_window", "game_is_in_front", "is_foreground", "foreground_title",
+__all__ = ["KEYS", "find_window", "game_is_in_front", "is_foreground", "foreground_title",
            "seconds_since_input", "client_rect", "capture", "activate", "title_bar_point", "cursor_pos",
            "set_cursor_pos", "mouse_down", "mouse_up", "wheel_down", "wheel_up", "key_down", "key_up", "double_click_seconds",
-           "set_dpi_aware", "prepare_process", "input_permission_warning", "list_windows", "window_info",
+           "prepare_process", "input_permission_warning", "list_windows", "window_info",
            "close_window", "LOOK"]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -216,8 +215,7 @@ def _clients():
 
 def window_info(hwnd):
     """That X window as a dict, or None if it's gone: id, title, owner (WM_CLASS: under Wine the program's file
-    name, e.g. "maplestory.exe"), pid, x, y (its top-left in root pixels), w, h, onscreen (shown, not minimised),
-    layer (always 0: the keys mac.list_windows has, for the code shared with the Mac)."""
+    name, e.g. "maplestory.exe"), pid, x, y (its top-left in root pixels), w, h, onscreen (shown, not minimised)."""
     w = _win(hwnd)
     try:
         g = w.get_geometry()
@@ -226,7 +224,7 @@ def window_info(hwnd):
     except error.XError:
         return None
     return {"id": hwnd, "title": _title(w), "owner": cls[1] if cls else "", "pid": _pid(hwnd), "x": at.x, "y": at.y,
-            "w": g.width, "h": g.height, "onscreen": not _minimised(hwnd), "layer": 0}
+            "w": g.width, "h": g.height, "onscreen": not _minimised(hwnd)}
 
 
 def list_windows(onscreen_only=True):
@@ -652,7 +650,7 @@ def mouse_up():
     _fake(X.ButtonRelease, 1)
 
 
-WHEEL_MIN_GAP_S = 1.2   # between two calls (on the Mac two notches, game_io/mac.py: the game under Wine ignored a
+WHEEL_MIN_GAP_S = 1.2   # between two calls (on the Mac two notches: the game under Wine ignored a
 _last_wheel = [0.0]     # notch 0.2-0.9 s after the last). shortcut: copied from the Mac, not measured on Linux; lower
                         # it if page turns here never need a retry with less
 
@@ -706,7 +704,7 @@ KEYS = {"left": XK.XK_Left, "right": XK.XK_Right, "up": XK.XK_Up, "down": XK.XK_
 
 def _keycode(key):
     if isinstance(key, int):
-        raise ValueError(f"key {key}: on Linux keys are given by name (e.g. 'left', 'esc', 'm'), not Windows VK codes")
+        raise ValueError(f"key {key}: keys are given by name (e.g. 'left', 'esc', 'm'), not Windows VK codes")
     k = key.lower()
     sym = KEYS.get(k) or (XK.string_to_keysym(k) if len(k) == 1 and k.isalnum() else 0)
     code = _d().keysym_to_keycode(sym) if sym else 0
@@ -761,10 +759,6 @@ def seconds_since_input():
                        "GNOME idle monitor): after a pause the game isn't brought back on its own; bring it to the "
                        "front yourself")
     return 0.0
-
-
-def set_dpi_aware():
-    pass   # X11: coordinates and screenshots are pixels already
 
 
 def input_permission_warning():

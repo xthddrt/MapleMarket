@@ -12,7 +12,7 @@ import maintenance  # noqa: E402
 # _close_once: the pointer is moved off the box before each read (resting on OK, the button isn't read: HOME-2 :11)
 seen, OPEN = [], [True]
 ar.sr.bring_to_front = lambda hwnd: None
-ar._press_close_button = lambda hwnd: None
+ar.gio.close_window = lambda hwnd: None
 ar._game_open = lambda hwnd: OPEN[0]
 ar.sr.client_rect = lambda hwnd: (100, 50, 1366, 768)
 ar.sr.move_mouse = lambda x, y: seen.append(("move", x, y))

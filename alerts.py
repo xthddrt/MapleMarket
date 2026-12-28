@@ -1,7 +1,7 @@
 """Urgent problems flagged at once (owner, 2026-10-12, after a stopped pricing feed: nothing was bought for 1.5 hours).
 
-    record(kind, message)   append it to logs/alerts.jsonl, and show a desktop notification (Windows: a toast, which
-                            doesn't take the focus from the game) at most once per kind every REPEAT_MIN minutes.
+    record(kind, message)   append it to logs/alerts.jsonl, and show a desktop notification at most once per kind every
+                            REPEAT_MIN minutes.
                             Never raises: an alert can't stop what it reports on.
 
 Each caller names its own kind. Some that need explaining: feed_stale (buyer.py: the feed is too old to buy with, on any
@@ -22,30 +22,11 @@ LOG = os.path.join(ROOT, "logs", "alerts.jsonl")
 REPEAT_MIN = 30
 _last = {}   # kind -> when this process last showed it
 
-_PS = (
-    "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
-    "$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
-    "[Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
-    "$x = $t.GetElementsByTagName('text');"
-    "$x.Item(0).AppendChild($t.CreateTextNode($env:MM_ALERT_TITLE)) > $null;"
-    "$x.Item(1).AppendChild($t.CreateTextNode($env:MM_ALERT_TEXT)) > $null;"
-    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
-    "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe')"
-    ".Show([Windows.UI.Notifications.ToastNotification]::new($t))")
-
-
 def _notify(title, text):
-    env = dict(os.environ, MM_ALERT_TITLE=title, MM_ALERT_TEXT=text[:250])
-    if sys.platform == "win32":
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS], env=env, timeout=20,
-                       capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    elif sys.platform == "darwin":
-        subprocess.run(["osascript", "-e", "display notification (system attribute \"MM_ALERT_TEXT\") with title "
-                        "(system attribute \"MM_ALERT_TITLE\")"], env=env, timeout=20, capture_output=True)
-    else:   # Linux: the desktop's notifications (libnotify's notify-send); a cron job has no session bus address
-        env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
-        subprocess.run(["notify-send", "-a", "Maple Market", title, text[:250]], env=env, timeout=20,
-                       capture_output=True, check=True)   # (not shown: raised, so the log says shown false)
+    """The desktop's notification (libnotify's notify-send); a cron job has no session bus address."""
+    env = {"DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{os.getuid()}/bus", **os.environ}
+    subprocess.run(["notify-send", "-a", "Maple Market", title, text[:250]], env=env, timeout=20,
+                   capture_output=True, check=True)   # (not shown: raised, so the log says shown false)
 
 
 def _shown_recently(kind):

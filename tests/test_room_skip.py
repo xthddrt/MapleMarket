@@ -176,8 +176,7 @@ try:
                    "with no shop numbers", [d["rooms"][0].get("ids") for _, d in sent], [[]]))
     del sent[:]
     room_mover.claim_channel([1, 8])
-    checks.append(('without "skip_rooms" in its config: a Wayland scraper (Linux) asks for the rule, another PC '
-                   'doesn\'t', sent[0][1]["skip"], sys.platform.startswith("linux")))
+    checks.append(('without "skip_rooms" in its config: a scraper asks for the rule', sent[0][1]["skip"], True))
     del sent[:]
     conf["skip_rooms"] = False
     room_mover.claim_channel([1, 8])

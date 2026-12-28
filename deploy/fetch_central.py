@@ -8,7 +8,7 @@ server's SSH key (~/.ssh/maple-lightsail.pem).
     python deploy/fetch_central.py --images   # also the uploaded screenshots, to central/images/<machine>/
                                               # (none any more: the server has kept none since 2026-11-24)
 
-Open central/central.db with any SQLite tool, or run the website on it locally (not on Windows, which has no fcntl):
+Open central/central.db with any SQLite tool, or run the website on it locally:
     MARKET_ROOT=central MARKET_LISTS=on python central_server.py --port 8765   # (on: its Sales and Quotes tabs too)
 """
 import gzip
@@ -244,7 +244,7 @@ def main():
             ssh.wait()
     try:
         _rsync("/srv/market/data/central.db", DEST)
-    except Exception as e:   # noqa: BLE001  (no rsync here, e.g. Windows, or it failed: the full copy, as before)
+    except Exception as e:   # noqa: BLE001  (no rsync here, or it failed: the full copy, as before)
         print(f"rsync fetch not used ({type(e).__name__}: {e}): the full copy", flush=True)
         _copy("/srv/market/data/central.db", DEST)
     open(WHOLE, "w").close()

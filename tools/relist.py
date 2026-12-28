@@ -38,9 +38,7 @@ def checkout(arg):
 
 
 def runner_in(co):
-    """True when a task_runner.py runs in checkout `co` (Linux: by its working folder; elsewhere: not known, True)."""
-    if not sys.platform.startswith("linux"):
-        return True
+    """True when a task_runner.py runs in checkout `co` (by its working folder)."""
     out = subprocess.run(["pgrep", "-f", r"^[^ ]*python[^ ]*( -[^ ]+)* ([^ ]*/)?task_runner\.py( |$)"],
                          capture_output=True, text=True).stdout
     for p in out.split():

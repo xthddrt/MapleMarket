@@ -1,5 +1,4 @@
-"""Read-only probe of the game on this Linux PC (sends no input, doesn't bring the game to the front): the Linux
-counterpart of tools/mac_probe.py.
+"""Read-only probe of the game on this Linux PC (sends no input, doesn't bring the game to the front).
 
     .venv/bin/python tools/linux_probe.py            # with the game open (1366x768 windowed, under Wine)
 
@@ -24,9 +23,6 @@ OUT = os.path.join(tempfile.gettempdir(), "linux_probe")
 import cv2  # noqa: E402
 
 import game_io as gio  # noqa: E402
-
-if gio.PLATFORM != "linux":
-    raise SystemExit("this probe is for Linux (tools/mac_probe.py on the Mac)")
 
 
 def section(title):

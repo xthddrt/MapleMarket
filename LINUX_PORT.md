@@ -1,12 +1,12 @@
 # The scraper on Linux
 
 The game is the Windows client under Wine. Its window, screenshot, mouse and keyboard code is
-**`game_io/linux.py`** (python-xlib), chosen by `sys.platform` like `game_io/win.py` and `game_io/mac.py`
-([MAC_PORT.md](MAC_PORT.md)). Everything else is the same scraper. Where Linux differs, it takes the Mac's ways,
-because the Mac's client is the same Windows game under Wine.
+**`game_io/linux.py`** (python-xlib). The scraper began on Windows and a Mac (taken out 2026-12-28, OWNER_DECISIONS 346; the
+code and MAC_PORT.md: commit bc4414e). The Mac's client was this same Windows game under Wine, so its pictures and font
+shapes (`_mac` files) are the ones used here.
 
 A new PC or display: follow `linux/NEW_PC_SETUP.md`; its scripts do most of the setup below. How a display works:
-`linux/RUN_ON_OWN_DISPLAY.md`. This file: the settings, the checks, the backend, and what is different on Linux.
+`linux/RUN_ON_OWN_DISPLAY.md`. This file: the settings, the checks and the backend.
 
 ## Setup (once)
 
@@ -27,8 +27,11 @@ A new PC or display: follow `linux/NEW_PC_SETUP.md`; its scripts do most of the 
    python3.12 -m venv .venv
    .venv/bin/python -m pip install -r requirements-linux.txt
    ```
-4. **config.local.json**: as README "Scraping PC" step 4 (a `machine` name of its own, never `desk1`/`desk2`/`mac`,
-   `server`, `token`), then `.venv/bin/python sync_client.py --bootstrap`. Linux settings, all optional:
+4. **config.local.json** (see `config.example.json`; never print or commit it): `server`, `token` (**Owner**: from
+   `~/.maple-market-secrets.json` on the website PC, by USB stick or a password manager) and `machine`, a name **no PC has
+   uploaded with before** (letters, digits, `-` and `_` only): each PC numbers its own rows and the server tells PCs apart by
+   this name, so a reused one would overwrite that PC's records. Then `.venv/bin/python sync_client.py --bootstrap`: this PC's
+   database with the server's game data (refused if `market.db` has scans or the name is taken). Settings, all optional:
 
    | Key | Default | What |
    |---|---|---|
@@ -52,7 +55,7 @@ A new PC or display: follow `linux/NEW_PC_SETUP.md`; its scripts do most of the 
 6. **Input check**: this moves the mouse to the game window's centre and does nothing else. Click on the game first
    (or add `--activate`). The same `DISPLAY=:N MM_NESTED=1` in front:
    ```
-   .venv/bin/python tools/mac_input_test.py --yes
+   .venv/bin/python tools/input_test.py --yes
    ```
 
 ## Running
@@ -123,20 +126,15 @@ the SSH key `~/.ssh/maple-lightsail.pem` must be `chmod 600`.
   it comes from Mutter's IdleMonitor over D-Bus (`gdbus`). With neither, idle can't be told and reads 0, with a warning.
 - **Process**: nothing to change: no priority or power-throttling settings, no administrator rights.
 
-## Linux differences (each behind `game_io.LOOK`, `game_io.WINE` or `sys.platform`; Windows is unchanged)
+## What the game under Wine needs
 
 | What | Where | Why |
 |---|---|---|
-| The Mac's pictures and font shapes first (`look`, default `"mac"`): `templates/*_mac.png`, `shop_font_mac.json`, the "Remaining Enhancements" label, the tooltip stats read at two cuts and checked only when they agree | `shop_reader.py`, `store.py`, `trade.py` | Wine draws the text, as on the Mac. The stricter tooltip reading never stores a digit as verified unless two readings agree |
-| The Mac's careful ways with the game's boxes: OK hovered then pressed; 1 s for a box's picture, then read by its text; no click into the name field; the tab scrolled until it shows its top | `store.py` | the game under Wine (`game_io.WINE`) |
-| 3 s for the game menu after Esc (Windows 1.5 s) | `channel.py` | the same |
+| The Mac's pictures and font shapes first (`look`, default `"mac"`): `templates/*_mac.png`, `shop_font_mac.json`, the "Remaining Enhancements" label, the tooltip stats read at two cuts and checked only when they agree | `shop_reader.py`, `store.py` | Wine draws the text, as on the Mac. The stricter tooltip reading never stores a digit as verified unless two readings agree |
+| Careful with the game's boxes: OK hovered then pressed; 1 s for a box's picture, then read by its text; no click into the name field; the tab scrolled until it shows its top | `store.py` | Wine's boxes come up slower and drop a click now and then |
+| 3 s for the game menu after Esc | `channel.py` | the same |
 | the minimap title bar's narrow part too | `room_mover.py` | the whole template scored 0.64 in FM1, the narrow part found the minimap |
-| own learned files `templates/room_dots_linux.json`, `portal_dots_linux.json` | `room_mover.py` | the Mac sees some entrances elsewhere on the minimap, and one shared file would get conflicting counts from the PCs |
-| the client restart: the Mac's steps (`account_recover_mac.py`), with Linux's own launcher start, close (the windows' close request), process list, and the browser read from its own window | `login.py`, `account_recover_mac.py` | the same Nexon launcher under Wine |
-| the maintenance popup found and closed | `maintenance.py` | as on the Mac |
-| the client's age for its 16-hour restart from `ps` | `client_refresh.py` | as on the Mac |
-| the uploader opens market.db with `query_only`, not `mode=ro` | `sync_client.py` | as on the Mac, where `mode=ro` made the crawler's writes fail ("disk I/O error"); safe everywhere |
-| `--script tests\x.py` in task_args.txt is read as `tests/x.py` | `task_runner.py` | Windows paths in the live tests' docstrings |
+| the uploader opens market.db with `query_only`, not `mode=ro` | `sync_client.py` | `mode=ro` made the crawler's writes fail on the Mac ("disk I/O error") |
 
 ## What is checked
 

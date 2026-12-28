@@ -5,7 +5,7 @@ the Change Channel window: a grid of CH.1 ... CH.40 buttons, 8 per row, with the
 button blue and the rest grey. Double-clicking a channel's button goes there (a single click only
 selects it). Esc closes the window.
 
-    python channel.py                 read the channel (Windows: needs admin, like everything that presses keys)
+    python channel.py                 read the channel
     python channel.py 3               change to channel 3
 """
 import os
@@ -171,8 +171,8 @@ def open_window(hwnd, log=print, aim=None):
     for attempt in range(3):
         if not menu_open(f):
             _key("esc")
-            # (under Wine, the Mac and Linux, the menu can show later than 1.5 s: the next Esc would close it again)
-            ok, f = _wait_for(hwnd, menu_open, 3.0 if sr.gio.WINE else 1.5)
+            # (the menu can show later than 1.5 s: the next Esc would close it again)
+            ok, f = _wait_for(hwnd, menu_open, 3.0)
             if not ok:
                 log(f"  Esc didn't open the game menu (try {attempt + 1})")
                 continue
@@ -301,7 +301,7 @@ def read_window(hwnd, log=print):
     return readings[0]
 
 
-MENU_BUTTON = cv2.imread(os.path.join(ROOT, "templates", "menu_button.png"))   # the bottom bar's MENU (Windows)
+MENU_BUTTON = cv2.imread(os.path.join(ROOT, "templates", "menu_button.png"))   # the bottom bar's MENU
 CHANGE_ITEM = (44, 33)    # the game menu's CHANGE CHANNEL item, from the top-left of its "GAME MENU" title (probe 2026-10-16)
 CANCEL_BUTTON = (525, 147)   # the Change Channel window's CANCEL, from the top-left of its title, with 20 channels
                              # (probe 2026-10-16); with 40 this point is between CH.32 and CH.40

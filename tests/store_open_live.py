@@ -12,7 +12,6 @@ task_runner.py) and read its `opened`; a stop is a SystemExit whose text they re
 4. The store's list checked once (store.verify_listings). A row not planned, or at another price or count: stops
    WITHOUT opening (the store stays unopened, to check by hand); else OPEN STORE and its confirmation (a planned
    listing that is missing is left out)."""
-import json
 import os
 import sys
 import time

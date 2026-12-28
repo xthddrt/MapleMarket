@@ -141,7 +141,7 @@ def display_env():
     MM_NESTED=1 alone): the display's sandbox (MM_SANDBOX: exit_watch and the restart need it) and its sign-in Chrome
     (MM_CHROME_DIR; :5 ~/.config/google-chrome-maple, :N its -N folder, as own_display.sh and linux/xdg-open)."""
     d = os.environ.get("DISPLAY", "")
-    if not (sys.platform.startswith("linux") and d.startswith(":") and d[1:].isdigit()):
+    if not (d.startswith(":") and d[1:].isdigit()):
         return
     os.environ.setdefault("MM_NESTED", "1")
     os.environ.setdefault("MM_SANDBOX", os.path.join(ROOT, "linux", "sandbox.sh"))

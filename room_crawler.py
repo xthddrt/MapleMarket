@@ -2564,7 +2564,7 @@ def main(argv=None):
         print("Fresh mode: not reusing anything from previous scans")
     if args.learn_tooltips:
         print("Learning mode: hovering every item to collect tooltip samples")
-    warning = sr.gio.input_permission_warning()   # (Windows: not running as administrator)
+    warning = sr.gio.input_permission_warning()
     if warning:
         print(warning)
     crawl_room(hwnd, sr.open_db())
@@ -2572,5 +2572,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sr.gio.set_dpi_aware()
     main()

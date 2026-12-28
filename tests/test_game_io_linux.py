@@ -7,8 +7,6 @@ import sys
 from conclude import conclude
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if not sys.platform.startswith("linux"):
-    raise SystemExit("Linux only")
 import game_io as gio  # noqa: E402
 
 L = gio.linux
@@ -20,7 +18,6 @@ checks = [
     ("a thicker frame (8 px border, 23 px title bar)", L._client_offset(1382, 807), (8, 31)),
     ("another size isn't taken as a frame", L._client_offset(1280, 720), (0, 0)),
     ("an odd width isn't a frame", L._client_offset(1371, 800), (0, 0)),
-    ("Linux takes the Mac's ways (Wine)", (gio.PLATFORM, gio.WINE), ("linux", True)),
     ("look: the config's, or the Mac's", gio.LOOK in ("mac", "win"), True),
 ]
 # The owner's pause (2026-11-09): an app with no X window in front (the Claude app) pauses all input and every

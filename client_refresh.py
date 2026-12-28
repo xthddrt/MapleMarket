@@ -3,12 +3,11 @@
 The hours count from the game client's own start (its process; owner: any restart, this one, a stuck-recovery or one
 by hand, starts them again). Done only at a safe point: a scraper between rooms (room_mover.sweep, after any buy orders),
 never on an order trip. The restart is
-login.restart_or_stop (account_recover / account_recover_mac: close the game and the launcher, sign in with Google, PLAY,
+login.restart_or_stop (account_recover_mac: close the game and the launcher, sign in with Google, PLAY,
 log in) with a PAUSE_S wait after closing; then login.GameRestarted and the runner's next turn does what it would do now
 (a shop opens its store again).
 """
 import subprocess
-import sys
 import time
 
 REFRESH_H = 16.0       # a Mini's whole shift, so none in the middle of one (12 until 2026-12-28; owner: "I thought we have 16 hour
@@ -21,34 +20,14 @@ _state = {"failed_at": 0.0}
 def client_started_at():
     """When the game client's process started (epoch seconds), or None (no game, or it can't be told)."""
     try:
-        if sys.platform != "win32":   # (the Mac, Linux: the game window's process by ps)
-            return _started_mac()
-        return _started_windows()
+        return _started_at()
     except Exception:   # noqa: BLE001  (not known: no restart decided on it)
         return None
 
 
-def _started_windows():
-    import win32api
-    import win32con
-    import win32process
-    import shop_reader as sr
-    hwnd = sr.find_game_window()
-    if not hwnd:
-        return None
-    _, pid = win32process.GetWindowThreadProcessId(hwnd)
-    h = win32api.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    try:
-        created = win32process.GetProcessTimes(h)["CreationTime"]   # (a timezone-aware datetime)
-    finally:
-        win32api.CloseHandle(h)
-    return created.timestamp()
-
-
-def _started_mac():
-    """The game window's own process (the MapleStory Classic World app), its elapsed time from ps (etime:
-    [[dd-]hh:]mm:ss). Not by process name: the launcher's Wine processes (wineserver, winewrapper, ...) have
-    'maplestory' in their path and outlive the game by days."""
+def _started_at():
+    """The game window's own process, its elapsed time from ps (etime: [[dd-]hh:]mm:ss). Not by process name: the launcher's
+    Wine processes (wineserver, winewrapper, ...) have 'maplestory' in their path and outlive the game by days."""
     import game_io as gio
     import shop_reader as sr
     hwnd = gio.find_window(sr.WINDOW_TITLE)
@@ -84,7 +63,7 @@ def due():
 
 def refresh(log=print):
     """The restart: login.GameRestarted once the new client is in the game (the runner's next turn). Returns False if
-    it couldn't (alerted by account_recover; not tried again for RETRY_AFTER_S)."""
+    it couldn't (alerted by account_recover_mac; not tried again for RETRY_AFTER_S)."""
     import login
     h = age_h()
     why = f"the game client has run {h:.1f} h (restarted every {REFRESH_H:g} h)"

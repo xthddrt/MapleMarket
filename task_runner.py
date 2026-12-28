@@ -1,13 +1,13 @@
-"""Entry point for the MapleMarketCrawler scheduled task (runs as administrator, no console window).
-On macOS it is started by hand (MAC_PORT.md): python task_runner.py --mover --channel 1-9 --repeat. On Linux only
-through linux/own_display.sh (LINUX_PORT.md): by the shifts' timer, the keeper or by hand.
+"""A display's runner, started only through linux/own_display.sh (LINUX_PORT.md): by the shifts' timer, the keeper or by hand.
 
 Runs the room crawler and writes everything it prints to logs/crawler.log, ending with a
-FINISHED line so whoever started the task knows it's done.
+FINISHED line so whoever started it knows it's done.
 """
 import faulthandler
+import fcntl
 import os
 import shlex
+import signal
 import sys
 import time
 import traceback
@@ -19,37 +19,35 @@ os.environ.setdefault("OPENCV_FOR_THREADS_NUM", "1")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
-if sys.platform.startswith("linux"):
-    # (only on the game's own display with its sandbox: checked before any key is sent or log opened; owner, 2026-11-17)
-    from game_io.linux import sandbox_problem
-    _problem = sandbox_problem()
-    if _problem:
-        print(f"task_runner.py: {_problem}", file=sys.stderr)
-        sys.exit(2)
+# (only on the game's own display with its sandbox: checked before any key is sent or log opened; owner, 2026-11-17)
+from game_io.linux import sandbox_problem  # noqa: E402
+_problem = sandbox_problem()
+if _problem:
+    print(f"task_runner.py: {_problem}", file=sys.stderr)
+    sys.exit(2)
 os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
-if sys.platform.startswith("linux"):
-    import signal
 
-    def _stopped(signum, _frame):
-        """A stop (tools/stop_runner.py, the keeper's restart: SIGTERM) ends the runner at once, but first lets go of
-        every key and button it holds: ended mid-walk, its arrow stayed held and the character walked on (2026-12-03)."""
-        try:
-            from game_io import linux as _gl
-            _gl.let_go()
-        except Exception:   # noqa: BLE001  (ending anyway)
-            pass
-        os._exit(128 + signum)
-    signal.signal(signal.SIGTERM, _stopped)
-if sys.platform != "win32":
-    # (one runner per folder: a second one ended the launcher under the first's sign-in, and both wrote crawler.log,
-    #  2026-11-22. Held until this process ends; its children don't inherit it)
-    import fcntl
-    _runner_lock = open(os.path.join(ROOT, "logs", "runner.lock"), "w")
+
+def _stopped(signum, _frame):
+    """A stop (tools/stop_runner.py, the keeper's restart: SIGTERM) ends the runner at once, but first lets go of
+    every key and button it holds: ended mid-walk, its arrow stayed held and the character walked on (2026-12-03)."""
     try:
-        fcntl.flock(_runner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        print("task_runner.py: another runner of this folder is running (logs/runner.lock): not started", file=sys.stderr)
-        sys.exit(2)
+        from game_io import linux as _gl
+        _gl.let_go()
+    except Exception:   # noqa: BLE001  (ending anyway)
+        pass
+    os._exit(128 + signum)
+
+
+signal.signal(signal.SIGTERM, _stopped)
+# (one runner per folder: a second one ended the launcher under the first's sign-in, and both wrote crawler.log,
+#  2026-11-22. Held until this process ends; its children don't inherit it)
+_runner_lock = open(os.path.join(ROOT, "logs", "runner.lock"), "w")
+try:
+    fcntl.flock(_runner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    print("task_runner.py: another runner of this folder is running (logs/runner.lock): not started", file=sys.stderr)
+    sys.exit(2)
 try:   # (the logs a crash left NUL bytes in, mended before anything reads or appends: log_repair.py)
     import log_repair
     _mended = log_repair.repair_all(os.path.join(ROOT, "logs"))
@@ -64,7 +62,7 @@ OFFLINE_FILE = os.path.join(ROOT, "logs", "offline_until")   # (epoch seconds: l
 
 
 def close_client():
-    """The game and the launcher closed (Linux: account_recover_mac's, as for the login limit)."""
+    """The game and the launcher closed (account_recover_mac's, as for the login limit)."""
     import account_recover_mac as ar
     for close in (ar.close_game, ar.close_launcher):
         try:
@@ -77,9 +75,7 @@ def close_client_for_limit():
     """The buy-order runner logged out for the login limit (online.py; none while its LIMIT_S is None): the whole client
     closed (owner, 2026-11-25). The game and the launcher are closed here; OFFLINE_FILE tells linux/keep_runner.sh when
     to come back (online.BACK_S of the limit free): it stops the sandbox and the display, and starts this runner again
-    then. True: the runner ends now. Linux only (the keeper's); elsewhere False: it stays on the login page."""
-    if not sys.platform.startswith("linux"):
-        return False
+    then: the runner ends now."""
     import online
     close_client()
     until = online.back_at(online.BACK_S)
@@ -87,7 +83,6 @@ def close_client_for_limit():
         f.write(str(int(until)))
     print(f"=== the client closed for the login limit: the keeper closes the display and starts this runner again at "
           f"{time.strftime('%H:%M', time.localtime(until))}", flush=True)
-    return True
 
 
 STUCK_WAIT_S = 15 * 60   # stuck and the client couldn't be restarted: this wait, then again (owner, 2026-11-23)
@@ -193,21 +188,15 @@ if _blocked_mark is not None:
     print(f"FINISHED {datetime.now():%Y-%m-%d %H:%M:%S}", flush=True)
     sys.exit(account_block.BLOCKED_EXIT)
 try:
-    # The process's settings for a long scrape. Windows: scheduled tasks start at below-normal priority, and
-    # while the game is in front Windows also puts them in power-saving "efficiency mode", which made OCR about
-    # 8x slower; both undone (game_io/win.py). macOS: no App Nap or idle sleep while it runs (game_io/mac.py).
     import game_io
     game_io.prepare_process()
     import room_crawler
-    # A run ended by `schtasks /End` (or a crash) in the middle of holding a key never let it go: the game
-    # kept it held (2026-10-10: the character wouldn't walk right). Let go of every key the scraper holds, first.
-    # (Only this task can: the game runs as administrator, so a normal process's keys don't reach it.)
+    # A run ended by a crash in the middle of holding a key never let it go: the game kept it held (2026-10-10: the
+    # character wouldn't walk right). Let go of every key the scraper holds, first.
     import shop_reader as _sr
     for _key in ("left", "right", "up", "down", "shift", "alt", "ctrl"):
         _sr.key_up(_key)
-    # One-time arguments for this run (e.g. --learn-tooltips), since the task's command is fixed.
-    # (Started by hand instead, e.g. on the Mac: `python task_runner.py --mover --channel 1-9 --repeat` takes
-    # the arguments from its command line.)
+    # This run's arguments: its command line's, else one-time ones from task_args.txt.
     args_file = os.path.join(ROOT, "task_args.txt")
     args = sys.argv[1:]
     if args:
@@ -215,11 +204,8 @@ try:
     elif os.path.exists(args_file):
         with open(args_file, encoding="utf-8") as f:
             text = f.read()
-        # (quoted words kept together, e.g. an item name for a --script: only when there are quotes, so a Windows
-        # path's backslashes are left as they are otherwise; elsewhere a "tests\x.py" is "tests/x.py")
-        if sys.platform != "win32":
-            text = text.replace("\\", "/")
-        args = shlex.split(text.replace("\\", "/")) if '"' in text else text.split()
+        text = text.replace("\\", "/")
+        args = shlex.split(text) if '"' in text else text.split()   # (an item name in quotes, for a --script: one word)
         os.remove(args_file)
         print("Arguments:", " ".join(args))
     # Upload to the central server in the background while this runs (when this PC is set up for it).
@@ -536,9 +522,9 @@ try:
                         if login.logout(hwnd, print):
                             room_mover.LOGGED_OUT[0], capped = True, held
                             online.note(False)
-                            if close_client_for_limit():
-                                offline = True
-                                break
+                            close_client_for_limit()
+                            offline = True
+                            break
                         else:
                             next_store = time.time() + 60   # (no store meanwhile: the logout tried again in 30 s)
                         continue

@@ -43,7 +43,7 @@ checks.append(("park: not one spot", len(set(moves)) > 50, True))
 # flicks up, a glance at the scrollbar after each (here one that can't tell 1-2 rows down from the top), till it's at the top
 _tab = {"row": 0}
 _flicks = []
-_saved = (sr.gio.wheel_up, store.tab_at_top, store.time.sleep, sr.gio.WINE)
+_saved = (sr.gio.wheel_up, store.tab_at_top, store.time.sleep)
 sr.gio.wheel_up = lambda n=1: (_flicks.append(n), _tab.update(row=max(0, _tab["row"] - n)))
 store.tab_at_top = lambda hwnd, anchor: _tab["row"] <= 2
 store.time.sleep = lambda s: None
@@ -64,11 +64,7 @@ checks.append(("... notches varied, not one count every time (23 rows, not known
                len({tuple(f) for a, b, *_, f in _top if (a, b) == (23, None)}) > 3, True))
 checks.append(("... a 70-row tab: never past TOP_MAX_NOTCHES (80) and a nudge",
                max(sum(f) for a, b, *_, f in _top if a == 70) <= store.TOP_MAX_NOTCHES + store.TOP_NUDGE[1], True))
-sr.gio.WINE = False   # (no glance off Wine: the rows known and a few more)
-_tab["row"], _flicks[:] = 12, []
-store.wheel_to_top(None, (0, 0), 12)
-checks.append(("... off Wine: one flick, the rows known and 4-7 more", (len(_flicks), 16 <= _flicks[0] <= 19, _tab["row"]), (1, True, 0)))
-sr.gio.wheel_up, store.tab_at_top, store.time.sleep, sr.gio.WINE = _saved
+sr.gio.wheel_up, store.tab_at_top, store.time.sleep = _saved
 
 # a missed pick forgets where the tabs are scrolled: the next one clicks its tab and wheels it to the top (else one slip
 # spoils every later pick, 2026-12-12)

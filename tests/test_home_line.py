@@ -76,8 +76,8 @@ for name, cfg, want in (("a buyer/seller's config", BUYER, "0"), ("a scraper's w
 import account_recover_mac as ar  # noqa: E402
 
 asked = []
-saved = (ar.LINUX, ar._cfg, ar.subprocess.run, os.environ.get("DISPLAY"))
-ar.LINUX, os.environ["DISPLAY"] = True, ":6"
+saved = (ar._cfg, ar.subprocess.run, os.environ.get("DISPLAY"))
+os.environ["DISPLAY"] = ":6"
 ar.subprocess.run = lambda cmd, **kw: (asked.append(cmd), subprocess.CompletedProcess(
     cmd, 0, "seen from inside: ip=203.0.113.9 loc=CA\n", ""))[1]
 ar._cfg = lambda: ALLOWED
@@ -88,7 +88,7 @@ ar._cfg = lambda: {}
 vpn_ip = ar.current_exit()
 checks.append(("current_exit: an allowed scraper doesn't ask its tunnel; a VPN display does and gets the tunnel's",
                (home_asked, home_ip == "203.0.113.9", status(), vpn_ip), (0, False, 1, "203.0.113.9")))
-ar.LINUX, ar._cfg, ar.subprocess.run = saved[:3]
+ar._cfg, ar.subprocess.run = saved[:2]
 if saved[3] is None:
     os.environ.pop("DISPLAY", None)
 else:

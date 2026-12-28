@@ -180,7 +180,7 @@ in a display's own checkout (its game files, its market.db), a copy first to com
 ## 7. The screen path
 
 It carries the scrape through the update, so it is checked by step 3's `check_packet_shops` (`titles read exactly`, the
-slots). If names stop reading exactly after an update (a font or UI change), relearn the font (MAC_PORT.md): a scraper
+slots). If names stop reading exactly after an update (a font or UI change), relearn the font: a scraper
 with `shop_reader.SAVE_SHOP_IMAGES = True` (off since 11-24) saves its shop lists, then
 `tools/learn_mac_font.py --write` in its checkout (Linux reads by the Mac's shapes) before anything else.
 

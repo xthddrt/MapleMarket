@@ -1,25 +1,20 @@
-"""account_recover_mac.py: the client restart (account_recover.py) on the Mac and on Linux, as the owner did it on the
-Mac (2026-10-14; recorded, captures/desktop_20261014_031501/, local only):
+"""account_recover_mac.py: the client restart, as the owner did it on the Mac (2026-10-14, hence the name; the Mac's and
+Windows' own ways were taken out 2026-12-28, OWNER_DECISIONS 346), on Linux, the launcher and the game under Wine:
 
-    1. close the game: its window's red close button, then OK on "Are you ready to exit?"
-    2. quit the MapleStory Launcher app
-    3. open it again (/Applications/MapleStory Launcher.app; it starts in about 12 s under its Windows layer)
+    1. close the game: its window's close request, then OK on "Are you ready to exit?"
+    2. close the Nexon launcher (its windows' close request), then what of it keeps running ended
+    3. open it again, only through the display's sandbox
     4. "Continue with Google": the launcher says "Please log in on your browser" and Chrome opens Google's
        "Choose an account"
-    5. the Mac's account there (config.local.json "google_account"); Chrome's page then says "Returning to the
+    5. the display's account there (config.local.json "google_account"); Chrome's page then says "Returning to the
        Launcher"
-    6. back in the launcher: PLAY (on the Mac its "What's New" popup shows after PLAY: closed)
+    6. back in the launcher: PLAY (its "What's New" popup closed)
     7. wait for the game's window, bring it in front; login.ensure_in_game goes on from its login screen
 
-Same rules as account_recover.py (its STOP_WORDS, the restart guard, kept in the same GUARD_FILE, LAUNCH_TRIES): nothing
-is ever typed; a page that wants a password or a code stops it for the owner. Every step's screen is saved
-(captures/<day>/account_fix/). Needs the input permission (a Terminal tab's), like the scraper.
-
-Linux runs the same Nexon launcher under Wine, so the same steps (see LINUX_PORT.md), with Linux's own ways where the
-Mac's are macOS's: the launcher's windows told by their program (WM_CLASS "nexon_client.exe", ...), not an app name;
-started only through the display's sandbox; closed by its windows' close request (the game's too), then what keeps
-running ended; the browser's sign-in page in Chrome, Chromium or Firefox, read from its own window (game_io.capture:
-under XWayland a screenshot of the screen is black).
+Nothing is ever typed; a page that wants a password or a code (STOP_WORDS) stops it for the owner; at most one restart in
+GUARD_S (GUARD_FILE). Every step's screen is saved (captures/<day>/account_fix/).
+The launcher's windows are told by their program (WM_CLASS "nexon_client.exe", ...); the browser's sign-in page (Chrome,
+Chromium or Firefox) is read from its own window (game_io.capture: under XWayland a screenshot of the screen is black).
 The browser must be an X11 window for that (under Wayland: Chrome with --ozone-platform=x11, Firefox with
 MOZ_ENABLE_WAYLAND=0, or an Xorg session); a sign-in page that can't be seen is a Stuck, alerted like any other.
 """
@@ -32,7 +27,6 @@ import subprocess
 import time
 
 import cv2
-import mss
 import numpy as np
 
 import exit_watch
@@ -41,12 +35,9 @@ import home_line
 import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-LINUX = gio.PLATFORM == "linux"
-LAUNCHER_APP = "MapleStory Launcher"
-LAUNCHER_PATH = "/Applications/MapleStory Launcher.app"
-LAUNCHER_PROCESSES = ("nexon_launcher", "nexon_client", "nexon_runtime")   # (its Windows-layer processes, by name)
+LAUNCHER_PROCESSES = ("nexon_launcher", "nexon_client", "nexon_runtime")   # (its processes under Wine, by name)
 LINUX_LAUNCHER = r"C:\Program Files (x86)\Nexon\Nexon Launcher\nexon_launcher.exe"   # (in the Wine prefix)
-BROWSERS = ("chrome", "chromium", "firefox") if LINUX else ("chrome",)   # (window owners: WM_CLASS on Linux)
+BROWSERS = ("chrome", "chromium", "firefox")   # (window owners: WM_CLASS)
 GAME_TITLE = "MapleStory"
 STEP_TIMEOUT_S = 90
 BROWSER_TOP = 140   # the browser's tabs, address bar and bookmarks bar: above this (window points), never clicked
@@ -165,7 +156,7 @@ def _shot(img, what):
 def _windows(owner_test, title_test=lambda t: True, min_size=100):
     """On-screen windows (front to back) whose app name and title pass the tests."""
     return [w for w in gio.list_windows(True) if owner_test(w["owner"]) and title_test(w["title"])
-            and w["w"] >= min_size and w["h"] >= min_size and 0 <= w["layer"] < 1000]
+            and w["w"] >= min_size and w["h"] >= min_size]
 
 
 HIDDEN_LAUNCHER_WINDOW = "NexonLauncher"   # (800 x 300, nothing drawn: what shows there is the app behind it)
@@ -174,8 +165,7 @@ HIDDEN_LAUNCHER_WINDOW = "NexonLauncher"   # (800 x 300, nothing drawn: what sho
 def _launcher_windows():
     """The launcher's windows that draw something (its page, its What's New popup). Not its invisible helper window: the
     app behind it was read as the launcher (2026-10-15), and a 'PLAY' there could be clicked."""
-    owner = (lambda o: any(p in o.lower() for p in LAUNCHER_PROCESSES)) if LINUX else (lambda o: o == LAUNCHER_APP)
-    return [w for w in _windows(owner)
+    return [w for w in _windows(lambda o: any(p in o.lower() for p in LAUNCHER_PROCESSES))
             if w["title"] != HIDDEN_LAUNCHER_WINDOW and not (not w["title"] and (w["w"], w["h"]) == (800, 300))]
 
 
@@ -184,8 +174,8 @@ def _is_browser(owner):
 
 
 def _page(title):
-    """The page's title: Chrome on Linux adds " - Google Chrome" to every window's title (the Mac's carry only the
-    page's), which would make any Chrome window a "google" one."""
+    """The page's title: Chrome adds " - Google Chrome" to every window's title, which would make any Chrome window a
+    "google" one."""
     return title.lower().replace("google chrome", "")
 
 
@@ -205,7 +195,7 @@ def _chrome_profile(account):
 
 
 def _account_profile_in_front(account, log):
-    """Linux, on the desktop (not a display of its own): the launcher hands Google's page to Chrome, which opens it in
+    """On the desktop (not a display of its own): the launcher hands Google's page to Chrome, which opens it in
     its last active profile window (2026-11-11: another account's). A window of the account's own profile, opened just
     before, makes it that one."""
     profile = _chrome_profile(account)
@@ -227,31 +217,20 @@ def _chrome_signin():
                     lambda t: "google" in _page(t) and ("sign in" in _page(t) or "choose" in _page(t)))
 
 
-_grabber = {"s": None}
-
-
 def _grab(wins):
-    """(the picture of the area the windows cover, in points, its screen left, top). On the Mac the screen as it is
-    there, so the window must be in front."""
+    """(the picture of the area the windows cover, its screen left, top): each window's own picture, back to front (under
+    XWayland a screenshot of the screen is black)."""
     l, t = min(w["x"] for w in wins), min(w["y"] for w in wins)
     r, b = max(w["x"] + w["w"] for w in wins), max(w["y"] + w["h"] for w in wins)
     l, t, r, b = int(max(0, l)), int(max(0, t)), int(r), int(b)
-    if LINUX:   # (each window's own picture, back to front: under XWayland a screenshot of the screen is black)
-        img = np.zeros((b - t, r - l, 3), np.uint8)
-        for w in reversed(wins):
-            x0, y0 = max(int(w["x"]), l), max(int(w["y"]), t)
-            x1, y1 = min(int(w["x"] + w["w"]), r), min(int(w["y"] + w["h"]), b)
-            try:
-                img[y0 - t:y1 - t, x0 - l:x1 - l] = gio.capture(w["id"], (x0, y0, x1 - x0, y1 - y0))
-            except RuntimeError:   # (gone, or minimised, meanwhile: left black)
-                pass
-        return img, l, t
-    if _grabber["s"] is None:
-        _grabber["s"] = mss.mss()
-    shot = np.array(_grabber["s"].grab({"left": l, "top": t, "width": r - l, "height": b - t}))
-    img = cv2.cvtColor(shot, cv2.COLOR_BGRA2BGR)
-    if img.shape[1] != r - l:   # (a Retina screen: pixels -> points, so clicks land where the text is)
-        img = cv2.resize(img, (r - l, b - t), interpolation=cv2.INTER_AREA)
+    img = np.zeros((b - t, r - l, 3), np.uint8)
+    for w in reversed(wins):
+        x0, y0 = max(int(w["x"]), l), max(int(w["y"]), t)
+        x1, y1 = min(int(w["x"] + w["w"]), r), min(int(w["y"] + w["h"]), b)
+        try:
+            img[y0 - t:y1 - t, x0 - l:x1 - l] = gio.capture(w["id"], (x0, y0, x1 - x0, y1 - y0))
+        except RuntimeError:   # (gone, or minimised, meanwhile: left black)
+            pass
     return img, l, t
 
 
@@ -292,7 +271,7 @@ def _nudge_if_blank(win, ws, img=None):
     """A display of its own (MM_NESTED): the launcher's page can stay white until it's clicked (owner, 2026-11-12; a
     click on its title bar doesn't help). Blank (no words read, or white) for 2 s: a click in its page, at most every
     4 s; never once it shows anything."""
-    if not (LINUX and gio.linux.NESTED) or (ws and not _page_white(img)):
+    if not gio.linux.NESTED or (ws and not _page_white(img)):
         _BLANK["since"] = None
         return
     now = time.time()
@@ -398,27 +377,6 @@ def _google_words():
 
 # ---------- the steps ----------
 
-def _press_close_button(hwnd):
-    """The game window's red close button, by Accessibility; else a click where it is. Linux: its close request."""
-    info = gio.window_info(hwnd)
-    if info is None:
-        return
-    if LINUX:   # (the window's close request, as its title bar's close button sends it)
-        gio.close_window(hwnd)
-        return
-    try:
-        import HIServices as H
-        app = H.AXUIElementCreateApplication(info["pid"])
-        err, wins = H.AXUIElementCopyAttributeValue(app, "AXWindows", None)
-        for w in (wins or []) if err == 0 else []:
-            e, btn = H.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
-            if e == 0 and btn is not None and H.AXUIElementPerformAction(btn, "AXPress") == 0:
-                return
-    except Exception:   # noqa: BLE001
-        pass
-    _click(info["x"] + 16, info["y"] + 14)   # (recorded: the button 16, 14 points in from the window's corner)
-
-
 def _game_open(hwnd):
     return gio.window_info(hwnd) is not None
 
@@ -432,7 +390,8 @@ def _close_once(hwnd):
         sr.bring_to_front(hwnd)
     except Exception:   # noqa: BLE001
         pass
-    _press_close_button(hwnd)
+    if _game_open(hwnd):
+        gio.close_window(hwnd)   # (as its title bar's close button sends it)
     end, clicked = time.time() + CLOSE_WAIT_S, 0
     while time.time() < end and _game_open(hwnd):
         try:
@@ -473,7 +432,7 @@ def close_game(log):
             _shot(sr.grab(hwnd), f"game_didnt_close_{attempt}")
         except Exception:   # noqa: BLE001
             pass
-    # (Linux: its box left unanswered, HOME-2 2026-12-15: its processes ended; owner, 2026-12-14)
+    # (its box left unanswered, HOME-2 2026-12-15: its processes ended; owner, 2026-12-14)
     if end_leftover_game(log, "didn't close by its box"):
         return
     raise Stuck(f"the game didn't close ({CLOSE_TRIES} tries, {CLOSE_WAIT_S} s each)")
@@ -483,9 +442,7 @@ GAME_PROCESS_PATH = "\\nexon\\library\\maplestory"   # (MapleStory.exe, its anti
 
 
 def _game_running():
-    """Linux: this prefix's game processes (by their path in the prefix), window or not."""
-    if not LINUX:
-        return []
+    """This prefix's game processes (by their path in the prefix), window or not."""
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
     return [line.split(None, 1)[0] for line in out.splitlines()
             if GAME_PROCESS_PATH in line.lower() and _own_prefix(line.split(None, 1)[0])]
@@ -552,7 +509,7 @@ def new_vpn_exit(disp, log):
 
 def _own_display():
     """The game on a display of its own, in a sandbox (linux/own_display.sh): restart_everything can be done."""
-    return bool(LINUX and gio.linux.NESTED and os.environ.get("MM_SANDBOX")
+    return bool(gio.linux.NESTED and os.environ.get("MM_SANDBOX")
                 and os.environ.get("DISPLAY", "").startswith(":"))
 
 
@@ -567,7 +524,7 @@ def _display_keeper():
 
 
 def restart_everything(log, new_exit=False):
-    """Linux, the game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
+    """The game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
     sign-in Chrome and Wine's server in it) and the display too, then waited for the display to be back (own_display.sh
     opens it again within 5 s) and the sandbox started again. For a launch that failed every try (owner, 2026-11-17).
     new_exit: the VPN tunnel taken down between, so the sandbox's start connects again (new_vpn_exit). True once all is
@@ -633,7 +590,7 @@ def vpn_dead():
     one try): the game's connection goes silent with it and no launcher try can work, only the sandbox's start connects it
     again (restart_everything first). False when not known."""
     disp = os.environ.get("DISPLAY", "")
-    if not (LINUX and os.environ.get("MM_SANDBOX") and disp[1:].isdigit()) or home_line.uses_home_line(_cfg()):
+    if not (os.environ.get("MM_SANDBOX") and disp[1:].isdigit()) or home_line.uses_home_line(_cfg()):
         return False
     cmd = ["sudo", "-n", "ip", "netns", "exec", f"mm{disp[1:]}", "setpriv", "--reuid", str(os.getuid()),
            "--regid", str(os.getgid()), "--clear-groups", "curl", "-sS", "--fail", "--max-time", "10",
@@ -673,16 +630,15 @@ def _launcher_error(ws, img):
 def _launcher_error_window():
     """The launcher's error window's title ("Error 404", "Error ..."), None when there's none."""
     return next((w["title"] for w in gio.list_windows(False) if w["title"].startswith("Error ")
-                 and any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES)), None) if LINUX else None
+                 and any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES)), None)
 
 
 def _launcher_running():
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
-    pids = [line.split(None, 1)[0] for line in out.splitlines()
-            if any(p in line.lower() for p in LAUNCHER_PROCESSES) or f"{LAUNCHER_APP}.app/Contents/MacOS/" in line]
-    # Linux: only this game copy's (its Wine prefix): the PC's other displays have launchers of their own (:6's sign-in
-    # ended :5's, 2026-11-12)
-    return [p for p in pids if _own_prefix(p)] if LINUX else pids
+    pids = [line.split(None, 1)[0] for line in out.splitlines() if any(p in line.lower() for p in LAUNCHER_PROCESSES)]
+    # Only this game copy's (its Wine prefix): the PC's other displays have launchers of their own (:6's sign-in ended
+    # :5's, 2026-11-12)
+    return [p for p in pids if _own_prefix(p)]
 
 
 def _own_prefix(pid):
@@ -696,23 +652,18 @@ def _own_prefix(pid):
 
 
 def close_launcher(log):
-    """The app quit (Linux: its windows' close request); whatever of it keeps running ended, so it opens fresh."""
+    """The launcher quit (its windows' close request); whatever of it keeps running ended, so it opens fresh."""
     if _launcher_windows() or _launcher_running():
-        log("  account fix: quitting the " + ("Nexon launcher" if LINUX else "MapleStory Launcher"))
-        if LINUX:
-            for w in _launcher_windows():
-                gio.close_window(w["id"])
-        else:
-            subprocess.run(["osascript", "-e", f'tell application "{LAUNCHER_APP}" to quit'], capture_output=True,
-                           timeout=20)
+        log("  account fix: quitting the Nexon launcher")
+        for w in _launcher_windows():
+            gio.close_window(w["id"])
     end = time.time() + 10
     while time.time() < end and (_launcher_windows() or _launcher_running()):
         time.sleep(POLL_S)
     left = _launcher_running()
     if left:
         log(f"  account fix: the launcher is still running ({len(left)} processes): ended")
-        if LINUX:
-            gio.linux.note_closing()   # (the focus going to another app next is the window manager's, not the owner's)
+        gio.linux.note_closing()   # (the focus going to another app next is the window manager's, not the owner's)
         subprocess.run(["kill", "-9"] + left, capture_output=True)
         time.sleep(1)
 
@@ -720,7 +671,7 @@ def close_launcher(log):
 def _open_linux_launcher(log):
     """The launcher through the display's sandbox; without one, config.local.json "launcher_command" (a command line, e.g.
     a wrapper script or "lutris lutris:rungame/..."), else wine with nexon_launcher.exe in the game's prefix. Started on
-    its own (it outlives this run, as on the Mac)."""
+    its own (it outlives this run)."""
     cmd, env = _cfg().get("launcher_command"), dict(os.environ)
     sandbox = os.environ.get("MM_SANDBOX")
     if sandbox:
@@ -748,16 +699,10 @@ def _open_linux_launcher(log):
 
 
 def open_launcher(log):
-    if LINUX:
-        problem = gio.linux.sandbox_problem()
-        if problem:   # (the game never starts outside the display's sandbox; owner, 2026-11-17)
-            raise OwnersTurn(f"the launcher wasn't opened: {problem}")
-        _open_linux_launcher(log)
-    elif not os.path.exists(LAUNCHER_PATH):
-        raise Stuck(f"the launcher isn't at {LAUNCHER_PATH}")
-    else:
-        log("  account fix: opening the MapleStory Launcher")
-        subprocess.run(["open", "-a", LAUNCHER_PATH], capture_output=True, timeout=20)
+    problem = gio.linux.sandbox_problem()
+    if problem:   # (the game never starts outside the display's sandbox; owner, 2026-11-17)
+        raise OwnersTurn(f"the launcher wasn't opened: {problem}")
+    _open_linux_launcher(log)
     end = time.time() + LAUNCHER_WAIT_S
     while time.time() < end:
         if _launcher_windows():
@@ -770,7 +715,7 @@ def open_launcher(log):
 
 
 def _launcher_shows_play():
-    """PLAY on one of the launcher's windows, each read by itself: on Linux a window's own picture, kept while it is
+    """PLAY on one of the launcher's windows, each read by itself: a window's own picture, kept while it is
     covered (linux/backing_store.py), so its What's New popup over the page doesn't hide PLAY."""
     return any(word.strip().upper() == "PLAY" for w in _launcher_windows() for word, _, _ in _words(_grab([w])[0]))
 
@@ -812,14 +757,14 @@ def sign_in_with_google(account, log):
         time.sleep(POLL_S)
     if not account:   # (needed only now: a launcher that stays signed in restarts without one)
         raise OwnersTurn("the launcher wants a Google sign-in and there's no google_account in config.local.json")
-    if LINUX and not gio.linux.NESTED:
+    if not gio.linux.NESTED:
         # (a display of its own: no Chrome opened first; the launcher's page opens in that display's own Chrome, its one
         # profile, through linux/xdg-open; owner, 2026-11-12)
         _account_profile_in_front(account, log)
     # (a display of its own: a longer wait, as the launcher's first page is slow after the display came up, and quitting
     # and opening it again doesn't help)
     if not _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log,
-                           timeout=30 if LINUX and gio.linux.NESTED else 5, done=_signed_in_meanwhile):
+                           timeout=30 if gio.linux.NESTED else 5, done=_signed_in_meanwhile):
         return
     end = time.time() + STEP_TIMEOUT_S
     while time.time() < end and not _chrome_signin():
@@ -982,7 +927,7 @@ def play(log):
             log("  account fix: the game is open already")
             gio.activate(hwnd)
             return hwnd
-        if LINUX and not signin_closed and time.time() - google_look >= 5:
+        if not signin_closed and time.time() - google_look >= 5:
             google_look = time.time()
             joined = _google_words()
             if joined is None or "returning" in joined:
@@ -999,7 +944,7 @@ def play(log):
                                         "to the launcher")
         wins = _launcher_windows()
         if not wins:
-            if LINUX and not reopened and not _launcher_running():
+            if not reopened and not _launcher_running():
                 # (no window and no process after Google's "Returning to the Launcher", 2026-11-09: the browser keeps the
                 # sign-in, so a fresh launcher comes up signed in, with PLAY)
                 log("  account fix: the launcher closed after the sign-in: opening it again")
@@ -1028,7 +973,7 @@ def play(log):
         size = getattr(img, "shape", None) or (wins[0].get("h", 0), wins[0].get("w", 0))   # (its picture's h, w)
         step = _launcher_next(ws, size[1], size[0], pick_classic=navigated and not classic)
         p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
-        if LINUX and gio.linux.NESTED and not signin_closed and (p or _launcher_signed_in_words(ws)):
+        if gio.linux.NESTED and not signin_closed and (p or _launcher_signed_in_words(ws)):
             # (its games page, PLAY or the game's download. The sign-in's Chrome is closed now, not once the game starts:
             #  each 5 s look at Google's page brings Chrome in front of the launcher and back, all through a first
             #  download; owner, 2026-12-17)
@@ -1079,15 +1024,15 @@ def play(log):
         wins = _launcher_windows()
         if wins:
             _shot(_grab(wins)[0], "no_play")
-        if LINUX:   # (what was there instead: the launcher's and the browser's windows, minimised ones too)
-            seen = [(w["owner"], w["title"][:50], "shown" if w["onscreen"] else "minimised") for w in gio.list_windows(False)
-                    if any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES) or _is_browser(w["owner"])]
-            log(f"  account fix: no PLAY; windows: {seen}; launcher processes: {len(_launcher_running())}")
-            for w in [w for w in gio.list_windows(True) if _is_browser(w["owner"])][:1]:
-                _shot(_grab([w])[0], "no_play_browser")
+        # (what was there instead: the launcher's and the browser's windows, minimised ones too)
+        seen = [(w["owner"], w["title"][:50], "shown" if w["onscreen"] else "minimised") for w in gio.list_windows(False)
+                if any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES) or _is_browser(w["owner"])]
+        log(f"  account fix: no PLAY; windows: {seen}; launcher processes: {len(_launcher_running())}")
+        for w in [w for w in gio.list_windows(True) if _is_browser(w["owner"])][:1]:
+            _shot(_grab([w])[0], "no_play_browser")
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
     # After PLAY the launcher is read every UPDATE_LOOK_S while we wait (a patch may download first, its % showing, then
-    # PLAY comes back and a second PLAY starts the game): its What's New popup closed (on the Mac it shows after PLAY);
+    # PLAY comes back and a second PLAY starts the game): its What's New popup closed;
     # "under maintenance" -> Maintenance at once (the login's next round at :10 or :40); a download or install in
     # progress -> waited for, up to UPDATE_MAX_S and for as long as its % moves; PLAY (or UPDATE, _update_button) back
     # after an update (or PLAY_AGAIN_S without one) -> clicked again.
@@ -1168,13 +1113,9 @@ def play(log):
                     plays, last_play, updating = plays + 1, time.time(), False
                     end = min(hard_end, time.time() + GAME_START_S)
         time.sleep(1)
-    if LINUX:   # (the launcher's own picture: under XWayland a screenshot of the screen is black)
-        wins = _launcher_windows()
-        if wins:
-            _shot(_grab(wins)[0], "no_game")
-    else:
-        with mss.mss() as s:
-            _shot(cv2.cvtColor(np.array(s.grab(s.monitors[1])), cv2.COLOR_BGRA2BGR), "no_game")
+    wins = _launcher_windows()
+    if wins:
+        _shot(_grab(wins)[0], "no_game")
     raise Stuck(f"the game didn't start in {GAME_START_S} s")
 
 
@@ -1341,11 +1282,11 @@ def _browser_says_returning():
 
 
 def current_exit():
-    """The VPN exit IP this display's sandbox goes out by (Linux, a display of its own), or None: as the internet sees it
+    """The VPN exit IP this display's sandbox goes out by (a display of its own), or None: as the internet sees it
     (linux/vpn_netns.sh status, "seen from inside"; the IP mystvpn says can be stale), else the record
     linux/sandbox_exit.py wrote at the sandbox's start."""
     disp = os.environ.get("DISPLAY", "")
-    if not (LINUX and disp.startswith(":") and disp[1:].isdigit()):
+    if not (disp.startswith(":") and disp[1:].isdigit()):
         return None
     try:
         # (this PC's own line: a tunnel mm<N> left up from before isn't the sandbox's exit; the record below is)
@@ -1429,7 +1370,7 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
     returning_since, redone, idle_since = None, 0, None
     chooser_since, reclicked = None, False   # (Google's "Choose an account" still up after the account's click)
     flagged = False   # (the "needs sign-in" line written once in this wait)
-    if LINUX and _own_display() and _state.get("email_restarts_left", 0) <= 0:
+    if _own_display() and _state.get("email_restarts_left", 0) <= 0:
         # (every full restart used: the owner's now, whatever the page shows; the PCs tab's "needs sign-in" reads this
         #  line, central_server.SIGNIN_WAIT; owner, 2026-11-30)
         log(f"  account fix: no full restart left ({EMAIL_RESTARTS} done): Google's sign-in is the owner's; "
@@ -1447,7 +1388,7 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
             return
         # (Google asking more only after the 20 s look of sign_in_with_google, on a slow exit: while this fix has full
         #  restarts left, any such page restarts onto a new exit as there; owner, 2026-11-29)
-        if LINUX and _own_display() and not flagged:
+        if _own_display() and not flagged:
             joined = _google_words()
             if joined and "returning" not in joined:
                 check = any(w in joined for w in STOP_WORDS)
@@ -1649,7 +1590,7 @@ def _launch_restarting(account, log):
 
 
 def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new_exit=False, force=False):
-    """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
+    """The whole fix (see the module doc). Returns the new game window, or None (alerted; the owner's to
     finish). An open game is restarted at most once per GUARD_S, kept in GUARD_FILE across runner restarts, unless force
     (e.g. login.exit_drift: the VPN exit moved, a known cause, not a restart loop) or its VPN exit is dead
     (DEAD_PAST_GUARD). fresh: everything restarted (the sandbox and the display, restart_everything) after the game and
@@ -1706,7 +1647,7 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
             if not fresh:
                 raise
             unclosed = e   # (restart_everything below ends it with the sandbox)
-        if not fresh and not game_open and LINUX and gio.linux.NESTED and _launcher_signed_in():
+        if not fresh and not game_open and gio.linux.NESTED and _launcher_signed_in():
             # (PLAY, or a game to download: kept, not quit and signed in again through Chrome; owner, 2026-12-17)
             log("  account fix: the launcher is open and signed in already: kept (no quit, no sign-in again)")
             _state["launcher_kept"] = True
@@ -1741,8 +1682,7 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
         _alert(str(e), log)
         return None
     sr.GAME_HWND = hwnd
-    if LINUX:
-        close_signin_browser(log)
+    close_signin_browser(log)
     log("  account fix: done; logging in from the game's login screen")
     return hwnd
 

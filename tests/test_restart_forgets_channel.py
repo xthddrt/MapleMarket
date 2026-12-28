@@ -20,23 +20,23 @@ class Recover:
     def __init__(self, hwnd):
         self.hwnd = hwnd
 
-    def run(self, log, why, pause_s=0):
+    def run(self, log, why, **k):
         return self.hwnd
 
 
-saved = (login.recover_module, dict(channel.STATE))
+saved = dict(channel.STATE)
 try:
     for hwnd, forgotten in (("new window", True), (None, False)):
         channel.STATE.update(channel=30, since=1.0)
         room_mover.set_location(5)
-        login.recover_module = lambda h=hwnd: Recover(h)
+        sys.modules["account_recover_mac"] = Recover(hwnd)
         got = login.restart_client("test", log=lambda *a: None)
         checks.append((f"restart {'done' if hwnd else 'failed'}: channel forgotten {forgotten}",
                        (got, channel.STATE["channel"] is None), (hwnd, forgotten)))
 finally:
-    login.recover_module = saved[0]
+    del sys.modules["account_recover_mac"]
     channel.STATE.clear()
-    channel.STATE.update(saved[1])
+    channel.STATE.update(saved)
 
 
 # A mismatch stops the pass it happened in, not the passes after it: room_mover._main empties the list before anything

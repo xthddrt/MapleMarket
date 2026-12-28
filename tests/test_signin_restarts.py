@@ -25,7 +25,7 @@ import central_server as cs  # noqa: E402
 ACCOUNT = "someone@gmail.com"
 NAMES = ("_cfg", "close_game", "close_launcher", "open_launcher", "end_leftover_game", "vpn_dead", "_own_display",
          "restart_everything", "new_exit", "sign_in_with_google", "play", "note_signed_in", "_signin_page_open",
-         "_await_owner", "close_signin_browser", "GUARD_FILE", "LINUX")
+         "_await_owner", "close_signin_browser", "GUARD_FILE")
 saved = {n: getattr(ar, n) for n in NAMES}
 saved_gio = (ar.gio.find_window, ar.gio.input_permission_warning)
 saved_alerts, saved_hwnd = sys.modules.get("alerts"), ar.sr.GAME_HWND
@@ -77,7 +77,6 @@ def fix(emails=0, exit_is_new=False, plays=(), ask=ar.EMAIL_ASKED):
     ar._signin_page_open = lambda: True
     ar._await_owner = owner
     ar.GUARD_FILE = os.path.join(tmp, "client_restart.json")
-    ar.LINUX = True
     ar.gio.find_window = lambda title: None
     ar.gio.input_permission_warning = lambda: None
     hwnd = ar.run(lines.append, why="the VPN exit changed by itself", fresh=False)

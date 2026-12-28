@@ -1,7 +1,7 @@
-"""Does mouse input reach the game on this Mac (or Linux PC)? Moves the mouse to the game window's centre (a glide, like the
+"""Does mouse input reach the game on this display? Moves the mouse to the game window's centre (a glide, like the
 scraper's) and nothing else: no click, no key. Then checks the game drew its own cursor there.
 
-    .venv/bin/python tools/mac_input_test.py --yes [--activate]   # game in front (click on it), or --activate brings it there
+    .venv/bin/python tools/input_test.py --yes [--activate]   # game in front (click on it), or --activate brings it there
 
 Without --yes, or with the game not in front, it does nothing. Moving the mouse doesn't move the character.
 """
@@ -12,7 +12,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-OUT = os.path.join(tempfile.gettempdir(), "mac_probe")
+OUT = os.path.join(tempfile.gettempdir(), "linux_probe")
 
 
 def main():

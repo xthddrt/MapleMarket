@@ -45,7 +45,7 @@ class Clock:
 
 
 NAMES = ("_launcher_windows", "_front", "_grab", "_words", "_nudge_if_blank", "_click", "_shot", "_google_words",
-         "close_signin_browser", "time", "LINUX", "_launcher_next", "_close_popup", "_launcher_error",
+         "close_signin_browser", "time", "_launcher_next", "_close_popup", "_launcher_error",
          "_launcher_signed_in", "new_exit", "play", "note_signed_in", "close_launcher", "end_leftover_game",
          "open_launcher", "sign_in_with_google", "_state")
 saved = {n: getattr(ar, n) for n in NAMES}
@@ -73,7 +73,7 @@ try:
             state["page"] = "started"
 
     win = {"id": 1, "x": 0, "y": 0, "w": W, "h": H, "owner": "nexon_client.exe", "title": "Nexon Global Launcher"}
-    ar.LINUX, ar.gio.linux.NESTED = True, True
+    ar.gio.linux.NESTED = True
     ar._launcher_windows = lambda: [win]
     ar._front = lambda w: None
     ar._grab = lambda ws: (__import__("numpy").zeros((H, W, 3), "uint8"), 0, 0)

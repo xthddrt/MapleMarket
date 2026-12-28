@@ -12,9 +12,6 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-if not sys.platform.startswith("linux"):
-    print("linux only\nFAILURES: 0")
-    raise SystemExit
 import packet_numbers   # noqa: E402
 import patch_check as pc   # noqa: E402
 

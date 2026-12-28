@@ -17,14 +17,13 @@ import account_recover_mac as arm  # noqa: E402
 import game_io as gio  # noqa: E402
 
 checks = []
-real_run, real_linux = subprocess.run, arm.LINUX
+real_run = subprocess.run
 saved = {k: getattr(arm, k) for k in ("close_game", "close_launcher", "_launch", "restart_everything", "_alert",
                                        "close_signin_browser", "_own_prefix", "GUARD_FILE", "_game_running")}
 saved_gio = (gio.find_window, gio.input_permission_warning)
 saved_env = {k: os.environ.get(k) for k in ("MM_SANDBOX", "DISPLAY")}
 calls, alerts = [], []
 try:
-    arm.LINUX = True
     # -- the game's processes: by their path in this prefix only
     ps = ("101 C:\\Nexon\\Library\\maplestorycw\\appdata\\MapleStory.exe -nxl x\n"
           "102 C:\\Nexon\\Library\\maplestorycw\\appdata\\grap\\grap-core64.aes 1 2\n"
@@ -114,7 +113,6 @@ try:
                    (ok, [c for c in ran if c][:2]), (True, ["/x/linux/sandbox.sh", "pkill"])))
 finally:
     subprocess.run = real_run
-    arm.LINUX = real_linux
     for k, v in saved.items():
         setattr(arm, k, v)
     gio.find_window, gio.input_permission_warning = saved_gio

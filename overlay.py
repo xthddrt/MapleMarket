@@ -23,8 +23,6 @@ _LAST = [0.0]
 
 def _pids():
     import account_recover_mac as arm
-    if not arm.LINUX:
-        return []
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
     return [int(line.split(None, 1)[0]) for line in out.splitlines()
             if EXE in line.lower() and arm._own_prefix(line.split(None, 1)[0])]

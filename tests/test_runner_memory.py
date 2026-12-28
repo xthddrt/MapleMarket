@@ -127,11 +127,10 @@ finally:
     buyer._equip.update(table=None, pulled=0.0)
 
 # --- freed memory handed back ----------------------------------------------------------------------------------------
-linux = sys.platform.startswith("linux")
-check("trim(force=True) runs on Linux", mem_trim.trim(force=True), linux)
+check("trim(force=True) runs", mem_trim.trim(force=True), True)
 check("trim() again within MIN_GAP_S: not run", mem_trim.trim(), False)
 th = mem_trim.start(every_s=3600)
-check("start(): a daemon thread on Linux", (th is not None and th.daemon) if linux else th is None, True)
+check("start(): a daemon thread", th is not None and th.daemon, True)
 check("start() again: the same thread (one a process)", mem_trim.start(every_s=3600) is th, True)
 
 conclude(checks)

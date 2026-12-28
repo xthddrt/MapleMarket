@@ -20,12 +20,11 @@ checks = []
 quiet = lambda *a, **k: None   # noqa: E731
 vpn_quality.note_drop = quiet   # (else the made-up drops go into this PC's record of :6's exits)
 saved_env, saved_run = dict(os.environ), subprocess.run
-saved = {n: getattr(arm, n) for n in ("LINUX", "_cfg", "close_game", "close_launcher", "restart_everything", "_launch",
+saved = {n: getattr(arm, n) for n in ("_cfg", "close_game", "close_launcher", "restart_everything", "_launch",
                                       "close_signin_browser", "_alert", "GUARD_FILE", "vpn_dead")}
 saved_gio = (arm.gio.find_window, arm.gio.input_permission_warning, arm.gio.linux.NESTED, arm.gio.linux.note_closing,
              arm.gio.linux.reconnect)
 try:
-    arm.LINUX = True
     arm._cfg = lambda: {}
     os.environ.update(DISPLAY=":6", MM_SANDBOX="/x/linux/sandbox.sh")
 

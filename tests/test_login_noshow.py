@@ -24,10 +24,10 @@ import vpn_quality  # noqa: E402
 checks = []
 W = {"blank": [], "login": [("Log-In", 600, 300)], "game": [("Lv.", 300, 750)]}
 runs = []
-fake = types.SimpleNamespace(__name__="account_recover_mac", _own_display=lambda: True, _alert=lambda m, log: None,
-                             run=lambda log, why, pause_s=0, **kw: runs.append((why, kw)) and None)
+fake = types.SimpleNamespace(_own_display=lambda: True, _alert=lambda m, log: None,
+                             run=lambda log, why, pause_s=0, **kw: runs.append((why, {k: v for k, v in kw.items() if v})) and None)
 saved = (sr.grab, sr.click, sr.bring_to_front, sr.capture_path, login.cv2.imwrite, login.words, login.in_game,
-         login._forget_place, login.time.sleep, login._at_login_server, login.LOAD_TIMEOUT_S, login.recover_module,
+         login._forget_place, login.time.sleep, login._at_login_server, login.LOAD_TIMEOUT_S, sys.modules["account_recover_mac"],
          login.exit_drift, login.CLICK_AGAIN_S, chat_box.keep_minimized, quick_slots.keep_hidden,
          login._close_launcher)
 frame = ["blank"]
@@ -43,7 +43,7 @@ try:
     login._at_login_server = lambda: None
     login.LOAD_TIMEOUT_S = 0.05
     login.CLICK_AGAIN_S = 999
-    login.recover_module = lambda: fake
+    sys.modules["account_recover_mac"] = fake
     login.exit_drift = lambda *a, **k: None
     chat_box.keep_minimized = quick_slots.keep_hidden = lambda hwnd, log=print, **k: None
     login._close_launcher = lambda log: None
@@ -86,7 +86,7 @@ try:
         checks.append(("a restart that gets in: GameRestarted", "GameRestarted", "GameRestarted"))
 finally:
     (sr.grab, sr.click, sr.bring_to_front, sr.capture_path, login.cv2.imwrite, login.words, login.in_game,
-     login._forget_place, login.time.sleep, login._at_login_server, login.LOAD_TIMEOUT_S, login.recover_module,
+     login._forget_place, login.time.sleep, login._at_login_server, login.LOAD_TIMEOUT_S, sys.modules["account_recover_mac"],
      login.exit_drift, login.CLICK_AGAIN_S, chat_box.keep_minimized, quick_slots.keep_hidden,
      login._close_launcher) = saved
     login._noshow_forced.clear()
