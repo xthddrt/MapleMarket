@@ -80,8 +80,9 @@ checkout (`~/MapleMarket-N`) and VPN; the PC stays free.
 
 ### How the scraping works
 - **Shops from the game server's own data** (`packet_shop.py`). `packet_proxy.py` records the channel servers' messages
-  to `captures/packets/` (inside the game's sandbox, `linux/packet_redirect.sh`, no sudo). Each shop opened is saved from them instead of scrolling, OCR and hovering: exact
-  seller, title, item ids and names, quantities, prices, sold rows and equipment stats (`raw_price` ends "(server data)").
+  to `captures/packets/` (inside the game's sandbox, `linux/packet_redirect.sh`, no sudo). Each shop opened is saved from them
+  instead of scrolling, OCR and hovering: exact seller, title, item ids and names, quantities, prices, sold rows and equipment
+  stats (`raw_price` ends "(server data)").
   Anything unsure (no fresh recording, no message after the click, an unknown item or stat) is read from the screen. Settings in
   `config.local.json`: `"packet_shops": false` turns it off, `"packet_capture_dir"` is another folder with
   `proxy-*.jsonl` recordings. Check a recording against what was saved:
