@@ -60,6 +60,14 @@
   /* the market edge: a card like the orders' summary, its breakdown by kind a click away (owner, 2026-12-05) */
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+  /* (Stock's and Held's tables: the same columns in every account's table, the item column set, the rest shared out;
+      owner, 2026-12-27: "all sections should have consistent spacing for the columns") */
+  #holds table, #held table { table-layout: fixed; }
+  #holds th:first-child { width: 30%; } #held th:first-child { width: 40%; }
+  #holds td:first-child, #held td:first-child { overflow: hidden; text-overflow: ellipsis; }
+  details.acc { margin-left: 12px; }   /* (a Stock account: a subsection, a small indent; owner, 2026-12-27) */
+  details.acc > summary { font-weight: 600; color: var(--ink); margin: 4px 0 6px; }
+  details.acc > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
   .jump { display: none; }
   /* phones (owner, 2026-12-18: "see how you can make it more mobile friendly because it's not as easy to navigate or
      mobile as on desktop"): a row of jumps to the sections under the tabs; the accounts swiped through one at a time;
@@ -192,6 +200,8 @@ const TRADE_COLS = [["t", "Time", 1], ["name", "Item", 1], ["kind", "Kind", 1], 
 // (the order's times again, owner 2026-12-05: "i want the columns buy order to shop and buy order to buy in there again. so i
 //  have a good sense if we were slow or something on these orders": from the buyer's packets, buyer_report every 2 min)
 let sortBy = ["t", -1], openRow = null;
+const stockShut = new Set();   // (the Stock accounts closed: owner, 2026-12-27, "each account's stock ... openable or closable")
+try { JSON.parse(localStorage.getItem("buyers.stockShut") || "[]").forEach(a => stockShut.add(a)); } catch (e) {}
 const openAccts = new Set(), opened = new Set();   // (phones: the account cards and Stock / Held rows tapped open)
 try { hours = +(localStorage.getItem("buyers.window") || 1) || 1; } catch (e) {}
 if (!WINDOWS.some(w => w[0] === hours)) hours = 24;   // (a 7 d kept from before: the longest there is now)
@@ -244,7 +254,10 @@ const sellable = h => h.items.filter(r => (r.paid != null || r.rest) && r.fair !
 const nameCell = r => esc(r.name || r.item_id) + (r.variant != null ? `<span class="var">${esc(r.variant || "no stats")} · ${r.left} slot${r.left === 1 ? "" : "s"} left</span>` : "");
 // (the owner's hold list, never sold: by short name and count, wherever they are (buyers.held_counts), and their worth apart from the holdings;
 //  owner, 2026-12-17: "you show what item (Short name and count you have) so WG, IN, CS", "split out of inventory for held")
-const heldLine = held => held ? Object.entries(held).map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : `<span class="muted">—</span>`;
+// (the hold list's always in this order, its rows and the cards' Held line; "Others" last: owner, 2026-12-27, "lets do WG
+//  CS IN GFA in that order")
+const HOLD_ORDER = ["WG", "CS", "IN", "GFA"], holdRank = k => { const i = HOLD_ORDER.indexOf(k); return i < 0 ? 99 : i; };
+const heldLine = held => held ? Object.entries(held).sort((x, y) => holdRank(x[0]) - holdRank(y[0])).map(([k, n]) => `${esc(k)} <b>${n}</b>`).join(" · ") : `<span class="muted">—</span>`;
 // An account's role by the server (buyer: no store; seller: its store, buys too), and the last swap: when and why (owner,
 // 2026-12-05: "if they are designated as buyer or seller. and the time of last swap and why")
 function role(a) {
@@ -319,22 +332,22 @@ function render() {
     const items = sellable(h), sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th class="l" title="where its units are now: its tab, or the Storage Keeper's (as the account last said)">Where</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
+    return `<details class="acc" data-a="${esc(a.account)}"${stockShut.has(a.account) ? "" : " open"}><summary>${esc(a.account)} <span class="hint">${fmt(sum("units"))} units · ${mil(sum("worth"))}</span></summary><div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th class="l" title="where its units are now: its tab, or the Storage Keeper's (as the account last said)">Where</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th title="what a unit held cost, the average over the units held; underlined: bought at more than one time, hover for each buy">Paid each</th><th title="hours a unit held stood in our store since it was bought, the average over the units held; hover an underlined row for each buy">Listed</th></tr></thead><tbody>` +
       items.map(r => `<tr><td class="l">${nameCell(r)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td${lotsTitle(r)}>${fmt(r.paid)}</td>
         <td${lotsTitle(r)}>${r.listed_h == null ? "—" : r.listed_h.toFixed(1) + " h"}</td></tr>`).join("") +
       `<tr><td class="l"><b>Total</b></td><td></td><td class="l muted">${sum("stored") ? `${fmt(sum("stored"))} units stored` : ""}</td><td><b>${fmt(sum("slots"))}</b></td><td><b>${fmt(sum("units"))}</b></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td><td></td></tr></tbody></table></div>` +
-      (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
+      (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "") + `</details>`;
   }).join("");
   // (the hold list's, apart from the stock: owner, 2026-12-17, "there should be a new section of held")
   $("held").innerHTML = data.accounts.map(a => {
-    const items = a.holdings ? a.holdings.items.filter(r => r.held) : [], sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
+    const items = a.holdings ? a.holdings.items.filter(r => r.held).sort((x, y) => holdRank(x.short) - holdRank(y.short)) : [], sum = k => items.reduce((t, r) => t + (r[k] || 0), 0);
     if (!items.length) return "";
     const big = items.filter(r => r.others);   // (owner, 2026-12-24: "just group them in held list and under others")
-    const row = r => `<tr><td class="l">${r.short ? `<b>${esc(r.short)}</b> · ` : ""}${nameCell(r)}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.units)}</td><td>${fmt(r.paid)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td></tr>`;
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)}</th><th class="l">Where</th><th>Units</th><th>Paid each</th><th>Fair</th><th>Worth</th><th title="since its oldest unit was bought">Held</th></tr></thead><tbody>` +
+    const row = r => `<tr><td class="l">${r.short ? `<b>${esc(r.short)}</b> · ` : ""}${nameCell(r)}</td><td class="l muted">${whereCell(r)}</td><td>${fmt(r.units)}</td><td data-n="${r.paid ?? ""}">${mil(r.paid)}</td><td>${mil(r.fair)}</td><td>${mil(r.worth)}</td></tr>`;
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)}</th><th class="l">Where</th><th>Units</th><th>Paid each</th><th>Fair</th><th>Worth</th></tr></thead><tbody>` +
       items.filter(r => !r.others).map(row).join("") +
-      (big.length ? `<tr class="grp"><td class="l" colspan="7">Others: worth 5,000,000 or more when bought, sold only with your OK</td></tr>` + big.map(row).join("") : "") +
-      `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("units"))}</b></td><td></td><td></td><td><b>${fmt(sum("worth"))}</b></td><td></td></tr></tbody></table></div>`;
+      (big.length ? `<tr class="grp"><td class="l" colspan="6">Others: worth 5,000,000 or more when bought, sold only with your OK</td></tr>` + big.map(row).join("") : "") +
+      `<tr><td class="l"><b>Total</b></td><td></td><td><b>${fmt(sum("units"))}</b></td><td></td><td></td><td><b>${mil(sum("worth"))}</b></td></tr></tbody></table></div>`;
   }).join("") || `<p class="muted">Nothing held.</p>`;
   const f = data.flips;
   $("flipsSum").innerHTML = `<b style="color:var(${f.reduce((s, x) => s + x.profit, 0) >= 0 ? "--ok" : "--bad"})">${fmt(f.reduce((s, x) => s + x.profit, 0))}</b> <span class="muted">from ${f.length} sold in the last ${W}</span>`;
@@ -361,9 +374,10 @@ function render() {
 
 // (where a holdings row's units are: storage, its tab, or both; owner 2026-12-10: "show on buyer tab within holdings what
 //  is in storage")
-function whereCell(r) {
-  if (!r.stored) return "inventory";
-  return r.stored >= r.units ? `<b>storage</b>` : `<b>storage ${fmt(r.stored)}</b> · inventory ${fmt(r.units - r.stored)}`;
+function whereCell(r) {   // (in our store now: bold italic, so what is listed shows; owner, 2026-12-27)
+  const k = r.in_store || 0, st = r.stored || 0, inv = r.units - k - st, n = v => v >= r.units ? "" : ` ${fmt(v)}`;
+  return [k && `<b><i>store${n(k)}</i></b>`, st && `<b>storage${n(st)}</b>`, inv > 0 && `inventory${k || st ? " " + fmt(inv) : ""}`]
+    .filter(Boolean).join(" · ") || "inventory";
 }
 // (a holdings row of several buys: each buy's units, price, time and hours in our store on hover; the row shows their
 //  average over the units held. Owner, 2026-12-09: "listing time and price paid should reflect the number of units and
@@ -545,6 +559,12 @@ document.querySelectorAll("details.sec").forEach(d => {
   d.addEventListener("toggle", () => { try { d.open === first ? localStorage.removeItem(key) : localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 });
 $("again").onclick = load;
+$("holds").addEventListener("toggle", e => {   // (a Stock account closed stays closed, through refreshes and visits)
+  const d = e.target;
+  if (!d.matches("details.acc")) return;
+  d.open ? stockShut.delete(d.dataset.a) : stockShut.add(d.dataset.a);
+  try { localStorage.setItem("buyers.stockShut", JSON.stringify([...stockShut])); } catch (x) {}
+}, true);
 // (phones: each table row a card, its cells labelled by their column's heading (the CSS above shows the label before
 //  the value); the row's name its title; a blank or "—" value left out. Done again whenever a table's rows change)
 const TITLE_COL = {trades: 1, lowRows: 1, flips: 2};   // (a table's name column, by its body's id; the Stock and Held tables': 0)
@@ -631,7 +651,7 @@ function labelTables() {
       }
       const units = cells.Units ? +cells.Units.textContent.trim().replace(/,/g, "") : NaN;
       for (const lab of TOTALS[kind] || []) {
-        const td = cells[lab], each = td ? td.textContent.trim() : "", n = +each.replace(/,/g, "");
+        const td = cells[lab], each = td ? td.textContent.trim() : "", n = td && td.dataset.n ? +td.dataset.n : +each.replace(/,/g, "");
         if (!td || !each || isNaN(n) || !(units > 0)) continue;
         const tot = Math.round(n * units);
         if (lab === "Paid") paidSum += tot;
@@ -640,7 +660,7 @@ function labelTables() {
         if (units > 1) el.dataset.f = `${fmt(tot)} (${each} each)`; else delete el.dataset.f;
       }
       if (name === "Total" && cells.Paid && !cells.Paid.textContent.trim()) totalPaid = cells.Paid;
-      else if (name !== null && (TOTALS[kind] || []).includes("Paid") && !(cells.Paid && /^[\d,]+$/.test(cells.Paid.textContent.trim()))) paidAll = false;
+      else if (name !== null && (TOTALS[kind] || []).includes("Paid") && !(cells.Paid && (cells.Paid.dataset.n || /^[\d,]+$/.test(cells.Paid.textContent.trim())))) paidAll = false;
       if (!tr.classList.contains("click") && name !== null) {   // (Stock and Held: opened by a tap, kept open through the refreshes)
         tr.dataset.k = `${kind}|${cap}|${name}`;
         tr.classList.toggle("open", opened.has(tr.dataset.k));

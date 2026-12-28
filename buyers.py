@@ -881,14 +881,14 @@ ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine",
 # after the stores' 30-min cut when it applied, "cut": whether the bid on it refused the offer} (central_server._judge_order)
 
 
-def _store_rows(rep, rep_at):
+def _store_rows(rep, rep_at, per="listed_rows"):
     """[(item_id, slots)] of the listings that stood in our store at the account's last report: its listed spans
     (buyer_report.listed_spans) still up then, the ones ending at the report. None: no store openings logged yet."""
     if (rep or {}).get("listed_since") is None or not rep_at:
         return None
     t = utc(rep_at)
     spans = rep.get("listed") or []
-    rows = rep.get("listed_rows") if len(rep.get("listed_rows") or []) == len(spans) else [1] * len(spans)
+    rows = rep.get(per) if len(rep.get(per) or []) == len(spans) else [1 if per == "listed_rows" else 0] * len(spans)
     up = [(s, n) for s, n in zip(spans, rows) if s[3] is not None and s[3] >= t - 120]
     # (the latest opening's rows only: a store closed and opened again within those 2 min had the earlier opening's
     #  rows end then too, and both were counted: Illusionists 2026-12-06 23:28 and 23:30 UTC, "22/12 listed")
@@ -896,6 +896,27 @@ def _store_rows(rep, rep_at):
     # (each span's slots: two copies of an item are one span, two slots; 2026-12-09 Illusionists 18 listed, "16/18";
     #  a report from before listed_rows: a span a slot, as before)
     return [(s[0], int(n or 0)) for s, n in up if s[2] == last]
+
+
+def mark_in_store(items, rep, rep_at):
+    """Each holdings row's units standing in our store now, r["in_store"] (owner, 2026-12-27: "a bold cursive store label as
+    well so I know what is listed"): the store's listings at the account's last report by item, their units as it opened
+    (per="listed_units") less what sold since, given to the item's rows in turn, none over a row's units not in storage."""
+    t = utc(rep_at)
+    if t is None:
+        return
+    left = {}
+    for iid, n in _store_rows(rep, rep_at, "listed_units") or []:
+        left[iid] = left.get(iid, 0) + n
+    opened = max((s[2] for s in rep.get("listed") or [] if s[3] is not None and s[3] >= t - 120), default=None)
+    for x in rep.get("sales") or []:   # (the holdings are less these already; the store's opening units aren't)
+        if x.get("item_id") in left and opened is not None and (utc(x.get("at")) or 0) >= opened:
+            left[x["item_id"]] -= int(x.get("units") or 1)
+    for r in items:
+        k = min(left.get(r["item_id"], 0), r["units"] - (r.get("stored") or 0))
+        if k > 0:
+            r["in_store"] = k
+            left[r["item_id"]] -= k
 
 
 def store_listed(rep, rep_at):
@@ -1055,6 +1076,8 @@ def view(ops, hours, fair_of, group_of, now=None, copy_fair=None, skips=None):
         if hold and stor:   # (where each row's units are now: in storage as the account last said, the rest in its tabs)
             place(hold["items"], stor, group_of)
             stor.pop("serials")
+        if hold and up and t["store_open"]:
+            mark_in_store(hold["items"], rep, rep_at)
         for r in hold["items"] if hold else ():
             r.pop("serials", None)
         # (each sale's hours in our store from its buy to its sale, owner 2026-12-06: "i want listed hour not held hour";
@@ -1410,6 +1433,11 @@ def selfcheck():
     two = [[1, "a", t - 99, t], [2, "b", t - 99, t]]
     assert store_listed({"listed_since": 1, "listed": two, "listed_rows": [2, 1]}, "2026-12-02T18:40:58Z") == 3
     assert store_listed({"listed_since": 1, "listed": two}, "2026-12-02T18:40:58Z") == 2
+    # (in our store now: item 1's 3 units as it opened less the 1 sold since (not the one before), over its two rows; item 2's 1)
+    sold = [{"at": "2026-12-02T18:40:00Z", "item_id": 1, "units": 1}, {"at": "2026-12-02T18:00:00Z", "item_id": 1, "units": 1}]
+    rows = [{"item_id": 1, "units": 1}, {"item_id": 1, "units": 4, "stored": 2}, {"item_id": 2, "units": 1}]
+    mark_in_store(rows, {"listed_since": 1, "listed": two, "listed_units": [3, 1], "sales": sold}, "2026-12-02T18:40:58Z")
+    assert [r.get("in_store") for r in rows] == [1, 1, 1], rows
     # the slots used now by the beat, less the open store's rows it counts with them (a Use scroll x2, an Etc item)
     rep = {"listed_since": 1, "listed": [[2040000, "s", t - 99, t], [4000000, "e", t - 99, t]], "listed_rows": [2, 1]}
     beat = {"tabs": '{"equip": 19, "use": 17, "etc": 8}', "store_open": 1}
