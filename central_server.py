@@ -1625,7 +1625,7 @@ def item_group(item_id):
 SHIFT_ZERO = datetime(2026, 12, 7, 2, tzinfo=timezone.utc)   # an 8 PM in Regina: set 1's start, and the first account's login
 SHIFT_H = 6
 SCRAPER_SETS = (
-    {"Linux-A", "linux-B-6", "mini-3-9", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-9", "mini-10-10",
+    {"Linux-A", "linux-B-6", "mini-3-9", "mini-4-9", "mini-5-12", "mini-6-2", "mini-7-5", "mini-8-6", "mini-9-8", "mini-10-10",
      "richard-linux-6", "linux-home-2-G", "linux-D", "linux-F", "linux-G", "linux-home-2-J"},   # set 1: mini-1, mini-2,
     #   mini-3.4, mini-4.2, mini-5.5, mini-6.1, mini-7, mini-8.1, mini-9, mini-10.3, work-1.1.1, home-2-D, home-1-D, home-1-F,
     #   home-1-G; home-2-E (HOME-2 :12, a new account built 2026-12-10; owner: "add it to the new set of scrapers the set
@@ -1734,8 +1734,10 @@ MINI_ROTATIONS = {   # (slot 0: the Mini's set-1 display, slot 1: its set-2 one,
     #   built from nothing 2026-12-27 in the empty third slot; owner, via Mini-7-NA: "delete that display and make me a new one ready
     #   for new Gmail account"). Before: mini-7.2 (mini-7 :7, mini-7-7, PCS_RETIRED)
     "mini-8": ("mini-8-6", "mini-8-7", "mini-8-8"),   # mini-8.1, mini-8.2, mini-8.3 (mini-8 :8; :5's account banned 12-09)
-    "mini-9": ("mini-9-9", "mini-9-6", "mini-9-8"),   # mini-9 (:5, machine mini-9-9 since 2026-12-27, a new account built from
-    #   nothing: mini-9-5's account was blocked by Nexon 2026-12-21; owner: "delete that wayland and make me a new one"), mini-9.1, mini-9.3 (mini-9 :7 rebuilt 2026-12-21 on the owner's
+    "mini-9": ("mini-9-8", "mini-9-6", "mini-9-9"),   # mini-9.3 (:7, slot 0 since 2026-12-27, no account yet), mini-9.1, mini-9
+    #   (:5, machine mini-9-9 since 2026-12-27, a new account built from nothing: mini-9-5's account was blocked by Nexon
+    #   2026-12-21; owner: "delete that wayland and make me a new one"; in slot 2, owner: "I see mini-9 is scraping in set 1 on PC
+    #   tab instead of set 3. which is where it should be. fix it"). (mini-9 :7 rebuilt 2026-12-21 on the owner's
     #   word as machine mini-9-8, the server refusing the old name; mini-9-7, mini-9.2, retired)
     "mini-10": ("mini-10-10", "mini-10-6", "mini-10-12"),   # slot 2: mini-10.4 (mini-10 :12, machine mini-10-12, a new account
     #   built from nothing 2026-12-25 in the empty third slot; owner: "delete that wayland and make me a new one", then
@@ -3760,7 +3762,7 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     #                             via Mini-10: "mini-10.1")
     "mini-9-6": "mini-9.1",   # (mini-9 :6, a new scraper 2026-12-05 on :5's Mysterium sign-in, :5 stopped and kept; owner,
     #                           via Mini-9: "mini-9.1")
-    "mini-9-9": "mini-9",   # (mini-9 :5, built from nothing 2026-12-27 for a new account, MINI_ROTATIONS' slot 0; owner: "update PC tab")
+    "mini-9-9": "mini-9",   # (mini-9 :5, built from nothing 2026-12-27 for a new account, MINI_ROTATIONS' slot 2 (set 3); owner: "update PC tab")
     "mini-9-5": "mini-9",   # (mini-9 :5, built from nothing 2026-12-04, scraper; owner: "make sure its uploading correctly to
     #                         pc tab ... as mini-9")
     "mini-1-12": "mini-1.3",   # (mini-1 :12, built from nothing 2026-12-25 for a new account, slot 1)
