@@ -117,11 +117,15 @@
   <details class="card" id="blocked" hidden><summary></summary><div class="bl"></div></details>
 </main>
 <script>
-let data = null, fetchedAt = 0;
+let data = null, fetchedAt = 0, newer = false;   // (newer: an old copy on the page, a new one being made)
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
-function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from the server's clock
-  if (!ts) return "—";
-  const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
+// Every age on the page is as of the server's copy ("updated … ago" says how old that is), never counted on from it: 20 min on
+// an 18 min old copy was a channel read 2 min before it (owner, 2026-12-28: "why am I seeing 20min as longest channel when its
+// actually 2 or 3min")
+const copyAge = () => Math.max(0, (Date.now() - fetchedAt) / 1000);   // (s; fetchedAt: when the copy was made, by this clock)
+const ago = ts => ts ? dur((Date.parse(data.now) - Date.parse(ts)) / 1000) : "—";   // a UTC "…Z" time as "12 s", "4 min", "3 h"
+function dur(s) {
+  s = Math.max(0, s);
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`;
 }
 // a PC's status (central_server._pcs_make) in words (owner, 2026-12-06)
@@ -256,7 +260,8 @@ function render() {
     (R.most_at ? `<span>most stale channel <b>${ago(R.most_at)}</b> (${esc(R.most)}, next handed out)</span>` : "") +
     (R.median_at ? `<span>median channel <b>${ago(R.median_at)}</b> (of ${R.channels})</span>` : "") +
     (R.n ? "" : `<span class="muted">no room read in ${R.hours} h</span>`) + `<span class="muted">${R.n} rooms read in ${R.hours} h</span>` +
-    `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min</span>`;
+    (newer ? `<span><b>as of ${dur(copyAge())} ago</b> · getting the newest…</span>`
+           : `<span class="muted">updated ${dur(copyAge())} ago · refreshes every 2 min</span>`);
   document.getElementById("rows").innerHTML = groups().map(([label, ps]) => `<tr class="grp"><td colspan="9">${label}</td></tr>` + ps.map(p => `<tr class="${p.status}${openPcs.has(p.name) ? " open" : ""}${rests(p) ? " rest" : ""}" data-n="${esc(p.name)}">
     <td class="l"><b>${esc(p.name)}</b>${auto(p)}</td><td class="l">${esc(p.trader || p.account || "—")}</td>
     <td class="l ${p.status}"><span class="dot"></span>${stateText(p)}</td>
@@ -350,8 +355,8 @@ async function load() {
     // (the server answers with its last copy at once and makes a new one: after a while with nobody here an old one, shown with
     //  its true age and asked for again until the new one is there)
     const age = Math.max(0, Date.parse(r.headers.get("Date")) - Date.parse(data.now)) || 0;
-    fetchedAt = Date.now() - age; render(); renderUptime();
-    if (age > 60e3) setTimeout(load, 3000);
+    fetchedAt = Date.now() - age; newer = age > 60e3; render(); renderUptime();
+    if (newer) setTimeout(load, 3000);
   } catch (e) {
     document.getElementById("sum").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
   }

@@ -291,4 +291,12 @@ checks.append(("... a line sent just after its minute passed, and over the hour"
                             ("2026-12-17T13:10:03Z", "07:40"))],
                ["2026-12-17T13:40:00Z", "2026-12-17T14:10:00Z", "2026-12-17T14:10:00Z", "2026-12-17T13:40:00Z"]))
 
+# the page's ages are as of the server's copy, never counted on from it (owner, 2026-12-28: a channel read 2 min before an 18 min
+# old copy stood there as 20 min stale)
+import re  # noqa: E402
+html = open(os.path.join(os.path.dirname(cs.PCS_PAGE), "pcs.html"), encoding="utf-8").read()
+ago = re.search(r"^const ago = .*$", html, re.M).group(0)
+checks.append(("the page: an age counts to the copy's own time, only \"updated\" to now", ("data.now" in ago, "Date.now" in ago, "copyAge" in ago,
+               html.count("${dur(copyAge())} ago")), (True, False, False, 2)))
+
 conclude(checks)
